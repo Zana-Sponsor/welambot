@@ -1,0 +1,388 @@
+import { useId, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { cx } from '../lib/cx'
+import { Check, type IconComponent } from './icons'
+
+/*
+ * The building blocks. One brand colour, sharp edges (cards, buttons and fields have no rounding);
+ * only avatars are round and switches pill-shaped, since those shapes carry meaning.
+ */
+
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'destructive'
+
+const VARIANTS: Record<ButtonVariant, string> = {
+  primary: 'bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-hover',
+  secondary: 'border border-line-strong bg-surface text-fg hover:bg-subtle active:bg-tint',
+  ghost: 'text-accent-text hover:bg-tint active:bg-tint',
+  danger: 'border border-line-strong bg-surface text-danger hover:bg-danger-tint active:bg-danger-tint',
+  /* The confirm button of a destructive dialog. */
+  destructive: 'bg-danger text-bg hover:opacity-90 active:opacity-90',
+}
+
+/** Class names for anything that looks like a button, links included. */
+export function buttonClass(variant: ButtonVariant = 'primary', extra?: string): string {
+  return cx(
+    'inline-flex h-11 shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap px-4 text-label',
+    'transition-colors duration-100 disabled:pointer-events-none disabled:opacity-45',
+    VARIANTS[variant],
+    extra,
+  )
+}
+
+interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+  label: string
+  icon: IconComponent
+  iconClassName?: string
+  badge?: number
+  ref?: Ref<HTMLButtonElement>
+}
+
+export function IconButton({ label, icon: Icon, iconClassName, badge, className, ref, ...rest }: IconButtonProps) {
+  return (
+    <button
+      ref={ref}
+      type="button"
+      aria-label={label}
+      className={cx('relative inline-flex size-11 shrink-0 items-center justify-center text-fg transition-colors duration-100 hover:bg-subtle active:bg-tint', className)}
+      {...rest}
+    >
+      <Icon size={22} className={cx('text-icon', iconClassName)} />
+      {badge !== undefined && badge > 0 && (
+        <span
+          aria-hidden="true"
+          data-qa="badge"
+          data-round=""
+          className="absolute end-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-bg bg-badge px-1 text-[11px] leading-[14px] text-white tabular-nums"
+        >
+          {badge > 9 ? '9+' : badge}
+        </span>
+      )}
+    </button>
+  )
+}
+
+/** The "on" mark: a blue square with a tick. `qa="selected"` marks the chosen item in a list. */
+export function CheckBadge({ size = 18, className, qa = 'check' }: { size?: number; className?: string; qa?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-qa={qa}
+      style={{ width: size, height: size }}
+      className={cx('inline-flex shrink-0 items-center justify-center bg-accent text-on-accent', className)}
+    >
+      <Check size={Math.round(size * 0.72)} strokeWidth={3} />
+    </span>
+  )
+}
+
+interface SwitchProps {
+  checked: boolean
+  onChange: () => void
+  label: string
+  disabled?: boolean
+  qa?: string
+}
+
+/** One-click on/off. The visible pill sits inside a 44px target. */
+export function Switch({ checked, onChange, label, disabled, qa }: SwitchProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onChange}
+      data-qa={qa}
+      className="group inline-flex h-11 w-14 shrink-0 items-center justify-center disabled:opacity-45"
+    >
+      <span
+        data-round=""
+        className={cx(
+          'relative inline-flex h-[26px] w-[46px] items-center rounded-full border-2 transition-colors duration-150',
+          checked ? 'border-accent bg-accent' : 'border-switch-off bg-surface',
+        )}
+      >
+        <span
+          className={cx(
+            'absolute start-[3px] size-4 rounded-full transition-transform duration-150 ease-soft',
+            checked ? 'bg-on-accent ltr:translate-x-5 rtl:-translate-x-5' : 'bg-switch-off',
+          )}
+        />
+      </span>
+    </button>
+  )
+}
+
+/** The Facebook photo when there is one; otherwise the first letter, which also shows on tinted rows. */
+export function Avatar({ name, src, size = 40, tone = 0, className }: { name: string; src?: string; size?: number; tone?: number; className?: string }) {
+  const [failed, setFailed] = useState(false)
+  const style = { width: size, height: size }
+  // Letter sizes from the type scale: 14 for small avatars up to 24 for the profile.
+  const letter = size <= 36 ? 'text-label' : size <= 44 ? 'text-body' : size <= 52 ? 'text-title' : 'text-display-sm'
+  if (src && !failed) {
+    return <img src={src} alt="" width={size} height={size} data-round="" onError={() => setFailed(true)} style={style} className={cx('shrink-0 rounded-full object-cover', className)} />
+  }
+  return (
+    <span
+      aria-hidden="true"
+      data-round=""
+      style={style}
+      className={cx(
+        'inline-flex shrink-0 items-center justify-center rounded-full border border-line bg-surface',
+        letter,
+        tone === 0 ? 'text-accent-text' : 'text-fg-2',
+        className,
+      )}
+    >
+      {Array.from(name.trim())[0] ?? '•'}
+    </span>
+  )
+}
+
+export function Card({ children, className, qa }: { children: ReactNode; className?: string; qa?: string }) {
+  return (
+    <section data-qa={qa} className={cx('border border-line bg-surface', className)}>
+      {children}
+    </section>
+  )
+}
+
+export function ScreenHeader({ title, action, sub }: { title: string; action?: ReactNode; sub?: ReactNode }) {
+  return (
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+      <div className="min-w-0">
+        <h1 id="screen-title" tabIndex={-1} className="text-balance text-display-sm text-fg outline-none">
+          {title}
+        </h1>
+        {sub && <div className="mt-1 text-label text-fg-2">{sub}</div>}
+      </div>
+      {action}
+    </div>
+  )
+}
+
+export function SectionTitle({ children, action, id }: { children: ReactNode; action?: ReactNode; id?: string }) {
+  return (
+    <div className="mb-3 flex min-h-11 items-center justify-between gap-3">
+      <h2 id={id} className="text-title-sm text-fg">
+        {children}
+      </h2>
+      {action}
+    </div>
+  )
+}
+
+interface FieldProps {
+  label: string
+  hint?: string
+  error?: string
+  children: (props: { id: string; describedBy: string | undefined; invalid: boolean }) => ReactNode
+}
+
+/** Label, control, hint and error, wired together for screen readers. */
+export function Field({ label, hint, error, children }: FieldProps) {
+  const id = useId()
+  const hintId = hint ? `${id}-hint` : undefined
+  const errorId = error ? `${id}-error` : undefined
+  const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-label text-fg">
+        {label}
+      </label>
+      {children({ id, describedBy, invalid: Boolean(error) })}
+      {hint && (
+        <p id={hintId} className="text-caption text-fg-3">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={errorId} role="alert" className="text-caption text-danger">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+export const inputClass = (invalid?: boolean) =>
+  cx(
+    'w-full border bg-surface px-3 text-body text-fg placeholder:text-fg-3 transition-colors duration-100',
+    'focus:border-accent focus-visible:outline-offset-0',
+    invalid ? 'border-danger' : 'border-line-strong',
+  )
+
+interface Option<T extends string> {
+  value: T
+  label: string
+  lang?: string
+}
+
+export function Segmented<T extends string>({
+  name,
+  value,
+  options,
+  onChange,
+  legend,
+}: {
+  name: string
+  value: T
+  options: readonly Option<T>[]
+  onChange: (value: T) => void
+  legend: string
+}) {
+  return (
+    <fieldset>
+      <legend className="mb-2 text-label text-fg">{legend}</legend>
+      <div className="grid border border-line-strong" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+        {options.map((option, index) => (
+          <label key={option.value} className={cx('relative block', index > 0 && 'border-s border-line-strong')}>
+            <input
+              type="radio"
+              name={name}
+              value={option.value}
+              checked={value === option.value}
+              onChange={() => onChange(option.value)}
+              className="peer sr-only"
+            />
+            <span
+              lang={option.lang}
+              data-qa="segment"
+              className={cx(
+                'flex h-11 cursor-pointer items-center justify-center px-2 text-label text-fg-2 transition-colors duration-100',
+                'hover:bg-subtle peer-checked:bg-accent peer-checked:text-on-accent',
+                'peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-4 peer-focus-visible:outline-on-accent',
+              )}
+            >
+              <span className="truncate">{option.label}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+/** Underlined tabs that switch content in place (no page change). */
+export function Tabs<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  qa,
+}: {
+  value: T
+  options: readonly { value: T; label: string }[]
+  onChange: (value: T) => void
+  label: string
+  qa?: string
+}) {
+  return (
+    <div role="tablist" aria-label={label} data-qa={qa} className="flex border-b border-line">
+      {options.map((option) => {
+        const selected = option.value === value
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            data-value={option.value}
+            onClick={() => onChange(option.value)}
+            className={cx(
+              '-mb-px h-11 border-b-2 px-4 text-label transition-colors duration-100',
+              selected ? 'border-accent text-accent-text' : 'border-transparent text-fg-2 hover:text-fg',
+            )}
+          >
+            {option.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+export function EmptyState({ title, body, action }: { title: string; body?: string; action?: ReactNode }) {
+  return (
+    <div data-qa="empty-state" className="flex flex-col items-center gap-3 border border-dashed border-line-strong px-6 py-12 text-center">
+      <p className="text-title-sm text-fg">{title}</p>
+      {body && <p className="max-w-[420px] text-label text-fg-2">{body}</p>}
+      {action}
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ toasts */
+
+interface ToastAction {
+  label: string
+  run: () => void
+}
+
+interface ToastItem {
+  id: number
+  text: string
+  action?: ToastAction
+}
+
+let toasts: readonly ToastItem[] = []
+let toastId = 0
+const toastListeners = new Set<() => void>()
+const emitToasts = () => toastListeners.forEach((l) => l())
+
+const dismiss = (id: number) => {
+  if (!toasts.some((t) => t.id === id)) return
+  toasts = toasts.filter((t) => t.id !== id)
+  emitToasts()
+}
+
+/**
+ * A short confirmation at the bottom of the screen, read out by screen readers.
+ * With an action (such as Undo) it stays a little longer.
+ */
+export function toast(text: string, action?: ToastAction) {
+  const id = ++toastId
+  toasts = [...toasts.slice(-2), { id, text, action }]
+  emitToasts()
+  window.setTimeout(() => dismiss(id), action ? 6000 : 3200)
+}
+
+function subscribeToasts(listener: () => void) {
+  toastListeners.add(listener)
+  return () => {
+    toastListeners.delete(listener)
+  }
+}
+
+export function Toaster() {
+  const items = useSyncExternalStore(subscribeToasts, () => toasts, () => toasts)
+  return (
+    <div
+      aria-live="polite"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-[70] flex flex-col items-center gap-2 px-4 pb-[max(16px,env(safe-area-inset-bottom))]"
+    >
+      {items.map((item) =>
+        item.action ? (
+          <div key={item.id} data-qa="toast" className="pointer-events-auto flex animate-toast-in items-center gap-2 bg-fg py-1 pe-1 ps-4 text-label text-bg shadow-overlay">
+            <span className="py-2">{item.text}</span>
+            <button
+              type="button"
+              data-qa="toast-action"
+              onClick={() => {
+                dismiss(item.id)
+                item.action?.run()
+              }}
+              className="h-11 px-3 text-label text-bg underline underline-offset-4 hover:opacity-80"
+            >
+              {item.action.label}
+            </button>
+          </div>
+        ) : (
+          <p key={item.id} data-qa="toast" className="animate-toast-in bg-fg px-4 py-3 text-label text-bg shadow-overlay">
+            {item.text}
+          </p>
+        ),
+      )}
+    </div>
+  )
+}

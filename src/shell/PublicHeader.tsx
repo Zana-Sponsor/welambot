@@ -1,0 +1,50 @@
+import type { ReactNode } from 'react'
+import { Link } from '../app/router'
+import { useSettings } from '../app/settings'
+import { ChevronDown } from '../components/icons'
+import { Logo } from '../components/Logo'
+import { useScrolled } from '../lib/hooks'
+import { cx } from '../lib/cx'
+import { LANG_NAMES, LANGS, type Lang } from '../i18n'
+
+export function LanguageSelect({ className }: { className?: string }) {
+  const { t, lang, setLang } = useSettings()
+  return (
+    <label className={cx('relative inline-flex h-11 shrink-0 items-center', className)}>
+      <span className="sr-only">{t.profile.language}</span>
+      <select
+        value={lang}
+        onChange={(e) => setLang(e.target.value as Lang)}
+        data-qa="language-select"
+        className="h-11 cursor-pointer appearance-none border border-line-strong bg-surface pe-9 ps-3 text-label text-fg hover:bg-subtle focus:border-accent focus:outline-none"
+      >
+        {LANGS.map((code) => (
+          <option key={code} value={code} lang={code}>
+            {LANG_NAMES[code]}
+          </option>
+        ))}
+      </select>
+      <ChevronDown size={16} className="pointer-events-none absolute end-3 text-icon" />
+    </label>
+  )
+}
+
+/** Logo, optional links, language and one action. Used before sign-in. */
+export function PublicHeader({ nav, action }: { nav?: ReactNode; action?: ReactNode }) {
+  const { t } = useSettings()
+  const scrolled = useScrolled()
+  return (
+    <header className={cx('sticky top-0 z-30 bg-bg transition-[border-color] duration-150', scrolled ? 'border-b border-line' : 'border-b border-transparent')}>
+      <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-3 px-4 lg:px-8">
+        <Link to="/" aria-label={`Welambot, ${t.legal.backHome}`} className="flex h-11 min-w-11 shrink-0 items-center justify-center">
+          {/* The mark alone on narrow phones, so language and sign-in still fit beside it. */}
+          <Logo variant="mark" height={30} decorative className="min-[420px]:hidden" />
+          <Logo height={26} decorative className="max-[419px]:hidden" />
+        </Link>
+        <div className="min-w-0 flex-1">{nav}</div>
+        <LanguageSelect />
+        {action}
+      </div>
+    </header>
+  )
+}

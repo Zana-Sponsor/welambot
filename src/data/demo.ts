@@ -1,0 +1,189 @@
+import type { PackageId } from './catalog'
+
+/**
+ * Demo content in the shape the API will return. Page names and captions are the customers'
+ * own words, so they stay in their language whatever language the interface uses.
+ */
+
+export interface PagePlan {
+  packageId: PackageId
+  /** Last day of the plan, YYYY-MM-DD. */
+  endsAt: string
+}
+
+export interface Page {
+  id: string
+  name: string
+  /** Facebook username, for "open page". */
+  handle: string
+  /** Page photo URL from Facebook. */
+  picture?: string
+  plan: PagePlan | null
+}
+
+export type MediaType = 'post' | 'reel'
+
+export interface Post {
+  id: string
+  pageId: string
+  type: MediaType
+  caption: string
+  /** Published day, YYYY-MM-DD. */
+  date: string
+  /** Picks the demo artwork. */
+  art: number
+  active: boolean
+  autoLike: boolean
+  templateId: string | null
+}
+
+export interface Template {
+  id: string
+  name: string
+  /** Comment replies; one is picked at random each time so Meta does not see repeats. */
+  replies: string[]
+  /** Mention the commenter in the reply. */
+  tag: boolean
+  dm: boolean
+  dmText: string
+  sendImages: boolean
+  /** Image data URLs, at most five. */
+  images: string[]
+}
+
+export interface Purchase {
+  id: string
+  /** YYYY-MM-DD */
+  date: string
+  packageId: PackageId
+  pageId: string
+  amount: number
+}
+
+export type NoticeKind = 'planEnding' | 'replies' | 'device'
+
+export interface Notice {
+  id: string
+  kind: NoticeKind
+  pageId?: string
+  count?: number
+  minutesAgo: number
+  read: boolean
+}
+
+export function isoInDays(days: number): string {
+  const date = new Date()
+  date.setHours(0, 0, 0, 0)
+  date.setDate(date.getDate() + days)
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+export function seedPages(): Page[] {
+  return [
+    { id: 'p1', name: 'دوکانی ئاراس', handle: 'aras.shop', plan: { packageId: 'basic', endsAt: isoInDays(23) } },
+    { id: 'p2', name: 'کافێی ڕووناک', handle: 'roonak.cafe', plan: { packageId: 'free', endsAt: isoInDays(3) } },
+    { id: 'p3', name: 'جوانکاری لانا', handle: 'lana.beauty', plan: null },
+  ]
+}
+
+const CAPTIONS: Record<string, { post: string[]; reel: string[] }> = {
+  p1: {
+    post: [
+      'کۆکراوەی نوێی پاییز گەیشت، داشکاندنی 20% تا کۆتایی هەفتە',
+      'جانتای چەرمی دەستکرد، ڕەنگی قاوەیی و ڕەش',
+      'گەیاندنی بێبەرامبەر بۆ هەموو شاری هەولێر',
+      'پێڵاوی وەرزشی نوێ، قەبارە 38 تا 45',
+      'کاتژمێری دەستی کلاسیک، گەرەنتی یەک ساڵ',
+      'نرخەکان لە نامەی تایبەتدا دەنێرین',
+      'هەفتەی داهاتوو کۆکراوەی زستان دەگات',
+      'سوپاس بۆ 10 هەزار شوێنکەوتوو',
+    ],
+    reel: ['چۆنیەتی پێچانی دیاری', 'ئەمڕۆ لە دوکانەکەمان', 'کردنەوەی کاڵای نوێ', 'پشت پەردەی وێنەگرتن'],
+  },
+  p2: {
+    post: [
+      'قاوەی تورکی تازە هاڕاو',
+      'کێکی شۆکۆلاتە، تەنها ئەمڕۆ',
+      'ئێوارانی هەینی مۆسیقای زیندوو',
+      'مێنیوی نوێی بەیانیان',
+      'ساڵیادی دووەمی کافێکەمان',
+    ],
+    reel: ['ئامادەکردنی لاتێ', 'شەوێک لە کافێ'],
+  },
+  p3: {
+    post: ['ئۆفەری مانگی نوێ بۆ پێستی دەموچاو', 'کاتی چاوپێکەوتن بگرە', 'ئەنجامی پێش و دوای چارەسەر'],
+    reel: ['ڕێکخستنی قژ بۆ بۆنە'],
+  },
+}
+
+export function seedPosts(): Post[] {
+  const posts: Post[] = []
+  let art = 0
+  for (const [pageId, lists] of Object.entries(CAPTIONS)) {
+    for (const type of ['post', 'reel'] as const) {
+      lists[type].forEach((caption, index) => {
+        const active = pageId === 'p1' ? index !== 2 && index < 5 : pageId === 'p2' ? index === 0 : false
+        posts.push({
+          id: `${pageId}-${type}-${index + 1}`,
+          pageId,
+          type,
+          caption,
+          date: isoInDays(-(index * 2 + (type === 'reel' ? 1 : 0))),
+          art: art++,
+          active,
+          autoLike: active,
+          templateId: active ? (index % 2 === 0 ? 't1' : 't2') : null,
+        })
+      })
+    }
+  }
+  return posts
+}
+
+export function seedTemplates(): Template[] {
+  return [
+    {
+      id: 't1',
+      name: 'بەخێرهاتن',
+      replies: [
+        'سوپاس بۆ کۆمێنتەکەت، نامەیەکی تایبەتمان بۆ ناردیت',
+        'زۆر سوپاس، وردەکارییەکان لە نامەی تایبەتدان',
+        'بەخێربێیت، لە نامەکەتدا وەڵاممان داوەتەوە',
+        'سوپاس بۆ پرسیارەکەت، سەیری نامەکانت بکە',
+        'دەستخۆش، زانیارییەکانمان بۆ ناردیت',
+      ],
+      tag: true,
+      dm: true,
+      dmText: 'سڵاو، سوپاس بۆ کۆمێنتەکەت. نرخ و وردەکاری لەم نامەیەدان.',
+      sendImages: false,
+      images: [],
+    },
+    {
+      id: 't2',
+      name: 'نرخ و زانیاری',
+      replies: ['نرخەکەمان لە نامەی تایبەت بۆ ناردیت', 'سەیری نامەکانت بکە، نرخەکەی تێدایە', 'لە نامەدا وەڵاممان داوەتەوە'],
+      tag: false,
+      dm: true,
+      dmText: 'نرخ و قەبارەکان لێرەن. بۆ داواکردن وەڵامی ئەم نامەیە بدەوە.',
+      sendImages: false,
+      images: [],
+    },
+  ]
+}
+
+export function seedPurchases(): Purchase[] {
+  return [
+    { id: 'o2', date: isoInDays(-7), packageId: 'basic', pageId: 'p1', amount: 15000 },
+    { id: 'o1', date: isoInDays(-37), packageId: 'basic', pageId: 'p1', amount: 15000 },
+  ]
+}
+
+export function seedNotices(): Notice[] {
+  return [
+    { id: 'n1', kind: 'planEnding', pageId: 'p2', minutesAgo: 12, read: false },
+    { id: 'n2', kind: 'replies', pageId: 'p1', count: 12, minutesAgo: 47, read: false },
+    { id: 'n3', kind: 'device', minutesAgo: 180, read: false },
+  ]
+}

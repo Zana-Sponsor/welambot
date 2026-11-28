@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ckb" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="Welambot: وەڵامدانەوەی خۆکار بۆ کۆمێنت و نامەکانی فەیسبووک و ئینستاگرام" />
+    <title>Welambot</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/rabar-arabic-v2.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/rabar-latin-v2.woff2" as="font" type="font/woff2" crossorigin />
+    <script>
+      (function () {
+        try {
+          var saved = JSON.parse(localStorage.getItem('welambot.settings') || '{}');
+          var lang = saved.lang === 'ar' || saved.lang === 'en' ? saved.lang : 'ckb';
+          var dark = saved.theme === 'dark' || (saved.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          root.lang = lang;
+          root.dir = lang === 'en' ? 'ltr' : 'rtl';
+          root.classList.toggle('dark', dark);
+          root.style.colorScheme = dark ? 'dark' : 'light';
+          if (dark) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0b111b');
+        } catch (error) {}
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>Welambot needs JavaScript to run.</noscript>
+  </body>
+</html>

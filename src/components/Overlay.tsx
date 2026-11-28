@@ -1,0 +1,356 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react'
+import { createPortal } from 'react-dom'
+import { useSettings } from '../app/settings'
+import { cx } from '../lib/cx'
+import { useMediaQuery } from '../lib/hooks'
+import { X } from './icons'
+
+/**
+ * Sheet (phones), Dialog (wider screens), Drawer (phone menu) and Popover (desktop menus).
+ * All are modal: focus stays inside, Escape and the backdrop close them, the page behind is
+ * inert, and focus returns to the control that opened them.
+ */
+
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])'
+const SHEET_MS = 240
+const POPOVER_MS = 140
+
+function focusableIn(panel: HTMLElement): HTMLElement[] {
+  return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => {
+    if (el instanceof HTMLInputElement && el.type === 'radio' && !el.checked) return false
+    if (el instanceof HTMLInputElement && el.type === 'file') return false
+    return el.getClientRects().length > 0 || el.matches('input[type="radio"]')
+  })
+}
+
+/** Keeps a panel mounted while it animates out. */
+function usePresence(open: boolean, duration: number) {
+  const [mounted, setMounted] = useState(open)
+  const [visible, setVisible] = useState(open)
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true)
+      // Two frames: the closed position is painted first, so the transition always runs.
+      let inner = 0
+      const outer = requestAnimationFrame(() => {
+        inner = requestAnimationFrame(() => setVisible(true))
+      })
+      return () => {
+        cancelAnimationFrame(outer)
+        cancelAnimationFrame(inner)
+      }
+    }
+    setVisible(false)
+    const timer = window.setTimeout(() => setMounted(false), duration)
+    return () => window.clearTimeout(timer)
+  }, [open, duration])
+
+  return { mounted, visible }
+}
+
+function useModal(active: boolean, panelRef: RefObject<HTMLElement | null>, onClose: () => void, initialFocus?: RefObject<HTMLElement | null>) {
+  const onCloseRef = useRef(onClose)
+  useLayoutEffect(() => {
+    onCloseRef.current = onClose
+  })
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current
+    if (!active || !panel) return
+    const root = document.getElementById('root')
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+
+    root?.setAttribute('inert', '')
+    document.documentElement.classList.add('overlay-open')
+    const first = initialFocus?.current ?? focusableIn(panel)[0] ?? panel
+    first.focus({ preventScroll: true })
+    // Some browsers drop focus that lands in the same frame the page behind turns inert.
+    const retry = requestAnimationFrame(() => {
+      if (!panel.contains(document.activeElement)) first.focus({ preventScroll: true })
+    })
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onCloseRef.current()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const items = focusableIn(panel)
+      const start = items[0]
+      const end = items[items.length - 1]
+      if (!start || !end) {
+        event.preventDefault()
+        return
+      }
+      const current = document.activeElement
+      if (event.shiftKey && (current === start || !panel.contains(current))) {
+        event.preventDefault()
+        end.focus()
+      } else if (!event.shiftKey && (current === end || !panel.contains(current))) {
+        event.preventDefault()
+        start.focus()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+
+    return () => {
+      cancelAnimationFrame(retry)
+      document.removeEventListener('keydown', onKeyDown)
+      root?.removeAttribute('inert')
+      document.documentElement.classList.remove('overlay-open')
+      // Return focus only if nothing else has taken it (a new screen focuses its own title).
+      const current = document.activeElement
+      if (trigger?.isConnected && (!current || current === document.body || panel.contains(current))) {
+        trigger.focus({ preventScroll: true })
+      }
+    }
+  }, [active, panelRef, initialFocus])
+}
+
+interface BaseProps {
+  open: boolean
+  onClose: () => void
+  labelledBy: string
+  children: ReactNode
+  initialFocus?: RefObject<HTMLElement | null>
+  qa?: string
+}
+
+function Backdrop({ visible, onClose, duration, tinted = true }: { visible: boolean; onClose: () => void; duration: number; tinted?: boolean }) {
+  // A fast double tap on the button that opened the panel must not close it again.
+  const [openedAt] = useState(() => performance.now())
+  const onClick = () => {
+    if (performance.now() - openedAt > duration) onClose()
+  }
+  return (
+    <div
+      aria-hidden="true"
+      data-qa="backdrop"
+      onClick={onClick}
+      style={{ transitionDuration: `${duration}ms` }}
+      className={cx('absolute inset-0 transition-opacity ease-soft', tinted && 'bg-scrim', visible ? 'opacity-100' : 'opacity-0')}
+    />
+  )
+}
+
+function panelProps(open: boolean, visible: boolean, labelledBy: string, qa: string | undefined, duration: number) {
+  return {
+    role: 'dialog' as const,
+    'aria-modal': true as const,
+    'aria-labelledby': labelledBy,
+    tabIndex: -1,
+    inert: !open,
+    'data-qa': qa,
+    'data-state': visible ? 'open' : 'closed',
+    style: { transitionDuration: `${duration}ms` },
+  }
+}
+
+/** Bottom sheet for phones. The handle can be dragged down to close it. */
+export function Sheet({ open, onClose, labelledBy, children, initialFocus, qa }: BaseProps) {
+  const { mounted, visible } = usePresence(open, SHEET_MS)
+  const panelRef = useRef<HTMLDivElement>(null)
+  useModal(open && mounted, panelRef, onClose, initialFocus)
+
+  // A sheet dragged shut keeps its last position inline; reopening must start from the class again.
+  useLayoutEffect(() => {
+    if (open && panelRef.current) panelRef.current.style.transform = ''
+  }, [open])
+
+  const onHandleDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const panel = panelRef.current
+    if (!panel || event.button !== 0) return
+    const handle = event.currentTarget
+    const startY = event.clientY
+    const startTime = performance.now()
+    let distance = 0
+    handle.setPointerCapture(event.pointerId)
+    panel.style.transition = 'none'
+    const move = (e: PointerEvent) => {
+      distance = Math.max(0, e.clientY - startY)
+      panel.style.transform = `translateY(${distance}px)`
+    }
+    const end = () => {
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', end)
+      handle.removeEventListener('pointercancel', end)
+      panel.style.transition = ''
+      const speed = distance / Math.max(1, performance.now() - startTime)
+      if (distance > 96 || (distance > 24 && speed > 0.6)) {
+        panel.style.transform = 'translateY(100%)'
+        onClose()
+      } else {
+        panel.style.transform = ''
+      }
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', end)
+    handle.addEventListener('pointercancel', end)
+  }
+
+  if (!mounted) return null
+  return createPortal(
+    <div className={cx('fixed inset-0 z-50', !open && 'pointer-events-none')}>
+      <Backdrop visible={visible} onClose={onClose} duration={SHEET_MS} />
+      <div
+        ref={panelRef}
+        {...panelProps(open, visible, labelledBy, qa, SHEET_MS)}
+        className={cx(
+          'absolute inset-x-0 bottom-0 mx-auto flex max-h-[90dvh] w-full max-w-[640px] flex-col bg-surface shadow-overlay outline-none',
+          'transition-transform ease-soft will-change-transform',
+          visible ? 'translate-y-0' : 'translate-y-full',
+        )}
+      >
+        <div className="flex h-5 shrink-0 cursor-grab touch-none items-center justify-center" onPointerDown={onHandleDown}>
+          <span className="h-1 w-10 bg-line-strong" />
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+/** Centred dialog for tablets and desktop. */
+export function Dialog({ open, onClose, labelledBy, children, initialFocus, qa }: BaseProps) {
+  const { mounted, visible } = usePresence(open, POPOVER_MS)
+  const panelRef = useRef<HTMLDivElement>(null)
+  useModal(open && mounted, panelRef, onClose, initialFocus)
+  if (!mounted) return null
+  return createPortal(
+    <div className={cx('fixed inset-0 z-50 flex items-center justify-center p-6', !open && 'pointer-events-none')}>
+      <Backdrop visible={visible} onClose={onClose} duration={POPOVER_MS} />
+      <div
+        ref={panelRef}
+        {...panelProps(open, visible, labelledBy, qa, POPOVER_MS)}
+        className={cx(
+          'relative flex max-h-[85dvh] w-full max-w-[560px] flex-col bg-surface shadow-overlay outline-none',
+          'transition-[opacity,transform] ease-soft',
+          visible ? 'scale-100 opacity-100' : 'scale-[0.98] opacity-0',
+        )}
+      >
+        {children}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+/** Sheet on phones, dialog from 640px up. */
+export function Modal(props: BaseProps) {
+  const wide = useMediaQuery('(min-width: 640px)')
+  return wide ? <Dialog {...props} /> : <Sheet {...props} />
+}
+
+/** Title row with a close button, shared by every panel. */
+export function PanelHeader({ id, title, onClose, closeLabel, start }: { id: string; title: string; onClose: () => void; closeLabel: string; start?: ReactNode }) {
+  return (
+    <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line pe-1.5 ps-4">
+      {start}
+      <h2 id={id} className="min-w-0 flex-1 truncate text-title-sm text-fg">
+        {title}
+      </h2>
+      <button type="button" aria-label={closeLabel} onClick={onClose} data-qa="panel-close" className="inline-flex size-11 items-center justify-center hover:bg-subtle">
+        <X size={22} className="text-icon" />
+      </button>
+    </div>
+  )
+}
+
+/** Side menu for phones. It slides in from the start edge, so it mirrors with the language. */
+export function Drawer({ open, onClose, labelledBy, children, initialFocus, qa }: BaseProps) {
+  const { mounted, visible } = usePresence(open, SHEET_MS)
+  const panelRef = useRef<HTMLDivElement>(null)
+  useModal(open && mounted, panelRef, onClose, initialFocus)
+  if (!mounted) return null
+  return createPortal(
+    <div className={cx('fixed inset-0 z-50', !open && 'pointer-events-none')}>
+      <Backdrop visible={visible} onClose={onClose} duration={SHEET_MS} />
+      <div
+        ref={panelRef}
+        {...panelProps(open, visible, labelledBy, qa, SHEET_MS)}
+        className={cx(
+          'absolute inset-y-0 start-0 flex w-[min(320px,86vw)] flex-col overflow-y-auto overscroll-contain bg-surface shadow-overlay outline-none',
+          'pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] transition-transform ease-soft will-change-transform',
+          visible ? 'translate-x-0' : 'ltr:-translate-x-full rtl:translate-x-full',
+        )}
+      >
+        {children}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+interface PopoverProps extends BaseProps {
+  anchorRef: RefObject<HTMLElement | null>
+  width: number
+  /** Which edge of the anchor the panel lines up with. */
+  align?: 'start' | 'end'
+}
+
+/** Desktop panel under its button. */
+export function Popover({ open, onClose, labelledBy, children, initialFocus, qa, anchorRef, width, align = 'end' }: PopoverProps) {
+  const { dir } = useSettings()
+  const { mounted, visible } = usePresence(open, POPOVER_MS)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const [place, setPlace] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null)
+
+  useLayoutEffect(() => {
+    if (!mounted) return
+    const update = () => {
+      const anchor = anchorRef.current
+      if (!anchor) return
+      const rect = anchor.getBoundingClientRect()
+      const viewport = document.documentElement.clientWidth
+      const w = Math.min(width, viewport - 16)
+      const startEdgeLeft = dir === 'rtl' ? rect.right - w : rect.left
+      const endEdgeLeft = dir === 'rtl' ? rect.left : rect.right - w
+      const preferred = align === 'start' ? startEdgeLeft : endEdgeLeft
+      const left = Math.max(8, Math.min(preferred, viewport - w - 8))
+      const top = rect.bottom + 6
+      setPlace({ top, left, width: w, maxHeight: Math.max(200, window.innerHeight - top - 16) })
+    }
+    update()
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [mounted, anchorRef, width, dir, align])
+
+  useModal(open && mounted, panelRef, onClose, initialFocus)
+
+  if (!mounted) return null
+  return createPortal(
+    <div className={cx('fixed inset-0 z-50', !open && 'pointer-events-none')}>
+      <Backdrop visible={visible} onClose={onClose} duration={POPOVER_MS} tinted={false} />
+      <div
+        ref={panelRef}
+        {...panelProps(open, visible, labelledBy, qa, POPOVER_MS)}
+        style={{
+          top: place?.top ?? 0,
+          left: place?.left ?? 0,
+          width: place?.width ?? width,
+          maxHeight: place?.maxHeight,
+          transitionDuration: `${POPOVER_MS}ms`,
+        }}
+        className={cx(
+          'absolute flex flex-col overflow-y-auto overscroll-contain border border-line bg-surface shadow-overlay outline-none',
+          'origin-top transition-[opacity,transform] ease-soft',
+          visible ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0',
+        )}
+      >
+        {children}
+      </div>
+    </div>,
+    document.body,
+  )
+}

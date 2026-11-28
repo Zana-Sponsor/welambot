@@ -1,0 +1,313 @@
+import { memo, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+import { APP_ROUTES, useOverlay, usePanel, useRoute, useRouterActions, type Route } from '../app/router'
+import { useSettings } from '../app/settings'
+import { ErrorBoundary } from '../components/ErrorBoundary'
+import { Bell, Menu } from '../components/icons'
+import { Drawer, Modal, Popover } from '../components/Overlay'
+import { IconButton, Toaster } from '../components/ui'
+import { selectedPage, useApp } from '../data/store'
+import type { Messages } from '../i18n'
+import { useIsDesktop, useScrolled } from '../lib/hooks'
+import { cx } from '../lib/cx'
+import { qaParam } from '../lib/qa'
+import { HomeScreen } from '../screens/Home'
+import { LandingScreen } from '../screens/Landing'
+import { MediaScreen } from '../screens/MediaScreen'
+import { CheckoutPanel, PlansScreen } from '../screens/Plans'
+import { ConfirmPanel, ProfileScreen, TransferPanel } from '../screens/Profile'
+import { LegalScreen, LoginScreen, NotFoundScreen, SelectPageScreen } from '../screens/Public'
+import { ReplyPanel } from '../screens/ReplyPanel'
+import { TemplateEditScreen, TemplatesScreen } from '../screens/Templates'
+import { NOTIFICATIONS_TITLE_ID, NotificationsList, PAGES_TITLE_ID, PagesList } from './Panels'
+import { SidebarContent } from './Sidebar'
+
+function screenTitle(route: Route, t: Messages): string {
+  switch (route.name) {
+    case 'landing':
+      return ''
+    case 'legal':
+      return route.doc === 'privacy' ? t.legal.privacy : t.legal.terms
+    case 'login':
+      return t.login.title
+    case 'selectPage':
+      return t.selectPage.title
+    case 'home':
+      return t.nav.home
+    case 'posts':
+      return t.nav.posts
+    case 'reels':
+      return t.nav.reels
+    case 'templates':
+      return t.templates.title
+    case 'templateNew':
+      return t.editor.newTitle
+    case 'templateEdit':
+      return t.editor.editTitle
+    case 'plans':
+      return t.plans.title
+    case 'profile':
+      return t.profile.title
+    case 'notFound':
+      return t.notFound.title
+  }
+}
+
+function SkipLink() {
+  const { t } = useSettings()
+  return (
+    <a
+      href="#main"
+      onClick={(event) => {
+        event.preventDefault()
+        document.getElementById('main')?.focus()
+      }}
+      className="sr-only focus:not-sr-only focus:fixed focus:start-2 focus:top-2 focus:z-[80] focus:bg-accent focus:px-4 focus:py-3 focus:text-label focus:text-on-accent"
+    >
+      {t.skipToContent}
+    </a>
+  )
+}
+
+// QA builds only: ?qa=crash makes the screen fail until "try again" is pressed, to test recovery.
+// (It keeps failing until then because React retries a failed render once before giving up.)
+let qaCrashArmed = qaParam('qa') === 'crash'
+const qaDisarmCrash = () => {
+  qaCrashArmed = false
+}
+
+function QaCrash(): null {
+  if (qaCrashArmed) throw new Error('QA: screen crash on request')
+  return null
+}
+
+/** The screen itself. Memoised, so opening a panel does not re-render the screen behind it. */
+const ScreenHost = memo(function ScreenHost({ route }: { route: Route }) {
+  let screen
+  switch (route.name) {
+    case 'home':
+      screen = <HomeScreen />
+      break
+    case 'posts':
+      screen = <MediaScreen type="post" />
+      break
+    case 'reels':
+      screen = <MediaScreen type="reel" />
+      break
+    case 'templates':
+      screen = <TemplatesScreen />
+      break
+    case 'templateNew':
+      screen = <TemplateEditScreen />
+      break
+    case 'templateEdit':
+      screen = <TemplateEditScreen id={route.id} />
+      break
+    case 'plans':
+      screen = <PlansScreen tab={route.tab} />
+      break
+    case 'profile':
+      screen = <ProfileScreen />
+      break
+    default:
+      screen = null
+  }
+  return (
+    <div className="animate-screen-in">
+      <QaCrash />
+      {screen}
+    </div>
+  )
+})
+
+/** Phones: the menu button and the bell, nothing else. Desktop: the bell; the menu is always open. */
+function AppBar({ isDesktop, bellRef }: { isDesktop: boolean; bellRef: RefObject<HTMLButtonElement | null> }) {
+  const { t } = useSettings()
+  const app = useApp()
+  const overlay = useOverlay()
+  const { openOverlay } = useRouterActions()
+  const scrolled = useScrolled()
+  const unread = app.notices.filter((n) => !n.read).length
+
+  return (
+    <header
+      data-qa="app-bar"
+      className={cx('sticky top-0 z-20 bg-bg pt-[env(safe-area-inset-top)]', scrolled ? 'border-b border-line' : 'border-b border-transparent')}
+    >
+      <div className="mx-auto flex h-14 w-full max-w-[1040px] items-center justify-between px-1.5 lg:h-16 lg:px-5">
+      {isDesktop ? (
+        <span />
+      ) : (
+        <IconButton
+          label={t.menu.open}
+          icon={Menu}
+          onClick={() => openOverlay('menu')}
+          aria-haspopup="dialog"
+          aria-expanded={overlay?.name === 'menu'}
+          data-qa="menu-button"
+        />
+      )}
+      <IconButton
+        ref={bellRef}
+        label={t.notifications.open(unread)}
+        icon={Bell}
+        badge={unread}
+        onClick={() => openOverlay('notifications')}
+        aria-haspopup="dialog"
+        aria-expanded={overlay?.name === 'notifications'}
+        data-qa="bell"
+      />
+      </div>
+    </header>
+  )
+}
+
+function AppPanels({
+  isDesktop,
+  switcherRef,
+  bellRef,
+}: {
+  isDesktop: boolean
+  switcherRef: RefObject<HTMLButtonElement | null>
+  bellRef: RefObject<HTMLButtonElement | null>
+}) {
+  const { t } = useSettings()
+  const { closeOverlay } = useRouterActions()
+  const menu = usePanel('menu')
+  const pages = usePanel('pages')
+  const notifications = usePanel('notifications')
+
+  // The phone menu has no place once the window is wide enough for the sidebar.
+  useEffect(() => {
+    if (isDesktop && menu.open) closeOverlay()
+  }, [isDesktop, menu.open, closeOverlay])
+
+  return (
+    <>
+      <Drawer open={menu.open && !isDesktop} onClose={closeOverlay} labelledBy="menu-title" qa="menu">
+        <h2 id="menu-title" className="sr-only">
+          {t.menu.title}
+        </h2>
+        <SidebarContent onClose={closeOverlay} />
+      </Drawer>
+
+      {isDesktop && pages.param === 'sidebar' ? (
+        <Popover open={pages.open} onClose={closeOverlay} labelledBy={PAGES_TITLE_ID} qa="pages" anchorRef={switcherRef} width={320} align="start">
+          <PagesList />
+        </Popover>
+      ) : (
+        <Modal open={pages.open} onClose={closeOverlay} labelledBy={PAGES_TITLE_ID} qa="pages">
+          <PagesList onClose={closeOverlay} />
+        </Modal>
+      )}
+
+      {isDesktop ? (
+        <Popover open={notifications.open} onClose={closeOverlay} labelledBy={NOTIFICATIONS_TITLE_ID} qa="notifications" anchorRef={bellRef} width={380}>
+          <NotificationsList />
+        </Popover>
+      ) : (
+        <Modal open={notifications.open} onClose={closeOverlay} labelledBy={NOTIFICATIONS_TITLE_ID} qa="notifications">
+          <NotificationsList onClose={closeOverlay} />
+        </Modal>
+      )}
+
+      <ReplyPanel />
+      <CheckoutPanel />
+      <TransferPanel />
+      <ConfirmPanel />
+    </>
+  )
+}
+
+function AppLayout({ route, path }: { route: Route; path: string }) {
+  const isDesktop = useIsDesktop()
+  const app = useApp()
+  const pageId = app.selectedPageId
+  const switcherRef = useRef<HTMLButtonElement>(null)
+  const bellRef = useRef<HTMLButtonElement>(null)
+
+  return (
+    <div className="min-h-dvh bg-bg lg:ps-[280px]">
+      <SkipLink />
+      {isDesktop && (
+        <aside data-qa="sidebar" className="fixed inset-y-0 start-0 z-30 w-[280px] overflow-y-auto overscroll-contain border-e border-line bg-surface">
+          <SidebarContent switcherRef={switcherRef} />
+        </aside>
+      )}
+      <AppBar isDesktop={isDesktop} bellRef={bellRef} />
+      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1040px] px-4 pb-20 pt-2 outline-none lg:px-8">
+        <ErrorBoundary resetKey={`${path}|${pageId}`} onReset={qaDisarmCrash}>
+          {/* A new page or screen starts fresh: filters, scroll and the entry animation. */}
+          <ScreenHost key={`${path}|${pageId}`} route={route} />
+        </ErrorBoundary>
+      </main>
+      <AppPanels isDesktop={isDesktop} switcherRef={switcherRef} bellRef={bellRef} />
+    </div>
+  )
+}
+
+/** Picks the layout, guards the signed-in screens, and keeps the title and focus in step with the route. */
+export function AppShell() {
+  const { t } = useSettings()
+  const { route, path } = useRoute()
+  const { navigate } = useRouterActions()
+  const app = useApp()
+  const hasPage = Boolean(selectedPage(app))
+  const isApp = APP_ROUTES.has(route.name)
+
+  let redirect: string | null = null
+  if ((isApp || route.name === 'selectPage') && !app.session) redirect = isApp ? `/login?next=${encodeURIComponent(path)}` : '/login'
+  else if (isApp && !hasPage) redirect = '/select-page'
+  else if (route.name === 'login' && app.session) redirect = hasPage ? '/home' : '/select-page'
+
+  useLayoutEffect(() => {
+    if (redirect) navigate(redirect, { replace: true })
+  }, [redirect, navigate])
+
+  const title = screenTitle(route, t)
+  useEffect(() => {
+    document.title = title ? `${title} · Welambot` : 'Welambot'
+  }, [title])
+
+  // After moving to another screen, focus its title so screen readers announce where the person is.
+  const lastPath = useRef(path)
+  useEffect(() => {
+    if (lastPath.current === path) return
+    lastPath.current = path
+    const frame = requestAnimationFrame(() => {
+      // A panel that is closing still animates; only a panel open in the history state keeps focus.
+      if ((window.history.state as { overlay?: string } | null)?.overlay) return
+      document.getElementById('screen-title')?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [path])
+
+  if (redirect) return <Toaster />
+
+  let content
+  switch (route.name) {
+    case 'landing':
+      content = <LandingScreen />
+      break
+    case 'legal':
+      content = <LegalScreen doc={route.doc} />
+      break
+    case 'login':
+      content = <LoginScreen />
+      break
+    case 'selectPage':
+      content = <SelectPageScreen />
+      break
+    case 'notFound':
+      content = <NotFoundScreen />
+      break
+    default:
+      content = <AppLayout route={route} path={path} />
+  }
+
+  return (
+    <>
+      {content}
+      <Toaster />
+    </>
+  )
+}

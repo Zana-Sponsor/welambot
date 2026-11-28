@@ -1,0 +1,23 @@
+// First: reads where the files are served from before the router tidies the address.
+import './lib/base'
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { App } from './App'
+import { logError } from './lib/log'
+import './styles/index.css'
+
+// Marks the QA build so the test run can tell it apart from a production build.
+if (import.meta.env.VITE_QA_HOOKS === 'true') window.__qaErrors ??= []
+
+const container = document.getElementById('root')
+if (!container) throw new Error('Missing #root element')
+
+createRoot(container, {
+  onUncaughtError: (error) => logError('uncaught', error),
+  onCaughtError: (error) => logError('caught', error),
+  onRecoverableError: (error) => logError('recoverable', error),
+}).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)
