@@ -4,7 +4,7 @@ import { loadConfig } from '../src/config.ts'
 import { KeyedLock } from '../src/kit.ts'
 import { checkPackageChange, startingPackages } from '../src/packages.ts'
 import { currentPrice, daysLeft, grantPlan, planAfterRefund } from '../src/plans.ts'
-import { hashPassword, needsRehash, newToken, normaliseEmail, passwordProblem, tokenId, verifyPassword } from '../src/security.ts'
+import { BusyError, Gate, hashPassword, needsRehash, newToken, normaliseEmail, passwordProblem, tokenId, verifyPassword } from '../src/security.ts'
 import { addMonths, erbilDay, startOfErbilDay, startOfErbilMonth } from '../src/time.ts'
 import { COST } from './helpers.ts'
 
@@ -166,5 +166,28 @@ describe('one change at a time', () => {
     await Promise.all([lock.run('a', slow('a1', 20)), lock.run('a', slow('a2', 1)), lock.run('b', slow('b1', 5)), failing.catch(() => 'failed')])
     assert.deepEqual(order, ['b1', 'a1', 'a2'])
     assert.equal(await lock.runBoth('x', 'y', async () => 'both'), 'both')
+  })
+})
+
+describe('the hashing gate', () => {
+  test('a few at a time, a bounded line, the rest turned away at once; turns pass straight on', async () => {
+    const gate = new Gate(2, 2)
+    let running = 0
+    let most = 0
+    const job = () =>
+      gate.run(async () => {
+        running += 1
+        most = Math.max(most, running)
+        await new Promise((resolve) => setTimeout(resolve, 15))
+        running -= 1
+        return 'done'
+      })
+    const accepted = [job(), job(), job(), job()]
+    await assert.rejects(job(), BusyError)
+    assert.equal(gate.queued, 2)
+    assert.deepEqual(await Promise.all(accepted), ['done', 'done', 'done', 'done'])
+    assert.equal(most, 2, 'never more than the limit at once')
+    assert.equal(gate.queued, 0)
+    assert.equal(await job(), 'done', 'free again afterwards')
   })
 })

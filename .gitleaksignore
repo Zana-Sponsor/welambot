@@ -1,0 +1,3 @@
+# Findings checked by hand and known not to be secrets.
+# A made-up password for a test account (server/test/admin.test.ts), before it was marked gitleaks:allow.
+4bf7d1e8602c4c7b0110c58364549b43bd7a8090:server/test/admin.test.ts:generic-api-key:399

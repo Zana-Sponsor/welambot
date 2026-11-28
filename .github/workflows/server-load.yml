@@ -42,13 +42,20 @@ jobs:
         run: |
           . .github/scripts/server-ssh.sh
           remote "docker pull -q $K6_IMAGE >/dev/null && rm -rf /tmp/welambot-load && install -d -m 777 /tmp/welambot-load"
+          # Reads (what every visitor and customer does): prices, app status, health. Each user asks again
+          # as soon as it has an answer. With FLOOD set, a flood of wrong-password sign-ins from many
+          # addresses runs beside them (the most expensive request there is).
           remote 'cat >/tmp/welambot-load/load.js' <<'EOF'
           import http from 'k6/http'
           const BASE = 'http://api:8080'
           const part = () => Math.floor(Math.random() * 250) + 1
-          const tags = (name) => ({ name })
+          const from = () => ({ 'X-Forwarded-For': `10.${part()}.${part()}.${part()}`, Origin: 'https://welambot.com' })
+          const flood = Number(__ENV.FLOOD || 0)
           export const options = {
-            scenarios: { load: { executor: 'constant-vus', vus: Number(__ENV.VUS), duration: __ENV.DURATION } },
+            scenarios: {
+              reads: { executor: 'constant-vus', vus: Number(__ENV.VUS), duration: '30s', exec: 'reads' },
+              ...(flood ? { signins: { executor: 'constant-arrival-rate', rate: flood, timeUnit: '1s', duration: '30s', preAllocatedVUs: 100, maxVUs: 400, exec: 'signin' } } : {}),
+            },
             // Thresholds only so that each kind of request gets its own numbers in the summary.
             thresholds: {
               'http_req_duration{name:packages}': ['p(95)<60000'],
@@ -56,41 +63,50 @@ jobs:
               'http_req_duration{name:health}': ['p(95)<60000'],
               'http_req_duration{name:login}': ['p(95)<60000'],
               'http_req_failed{name:packages}': ['rate<1'],
-              'http_req_failed{name:status}': ['rate<1'],
-              'http_req_failed{name:health}': ['rate<1'],
               'http_req_failed{name:login}': ['rate<1'],
+              'http_reqs{name:packages}': ['count>=0'],
+              'http_reqs{name:status}': ['count>=0'],
+              'http_reqs{name:health}': ['count>=0'],
+              'http_reqs{name:login,status:401}': ['count>=0'],
+              'http_reqs{name:login,status:503}': ['count>=0'],
             },
             summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'p(99)', 'max'],
           }
-          export default function () {
-            const headers = { 'X-Forwarded-For': `10.${part()}.${part()}.${part()}`, Origin: 'https://welambot.com' }
+          export function reads() {
             const r = Math.random()
-            if (r < 0.6) http.get(`${BASE}/v1/packages`, { headers, tags: tags('packages') })
-            else if (r < 0.85) http.get(`${BASE}/v1/status`, { headers, tags: tags('status') })
-            else if (r < 0.97) http.get(`${BASE}/health`, { headers, tags: tags('health') })
-            else
-              http.post(`${BASE}/v1/auth/login`, JSON.stringify({ email: `load-${Math.random().toString(36).slice(2)}@example.com`, password: 'not-the-password-123' }), {
-                headers: { ...headers, 'Content-Type': 'application/json' },
-                tags: tags('login'),
-                responseCallback: http.expectedStatuses(401),
-              })
+            if (r < 0.7) http.get(`${BASE}/v1/packages`, { headers: from(), tags: { name: 'packages' } })
+            else if (r < 0.9) http.get(`${BASE}/v1/status`, { headers: from(), tags: { name: 'status' } })
+            else http.get(`${BASE}/health`, { headers: from(), tags: { name: 'health' } })
+          }
+          export function signin() {
+            http.post(`${BASE}/v1/auth/login`, JSON.stringify({ email: `load-${Math.random().toString(36).slice(2)}@example.com`, password: 'not-the-password-123' }), {
+              headers: { ...from(), 'Content-Type': 'application/json' },
+              tags: { name: 'login' },
+              // 401: checked and refused; 503: the hashing line was full, turned away at once.
+              responseCallback: http.expectedStatuses(401, 503),
+            })
           }
           EOF
+          run() { # run <step> <users> <sign-ins per second>
+            remote "(sleep 15; docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' welambot-api-1 welambot-mongo-1 >/tmp/welambot-load/stats-$1.txt) >/dev/null 2>&1 &
+              docker run --rm --network welambot_edge -e VUS=$2 -e FLOOD=$3 -v /tmp/welambot-load:/out $K6_IMAGE run --quiet --no-color --summary-export /out/summary-$1.json /out/load.js >/dev/null 2>&1; echo k6 exit \$?" >&2
+            remote "cat /tmp/welambot-load/summary-$1.json" >"summary-$1.json"
+            remote "cat /tmp/welambot-load/stats-$1.txt 2>/dev/null" | awk '{printf "%s CPU %s, memory %s %s %s; ", $1, $2, $3, $4, $5}' | sed 's/welambot-//g; s/-1 / /g'
+          }
+          report='
+            def ms(x): if x == null then "-" else ((x * 10 | floor) / 10 | tostring) + " ms" end;
+            def m(n; s): .metrics["http_req_duration{name:" + n + "}"][s];
+            def reads: [.metrics["http_reqs{name:packages}"].count, .metrics["http_reqs{name:status}"].count, .metrics["http_reqs{name:health}"].count] | map(. // 0) | add;
+            "reads \((reads / 30) | floor)/s (\(reads) in 30 s), p95 / p99: prices \(ms(m("packages"; "p(95)"))) / \(ms(m("packages"; "p(99)"))), status \(ms(m("status"; "p(95)"))) / \(ms(m("status"; "p(99)"))), health \(ms(m("health"; "p(95)"))) / \(ms(m("health"; "p(99)"))); failed \((.metrics["http_req_failed{name:packages}"].value // 0) * 100)% of prices."'
           for vus in 50 100 200 400; do
-            # The API's and the database's CPU and memory, halfway through the step.
-            remote "(sleep 15; docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' welambot-api-1 welambot-mongo-1 >/tmp/welambot-load/stats-$vus.txt) >/dev/null 2>&1 &
-              docker run --rm --network welambot_edge -e VUS=$vus -e DURATION=30s -v /tmp/welambot-load:/out $K6_IMAGE run --quiet --no-color --summary-export /out/summary-$vus.json /out/load.js >/dev/null 2>&1; echo k6 exit \$?"
-            remote "cat /tmp/welambot-load/summary-$vus.json" >summary-$vus.json
-            stats=$(remote "cat /tmp/welambot-load/stats-$vus.txt 2>/dev/null" | awk '{printf "%s CPU %s, memory %s %s %s; ", $1, $2, $3, $4, $5}' | sed 's/welambot-//g; s/-1 / /g')
-            line=$(jq -r --arg vus "$vus" '
-              def ms(x): if x == null then "-" else ((x * 10 | floor) / 10 | tostring) + " ms" end;
-              def m(n; s): .metrics["http_req_duration{name:" + n + "}"][s];
-              "\($vus) users: \(.metrics.http_reqs.rate | floor) requests/s, \(.metrics.http_reqs.count) in 30 s; failed \((.metrics.http_req_failed.value * 1000 | floor) / 10)%. " +
-              "p95 / p99: prices \(ms(m("packages"; "p(95)"))) / \(ms(m("packages"; "p(99)"))), status \(ms(m("status"; "p(95)"))) / \(ms(m("status"; "p(99)"))), health \(ms(m("health"; "p(95)"))) / \(ms(m("health"; "p(99)"))), wrong-password sign-in \(ms(m("login"; "p(95)"))) / \(ms(m("login"; "p(99)")))."
-            ' summary-$vus.json)
-            echo "::notice title=Load inside · $vus users::$line ${stats}"
-            sleep 10
+            stats=$(run "reads-$vus" "$vus" 0)
+            echo "::notice title=Load inside · $vus users reading::$(jq -r "$report" "summary-reads-$vus.json") ${stats}"
+            sleep 8
           done
+          stats=$(run flood 100 40)
+          line=$(jq -r "$report" summary-flood.json)
+          signins=$(jq -r '"sign-ins: \(.metrics["http_reqs{name:login,status:401}"].count // 0) checked and refused (401), \(.metrics["http_reqs{name:login,status:503}"].count // 0) turned away at once while the line was full (503); p95 \((.metrics["http_req_duration{name:login}"]["p(95)"] // 0) | floor) ms, longest \((.metrics["http_req_duration{name:login}"].max // 0) | floor) ms"' summary-flood.json)
+          echo "::notice title=Load inside · 100 users reading during a flood of 40 wrong-password sign-ins a second::$line $signins. ${stats}"
           errors=$(remote '. /opt/welambot/bin/common.sh && compose logs --since 10m --no-color api 2>/dev/null | grep -c "\"level\":\"error\"" || true')
           echo "::notice title=Server errors during the test::$errors error lines in the API's log in the last 10 minutes"
 

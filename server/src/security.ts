@@ -17,28 +17,47 @@ const KEY_LENGTH = 64
 const SALT_LENGTH = 16
 
 /** Lets `limit` jobs run at once; the rest wait their turn. */
+/** The gate's line is full: the request is turned away at once (the API answers 503, try again shortly). */
+export class BusyError extends Error {}
+
 export class Gate {
   readonly limit: number
+  /** How many may wait for a turn; more are turned away, so a flood cannot make everyone wait forever. */
+  readonly maxWaiting: number
   private running = 0
   private readonly waiting: Array<() => void> = []
 
-  constructor(limit: number) {
+  constructor(limit: number, maxWaiting = Infinity) {
     this.limit = limit
+    this.maxWaiting = maxWaiting
   }
 
   async run<T>(job: () => Promise<T>): Promise<T> {
-    if (this.running >= this.limit) await new Promise<void>((resolve) => this.waiting.push(resolve))
-    this.running += 1
+    if (this.running < this.limit) this.running += 1
+    else {
+      if (this.waiting.length >= this.maxWaiting) throw new BusyError('busy')
+      // The finishing job hands its turn straight to the next in line (running stays the same).
+      await new Promise<void>((resolve) => this.waiting.push(resolve))
+    }
     try {
       return await job()
     } finally {
-      this.running -= 1
-      this.waiting.shift()?.()
+      const next = this.waiting.shift()
+      if (next) next()
+      else this.running -= 1
     }
+  }
+
+  get queued(): number {
+    return this.waiting.length
   }
 }
 
-const hashing = new Gate(4)
+/**
+ * Password hashing (scrypt, 128 MiB and a few hundred milliseconds of one core each): four at a time,
+ * thirty-two more in line at most (about three seconds of waiting).
+ */
+const hashing = new Gate(4, 32)
 
 function derive(password: string, salt: Buffer, cost: number, r: number, p: number): Promise<Buffer> {
   const N = 2 ** cost

@@ -7,7 +7,7 @@ import { clientIp, HttpError, parseCookies, RateLimiter, readJson, Router, sessi
 import { type Access, asObject, type Context, DAY, type EventFields, header, HOUR, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
 import type { Logger } from './log.ts'
 import { packageJson } from './packages.ts'
-import { dummyHash, hashPassword, needsRehash, newId, newToken, normaliseEmail, PASSWORD_MAX, passwordProblem, tokenId, verifyPassword } from './security.ts'
+import { BusyError, dummyHash, hashPassword, needsRehash, newId, newToken, normaliseEmail, PASSWORD_MAX, passwordProblem, tokenId, verifyPassword } from './security.ts'
 import type { Store, UserPatch } from './store.ts'
 import type { AppSettings, EventKind, Role, Session, User } from './types.ts'
 import { selfJson } from './views.ts'
@@ -371,6 +371,11 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
     const work: Promise<Reply> = general.ok ? dispatch(request, context, allowedOrigin) : Promise.reject(tooMany(general.retryAfter))
     work
       .catch((error: unknown): Reply => {
+        if (error instanceof BusyError) {
+          // Too many passwords to check at once (a flood of sign-ins): turned away at once, not queued for ever.
+          event(context, 'security', 'refused.busy', { status: 503, details: { method: request.method } })
+          return { status: 503, body: { error: 'busy' }, headers: { 'Retry-After': '5' } }
+        }
         if (error instanceof HttpError) {
           if (SECURITY_CODES.has(error.code)) event(context, 'security', `refused.${error.code}`, { status: error.status, details: { method: request.method } })
           return { status: error.status, body: { error: error.code, ...(error.field ? { field: error.field } : {}), ...error.extra }, headers: error.headers }
