@@ -136,10 +136,10 @@ export async function signIn(email: string, password: string): Promise<SignedInU
 
 /** Who is signed in on this browser, or null. */
 export async function currentUser(): Promise<SignedInUser | null> {
-  const response = await request('/v1/auth/me')
+  const response = await request('/v1/auth/session')
   if (response.status === 401) return null
   if (!response.ok) throw await failure(response)
-  return ((await response.json()) as { user: SignedInUser }).user
+  return ((await response.json()) as { user: SignedInUser | null }).user
 }
 
 export async function signOut(): Promise<void> {

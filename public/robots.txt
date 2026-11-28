@@ -1,0 +1,6 @@
+# Welambot: the public pages may be indexed; the admin console may not.
+User-agent: *
+Allow: /
+Disallow: /admin
+
+Sitemap: https://welambot.com/sitemap.xml

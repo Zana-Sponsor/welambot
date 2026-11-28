@@ -162,7 +162,8 @@ function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null;
   const details = useLoad(() => (id ? admin.page(id) : Promise.resolve(null)), id ?? '')
   const [panel, setPanel] = useState<Panel>(null)
   const [ask, setAsk] = useState<Ask>(null)
-  const page = details.data?.page ?? null
+  // While another page loads, the last one is not shown under its title.
+  const page = details.data?.page.id === id ? details.data.page : null
 
   useEffect(() => {
     setPanel(null)
@@ -188,7 +189,7 @@ function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null;
 
   return (
     <FormDialog open={id !== null} onClose={onClose} title={page?.name ?? a.sections.pages} qa="admin-page">
-      {details.loading && !details.data && <ScreenLoader label={a.common.loading} />}
+      {!page && !details.error && <ScreenLoader label={a.common.loading} />}
       {details.error && <FormError text={details.error} />}
       {page && details.data && (
         <div className="flex flex-col gap-5">

@@ -243,6 +243,9 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
 
   route('GET', '/v1/auth/me', 'user', async (context) => ({ status: 200, body: { user: selfJson(signedIn(context).user) } }))
 
+  /** Who is signed in, for pages: null when nobody is (no error in the visitor's console). */
+  route('GET', '/v1/auth/session', 'optional', async (context) => ({ status: 200, body: { user: context.user ? selfJson(context.user) : null } }))
+
   route('POST', '/v1/auth/password', 'user', async (context) => {
     const { user, session } = signedIn(context)
     const limit = limits.passwordChange.hit(user.id)

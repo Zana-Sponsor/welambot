@@ -62,6 +62,8 @@ const TYPES = {
   '.webp': 'image/webp',
   '.mp4': 'video/mp4',
   '.json': 'application/json',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
 }
 
 export function startServer() {
@@ -239,6 +241,7 @@ export async function standInDatabase(context, { rows = DEFAULT_ROWS, delay = 0,
       return json(200, { user: userOf(user.email) })
     }
     if (url.pathname === '/v1/auth/me' && method === 'GET') return db.signedIn ? json(200, { user: userOf(db.signedIn) }) : json(401, { error: 'signed_out' })
+    if (url.pathname === '/v1/auth/session' && method === 'GET') return json(200, { user: db.signedIn ? userOf(db.signedIn) : null })
     if (url.pathname === '/v1/auth/logout' && method === 'POST') {
       db.signedIn = null
       return route.fulfill({ status: 204, headers: cors })

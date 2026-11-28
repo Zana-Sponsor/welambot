@@ -30,8 +30,8 @@ const ADMIN_ICONS = ['user-plus', 'search', 'circle-check', 'hourglass', 'ban', 
 const TYPE_SCALE = new Set(['11/14', '12/18', '14/22', '16/24', '18/28', '20/30', '24/34', '30/40', '40/52'])
 const DAY = 24 * 60 * 60 * 1000
 const ERBIL = 3 * 60 * 60 * 1000
-// Asking who is signed in before signing in is answered 401, and so is a wrong password tried on purpose.
-const EXPECTED = [/^401 \/v1\/auth\/(me|login)$/]
+// A wrong password tried on purpose is answered 401 (asking who is signed in never is: /v1/auth/session).
+const EXPECTED = [/^401 \/v1\/auth\/login$/]
 
 const shot = (page, name, fullPage = true) => page.screenshot({ path: path.join(SHOTS, `${name}.jpg`), fullPage, type: 'jpeg', quality: 82 })
 const text = (page, selector) => page.locator(selector).first().innerText()
@@ -250,7 +250,8 @@ export async function adminConsoleFlows() {
       const from = await api.store.findPage('pag_qa_zin')
       const to = await api.store.findPage('pag_qa_baghdad')
       check('Move a plan to another page: the same end date, gone from the first', from.plan === null && to.plan?.packageId === 'pro' && to.plan.source === 'transfer' && to.plan.endsAt.getTime() === zin.plan.endsAt.getTime())
-      check('…and the moved-to page opens', (await page.locator(dialog('admin-page')).innerText()).includes('بغداد'))
+      await page.locator(`${dialog('admin-page')} [data-qa=page-remove-plan]`).waitFor()
+      check('…and the moved-to page opens, with the plan', (await page.locator(dialog('admin-page')).innerText()).includes('بغداد'))
       await page.click(`${dialog('admin-page')} [data-qa=page-remove-plan]`)
       await confirm(page)
       await toastText(page)

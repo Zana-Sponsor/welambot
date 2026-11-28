@@ -156,6 +156,18 @@ describe('sign-in', () => {
     }
   })
 
+  test('the session check answers 200 with no user when signed out, and the user when signed in', async () => {
+    const out = await call(app.base, 'GET', '/v1/auth/session')
+    assert.equal(out.status, 200)
+    assert.deepEqual(out.body, { user: null })
+    const cookie = await signIn(app.base, ADMIN.email, ADMIN.password)
+    const inside = await call(app.base, 'GET', '/v1/auth/session', { cookie })
+    assert.equal(inside.body.user.role, 'super_admin')
+    const forged = await call(app.base, 'GET', '/v1/auth/session', { cookie: 'wb_session=forged' })
+    assert.deepEqual(forged.body, { user: null })
+    assert.ok(forged.cookies.some((line) => line.startsWith('wb_session=;')), 'a bad cookie is cleared')
+  })
+
   test('a forged or malformed cookie is refused', async () => {
     const answer = await call(app.base, 'GET', '/v1/auth/me', { cookie: 'wb_session=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' })
     assert.equal(answer.status, 401)

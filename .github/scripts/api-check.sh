@@ -75,6 +75,9 @@ if [[ $code == 401 || $code == 404 ]]; then pass "path traversal in an id: refus
 
 status=$(req GET /v1/auth/me -H "Origin: $SITE")
 expect "who am I, signed out: 401" "$status" 401
+status=$(req GET /v1/auth/session -H "Origin: $SITE")
+expect "the session check, signed out: 200" "$status" 200
+contains "…with no user" "$(body)" '"user":null'
 status=$(req PATCH /v1/admin/packages/pro -H "Origin: $SITE" -H 'Content-Type: application/json' --data '{"price":1}')
 expect "changing a price signed out: 401" "$status" 401
 status=$(req PATCH /v1/admin/packages/pro -H 'Origin: https://evil.example' -H 'Content-Type: application/json' -H 'Cookie: __Host-wb_session=x' --data '{"price":1}')

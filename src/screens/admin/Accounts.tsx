@@ -162,7 +162,7 @@ function AccountDialog({ id, onClose, onChanged }: { id: string | null; onClose:
   const [ask, setAsk] = useState<Ask>(null)
   const [editing, setEditing] = useState(false)
   const [passwordOpen, setPasswordOpen] = useState(false)
-  const user = details.data?.user ?? null
+  const user = details.data?.user.id === id ? details.data.user : null
   const yourself = user?.id === me.id
 
   const apply = (next: AdminUser) => {
@@ -184,7 +184,7 @@ function AccountDialog({ id, onClose, onChanged }: { id: string | null; onClose:
 
   return (
     <FormDialog open={id !== null} onClose={onClose} title={user?.name ?? a.sections.accounts} qa="admin-account">
-      {details.loading && !details.data && <ScreenLoader label={a.common.loading} />}
+      {!user && !details.error && <ScreenLoader label={a.common.loading} />}
       {details.error && <FormError text={details.error} />}
       {user && details.data && (
         <div className="flex flex-col gap-5">
