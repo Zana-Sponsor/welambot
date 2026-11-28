@@ -40,9 +40,14 @@ services:
     logging: *logging
 
   mongo:
-    image: mongo:8.0
+    # mongo:8.0 run as its own user, with no root and no Linux capabilities (mongo/Dockerfile; built on the
+    # server by bin/deploy.sh).
+    image: welambot-mongo:8.0
+    build:
+      context: ./mongo
     restart: unless-stopped
     command: ["--auth", "--wiredTigerCacheSizeGB", "2"]
+    cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
       MONGO_INITDB_ROOT_USERNAME: root

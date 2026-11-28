@@ -11,9 +11,11 @@ if [[ -n $PREV ]] && running mongo; then
   /opt/welambot/bin/backup.sh pre-deploy || echo "::warning::the backup before this deploy failed"
 fi
 
-# The database's and Caddy's security fixes: the newest image of the versions in docker-compose.yml
-# (patches only; a new version is a change to that file). Without the network, the images there stay.
-compose pull --quiet mongo caddy 2>/dev/null || echo "::warning::could not check for newer database and Caddy images"
+# The database's and Caddy's security fixes: the newest image of the versions in docker-compose.yml and
+# mongo/Dockerfile (patches only; a new version is a change to those files). Without the network, the images
+# there stay.
+compose pull --quiet caddy 2>/dev/null || echo "::warning::could not check for a newer Caddy image"
+compose build --pull --quiet mongo >/dev/null 2>&1 || echo "::warning::could not check for a newer database image"
 
 if RELEASE=$NEW compose up -d --wait --wait-timeout 240 --remove-orphans; then
   echo "$NEW" >/opt/welambot/release
@@ -24,8 +26,15 @@ else
   echo "::error::release $NEW did not become healthy"
   # Warnings and errors only, without visitors' addresses (these logs may be public).
   RELEASE=$NEW compose logs --no-color --tail 200 api mongo 2>/dev/null | grep -E '"level":"(warn|error)"|"s":"(E|F|W)"|Error' | sed -E 's/"ip":"[^"]*"/"ip":"-"/g' | tail -40 || true
+  # Back to the last state that worked: the compose file before this deploy, and the release before it.
+  settings_back=''
+  if [[ -f docker-compose.yml.previous ]] && ! cmp -s docker-compose.yml.previous docker-compose.yml; then
+    cp -p docker-compose.yml.previous docker-compose.yml && settings_back=yes
+  fi
   if [[ -n $PREV && $PREV != "$NEW" ]]; then
-    RELEASE=$PREV compose up -d --wait --wait-timeout 240 && echo "::warning::went back to release $PREV"
+    RELEASE=$PREV compose up -d --wait --wait-timeout 240 && echo "::warning::went back to release $PREV${settings_back:+ and the docker-compose.yml before this deploy}"
+  elif [[ -n $settings_back ]]; then
+    compose up -d --wait --wait-timeout 240 && echo "::warning::went back to the docker-compose.yml before this deploy"
   fi
   exit 1
 fi

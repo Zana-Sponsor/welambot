@@ -185,8 +185,12 @@ if [[ ! -f $HOME_DIR/.env ]]; then
 fi
 chmod 600 "$HOME_DIR/.env"
 
-# This release's files.
+# This release's files. The compose file in use until now is kept: a release that does not become healthy goes
+# back to it (bin/deploy.sh).
+if [[ -f $HOME_DIR/docker-compose.yml ]]; then cp -p "$HOME_DIR/docker-compose.yml" "$HOME_DIR/docker-compose.yml.previous"; fi
 install -m 600 "$INCOMING/docker-compose.yml" "$HOME_DIR/docker-compose.yml"
+install -d -m 755 "$HOME_DIR/mongo"
+install -m 644 "$INCOMING/mongo/Dockerfile" "$HOME_DIR/mongo/Dockerfile"
 install -m 644 "$INCOMING/Caddyfile" "$HOME_DIR/Caddyfile"
 install -m 644 "$INCOMING/mongo-init.js" "$HOME_DIR/mongo-init.js"
 install -m 700 "$INCOMING"/bin/*.sh "$HOME_DIR/bin/"

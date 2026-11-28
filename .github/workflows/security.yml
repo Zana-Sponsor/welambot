@@ -82,10 +82,11 @@ jobs:
         shell: bash
         run: |
           docker build -q -t welambot-server:scan server >/dev/null
+          docker build -q --pull -t welambot-mongo:scan server/deploy/mongo >/dev/null
           bad=0
-          # The database's and Caddy's images as docker-compose.yml names them.
-          for image in welambot-server:scan $(awk '/^    image: (mongo|caddy):/ {print $2}' server/deploy/docker-compose.yml); do
-            [[ $image == welambot-server:scan ]] || docker pull -q "$image" >/dev/null
+          # The API's image, our database image (server/deploy/mongo) and Caddy's as docker-compose.yml names it.
+          for image in welambot-server:scan welambot-mongo:scan $(awk '/^    image: (mongo|caddy):/ {print $2}' server/deploy/docker-compose.yml); do
+            [[ $image == welambot-* ]] || docker pull -q "$image" >/dev/null
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache aquasec/trivy:0.57.1 image --quiet --severity HIGH,CRITICAL --ignore-unfixed --format json "$image" >trivy.json 2>/dev/null || true
             summary=$(jq -r '[.Results[]?.Vulnerabilities[]?] | "critical \(map(select(.Severity == "CRITICAL")) | length), high \(map(select(.Severity == "HIGH")) | length)"' trivy.json)
             top=$(jq -r '[.Results[]?.Vulnerabilities[]? | "\(.PkgName) \(.VulnerabilityID)"] | unique | .[0:6] | join(", ")' trivy.json)
@@ -96,6 +97,8 @@ jobs:
           done
           user=$(docker run --rm --entrypoint id welambot-server:scan -u)
           [[ $user != 0 ]] && echo "::notice title=API image::runs as user $user, not root" || { echo "::error title=API image::runs as root"; bad=1; }
+          user=$(docker run --rm --entrypoint id welambot-mongo:scan -u)
+          [[ $user != 0 ]] && echo "::notice title=Database image::runs as user $user, not root" || { echo "::error title=Database image::runs as root"; bad=1; }
           ((bad == 0)) || { echo "::error title=Trivy::the API image has a critical vulnerability with a fix"; exit 1; }
 
   live:
@@ -123,10 +126,10 @@ jobs:
           f2b() { fail2ban-client get sshd "$1" 2>/dev/null || echo '?'; }
           echo "fail2ban rules: $(f2b maxretry) failures in $(f2b findtime) s = banned $(f2b bantime) s, longer each time (up to 4 weeks)"
           echo "listening: $(ss -tlnH | awk '{print $4}' | sed -E 's/.*:([0-9]+)$/\1/' | sort -nu | tr '\n' ' ')(database: $(ss -tlnH | grep -q ':27017 ' && echo 'ON A HOST PORT' || echo 'only inside Docker'))"
-          echo "ssh: $(sshd -T 2>/dev/null | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin|authenticationmethods|maxauthtries|logingracetime|allowtcpforwarding|x11forwarding) ' | tr '\n' ';'); keys allowed for root: $(grep -cE '^(ssh|ecdsa)-' /root/.ssh/authorized_keys 2>/dev/null || echo 0)"
+          echo "ssh: $(sshd -T 2>/dev/null | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin|authenticationmethods|maxauthtries|logingracetime|allowtcpforwarding|x11forwarding) ' | tr '\n' ';'); keys allowed for root: $(awk '/^(ssh|ecdsa)-/ {n++} END {print n+0}' /root/.ssh/authorized_keys 2>/dev/null || echo 0)"
           echo "updates: automatic $(systemctl is-enabled unattended-upgrades 2>/dev/null); waiting $(apt-get -s upgrade 2>/dev/null | grep -c '^Inst'); reboot needed: $([[ -f /var/run/reboot-required ]] && echo yes || echo no)"
           echo "api container: read-only $(docker inspect welambot-api-1 --format '{{.HostConfig.ReadonlyRootfs}}'), dropped $(docker inspect welambot-api-1 --format '{{.HostConfig.CapDrop}}'), $(docker inspect welambot-api-1 --format '{{.HostConfig.SecurityOpt}}'), user $(docker exec welambot-api-1 id -u)"
-          echo "database: auth $(docker inspect welambot-mongo-1 --format '{{.Args}}' | grep -q -- --auth && echo on || echo OFF), networks $(docker inspect welambot-mongo-1 --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}')"
+          echo "database: auth $(docker inspect welambot-mongo-1 --format '{{.Args}}' | grep -q -- --auth && echo on || echo OFF), networks $(docker inspect welambot-mongo-1 --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}'), user $(docker exec welambot-mongo-1 awk '/^Uid:/ {print $2}' /proc/1/status), dropped $(docker inspect welambot-mongo-1 --format '{{.HostConfig.CapDrop}}')"
           echo "backups: $(ls -1 /var/backups/welambot/*.archive.gz 2>/dev/null | wc -l) kept; newest $(ls -1t /var/backups/welambot/*.archive.gz 2>/dev/null | head -n 1 | xargs -r basename); folder mode $(stat -c %a /var/backups/welambot)"
           EOF
           echo "::notice title=Inside the server::$(sed -e 's/%/%25/g' inside.txt | awk 'BEGIN { ORS = "%0A" } { print }')"

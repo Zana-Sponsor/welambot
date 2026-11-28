@@ -12,6 +12,7 @@ on:
       - '.github/workflows/server.yml'
       - '.github/scripts/server-ssh.sh'
       - '.github/scripts/api-check.sh'
+      - '.github/scripts/mongo-image-check.sh'
       - '.github/workflows/server-check.yml'
   workflow_dispatch:
   repository_dispatch:
@@ -61,9 +62,22 @@ jobs:
             exit 1
           fi
 
+  database:
+    name: Test the database image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build it
+        run: docker build --pull -q -t welambot-mongo:test server/deploy/mongo >/dev/null
+
+      - name: The server's data opens in it, without root
+        run: bash .github/scripts/mongo-image-check.sh
+
   deploy:
     name: Deploy to the server
-    needs: test
+    needs: [test, database]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:

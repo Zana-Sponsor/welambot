@@ -46,7 +46,9 @@ an admin marks it paid).
 - Search text is matched as text (never as a pattern); bodies with unknown fields, operators instead of
   values, or a `__proto__` key are refused.
 - MongoDB has its own network with no way in or out; the API has its own database account.
-- Containers: read-only file system for the API, no Linux capabilities, no privilege escalation.
+- Containers: no privilege escalation; the API and the database run as their own users (never root) with no
+  Linux capabilities, and the API's file system is read-only. The database image is `mongo:8.0` without
+  gosu, started as the mongodb user, its shell writing no log files (`deploy/mongo/Dockerfile`).
 - Server: firewall (SSH, HTTP, HTTPS only; at most 6 new SSH connections per 30 seconds from one address),
   daily security updates.
 - SSH: keys only once switched (`ssh-keys-only` below), modern algorithms only (no SHA-1, CBC, NIST curves or
@@ -73,8 +75,10 @@ an admin marks it paid).
 ## Deploys
 
 Every push to `main` that touches `server/` runs **Server** (`.github/workflows/server.yml`): type check and
-tests, then the image is built, copied to the server over SSH, the database is backed up, and the new
-release starts. If it is not healthy, the previous release comes back and the run fails.
+tests, and a check that the database image opens the data the server already has (as its own user; backup
+and restore too). Then the image is built, copied to the server over SSH, the database is backed up, and the
+new release starts. If it is not healthy, the previous release and the `docker-compose.yml` before this deploy
+come back, and the run fails.
 The first run also prepares the server (Docker, firewall, fail2ban, updates). At every boot (also after a
 restore from a full image) `welambot.service` starts whatever is not running (`bin/up.sh`).
 
@@ -121,11 +125,11 @@ console (root password), then `bash /opt/welambot/bin/ssh-keys-only.sh unlock` a
 
 ## The images' findings
 
-Trivy lists findings per file. The API image has none with a fix. MongoDB's are in the programs bundled
-next to the database (the MongoDB shell and backup tools): they run only when a backup or a check runs them
-on the server, against our own database, and the database has no network out of Docker. Findings in the
-MongoDB or Caddy images are fixed when they publish a new image, which every deploy and the Monday refresh
-pull.
+Trivy lists findings per file. The API image has none with a fix. In the database image, the ones left are
+in the MongoDB shell's own packages (js-yaml): the shell runs only for the health check, backups and checks,
+with our own input. Caddy's (Go's HTML parser) is not on its path here: Caddy only passes requests to the API
+and never parses HTML. All of them go when MongoDB or Caddy publish fixed images, which every deploy and the
+Monday refresh pull.
 
 ## Tests on the live server
 
