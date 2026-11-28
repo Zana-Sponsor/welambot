@@ -18,7 +18,7 @@ const SECTIONS = ['how', 'features', 'packages', 'contact', 'about'] as const
 /** One icon per feature, in the order of the list in every language. */
 const FEATURE_ICONS: readonly IconComponent[] = [Shuffle, Send, ThumbsUp, Flag, ArrowLeftRight, Languages]
 
-const ABOUT_LINK = 'inline-flex min-h-11 items-center text-label text-fg-2 transition-colors duration-100 hover:text-fg'
+const ABOUT_LINK = 'inline-flex min-h-11 min-w-11 items-center text-label text-fg-2 transition-colors duration-100 hover:text-fg'
 
 function AboutGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
