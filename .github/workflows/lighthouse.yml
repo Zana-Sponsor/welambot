@@ -1,0 +1,49 @@
+name: Lighthouse
+
+# Lighthouse on the live site (welambot.com), as a phone on a slow 4G line and as a desktop: performance,
+# accessibility, best practices and SEO, with the page's own timings (LCP, CLS, TBT, FCP, Speed Index).
+# Each page and device is an annotation on the run. Actions, Lighthouse, Run workflow (or
+# repository_dispatch lighthouse).
+
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [lighthouse]
+
+permissions:
+  contents: read
+
+jobs:
+  lighthouse:
+    name: Lighthouse
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Measure
+        shell: bash
+        run: |
+          npm install --no-audit --no-fund --silent lighthouse@12 >/dev/null 2>&1
+          worst=100
+          for path in / /privacy /admin; do
+            for device in mobile desktop; do
+              preset=$([[ $device == desktop ]] && echo '--preset=desktop' || echo '')
+              npx lighthouse "https://welambot.com$path" $preset --quiet --output=json --output-path=lh.json \
+                --only-categories=performance,accessibility,best-practices,seo \
+                --chrome-flags='--headless=new --no-sandbox' >/dev/null 2>&1 || { echo "::warning title=Lighthouse $path $device::did not finish"; continue; }
+              line=$(jq -r '
+                def s(c): ((.categories[c].score // 0) * 100 | round | tostring);
+                def a(k): (.audits[k].displayValue // "-");
+                "performance \(s("performance")), accessibility \(s("accessibility")), best practices \(s("best-practices")), SEO \(s("seo")) — LCP \(a("largest-contentful-paint")), CLS \(a("cumulative-layout-shift")), TBT \(a("total-blocking-time")), FCP \(a("first-contentful-paint")), Speed Index \(a("speed-index"))"
+              ' lh.json)
+              echo "::notice title=Lighthouse $path · $device::$line"
+              low=$(jq '[.categories[].score] | map(. * 100 | round) | min' lh.json)
+              ((low < worst)) && worst=$low
+              # The audits that cost points, so they can be fixed.
+              failing=$(jq -r '[.audits[] | select(.score != null and .score < 0.9 and (.scoreDisplayMode == "binary" or .scoreDisplayMode == "numeric")) | .id] | .[0:8] | join(", ")' lh.json)
+              [[ -n $failing ]] && echo "::notice title=Lighthouse $path · $device · below 90::$failing"
+            done
+          done
+          echo "::notice title=Lighthouse lowest score::$worst"
