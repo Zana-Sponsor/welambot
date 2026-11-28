@@ -122,3 +122,4 @@ jobs:
           step 'Status' remote /opt/welambot/bin/status.sh | tee /tmp/status.txt
           { echo '### Server'; echo '```'; cat /tmp/status.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
           echo "::notice title=Deployed::release $RELEASE is running on the server"
+          echo "::notice title=Server status::$(grep -E '^(https|database)' /tmp/status.txt | tr '\n' ' ')"
