@@ -48,13 +48,15 @@
   --text-display-lg--line-height: 52px;
 
   /*
-   * Soft corners, from small to large. Every rounded shape uses one of these, so the whole look
-   * can change in one place (all 0 = sharp edges).
+   * Corners. Cards, buttons, fields and panels are sharp (0); small round details stay round:
+   * switches, avatars, ✓ marks, chips and badges (pill), and the chat bubbles of the reply preview.
+   * Every rounded shape uses one of these, so the look can change in one place (e.g. 12/16/24 for soft corners).
    */
-  --radius-mark: 6px;
-  --radius-control: 12px;
-  --radius-card: 16px;
-  --radius-panel: 24px;
+  --radius-mark: 0px;
+  --radius-control: 0px;
+  --radius-card: 0px;
+  --radius-panel: 0px;
+  --radius-bubble: 16px;
   --radius-pill: 9999px;
 
   --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -106,7 +108,7 @@
 }
 
 /*
- * One brand colour (Meta blue #0866FF, the logo blue), white surfaces, soft corners and light shadows.
+ * One brand colour (Meta blue #0866FF, the logo blue), white surfaces, sharp edges and light shadows.
  * Components use only these semantic names, so light and dark stay in step.
  */
 :root {
@@ -207,6 +209,11 @@
     overflow: hidden;
   }
 
+  /* A paper plane flies the way the text reads. */
+  [dir='rtl'] svg[data-icon='send'] {
+    transform: scaleX(-1);
+  }
+
   .no-transitions,
   .no-transitions *,
   .no-transitions *::before,
@@ -246,5 +253,117 @@
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * The loading sign (components/Loader.tsx, and index.html while the app starts): the Welambot bubble
+ * with three dots typing. With reduced motion the dots stay in place and only fade.
+ */
+@layer components {
+  .wb-loader-bubble {
+    fill: var(--c-accent);
+  }
+
+  .wb-loader-dot {
+    fill: var(--c-on-accent);
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: wb-typing 1.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+
+  .wb-loader-dot:nth-of-type(2) {
+    animation-delay: 0.15s;
+  }
+
+  .wb-loader-dot:nth-of-type(3) {
+    animation-delay: 0.3s;
+  }
+
+  /* The dots type the way the text reads. */
+  [dir='rtl'] .wb-loader-dot:nth-of-type(1) {
+    animation-delay: 0.3s;
+  }
+
+  [dir='rtl'] .wb-loader-dot:nth-of-type(3) {
+    animation-delay: 0s;
+  }
+
+  .wb-loader-inverse .wb-loader-bubble {
+    fill: var(--c-on-accent);
+  }
+
+  .wb-loader-inverse .wb-loader-dot {
+    fill: var(--c-accent);
+  }
+
+  /* Shown only after a moment, so quick loads never flash it. */
+  .wb-delayed {
+    animation: wb-appear 200ms ease 150ms both;
+  }
+
+  /* index.html: the whole window while the app's code downloads on a slow line. */
+  .wb-boot {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background-color: var(--c-bg);
+    animation: wb-appear 240ms ease 350ms both;
+  }
+}
+
+@keyframes wb-typing {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-65%) scale(1.12);
+    opacity: 1;
+  }
+}
+
+@keyframes wb-fade {
+  0%,
+  60%,
+  100% {
+    opacity: 0.45;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+@keyframes wb-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-loader-dot {
+    animation: wb-fade 1.6s ease-in-out infinite !important;
+  }
+
+  .wb-loader-dot:nth-of-type(2) {
+    animation-delay: 0.2s !important;
+  }
+
+  .wb-loader-dot:nth-of-type(3) {
+    animation-delay: 0.4s !important;
+  }
+
+  [dir='rtl'] .wb-loader-dot:nth-of-type(1) {
+    animation-delay: 0.4s !important;
+  }
+
+  [dir='rtl'] .wb-loader-dot:nth-of-type(3) {
+    animation-delay: 0s !important;
   }
 }

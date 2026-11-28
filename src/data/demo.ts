@@ -35,6 +35,8 @@ export interface Post {
   active: boolean
   autoLike: boolean
   templateId: string | null
+  /** Scheduled on Facebook to publish later: local date and time, YYYY-MM-DDTHH:MM. Replies start when it goes live. */
+  scheduledAt?: string
 }
 
 export interface Template {
@@ -118,6 +120,19 @@ const CAPTIONS: Record<string, { post: string[]; reel: string[] }> = {
   },
 }
 
+/** Posts scheduled on Facebook to go live later: caption, days from today, time. */
+const SCHEDULED: Record<string, { post: [string, number, string][]; reel: [string, number, string][] }> = {
+  p1: {
+    post: [
+      ['داشکاندنی کۆتایی ساڵ دەست پێدەکات، 30% لە هەموو کاڵاکان', 2, '10:00'],
+      ['کۆکراوەی زستان گەیشت، سەیری بکە', 5, '18:30'],
+    ],
+    reel: [['کردنەوەی سندوقی کاڵای زستان', 3, '20:00']],
+  },
+  p2: { post: [['ئۆفەری کۆتایی ساڵ: دوو قاوە بە نرخی یەک', 4, '09:00']], reel: [] },
+  p3: { post: [['ئۆفەری بووکان بۆ وەرزی زستان', 6, '12:00']], reel: [] },
+}
+
 export function seedPosts(): Post[] {
   const posts: Post[] = []
   let art = 0
@@ -135,6 +150,22 @@ export function seedPosts(): Post[] {
           active,
           autoLike: active,
           templateId: active ? (index % 2 === 0 ? 't1' : 't2') : null,
+        })
+      })
+      ;(SCHEDULED[pageId]?.[type] ?? []).forEach(([caption, days, time], index) => {
+        // The first scheduled post of the first page is already set up, to show replies waiting to start.
+        const ready = pageId === 'p1' && type === 'post' && index === 0
+        posts.push({
+          id: `${pageId}-${type}-s${index + 1}`,
+          pageId,
+          type,
+          caption,
+          date: isoInDays(days),
+          art: art++,
+          active: ready,
+          autoLike: ready,
+          templateId: ready ? 't1' : null,
+          scheduledAt: `${isoInDays(days)}T${time}`,
         })
       })
     }

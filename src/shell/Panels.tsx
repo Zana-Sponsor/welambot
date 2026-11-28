@@ -20,7 +20,7 @@ export const NOTIFICATIONS_TITLE_ID = 'notifications-title'
 
 function CloseButton({ onClose, label }: { onClose: () => void; label: string }) {
   return (
-    <button type="button" aria-label={label} onClick={onClose} data-qa="panel-close" className="inline-flex size-11 shrink-0 items-center justify-center rounded-pill hover:bg-subtle">
+    <button type="button" aria-label={label} onClick={onClose} data-qa="panel-close" className="inline-flex size-11 shrink-0 items-center justify-center rounded-control hover:bg-subtle">
       <X size={22} className="text-icon" />
     </button>
   )

@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { APP_ROUTES, useOverlay, usePanel, useRoute, useRouterActions, type Route } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ErrorBoundary } from '../components/ErrorBoundary'
@@ -15,11 +15,30 @@ import { LandingScreen } from '../screens/Landing'
 import { MediaScreen } from '../screens/MediaScreen'
 import { CheckoutPanel, PlansScreen } from '../screens/Plans'
 import { ConfirmPanel, ProfileScreen, TransferPanel } from '../screens/Profile'
-import { LegalScreen, LoginScreen, NotFoundScreen, SelectPageScreen } from '../screens/Public'
+import { LoginScreen, NotFoundScreen, SelectPageScreen } from '../screens/Public'
+import { ScreenLoader } from '../components/Loader'
+import { PublicHeader } from './PublicHeader'
 import { ReplyPanel } from '../screens/ReplyPanel'
 import { TemplateEditScreen, TemplatesScreen } from '../screens/Templates'
 import { NOTIFICATIONS_TITLE_ID, NotificationsList, PAGES_TITLE_ID, PagesList } from './Panels'
 import { SidebarContent } from './Sidebar'
+
+// The legal texts and the price panel are separate downloads, loaded when opened.
+const LegalScreen = lazy(() => import('../screens/Legal').then((module) => ({ default: module.LegalScreen })))
+const AdminScreen = lazy(() => import('../screens/Admin').then((module) => ({ default: module.AdminScreen })))
+
+/** While a screen's code is still downloading: the page frame and the loading sign. */
+function PublicScreenLoader() {
+  const { t } = useSettings()
+  return (
+    <div className="flex min-h-dvh flex-col bg-bg">
+      <PublicHeader />
+      <main className="flex flex-1 items-center justify-center px-4">
+        <ScreenLoader label={t.common.loading} />
+      </main>
+    </div>
+  )
+}
 
 function screenTitle(route: Route, t: Messages): string {
   switch (route.name) {
@@ -47,6 +66,8 @@ function screenTitle(route: Route, t: Messages): string {
       return t.plans.title
     case 'profile':
       return t.profile.title
+    case 'admin':
+      return t.admin.title
     case 'notFound':
       return t.notFound.title
   }
@@ -81,17 +102,22 @@ function QaCrash(): null {
 }
 
 /** The screen itself. Memoised, so opening a panel does not re-render the screen behind it. */
+/** Screens whose filters or tabs have their own address stay mounted when only that part changes. */
+function screenKey(route: Route, path: string): string {
+  return route.name === 'posts' || route.name === 'reels' || route.name === 'home' ? route.name : path
+}
+
 const ScreenHost = memo(function ScreenHost({ route }: { route: Route }) {
   let screen
   switch (route.name) {
     case 'home':
-      screen = <HomeScreen />
+      screen = <HomeScreen tab={route.tab} />
       break
     case 'posts':
-      screen = <MediaScreen type="post" />
+      screen = <MediaScreen type="post" filter={route.filter} />
       break
     case 'reels':
-      screen = <MediaScreen type="reel" />
+      screen = <MediaScreen type="reel" filter={route.filter} />
       break
     case 'templates':
       screen = <TemplatesScreen />
@@ -236,8 +262,9 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
       <AppBar isDesktop={isDesktop} bellRef={bellRef} />
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1040px] px-4 pb-20 pt-2 outline-none lg:px-8">
         <ErrorBoundary resetKey={`${path}|${pageId}`} onReset={qaDisarmCrash}>
-          {/* A new page or screen starts fresh: filters, scroll and the entry animation. */}
-          <ScreenHost key={`${path}|${pageId}`} route={route} />
+          {/* A new page or screen starts fresh: scroll and the entry animation. Changing a filter or tab
+              (its own address) keeps the screen, so a search typed there stays. */}
+          <ScreenHost key={`${screenKey(route, path)}|${pageId}`} route={route} />
         </ErrorBoundary>
       </main>
       <AppPanels isDesktop={isDesktop} switcherRef={switcherRef} bellRef={bellRef} />
@@ -289,10 +316,21 @@ export function AppShell() {
       content = <LandingScreen />
       break
     case 'legal':
-      content = <LegalScreen doc={route.doc} />
+      content = (
+        <Suspense fallback={<PublicScreenLoader />}>
+          <LegalScreen doc={route.doc} />
+        </Suspense>
+      )
       break
     case 'login':
       content = <LoginScreen />
+      break
+    case 'admin':
+      content = (
+        <Suspense fallback={<PublicScreenLoader />}>
+          <AdminScreen />
+        </Suspense>
+      )
       break
     case 'selectPage':
       content = <SelectPageScreen />

@@ -27,19 +27,31 @@ export interface Overlay {
   id: string
 }
 
+/** The status filters of Posts and Reels; each has its own address, e.g. /posts/filter/active. */
+export type MediaFilter = 'all' | 'active' | 'inactive' | 'scheduled'
+export const MEDIA_FILTERS: readonly MediaFilter[] = ['all', 'active', 'inactive', 'scheduled']
+
+/** The address of a Posts/Reels filter: /posts for all, /posts/filter/<status> for the others. */
+export function mediaPath(type: 'post' | 'reel', filter: MediaFilter): string {
+  const base = type === 'post' ? '/posts' : '/reels'
+  return filter === 'all' ? base : `${base}/filter/${filter}`
+}
+
 export type Route =
   | { name: 'landing' }
   | { name: 'legal'; doc: 'privacy' | 'terms' }
   | { name: 'login' }
   | { name: 'selectPage' }
-  | { name: 'home' }
-  | { name: 'posts' }
-  | { name: 'reels' }
+  | { name: 'home'; tab: 'post' | 'reel' }
+  | { name: 'posts'; filter: MediaFilter }
+  | { name: 'reels'; filter: MediaFilter }
   | { name: 'templates' }
   | { name: 'templateNew' }
   | { name: 'templateEdit'; id: string }
   | { name: 'plans'; tab: 'packages' | 'history' }
   | { name: 'profile' }
+  /** The price panel: prices, limits and offers (admins only). */
+  | { name: 'admin' }
   | { name: 'notFound' }
 
 /** Screens that belong to a signed-in customer. */
@@ -68,12 +80,15 @@ export function matchRoute(path: string): Route {
     case '/select-page':
       return { name: 'selectPage' }
     case '/home':
+    case '/home/posts':
     case '/dashboard':
-      return { name: 'home' }
+      return { name: 'home', tab: 'post' }
+    case '/home/reels':
+      return { name: 'home', tab: 'reel' }
     case '/posts':
-      return { name: 'posts' }
+      return { name: 'posts', filter: 'all' }
     case '/reels':
-      return { name: 'reels' }
+      return { name: 'reels', filter: 'all' }
     case '/templates':
       return { name: 'templates' }
     case '/templates/new':
@@ -84,7 +99,12 @@ export function matchRoute(path: string): Route {
       return { name: 'plans', tab: 'history' }
     case '/profile':
       return { name: 'profile' }
+    case '/admin':
+      return { name: 'admin' }
   }
+  const media = /^\/(posts|reels)\/filter\/([a-z]+)$/.exec(clean)
+  const filter = MEDIA_FILTERS.find((f) => f === media?.[2])
+  if (media && filter) return { name: media[1] === 'posts' ? 'posts' : 'reels', filter }
   const template = /^\/templates\/([A-Za-z0-9_-]{1,64})$/.exec(clean)
   if (template?.[1]) return { name: 'templateEdit', id: template[1] }
   return { name: 'notFound' }
@@ -185,9 +205,12 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   const navigate = useCallback((to: string, options?: { replace?: boolean }) => {
     const url = new URL(to, window.location.href)
     const current = readState()
-    const target = url.pathname + url.search
-    if (target === window.location.pathname + window.location.search && !current.overlay) {
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+    // A #section is kept in the address; the screen scrolls to it when it opens (see LegalScreen).
+    const target = url.pathname + url.search + url.hash
+    if (url.pathname + url.search === window.location.pathname + window.location.search && !current.overlay) {
+      const anchor = url.hash ? document.getElementById(decodeURIComponent(url.hash.slice(1))) : null
+      if (anchor) anchor.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      else window.scrollTo({ top: 0, behavior: 'smooth' })
       return
     }
     scrollPositions.set(current.key, window.scrollY)

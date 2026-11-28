@@ -7,7 +7,7 @@ import { Modal, PanelHeader } from '../components/Overlay'
 import { buttonClass, RadioMark, toast } from '../components/ui'
 import { assignTemplate, useApp, useFreezableApp, type Post } from '../data/store'
 import { cx } from '../lib/cx'
-import { TemplateChips, TemplateEditor } from './TemplateEditor'
+import { TemplateEditor, templateSummary } from './TemplateEditor'
 
 const TITLE_ID = 'reply-title'
 
@@ -34,7 +34,7 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
           onClose={onDone}
           closeLabel={t.common.close}
           start={
-            <button type="button" aria-label={t.common.back} onClick={() => setMode('pick')} className="-ms-2 inline-flex size-11 items-center justify-center rounded-pill hover:bg-subtle">
+            <button type="button" aria-label={t.common.back} onClick={() => setMode('pick')} className="-ms-2 inline-flex size-11 items-center justify-center rounded-control hover:bg-subtle">
               <ArrowLeft size={22} className="text-icon rtl:rotate-180" />
             </button>
           }
@@ -66,8 +66,8 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
     <>
       <PanelHeader id={TITLE_ID} title={t.reply.title} onClose={onDone} closeLabel={t.common.close} />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
-        <div className="flex items-center gap-3 rounded-card bg-subtle p-2.5 pe-4">
-          <div aria-hidden="true" className="w-14 shrink-0 overflow-hidden rounded-control">
+        <div className="flex items-center gap-3 bg-subtle p-2.5 pe-4">
+          <div aria-hidden="true" className="w-12 shrink-0 overflow-hidden">
             <MediaArt seed={post.art} type={post.type} label={post.caption} thumb />
           </div>
           <p dir="auto" className="line-clamp-2 min-w-0 flex-1 text-start text-label text-fg-2">
@@ -79,9 +79,9 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
           {t.reply.choose}
         </h3>
         {app.templates.length === 0 ? (
-          <p className="rounded-card border border-dashed border-line-strong px-4 py-6 text-center text-label text-fg-2">{t.reply.noTemplates}</p>
+          <p className="border border-dashed border-line-strong px-4 py-6 text-center text-label text-fg-2">{t.reply.noTemplates}</p>
         ) : (
-          <div role="radiogroup" aria-labelledby="reply-choose" className="flex flex-col gap-2.5">
+          <div role="radiogroup" aria-labelledby="reply-choose" className="divide-y divide-line border border-line">
             {app.templates.map((template) => {
               const selected = template.id === choice
               return (
@@ -93,21 +93,13 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
                   data-qa="template-option"
                   data-template={template.id}
                   onClick={() => setChoice(template.id)}
-                  className={cx(
-                    'flex items-center gap-3 rounded-card border-2 p-4 text-start transition-colors duration-100',
-                    selected ? 'border-accent bg-tint' : 'border-line bg-surface hover:border-line-strong',
-                  )}
+                  className={cx('flex w-full items-center gap-3 p-4 text-start transition-colors duration-100', selected ? 'bg-tint' : 'bg-surface hover:bg-subtle')}
                 >
+                  <RadioMark selected={selected} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-body text-fg">{template.name}</span>
-                    <span dir="auto" className="mt-0.5 line-clamp-2 text-start text-label text-fg-3">
-                      {template.replies[0]}
-                    </span>
-                    <span className="mt-2.5 block">
-                      <TemplateChips template={template} t={t} />
-                    </span>
+                    <span className="block text-caption text-fg-3">{templateSummary(template, t)}</span>
                   </span>
-                  <RadioMark selected={selected} />
                 </button>
               )
             })}
@@ -117,16 +109,21 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
           type="button"
           onClick={() => setMode('create')}
           data-qa="new-template"
-          className="mt-2.5 flex h-14 w-full items-center justify-center gap-2 rounded-card border border-dashed border-line-strong text-label text-accent-text transition-colors duration-100 hover:border-accent hover:bg-tint"
+          className={cx(
+            'flex h-14 w-full items-center gap-3 border border-line px-4 text-label text-accent-text transition-colors duration-100 hover:bg-tint',
+            app.templates.length > 0 && 'border-t-0',
+          )}
         >
-          <Plus size={18} className="text-icon" />
+          <Plus size={20} className="text-icon" />
           {t.reply.newTemplate}
         </button>
-        <div className="mt-2 flex justify-center">
-          <button type="button" onClick={() => navigate('/templates')} className={buttonClass('ghost')}>
-            {t.reply.manage}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => navigate('/templates')}
+          className="-ms-2 mt-2 inline-flex h-11 items-center px-2 text-label text-accent-text transition-colors duration-100 hover:bg-tint"
+        >
+          {t.reply.manage}
+        </button>
       </div>
       <div className="flex gap-3 border-t border-line p-4 pb-[max(16px,env(safe-area-inset-bottom))]">
         <button type="button" onClick={save} disabled={!choice} data-qa="reply-save" className={buttonClass('primary', 'flex-1')}>

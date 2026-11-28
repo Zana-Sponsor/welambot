@@ -3,11 +3,15 @@ import './lib/base'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { loadPackages } from './data/catalog'
 import { logError } from './lib/log'
 import './styles/index.css'
 
 // Marks the QA build so the test run can tell it apart from a production build.
 if (import.meta.env.VITE_QA_HOOKS === 'true') window.__qaErrors ??= []
+
+// Prices and offers come from the database; fetched once, while the app starts.
+void loadPackages()
 
 const container = document.getElementById('root')
 if (!container) throw new Error('Missing #root element')

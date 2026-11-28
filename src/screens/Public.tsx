@@ -1,11 +1,9 @@
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
-import { ArrowLeft } from '../components/icons'
+import { LogIn } from '../components/icons'
 import { Avatar, buttonClass, CheckBadge } from '../components/ui'
 import { login, planInfo, selectPage, useApp } from '../data/store'
-import { parseDate } from '../i18n'
-import { LEGAL, LEGAL_UPDATED } from '../i18n/legal'
 import { planLine } from '../lib/plan'
 import { PublicHeader } from '../shell/PublicHeader'
 
@@ -43,7 +41,7 @@ export function LoginScreen() {
             data-qa="facebook-login"
             className="mt-6 flex h-12 w-full items-center justify-center gap-3 rounded-control bg-accent px-4 text-body text-on-accent transition-colors duration-100 hover:bg-accent-hover"
           >
-            <BrandMark brand="facebook-white" size={22} />
+            <BrandMark brand="facebook-white" size={22} fallback={<LogIn size={20} className="shrink-0 text-on-accent rtl:-scale-x-100" />} />
             {t.login.facebook}
           </button>
           <p className="mt-3 text-caption text-fg-3">{t.login.adminNote}</p>
@@ -106,42 +104,6 @@ export function SelectPageScreen() {
             )
           })}
         </ul>
-      </main>
-    </div>
-  )
-}
-
-export function LegalScreen({ doc }: { doc: 'privacy' | 'terms' }) {
-  const { t, lang } = useSettings()
-  const sections = LEGAL[lang][doc]
-  const title = doc === 'privacy' ? t.legal.privacy : t.legal.terms
-  const other = doc === 'privacy' ? { to: '/terms', label: t.legal.terms } : { to: '/privacy', label: t.legal.privacy }
-
-  return (
-    <div data-qa="legal" className="flex min-h-dvh flex-col bg-bg">
-      <PublicHeader />
-      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[760px] flex-1 px-4 py-8 outline-none lg:py-14">
-        <Link to="/" className="-ms-2 mb-6 inline-flex min-h-11 items-center gap-2 px-2 text-label text-accent-text hover:underline">
-          <ArrowLeft size={18} className="text-icon rtl:rotate-180" />
-          {t.legal.backHome}
-        </Link>
-        <h1 id="screen-title" tabIndex={-1} className="text-display-sm text-fg outline-none lg:text-display">
-          {title}
-        </h1>
-        <p className="mt-2 text-label text-fg-3">{t.legal.updated(t.formatDate(parseDate(LEGAL_UPDATED)))}</p>
-        <div className="mt-8 flex flex-col gap-8">
-          {sections.map((section) => (
-            <section key={section.title}>
-              <h2 className="text-title text-fg">{section.title}</h2>
-              <p className="mt-2 text-body text-fg-2">{section.body}</p>
-            </section>
-          ))}
-        </div>
-        <p className="mt-12 border-t border-line pt-6">
-          <Link to={other.to} className="inline-flex min-h-11 items-center text-label text-accent-text hover:underline">
-            {other.label}
-          </Link>
-        </p>
       </main>
     </div>
   )

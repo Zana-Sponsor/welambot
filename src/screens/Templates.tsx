@@ -2,7 +2,7 @@ import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { buttonClass, EmptyState, ScreenHeader, toast } from '../components/ui'
 import { useApp } from '../data/store'
-import { TemplateChips, TemplateEditor } from './TemplateEditor'
+import { TemplateEditor, templateSummary } from './TemplateEditor'
 
 /** Create, edit and delete templates. They belong to the account and work on every page. */
 export function TemplatesScreen() {
@@ -23,36 +23,23 @@ export function TemplatesScreen() {
       {app.templates.length === 0 ? (
         <EmptyState title={t.templates.empty} body={t.templates.emptyHint} />
       ) : (
-        <ul className="grid gap-3 md:grid-cols-2">
+        <ul className="divide-y divide-line border border-line bg-surface shadow-card">
           {app.templates.map((template) => {
             const used = app.posts.filter((p) => p.templateId === template.id).length
             return (
-              <li
-                key={template.id}
-                data-qa="template-card"
-                data-template={template.id}
-                className="flex flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card"
-              >
-                <Link to={`/templates/${template.id}`} className="block flex-1 p-4 transition-colors duration-100 hover:bg-subtle">
-                  <span className="block truncate text-title-sm text-fg">{template.name}</span>
-                  <span dir="auto" className="mt-0.5 line-clamp-2 text-start text-label text-fg-3">
-                    {template.replies[0]}
+              // The row opens the template. Phones: the row is the way to edit, so Delete is the only button.
+              <li key={template.id} data-qa="template-card" data-template={template.id} className="flex items-center gap-3 p-4 sm:gap-6">
+                <Link to={`/templates/${template.id}`} className="group flex min-h-11 min-w-0 flex-1 flex-col justify-center">
+                  <span className="block truncate text-body text-fg group-hover:text-accent-text">{template.name}</span>
+                  <span className="block text-caption text-fg-3">
+                    {templateSummary(template, t)} · {t.summary.usedBy(used)}
                   </span>
-                  <span className="mt-3 block">
-                    <TemplateChips template={template} t={t} />
-                  </span>
-                  <span className="mt-3 block text-caption text-fg-3">{t.summary.usedBy(used)}</span>
                 </Link>
-                <div className="grid grid-cols-2 border-t border-line">
-                  <Link to={`/templates/${template.id}`} className="flex h-12 items-center justify-center text-label text-accent-text transition-colors duration-100 hover:bg-tint">
+                <div className="flex shrink-0 gap-2">
+                  <Link to={`/templates/${template.id}`} className={buttonClass('secondary', 'max-sm:hidden')}>
                     {t.common.edit}
                   </Link>
-                  <button
-                    type="button"
-                    onClick={() => openOverlay('confirm', `deleteTemplate:${template.id}`)}
-                    data-qa="template-delete"
-                    className="flex h-12 items-center justify-center border-s border-line text-label text-danger transition-colors duration-100 hover:bg-danger-tint"
-                  >
+                  <button type="button" onClick={() => openOverlay('confirm', `deleteTemplate:${template.id}`)} data-qa="template-delete" className={buttonClass('danger', 'max-sm:px-3')}>
                     {t.common.delete}
                   </button>
                 </div>

@@ -3,8 +3,8 @@ import { cx } from '../lib/cx'
 import { Check, type IconComponent } from './icons'
 
 /*
- * The building blocks. One brand colour and soft corners from one scale (index.css --radius-*):
- * fields and buttons 12px, cards 16px, panels 24px; badges, chips, check marks and switches are pills.
+ * The building blocks. One brand colour; corners from one scale (index.css --radius-*): cards, buttons,
+ * fields and panels are sharp; badges, chips, ✓ marks, avatars and switches are round.
  */
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'destructive'
@@ -42,7 +42,7 @@ export function IconButton({ label, icon: Icon, iconClassName, badge, className,
       ref={ref}
       type="button"
       aria-label={label}
-      className={cx('relative inline-flex size-11 shrink-0 items-center justify-center rounded-pill text-fg transition-colors duration-100 hover:bg-subtle active:bg-tint', className)}
+      className={cx('relative inline-flex size-11 shrink-0 items-center justify-center rounded-control text-fg transition-colors duration-100 hover:bg-subtle active:bg-tint', className)}
       {...rest}
     >
       <Icon size={22} className={cx('text-icon', iconClassName)} />
@@ -116,7 +116,9 @@ export function Switch({ checked, onChange, label, disabled, qa }: SwitchProps) 
       disabled={disabled}
       onClick={onChange}
       data-qa={qa}
-      className="group inline-flex h-11 w-14 shrink-0 items-center justify-center disabled:opacity-45"
+      // The 56×44 touch area is wider than the 46px track; pulling the end edge in by the difference
+      // lines the track up with the content edge of the row it ends.
+      className="group -me-[5px] inline-flex h-11 w-14 shrink-0 items-center justify-center disabled:opacity-45"
     >
       <span
         data-round=""
@@ -197,20 +199,22 @@ export function SectionTitle({ children, action, id }: { children: ReactNode; ac
 
 interface FieldProps {
   label: string
+  /** The label stays for screen readers but is not shown, when a heading above already says it. */
+  hideLabel?: boolean
   hint?: string
   error?: string
   children: (props: { id: string; describedBy: string | undefined; invalid: boolean }) => ReactNode
 }
 
 /** Label, control, hint and error, wired together for screen readers. */
-export function Field({ label, hint, error, children }: FieldProps) {
+export function Field({ label, hideLabel, hint, error, children }: FieldProps) {
   const id = useId()
   const hintId = hint ? `${id}-hint` : undefined
   const errorId = error ? `${id}-error` : undefined
   const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-label text-fg">
+      <label htmlFor={id} className={hideLabel ? 'sr-only' : 'text-label text-fg'}>
         {label}
       </label>
       {children({ id, describedBy, invalid: Boolean(error) })}
@@ -257,7 +261,7 @@ export function Segmented<T extends string>({
   return (
     <fieldset>
       <legend className="mb-2 text-label text-fg">{legend}</legend>
-      <div className="grid gap-1 rounded-pill bg-subtle p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+      <div className="grid gap-1 rounded-control bg-subtle p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
         {options.map((option) => (
           <label key={option.value} className="relative block">
             <input
@@ -272,7 +276,7 @@ export function Segmented<T extends string>({
               lang={option.lang}
               data-qa="segment"
               className={cx(
-                'flex h-11 cursor-pointer items-center justify-center rounded-pill px-2 text-label text-fg-2 transition-colors duration-100',
+                'flex h-11 cursor-pointer items-center justify-center rounded-control px-2 text-label text-fg-2 transition-colors duration-100',
                 'hover:text-fg peer-checked:bg-accent peer-checked:text-on-accent peer-checked:shadow-card',
                 'peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-4 peer-focus-visible:outline-on-accent',
               )}
@@ -301,7 +305,7 @@ export function Tabs<T extends string>({
   qa?: string
 }) {
   return (
-    <div role="tablist" aria-label={label} data-qa={qa} className="flex border-b border-line">
+    <div role="tablist" aria-label={label} data-qa={qa} className="flex overflow-x-auto border-b border-line [scrollbar-width:none]">
       {options.map((option) => {
         const selected = option.value === value
         return (
@@ -313,7 +317,7 @@ export function Tabs<T extends string>({
             data-value={option.value}
             onClick={() => onChange(option.value)}
             className={cx(
-              '-mb-px h-11 border-b-2 px-4 text-label transition-colors duration-100',
+              '-mb-px h-11 min-w-11 shrink-0 border-b-2 px-3 text-label transition-colors duration-100 sm:px-4',
               selected ? 'border-accent text-accent-text' : 'border-transparent text-fg-2 hover:text-fg',
             )}
           >

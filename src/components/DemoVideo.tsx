@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSettings } from '../app/settings'
 import { asset } from '../lib/base'
 import { useReducedMotion } from '../lib/hooks'
 import { cx } from '../lib/cx'
+import { LoaderMark } from './Loader'
 
 /**
  * A short silent screen recording of the app that loops like a GIF, at a fraction of a GIF's
@@ -11,8 +12,34 @@ import { cx } from '../lib/cx'
 export function DemoVideo({ name, label, width, height, className }: { name: string; label: string; width: number; height: number; className?: string }) {
   const ref = useRef<HTMLVideoElement>(null)
   const reduced = useReducedMotion()
-  const { lang } = useSettings()
+  const { t, lang } = useSettings()
   const file = `media/${name}-${lang}`
+  const [buffering, setBuffering] = useState(false)
+
+  // A slow line: when the video has to stop and wait for data, the loading sign shows over it
+  // (after a moment, so a short hiccup never flashes it).
+  useEffect(() => {
+    const video = ref.current
+    if (!video) return
+    let timer = 0
+    const waiting = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setBuffering(true), 400)
+    }
+    const resume = () => {
+      window.clearTimeout(timer)
+      setBuffering(false)
+    }
+    video.addEventListener('waiting', waiting)
+    video.addEventListener('playing', resume)
+    video.addEventListener('pause', resume)
+    return () => {
+      window.clearTimeout(timer)
+      video.removeEventListener('waiting', waiting)
+      video.removeEventListener('playing', resume)
+      video.removeEventListener('pause', resume)
+    }
+  }, [file])
 
   useEffect(() => {
     const video = ref.current
@@ -41,21 +68,28 @@ export function DemoVideo({ name, label, width, height, className }: { name: str
   }, [reduced, file])
 
   return (
-    <video
-      key={file}
-      ref={ref}
-      aria-label={label}
-      data-qa="demo-video"
-      width={width}
-      height={height}
-      muted
-      loop
-      playsInline
-      preload={reduced ? 'none' : 'metadata'}
-      poster={asset(`${file}.webp`)}
-      className={cx('block h-auto w-full bg-subtle', className)}
-    >
-      <source src={asset(`${file}.mp4`)} type="video/mp4" />
-    </video>
+    <div className="relative">
+      <video
+        key={file}
+        ref={ref}
+        aria-label={label}
+        data-qa="demo-video"
+        width={width}
+        height={height}
+        muted
+        loop
+        playsInline
+        preload={reduced ? 'none' : 'metadata'}
+        poster={asset(`${file}.webp`)}
+        className={cx('block h-auto w-full bg-subtle', className)}
+      >
+        <source src={asset(`${file}.mp4`)} type="video/mp4" />
+      </video>
+      {buffering && (
+        <span role="status" aria-label={t.common.loading} data-qa="video-loader" className="absolute inset-0 flex items-center justify-center">
+          <LoaderMark size={48} />
+        </span>
+      )}
+    </div>
   )
 }

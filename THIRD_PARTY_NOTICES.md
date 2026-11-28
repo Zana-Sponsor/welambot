@@ -19,3 +19,9 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 ## Welambot logo
 
 The logo in `src/components/Logo.tsx` and `public/favicon.svg` comes from the Welambot logo kit and belongs to Welambot.
+
+## Font Awesome Free icons
+
+The package badges in `src/screens/packages.tsx` (gift, star, crown, gem) are Font Awesome Free 7.3.1 icons
+by Fonticons, Inc. (https://fontawesome.com), licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). See https://fontawesome.com/license/free.

@@ -8,6 +8,7 @@ import { gzipSync } from 'node:zlib'
 import { chromium } from 'playwright'
 import {
   CONTENT_ICONS,
+  DEFAULT_ROWS,
   DIST,
   FONT_FILES,
   FONTS_PRESENT,
@@ -15,6 +16,7 @@ import {
   LANGS,
   OUT,
   PALETTE,
+  QA_ADMIN,
   SHOTS,
   auditInPage,
   check,
@@ -110,6 +112,7 @@ async function main() {
     await run('notifications', notificationFlows)
     await run('menu', menuAndSidebar)
     await run('panels', panelBehaviour)
+    await run('database', databaseFlows)
     await run('history', historyFlows)
     await run('keyboard', keyboardAndA11y)
     await run('resilience', resilience)
@@ -145,6 +148,13 @@ async function staticChecks() {
   // Budget measured on the real Vite build (about 112 KB in CI); the offline bundler comes out smaller.
   check('JavaScript ≤ 120 KB gzip (React included, all three languages)', jsGzip <= 120 * 1024, `${metrics.jsGzipKB} KB`)
   check('CSS ≤ 15 KB gzip', cssGzip <= 15 * 1024, `${metrics.cssGzipKB} KB`)
+  const entry = assets.find((asset) => asset.endsWith('.js'))
+  check(
+    'The long legal texts are not in the first download (they come with their page)',
+    Boolean(entry) && !readFileSync(path.join(DIST, entry), 'utf8').includes('delete-data') && readdirSync(path.join(DIST, 'assets')).filter((f) => f.endsWith('.js')).length > 1,
+    entry,
+  )
+  check('index.html shows the loading sign until the app starts', /<div id="root">\s*<!--[^>]*-->\s*<div class="wb-boot" role="status"/.test(html))
   const fontKB = FONTS_PRESENT ? round(FONT_FILES.reduce((n, f) => n + statSync(path.join(DIST, 'fonts', f)).size, 0) / 1024) : 0
   metrics.fontKB = fontKB
   warnIf('Font files present (public/fonts)', FONTS_PRESENT, FONTS_PRESENT ? `${fontKB} KB for both files` : 'add rabar-arabic-v2.woff2 and rabar-latin-v2.woff2 to public/fonts')
@@ -278,17 +288,25 @@ async function layoutMatrix() {
         const marks = await page.evaluate(() =>
           [...document.querySelectorAll('[data-qa=post-card]')].map((c) => ({
             active: c.dataset.active === 'true',
+            scheduled: c.dataset.scheduled === 'true',
             tick: Boolean(c.querySelector('header [data-qa=check]')),
+            clock: Boolean(c.querySelector('header svg[data-icon=clock]')),
             on: c.querySelector('[role=switch]')?.getAttribute('aria-checked') === 'true',
           })),
         )
-        note(s, 'active cards show ✓ and an on switch; inactive ones neither', marks.length > 0 && marks.every((m) => m.active === m.tick && m.active === m.on), label, JSON.stringify(marks.slice(0, 3)))
+        note(
+          s,
+          'active cards show ✓ and an on switch; inactive ones neither; scheduled ones show a clock',
+          marks.length > 0 && marks.every((m) => m.active === m.on && (m.scheduled ? m.clock && !m.tick : m.active === m.tick)),
+          label,
+          JSON.stringify(marks.slice(0, 3)),
+        )
       }
       if (width === 390 && lang === 'ckb' && theme === 'light' && s === 'home') {
         const cdp = await context.newCDPSession(page)
         await cdp.send('DOM.enable')
         await cdp.send('CSS.enable')
-        for (const sel of ['#screen-title', '[data-qa=plan-card] p', '[data-qa=post-card] p', '[data-qa=reply-button]']) {
+        for (const sel of ['#screen-title', '[data-qa=plan-card] p', '[data-qa=post-card] p[dir=auto]', '[data-qa=reply-button]']) {
           const used = await renderedFont(cdp, sel)
           const ok = /^Rabar(?! \(system\))/.test(used) && !used.includes('+')
           ;(FONTS_PRESENT ? check : warnIf)(`Rendered font for ${sel} is Rabar`, ok, used)
@@ -368,24 +386,81 @@ async function landingFlows() {
       contact.length === 2 && contact[0].href.startsWith('mailto:') && contact[1].href.startsWith('https://t.me/') && contact[1].target === '_blank' && /noopener/.test(contact[1].rel ?? ''),
       JSON.stringify(contact),
     )
+    const about = await page.evaluate(() => {
+      const el = document.getElementById('about')
+      return {
+        tag: el.tagName,
+        logo: Boolean(el.querySelector('svg[aria-label=Welambot]')),
+        policies: [...el.querySelectorAll('a[href^="/privacy"], a[href^="/terms"]')].map((a) => a.getAttribute('href')),
+        social: [...el.querySelectorAll('[data-qa=about-social]')].map((a) => ({ href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel') })),
+        address: el.querySelector('[data-qa=about-address]')?.textContent.trim() ?? '',
+        text: el.querySelectorAll('p').length,
+      }
+    })
+    check(
+      'About, like an app’s About screen: logo, policies (privacy, terms, refunds), social media (new tab, safely) and the address; no other text',
+      about.tag === 'FOOTER' &&
+        about.logo &&
+        about.policies.join() === '/privacy,/terms,/terms#refunds' &&
+        about.social.length === 3 &&
+        about.social.every((s) => /^https:\/\//.test(s.href) && s.target === '_blank' && /noopener/.test(s.rel ?? '')) &&
+        about.address.length > 0 &&
+        about.text === 1,
+      `${about.policies.join(' ')} · ${about.social.map((s) => s.href.replace('https://', '')).join(' ')} · ${about.address}`,
+    )
     const packages = await count(page, '[data-qa=landing-package]')
     check('Package cards: the free month and three paid packages', packages === 4, `${packages}`)
-    await page.click('[data-qa=landing-package] >> nth=1 >> a')
-    await page.waitForURL('**/login')
-    check('A package’s “Get started” opens sign-in', true)
+    const cards = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-qa=landing-package]')].map((card) => {
+        const box = card.getBoundingClientRect()
+        const icon = card.querySelector('[data-qa=package-icon]').getBoundingClientRect()
+        const lines = [...card.querySelectorAll('[data-qa=package-features] li')]
+        return {
+          id: card.dataset.package,
+          // the sign sits in the middle of the card
+          centred: Math.abs(icon.left + icon.width / 2 - (box.left + box.width / 2)) <= 1,
+          dots: lines.map((li) => Boolean(li.querySelector('[data-qa=bullet]')) && !li.querySelector('svg')),
+          rows: lines.map((li) => Math.round(li.getBoundingClientRect().top)),
+          button: Math.round(card.querySelector('a').getBoundingClientRect().bottom),
+        }
+      }),
+    )
+    check(
+      'Package cards are balanced: the sign, name and price centred; the same feature lines on every card, each with a dot (no icons), level across the row; the buttons line up',
+      cards.every((c) => c.centred && c.dots.length === 6 && c.dots.every(Boolean)) &&
+        cards.every((c) => c.rows.join() === cards[0].rows.join()) &&
+        new Set(cards.map((c) => c.button)).size === 1,
+      cards.map((c) => `${c.id} ${c.dots.length}`).join(' · '),
+    )
+    check('No questions-and-answers section', (await count(page, '#faq, [data-qa=faq-item]')) === 0)
+    await page.click('[data-qa=landing-package][data-package=basic] [data-qa=package-start]')
+    await page.waitForURL(/\/login\?next=%2Fplans%3Fpackage%3Dbasic$/)
+    check('A package’s “Get started” goes straight to sign-in, remembering the package', true)
     await page.goBack()
     await page.locator('[data-qa=landing]').waitFor()
     await page.click('footer a[href="/privacy"]')
     await page.locator('[data-qa=legal]').waitFor()
-    const privacy = await page.evaluate(() => ({ h1: document.querySelector('h1').textContent, sections: document.querySelectorAll('main section h2').length }))
-    check('Privacy policy page: title and 7 sections', privacy.h1 === 'Privacy policy' && privacy.sections === 7, JSON.stringify(privacy))
+    const privacy = await page.evaluate(() => ({
+      h1: document.querySelector('h1').textContent,
+      sections: document.querySelectorAll('main section h2').length,
+      deletion: Boolean(document.getElementById('delete-data')),
+    }))
+    check('Privacy policy page: title, 12 sections, and a data-deletion section with its own address', privacy.h1 === 'Privacy policy' && privacy.sections === 12 && privacy.deletion, JSON.stringify(privacy))
     await page.click('main a[href="/terms"]')
     await page.waitForURL('**/terms')
-    const terms = await page.evaluate(() => document.querySelectorAll('main section h2').length)
-    check('Terms of use page: 7 sections, linked from the privacy page', terms === 7, `${terms}`)
+    const terms = await page.evaluate(() => ({ sections: document.querySelectorAll('main section h2').length, refunds: document.getElementById('refunds')?.querySelectorAll('li').length ?? 0 }))
+    check('Terms of use page: 14 sections with refunds in detail, linked from the privacy page', terms.sections === 14 && terms.refunds >= 4, JSON.stringify(terms))
     await page.click('main a[href="/"] >> nth=0')
     await page.locator('[data-qa=landing]').waitFor()
     check('“Back to home” returns to the landing page', true)
+    await page.click('#about a[href="/terms#refunds"]')
+    await page.waitForURL('**/terms#refunds')
+    await page.locator('[data-qa=legal]').waitFor()
+    await page.waitForTimeout(400)
+    const refunds = await page.evaluate(() => Math.round(document.getElementById('refunds').getBoundingClientRect().top))
+    check('The refund policy link opens the terms at the refunds section', refunds >= 0 && refunds <= 120, `${refunds}px from the top`)
+    await page.goBack()
+    await page.locator('[data-qa=landing]').waitFor()
     const bad = unexpected(log)
     check('Landing: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
     await context.close()
@@ -399,9 +474,67 @@ async function landingFlows() {
     await context.close()
   })
 
-  await step('Landing: Facebook and Instagram logo slots', async () => {
+  await step('The loading sign: while the app starts, a legal page loads, or a video buffers', async () => {
+    const slowly = (ms) => async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, ms))
+      await route.continue().catch(() => {})
+    }
+    for (const reducedMotion of ['no-preference', 'reduce']) {
+      const { context, page } = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]', perf: false, reducedMotion })
+      // A slow line on the first visit: the app's code arrives late.
+      await page.route(/\/assets\/index-[^/]+\.js$/, slowly(1500))
+      await page.reload({ waitUntil: 'commit' })
+      await page.waitForTimeout(900)
+      const boot = await page.evaluate(() => {
+        const box = document.querySelector('.wb-boot')
+        const dot = document.querySelector('.wb-boot .wb-loader-dot')
+        return box && dot ? { opacity: getComputedStyle(box).opacity, dots: box.querySelectorAll('.wb-loader-dot').length, role: box.getAttribute('role'), animation: getComputedStyle(dot).animationName } : null
+      })
+      if (reducedMotion === 'reduce') {
+        check('With reduced motion the dots stay in place and only fade', boot?.animation === 'wb-fade', JSON.stringify(boot))
+      } else {
+        check('A slow first visit shows the loading sign (the Welambot bubble, three dots typing) until the app starts', boot && Number(boot.opacity) > 0.95 && boot.dots === 3 && boot.role === 'status' && boot.animation === 'wb-typing', JSON.stringify(boot))
+      }
+      await page.locator('[data-qa=landing]').waitFor()
+      if (reducedMotion === 'reduce') {
+        await context.close()
+        continue
+      }
+      check('…and it is gone once the app is up', (await count(page, '.wb-boot')) === 0)
+      await page.unroute(/\/assets\/index-[^/]+\.js$/)
+      // The legal texts are a separate download: on a slow line the loading sign holds the page meanwhile.
+      await page.route(/\/assets\/(?!index-)[^/]+\.js$/, slowly(1500))
+      await page.evaluate(() => document.getElementById('about').scrollIntoView())
+      await page.click('#about a[href="/privacy"]')
+      await page.waitForTimeout(700)
+      const legal = await page.evaluate(() => {
+        const box = document.querySelector('[data-qa=screen-loader]')
+        return box ? { role: box.getAttribute('role'), text: box.textContent.trim(), opacity: getComputedStyle(box).opacity, mark: Boolean(box.querySelector('[data-qa=loader]')), header: Boolean(document.querySelector('header')) } : null
+      })
+      check(
+        'Opening the privacy policy on a slow line: the page header, then the loading sign with “Loading…”, announced to screen readers',
+        legal && legal.role === 'status' && legal.text === 'بار دەکرێت…' && Number(legal.opacity) > 0.95 && legal.mark && legal.header,
+        JSON.stringify(legal),
+      )
+      await page.locator('[data-qa=legal]').waitFor()
+      check('…then the policy itself', (await count(page, '[data-qa=screen-loader]')) === 0)
+      await context.close()
+    }
+    // A video that has to wait for data shows the same sign over its first frame.
+    const { context, page } = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]', perf: false })
+    await page.route(/\.mp4$/, slowly(4000))
+    await page.reload()
+    await page.locator('[data-qa=landing]').waitFor()
+    const buffering = await page.locator('[data-qa=video-loader]').first().waitFor({ timeout: 3000 }).then(() => true, () => false)
+    check('A video waiting for data on a slow line shows the loading sign over it', buffering)
+    await context.close()
+  })
+
+  await step('Landing: Facebook, Instagram and Telegram logo slots', async () => {
     const { context, page } = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]' })
-    await page.waitForTimeout(400)
+    // The About marks load lazily: scroll down so every slot has tried its file.
+    await page.evaluate(() => document.getElementById('about').scrollIntoView())
+    await page.waitForTimeout(600)
     const empty = await page.evaluate(() => document.querySelectorAll('[data-qa=brand-mark]').length)
     check('Without the official files, the slots stay empty (no broken image)', empty === 0, `${empty} shown`)
     await context.close()
@@ -473,15 +606,22 @@ async function homeFlows() {
       const card = document.querySelector('[data-qa=plan-card]')
       return { text: card.innerText, status: card.querySelector('[data-qa=plan-status]')?.innerText, tick: Boolean(card.querySelector('[data-qa=plan-status] [data-qa=check]')), usage: card.querySelector('[data-qa=plan-usage]')?.innerText }
     })
-    check('Plan card: plan, ✓ status, end date and active posts', plan.tick && plan.text.includes('بنەڕەتی') && /7/.test(plan.usage) && /50/.test(plan.usage) && /2026|2027/.test(plan.text), `${plan.status} · ${plan.usage}`)
+    // 7 live posts are on, plus one scheduled post that is on (it holds its place for when it goes live).
+    check('Plan card: plan, ✓ status, end date and active posts', plan.tick && plan.text.includes('پلەس') && /8/.test(plan.usage) && /50/.test(plan.usage) && /2026|2027/.test(plan.text), `${plan.status} · ${plan.usage}`)
+    const latestPosts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.post))
+    check('Latest shows published posts only (scheduled ones wait in Posts)', latestPosts.length === 3 && latestPosts.every((id) => /^p1-post-\d+$/.test(id)), latestPosts.join(', '))
     await page.click('[data-qa=home-tabs] [data-value=reel]')
+    await page.waitForURL('**/home/reels')
     const reels = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.post))
-    check('Latest: the reels tab shows this page’s reels', reels.length === 3 && reels.every((id) => id.startsWith('p1-reel-')), reels.join(', '))
+    check('Latest: the reels tab has its own address (/home/reels) and shows this page’s reels', reels.length === 3 && reels.every((id) => /^p1-reel-\d+$/.test(id)), reels.join(', '))
     await page.click('[data-qa=see-all]')
     await page.waitForURL('**/reels')
     check('“See all” opens the matching section', (await count(page, '[data-qa=reels-screen]')) === 1)
     await page.goBack()
-    await page.locator('[data-qa=home]').waitFor()
+    await page.waitForURL('**/home/reels')
+    check('Back returns to the reels tab', (await page.getAttribute('[data-qa=home-tabs] [data-value=reel]', 'aria-selected')) === 'true')
+    await page.click('[data-qa=home-tabs] [data-value=post]')
+    await page.waitForURL(/\/home$/)
 
     const card = (id) => `[data-qa=post-card][data-post="${id}"]`
     const usage = () => text(page, '[data-qa=plan-usage]')
@@ -589,16 +729,35 @@ async function postsAndReels() {
     const { context, page } = await openPage({ width: 390, route: '/posts', session: true, waitFor: '[data-qa=posts-screen]' })
     const ids = () => page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.post))
     const first = await ids()
-    check('Posts shows only this page’s posts, newest first, six at a time', first.length === 6 && first.every((id) => id.startsWith('p1-post-')) && first[0] === 'p1-post-1', first.join(','))
+    check(
+      'Posts shows only this page’s posts, scheduled first, then newest first, six at a time',
+      first.length === 6 && first.every((id) => id.startsWith('p1-post-')) && first[0] === 'p1-post-s2' && first[1] === 'p1-post-s1' && first[2] === 'p1-post-1',
+      first.join(','),
+    )
     await page.click('[data-qa=load-more]')
     const all = await ids()
-    check('“Load more” shows the rest and then disappears', all.length === 8 && (await count(page, '[data-qa=load-more]')) === 0, `${all.length}`)
-    await page.click('[data-qa=media-filter] [data-value=active]')
-    const active = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.active))
-    await page.click('[data-qa=media-filter] [data-value=inactive]')
-    const inactive = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.active))
-    check('Filters: active and inactive', active.length === 4 && active.every((a) => a === 'true') && inactive.length === 4 && inactive.every((a) => a === 'false'), `${active.length} / ${inactive.length}`)
+    check('“Load more” shows the rest and then disappears', all.length === 10 && (await count(page, '[data-qa=load-more]')) === 0, `${all.length}`)
+    const cards = () => page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => ({ id: c.dataset.post, on: c.dataset.active, scheduled: c.dataset.scheduled === 'true', text: c.innerText })))
+    const tabTo = async (value, url) => {
+      await page.click(`[data-qa=media-filter] [data-value=${value}]`)
+      await page.waitForURL(url)
+      return cards()
+    }
+    const active = await tabTo('active', '**/posts/filter/active')
+    const inactive = await tabTo('inactive', '**/posts/filter/inactive')
+    const scheduled = await tabTo('scheduled', '**/posts/filter/scheduled')
+    check(
+      'Filters have their own address: /posts/filter/active, /inactive and /scheduled',
+      active.length === 4 && active.every((c) => c.on === 'true' && !c.scheduled) && inactive.length === 4 && inactive.every((c) => c.on === 'false' && !c.scheduled) && scheduled.length === 2 && scheduled.every((c) => c.scheduled),
+      `${active.length} / ${inactive.length} / ${scheduled.length}`,
+    )
+    const ready = scheduled.find((c) => c.id === 'p1-post-s1')
+    check('A scheduled post shows when it goes live, and one that is on says its replies start then', Boolean(ready) && /\d{2}:\d{2}/.test(ready.text) && ready.on === 'true' && ready.text.includes('لە کاتی بڵاوبوونەوە'), ready?.text.replace(/\s+/g, ' ').slice(0, 90))
+    await page.fill('[data-qa=media-search]', 'کۆکراوەی زستان')
     await page.click('[data-qa=media-filter] [data-value=all]')
+    await page.waitForURL(/\/posts$/)
+    const kept = await page.inputValue('[data-qa=media-search]')
+    check('Changing the filter keeps the search', kept === 'کۆکراوەی زستان')
     await page.fill('[data-qa=media-search]', 'جانتای')
     const found = await ids()
     check('Search finds a post by its words', found.length === 1 && found[0] === 'p1-post-2', found.join(','))
@@ -606,7 +765,15 @@ async function postsAndReels() {
     check('No match shows a clear empty message', (await count(page, '[data-qa=empty-state]')) === 1)
     await go(page, '/reels', '[data-qa=reels-screen]')
     const reels = await ids()
-    check('Reels shows only this page’s reels', reels.length === 4 && reels.every((id) => id.startsWith('p1-reel-')), reels.join(','))
+    check('Reels shows only this page’s reels', reels.length === 5 && reels.every((id) => id.startsWith('p1-reel-')), reels.join(','))
+    await go(page, '/reels/filter/scheduled', '[data-qa=reels-screen]')
+    const direct = await page.evaluate(() => ({
+      tab: document.querySelector('[data-qa=media-filter] [aria-selected=true]')?.dataset.value,
+      ids: [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.post),
+    }))
+    check('Opening a filter’s address directly shows that filter', direct.tab === 'scheduled' && direct.ids.join() === 'p1-reel-s1', JSON.stringify(direct))
+    await go(page, '/posts/filter/nothing', '[data-qa=not-found]')
+    check('An unknown filter address shows “not found”', (await count(page, '[data-qa=not-found]')) === 1)
     await context.close()
   })
 }
@@ -626,11 +793,20 @@ async function pageSwitching() {
     await waitClosed(page, 'pages')
     const ids = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.post))
     const toast = await page.locator('[data-qa=toast]').last().innerText()
-    check('One tap switches the page: the panel closes and the posts are the new page’s', ids.length === 5 && ids.every((id) => id.startsWith('p2-post-')) && toast.includes('ڕووناک'), `${ids.length} posts · ${toast}`)
+    check('One tap switches the page: the panel closes and the posts are the new page’s', ids.length === 6 && ids.every((id) => id.startsWith('p2-post-')) && toast.includes('ڕووناک'), `${ids.length} posts · ${toast}`)
     timing('…within 150 ms', ms <= 150, `${ms} ms`)
     await go(page, '/home', '[data-qa=home]')
-    const status = await page.evaluate(() => ({ status: document.querySelector('[data-qa=plan-status]').innerText, cls: document.querySelector('[data-qa=plan-status]').className }))
-    check('Home shows the new page’s plan (free month, ending soon, in amber)', status.cls.includes('text-warn') && /3/.test(status.status), status.status)
+    const status = await page.evaluate(() => ({
+      status: document.querySelector('[data-qa=plan-status]').innerText,
+      cls: document.querySelector('[data-qa=plan-status]').className,
+      days: document.querySelector('[data-qa=plan-days]')?.innerText ?? '',
+      note: document.querySelector('[data-qa=plan-note]')?.innerText ?? '',
+    }))
+    check(
+      'Home shows the new page’s plan (free month, ending soon, in amber: 3 days left and what happens next)',
+      status.cls.includes('text-warn') && /3/.test(status.days) && status.note.length > 0,
+      `${status.status} · ${status.days} · ${status.note}`,
+    )
     await page.click('[data-qa=home-page-switch]')
     await waitOpen(page, 'pages')
     check('The page name on home also opens the switcher', true)
@@ -767,6 +943,11 @@ async function planFlows() {
     const summary = await text(page, dialog('checkout'))
     check('Checkout summary: package, page, months, limit and price', summary.includes('پرۆ') && summary.includes('دوکانی ئاراس') && summary.includes('150') && summary.includes('30,000'), summary.replace(/\s+/g, ' ').slice(0, 90))
     await page.click('[data-qa=pay]')
+    const paying = await page.evaluate(() => {
+      const button = document.querySelector('[data-qa=pay]')
+      return { busy: button?.getAttribute('aria-busy'), mark: Boolean(button?.querySelector('[data-qa=loader]')), text: button?.innerText.trim() }
+    })
+    check('Paying: the button shows the loading sign and says it is paying until the payment goes through', paying.busy === 'true' && paying.mark && paying.text === 'پارەدان…', JSON.stringify(paying))
     await page.locator('[data-qa=checkout-success]').waitFor()
     await page.click('[data-qa=checkout-done]')
     await waitClosed(page, 'checkout')
@@ -858,7 +1039,7 @@ async function profileFlows() {
     await page.click('[data-qa=page-option][data-page=p3]')
     await go(page, '/home', '[data-qa=home]')
     const status = await page.evaluate(() => document.querySelector('[data-qa=plan-card]').innerText)
-    check('The other page now has the plan with the same end date', status.includes('بنەڕەتی') && status.includes('چالاک'), status.replace(/\s+/g, ' ').slice(0, 80))
+    check('The other page now has the plan with the same end date', status.includes('پلەس') && status.includes('چالاک'), status.replace(/\s+/g, ' ').slice(0, 80))
     await context.close()
   })
 
@@ -874,12 +1055,13 @@ async function profileFlows() {
     const ms = await tapTime(page, () => page.click('[data-qa=deactivate-all]'), { selector: '[data-qa=toast-action]' })
     const toast = await page.locator('[data-qa=toast]').last().innerText()
     const off = await page.isDisabled('[data-qa=deactivate-all]')
-    check('One click turns off all 7 posts and reels, with Undo in the message', toast.includes('7') && off && (await count(page, '[role=dialog]')) === 0, `${toast.replace(/\s+/g, ' ')} · ${ms} ms`)
+    // 7 live posts and reels, plus a scheduled post that is set to start.
+    check('One click turns off all 8 posts and reels, with Undo in the message', toast.includes('8') && off && (await count(page, '[role=dialog]')) === 0, `${toast.replace(/\s+/g, ' ')} · ${ms} ms`)
     await page.click('[data-qa=toast-action]')
     await page.waitForFunction(() => !document.querySelector('[data-qa=deactivate-all]').disabled)
     const back = await page.locator('[data-qa=toast]').last().innerText()
     const body = await text(page, '[data-qa=deactivate-card]')
-    check('Undo turns the same 7 back on', back.includes('7') && body.includes('7'), back)
+    check('Undo turns the same 8 back on', back.includes('8') && body.includes('8'), back)
     await page.click('[data-qa=deactivate-all]')
     await page.waitForTimeout(200)
     await go(page, '/home', '[data-qa=home]')
@@ -1073,12 +1255,155 @@ async function panelBehaviour() {
   }
 }
 
+// ---------------------------------------------------------------- prices and offers from the database
+async function databaseFlows() {
+  group('Prices and offers from the database, and the price panel')
+  const future = new Date(Date.now() + 10 * 86400000).toISOString()
+  const saleRows = DEFAULT_ROWS.map((row) => (row.id === 'basic' ? { ...row, sale_price: 12000, sale_ends_at: future } : row))
+
+  await step('An offer set in the database shows on the landing page', async () => {
+    const { context, page } = await openPage({ width: 1280, route: '/', waitFor: '[data-qa=landing]', db: { rows: saleRows } })
+    await page.locator('[data-qa=landing-package]').first().waitFor()
+    const basic = await page.evaluate(() => {
+      const card = document.querySelector('[data-qa=landing-package][data-package=basic]')
+      const was = card.querySelector('[data-qa=was-price]')
+      return { text: card.innerText.replace(/\s+/g, ' '), was: was?.innerText ?? '', struck: was ? getComputedStyle(was).textDecorationLine : '' }
+    })
+    check(
+      'The offer price, the old price crossed out, how much off, and until when',
+      basic.text.includes('12,000') && basic.was.includes('15,000') && basic.struck.includes('line-through') && basic.text.includes('20%') && basic.text.includes('ئۆفەر تا'),
+      basic.text.slice(0, 140),
+    )
+    const ribbons = await page.evaluate(() => [...document.querySelectorAll('[data-qa=landing-package]')].filter((card) => card.querySelector('[data-qa=ribbon]')).map((card) => card.dataset.package))
+    check('“Recommended” is a ribbon across the corner of the recommended card only', ribbons.join() === 'pro', ribbons.join())
+    const level = await page.evaluate(() => [...document.querySelectorAll('[data-qa=landing-package]')].map((card) => Math.round(card.querySelector('[data-qa=package-features]').getBoundingClientRect().top)))
+    check('With an offer on one card, the feature lines still start level on every card', new Set(level).size === 1, level.join(' '))
+    const title = await page.evaluate(() => document.getElementById('packages-title').textContent)
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('DOM.enable')
+    await cdp.send('CSS.enable')
+    const font = await renderedFont(cdp, '#packages-title')
+    check('Titles stretch a joining letter with a kashida (پاکێجـەکان), drawn by Rabar itself', title.includes('\u0640') && /^Rabar/.test(font) && !font.includes('+'), `${title} · ${font}`)
+    await context.close()
+  })
+
+  await step('…and in Plans, at checkout and in the purchase history', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/plans', session: true, waitFor: '[data-qa=plans-screen]', db: { rows: saleRows } })
+    await page.click('[data-qa=package-option][data-package=basic]')
+    const row = (await text(page, '[data-qa=package-option][data-package=basic]')).replace(/\s+/g, ' ')
+    const buy = await text(page, '[data-qa=buy]')
+    check('Plans: the offer price with the old one crossed out; the buy button asks the offer price', row.includes('12,000') && row.includes('15,000') && buy.includes('12,000'), `${row} | ${buy}`)
+    await page.click('[data-qa=buy]')
+    await waitOpen(page, 'checkout')
+    const summary = (await text(page, dialog('checkout'))).replace(/\s+/g, ' ')
+    await page.click('[data-qa=pay]')
+    await page.locator('[data-qa=checkout-success]').waitFor()
+    await page.click('[data-qa=checkout-done]')
+    await waitClosed(page, 'checkout')
+    await page.click('[data-qa=plans-tabs] [data-value=history]')
+    await page.waitForURL('**/plans/history')
+    const first = (await text(page, '[data-qa=history-row]')).replace(/\s+/g, ' ')
+    check('Checkout and history: the offer price is what is paid', summary.includes('12,000') && first.includes('12,000'), `${summary.slice(0, 90)} | ${first}`)
+    await context.close()
+  })
+
+  await step('A first visit waits for the prices with the loading sign; out of reach, the built-in prices show', async () => {
+    const slow = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]', db: { delay: 4000 } })
+    const waiting = await slow.page.evaluate(() => Boolean(document.querySelector('#packages [data-qa=screen-loader]')) && !document.querySelector('[data-qa=landing-package]'))
+    await slow.page.locator('[data-qa=landing-package]').first().waitFor({ timeout: 8000 })
+    check('A first visit on a slow line: the loading sign where the prices go, then the cards', waiting, String(waiting))
+    await slow.context.close()
+    const off = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]', db: { offline: true } })
+    await off.page.locator('[data-qa=landing-package]').first().waitFor({ timeout: 10000 })
+    const shown = await off.page.evaluate(() => [...document.querySelectorAll('[data-qa=landing-package]')].map((card) => card.dataset.package))
+    check('Database out of reach: the built-in prices show, the page never breaks', shown.join() === 'free,basic,pro,pro3', shown.join())
+    await off.context.close()
+  })
+
+  await step('“Get started” on a package: sign in, choose the page, and that package is ready to buy', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]' })
+    await page.click('[data-qa=landing-package][data-package=pro3] [data-qa=package-start]')
+    await page.waitForURL(/\/login\?next=/)
+    await page.click('[data-qa=facebook-login]')
+    await page.click('[data-qa=select-page-option][data-page=p1]')
+    await page.waitForURL(/\/plans\?package=pro3$/)
+    await page.locator('[data-qa=plans-screen]').waitFor()
+    const chosen = await page.getAttribute('[data-qa=package-option][data-package=pro3]', 'aria-checked')
+    check('Sign-in, then Plans with that package chosen', chosen === 'true', chosen)
+    await context.close()
+  })
+
+  await step('The price panel: an admin changes prices, an offer and the recommended package', async () => {
+    const { context, page, db } = await openPage({ width: 1280, route: '/admin', waitFor: '[data-qa=admin]' })
+    await page.locator('[data-qa=admin-sign-in]').waitFor()
+    check('The price panel opens with a sign-in: e-mail and password', (await count(page, '[data-qa=admin-sign-in] input[type=email], [data-qa=admin-sign-in] input[type=password]')) === 2)
+    await page.fill('[data-qa=admin-sign-in] input[type=email]', QA_ADMIN.email)
+    await page.fill('[data-qa=admin-sign-in] input[type=password]', 'not-the-password')
+    await page.click('[data-qa=admin-sign-in-button]')
+    await page.locator('[data-qa=admin-sign-in] [role=alert]').waitFor()
+    check('A wrong password is turned away with a clear message', (await text(page, '[data-qa=admin-sign-in] [role=alert]')).length > 0)
+    await page.fill('[data-qa=admin-sign-in] input[type=password]', QA_ADMIN.password)
+    await page.click('[data-qa=admin-sign-in-button]')
+    await page.locator('[data-qa=price-editor]').waitFor()
+    check('An admin sees every package to edit, with a preview of the cards', (await count(page, '[data-qa=package-editor]')) === 4 && (await count(page, '[data-qa=preview-package]')) === 4)
+    const basic = '[data-qa=package-editor][data-package=basic]'
+    await page.fill(`${basic} [data-qa=admin-price]`, '20000')
+    await page.click(`${basic} [data-qa=admin-offer]`)
+    await page.fill(`${basic} [data-qa=admin-sale-price]`, '25000')
+    check('An offer price above the price is stopped before saving', (await count(page, `${basic} [data-qa=admin-error]`)) === 1 && (await page.isDisabled('[data-qa=admin-save]')))
+    await page.fill(`${basic} [data-qa=admin-sale-price]`, '16000')
+    const preview = (await text(page, '[data-qa=preview-package][data-package=basic]')).replace(/\s+/g, ' ')
+    check('The preview shows the card as visitors will see it, while typing', preview.includes('16,000') && preview.includes('20,000') && preview.includes('20%'), preview.slice(0, 100))
+    await page.click('[data-qa=package-editor][data-package=pro3] [data-qa=admin-recommended]')
+    await page.click('[data-qa=admin-save]')
+    const toast = await toastText(page)
+    const saved = db.rows.find((row) => row.id === 'basic')
+    const recommended = db.rows.filter((row) => row.recommended).map((row) => row.id)
+    check(
+      'Saved to the database: the new price, the offer, and one recommended package',
+      saved.price === 20000 && saved.sale_price === 16000 && recommended.join() === 'pro3' && toast.length > 0,
+      `${JSON.stringify({ price: saved.price, sale: saved.sale_price, recommended })} · ${toast}`,
+    )
+    await go(page, '/', '[data-qa=landing]')
+    await page.locator('[data-qa=landing-package]').first().waitFor()
+    const card = (await text(page, '[data-qa=landing-package][data-package=basic]')).replace(/\s+/g, ' ')
+    const ribbons = await page.evaluate(() => [...document.querySelectorAll('[data-qa=landing-package] [data-qa=ribbon]')].map((ribbon) => ribbon.closest('[data-qa=landing-package]').dataset.package))
+    check('…and the landing page shows them', card.includes('16,000') && ribbons.join() === 'pro3', `${card.slice(0, 80)} · ribbon ${ribbons.join()}`)
+    await context.close()
+  })
+
+  await step('The price panel: an account that is not an admin cannot change anything', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/admin', waitFor: '[data-qa=admin]' })
+    await page.fill('[data-qa=admin-sign-in] input[type=email]', 'helper@welambot.com')
+    await page.fill('[data-qa=admin-sign-in] input[type=password]', QA_ADMIN.password)
+    await page.click('[data-qa=admin-sign-in-button]')
+    await page.locator('[data-qa=admin-denied]').waitFor()
+    check('Signed in but not an admin: told so, and no prices to edit', (await count(page, '[data-qa=price-editor]')) === 0)
+    await context.close()
+  })
+
+  await step('Support opens Telegram straight away', async () => {
+    const { context, page } = await openPage({ width: 1280, route: '/home', session: true, waitFor: '[data-qa=home]' })
+    const link = await page.evaluate(() => {
+      const a = document.querySelector('[data-qa=sidebar] [data-qa=support]')
+      return a && { href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel'), text: a.innerText.replace(/\s+/g, ' ') }
+    })
+    check('Menu: “Support” opens Telegram in a new tab, safely', Boolean(link) && /^https:\/\/t\.me\//.test(link.href) && link.target === '_blank' && /noopener/.test(link.rel ?? ''), JSON.stringify(link))
+    await context.close()
+  })
+}
+
 // ---------------------------------------------------------------- history, double taps, fast tapping
 async function historyFlows() {
   group('Back, forward, double taps and fast tapping')
   await step('Back and forward', async () => {
     const { context, page } = await openPage({ width: 390, route: '/home', session: true })
-    await page.evaluate(() => window.scrollTo(0, 400))
+    // Scrolled well down, with “See all” in view (so the click itself does not scroll the page).
+    const scrolled = await page.evaluate(() => {
+      const link = document.querySelector('[data-qa=see-all]')
+      window.scrollTo(0, Math.max(0, Math.round(link.getBoundingClientRect().top + window.scrollY - 120)))
+      return window.scrollY
+    })
     await page.waitForTimeout(100)
     await page.click('[data-qa=see-all]')
     await page.locator('[data-qa=posts-screen]').waitFor()
@@ -1086,7 +1411,7 @@ async function historyFlows() {
     await page.goBack()
     await page.locator('[data-qa=home]').waitFor()
     const y = await page.evaluate(() => window.scrollY)
-    check('Back returns to the same scroll position', near(y, 400, 2), `${y}px`)
+    check('Back returns to the same scroll position', scrolled > 100 && near(y, scrolled, 2), `${y}px (left at ${scrolled}px)`)
     await page.goForward()
     await page.locator('[data-qa=posts-screen]').waitFor()
     check('Forward works too', true)
@@ -1210,7 +1535,7 @@ async function resilience() {
       route: '/',
       init: () => {
         if (sessionStorage.getItem('qa-broken')) return
-        localStorage.setItem('welambot.demo.v2', '{not json')
+        localStorage.setItem('welambot.demo.v3', '{not json')
         localStorage.setItem('welambot.settings', '[1,2')
         sessionStorage.setItem('qa-broken', '1')
       },
@@ -1393,8 +1718,8 @@ async function stability() {
       await page.click(`${dialog('menu')} [data-qa=nav-item][href="/posts"]`)
       await page.locator('[data-qa=posts-screen]').waitFor()
       await waitClosed(page, 'menu')
-      await page.click('[data-qa=post-card] >> nth=0 >> [data-qa=post-switch]')
-      await page.click('[data-qa=post-card] >> nth=0 >> [data-qa=post-switch]')
+      await page.click('[data-qa=post-card][data-post="p1-post-1"] [data-qa=post-switch]')
+      await page.click('[data-qa=post-card][data-post="p1-post-1"] [data-qa=post-switch]')
       await page.goBack()
       await page.locator('[data-qa=home]').waitFor()
     }

@@ -188,12 +188,78 @@ export async function signIn(page, pageId = 'p1') {
   // The demo store saves shortly after a change; wait for it before reloading anything.
   await page.waitForFunction(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('welambot.demo.v2') ?? 'null')
+      const saved = JSON.parse(localStorage.getItem('welambot.demo.v3') ?? 'null')
       return Boolean(saved?.session && saved.selectedPageId)
     } catch {
       return false
     }
   })
+}
+
+// ---------------------------------------------------------------- the API, stood in for
+// The app reads prices and offers from Welambot's server (api.welambot.com), and the price panel signs a
+// super admin in and saves there. The test machine has no network, so every page talks to this stand-in,
+// which keeps the same rules: everyone reads the packages; only super admins may change them, and one
+// package at most is recommended. The real server keeps the sign-in in an HttpOnly cookie; the stand-in
+// remembers it per browser. Rows are kept in the panel's shape (post_limit, sale_price, ...).
+export const API_URL = 'https://api.welambot.com'
+export const DEFAULT_ROWS = [
+  { id: 'free', price: 0, months: 1, post_limit: 10, recommended: false, sale_price: null, sale_ends_at: null, sort: 0 },
+  { id: 'basic', price: 15000, months: 1, post_limit: 50, recommended: false, sale_price: null, sale_ends_at: null, sort: 1 },
+  { id: 'pro', price: 30000, months: 1, post_limit: 150, recommended: true, sale_price: null, sale_ends_at: null, sort: 2 },
+  { id: 'pro3', price: 80000, months: 3, post_limit: 150, recommended: false, sale_price: null, sale_ends_at: null, sort: 3 },
+]
+export const QA_ADMIN = { email: 'admin@welambot.com', password: 'qa-only-password' }
+
+const API_FIELDS = { price: 'price', months: 'months', postLimit: 'post_limit', recommended: 'recommended', salePrice: 'sale_price', saleEndsAt: 'sale_ends_at' }
+const apiPackage = (row) => ({ id: row.id, price: row.price, months: row.months, postLimit: row.post_limit, recommended: row.recommended, salePrice: row.sale_price, saleEndsAt: row.sale_ends_at, sort: row.sort })
+
+export async function standInDatabase(context, { rows = DEFAULT_ROWS, delay = 0, offline = false, users = [QA_ADMIN, { email: 'helper@welambot.com', password: QA_ADMIN.password }], admins = [QA_ADMIN.email] } = {}) {
+  const db = { rows: rows.map((row) => ({ ...row })), log: [], signedIn: null }
+  const userOf = (email) => ({ id: `usr_${email.split('@')[0]}`, email, name: 'QA', role: admins.includes(email) ? 'super_admin' : 'user' })
+  await context.route(`${API_URL}/**`, async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const method = request.method()
+    if (offline) return route.abort('internetdisconnected')
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+    const origin = request.headers().origin
+    const cors = origin ? { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', vary: 'Origin' } : {}
+    const json = (status, body) => route.fulfill({ status, contentType: 'application/json', headers: cors, body: JSON.stringify(body) })
+    if (method === 'OPTIONS') {
+      return route.fulfill({ status: 204, headers: { ...cors, 'access-control-allow-methods': 'GET, POST, PATCH, DELETE', 'access-control-allow-headers': 'Content-Type' } })
+    }
+    db.log.push(`${method} ${url.pathname}`)
+    if (url.pathname === '/v1/packages' && method === 'GET') return json(200, { packages: [...db.rows].sort((a, b) => a.sort - b.sort).map(apiPackage) })
+    if (url.pathname === '/v1/auth/login' && method === 'POST') {
+      const body = JSON.parse(request.postData() ?? '{}')
+      const user = users.find((u) => u.email === body.email && u.password === body.password)
+      if (!user) return json(401, { error: 'invalid_credentials' })
+      db.signedIn = user.email
+      return json(200, { user: userOf(user.email) })
+    }
+    if (url.pathname === '/v1/auth/me' && method === 'GET') return db.signedIn ? json(200, { user: userOf(db.signedIn) }) : json(401, { error: 'signed_out' })
+    if (url.pathname === '/v1/auth/logout' && method === 'POST') {
+      db.signedIn = null
+      return route.fulfill({ status: 204, headers: cors })
+    }
+    const edit = /^\/v1\/admin\/packages\/([^/]+)$/.exec(url.pathname)
+    if (edit && method === 'PATCH') {
+      if (!db.signedIn) return json(401, { error: 'signed_out' })
+      if (!admins.includes(db.signedIn)) return json(403, { error: 'forbidden' })
+      const row = db.rows.find((r) => r.id === decodeURIComponent(edit[1]))
+      if (!row) return json(404, { error: 'not_found' })
+      const body = JSON.parse(request.postData() ?? '{}')
+      for (const [key, value] of Object.entries(body)) {
+        if (!(key in API_FIELDS)) return json(400, { error: 'unknown_field', field: key })
+        row[API_FIELDS[key]] = value
+      }
+      if (body.recommended === true) for (const other of db.rows) if (other !== row) other.recommended = false
+      return json(200, { package: apiPackage(row) })
+    }
+    return json(404, { error: 'not_found' })
+  })
+  return db
 }
 
 export async function openPage({
@@ -209,6 +275,7 @@ export async function openPage({
   perf = true,
   init,
   waitFor,
+  db: dbOptions,
 } = {}) {
   const mobile = width < 1024
   const context = await ctx.browser.newContext({
@@ -229,6 +296,7 @@ export async function openPage({
     { lang, theme },
   )
   if (init) await context.addInitScript(init)
+  const db = await standInDatabase(context, dbOptions)
   // Timing observers keep references to clicked elements, so the memory test runs without them.
   if (perf) await context.addInitScript(PERF_OBSERVERS)
   const page = await context.newPage()
@@ -237,7 +305,7 @@ export async function openPage({
   if (!session || route !== '/home') await page.goto(ctx.BASE + route)
   await ready(page)
   if (waitFor) await page.locator(waitFor).first().waitFor()
-  return { context, page, log }
+  return { context, page, log, db }
 }
 
 export const dialog = (qa) => `[role=dialog][data-qa="${qa}"]`
@@ -349,7 +417,13 @@ export const ICON_COLORS = { light: ['#3a8dff', '#0866ff', '#ffffff'], dark: ['#
 // Icons allowed inside the content area: ticks, remove, add, add image, back, play, retry,
 // the three reply extras (tag, private message, images) in the reply editor,
 // and a post's two actions (like comments, reply): outline when off, solid blue when on.
-export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 'play', 'refresh-cw', 'at-sign', 'send', 'image', 'thumbs-up', 'thumbs-up-active', 'message-circle', 'message-circle-active']
+export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 'play', 'refresh-cw', 'at-sign', 'send', 'image', 'thumbs-up', 'thumbs-up-active', 'message-circle', 'message-circle-active',
+  // a scheduled post's clock, the sign-in mark (until the official Facebook file is added), FAQ chevrons
+  'clock', 'log-in', 'chevron-down',
+  // one icon per landing feature, so each reads at a glance
+  'shuffle', 'flag', 'arrow-left-right', 'languages',
+  // each package's badge (solid: gift, star, crown, gem), and the posts-at-once line of its features
+  'gift', 'star', 'crown', 'gem', 'file-text']
 
 // ---------------------------------------------------------------- in-page audit
 export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
@@ -535,7 +609,9 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
       return !iconTokens.some((t) => Math.abs(t.r - c.r) <= 3 && Math.abs(t.g - c.g) <= 3 && Math.abs(t.b - c.b) <= 3)
     })
     .map((s) => `${s.dataset.icon} ${style(s).color}`)
-  const offStroke = icons.filter((s) => s.getAttribute('stroke-width') !== '2' && !(s.dataset.icon === 'check' && s.closest('[data-qa=check], [data-qa=selected]'))).length
+  // Outline icons are drawn with a 2px stroke; the only solid ones are the package badges.
+  const solidBadge = (s) => s.dataset.style === 'solid' && Boolean(s.closest('[data-qa=package-icon]'))
+  const offStroke = icons.filter((s) => s.getAttribute('stroke-width') !== '2' && !solidBadge(s) && !(s.dataset.icon === 'check' && s.closest('[data-qa=check], [data-qa=selected]'))).length
 
   const box = (sel) => {
     const el = document.querySelector(sel)

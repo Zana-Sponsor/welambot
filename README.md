@@ -15,33 +15,38 @@ npm run preview    # serve the production build
 
 The app runs on demo data kept in the browser (`src/data/store.ts`), so every button works before the API exists. Each action there is a plain function (`togglePost`, `saveTemplate`, `buyPackage`, `transferPlan` …) with the result the API will return; replace their bodies with API calls and the screens stay as they are.
 
+**Prices and offers come from Welambot's server** (`server/`, at `https://api.welambot.com`): price, months, posts at once, the recommended package, and an offer (sale price until an end date). The site reads them with `GET /v1/packages` (`src/data/api.ts`); only a super admin can change them, in the price panel at `/admin` (e-mail and password; the server keeps the sign-in in an HttpOnly cookie and checks the role on every change). The first super admin comes from the GitHub secrets `ADMIN_EMAIL` and `ADMIN_PASSWORD` at the next deploy (see `server/README.md`). The device keeps the last prices it saw; on a first visit the price lists show the loading sign until the server answers, and if it cannot be reached the built-in prices in `src/data/catalog.ts` show.
+
 ## Screens
 
 | Route | Screen |
 | --- | --- |
-| `/` | Landing: what it does (with recordings of the app), how it works, features, packages, about, contact |
-| `/privacy`, `/terms` | Privacy policy and terms of use (drafts: have a lawyer review them) |
+| `/` | Landing: what it does (with recordings of the app), how it works, features, packages (balanced cards: the package's sign, name and price centred; an offer shows its price, the old price crossed out, how much off and until when; "Recommended" is a ribbon across the corner; then the same feature lines on every card, each with a blue dot). "Get started" goes straight to sign-in and then to buying that package, contact, and About at the foot of the page, like an app's About screen: the logo, the policies, social media and the address |
+| `/privacy`, `/terms` | Privacy policy (with data deletion at `/privacy#delete-data`) and terms of use (with refunds at `/terms#refunds`). Drafts: have a lawyer review them. Their long texts are a separate download, loaded when one of them opens |
 | `/login` | Sign in with Facebook (`?next=` returns to the screen that was asked for) |
 | `/select-page` | First sign-in: choose the page to manage |
-| `/home` | Welcome back, the page's plan and status, the newest posts and reels. No statistics |
-| `/posts`, `/reels` | Only the selected page's posts / reels: search, active and off filters |
+| `/home`, `/home/reels` | Welcome back, the page's plan (time left, posts in use), the newest posts or reels. No statistics |
+| `/posts`, `/reels` and `/posts/filter/active` … | Only the selected page's posts / reels: search and the filters all, active, off and scheduled. Each filter has its own address (`/posts/filter/active`, `/reels/filter/scheduled`), so back, forward and shared links keep it |
 | `/templates`, `/templates/new`, `/templates/:id` | Create, edit and delete reply templates |
 | `/plans`, `/plans/history` | Buy a package for the selected page, purchase history |
 | `/profile` | Account, reconnect, language, appearance, plan transfer, turn off every post, sign out |
+| `/admin` | The price panel (admins only, not indexed): each package's price, posts at once, length, the recommended one and offers, with a live preview of the cards |
 
-**Post card:** status with ✓ and date, an on/off switch (one tap), the post image, and two buttons: *Like comments* (one tap, ✓ when on) and *Replies* (choose or create a template). Turning on a post that has no template opens the template choice first.
+**Post card:** status with ✓ and date, an on/off switch (one tap), the post image, and two buttons: *Like comments* and *Replies* (choose or create a template), each with an outline icon that fills when on. Turning on a post that has no template opens the template choice first. A scheduled post shows a clock and when it goes live; switched on, it starts replying the moment it is published (its place in the plan is kept).
 
-**App bar:** only the menu button and the notifications bell (desktop: only the bell, the sidebar is always open). **Sidebar:** logo, the page (photo, name, one-click switch like Meta Business Suite, open on Facebook), the six sections, and the Facebook account.
+**App bar:** only the menu button and the notifications bell (desktop: only the bell, the sidebar is always open). **Sidebar:** logo, the page (photo, name, one-click switch like Meta Business Suite, open on Facebook), the six sections, Support (opens Telegram straight away), and the Facebook account.
 
 **Rules built in:** each page has its own plan; the limit is how many posts reply at the same time; the free month cannot be transferred; a paid plan moves only to a page of the same account that has no running paid plan, and the source page's posts stop; up to 10 random replies per template (5 or more suggested); up to 5 images, image files only, 5 MB each; "turn off every post" is one click with Undo.
 
 ## Design
 
 - White surfaces, one brand colour: Meta blue `#0866FF` (the logo blue). Icons use a lighter "water" blue `#3A8DFF`. Dark theme with matching tokens. All colours are CSS variables in `src/styles/index.css`.
-- Soft corners from one scale (`--radius-*` in `index.css`): fields and buttons 12px, cards 16px, sheets and dialogs 24px; chips, badges, check marks and switches are pills. Cards rest on a light shadow; the recommended package lifts a little more. Set the radius tokens to 0 for sharp edges.
-- Icons only where they help: the sidebar sections, the menu and bell, close and back, add, and the three reply extras (tag, private message, images). ✓ marks show what is on.
+- Sharp corners from one scale (`--radius-*` in `index.css`): cards, buttons, fields, sheets and dialogs are square (0px); chips, badges, check marks, avatars and switches are pills, and chat bubbles in the preview are round. Cards rest on a light shadow; the recommended package lifts a little more. Raise the radius tokens for soft corners.
+- Icons only where they help: the sidebar sections, the menu and bell, close and back, add, the three reply extras (tag, private message, images), like and reply on the post card, and one icon per landing feature. ✓ marks show what is on. Directional icons (back, send, sign in) mirror in right-to-left.
 - The reply editor shows a live preview of what the customer gets: their comment, the page's reply (tagging them when on), and the private message.
+- One loading sign everywhere something waits: the Welambot bubble with three dots typing (`src/components/Loader.tsx`). It shows while the app starts on a slow line (drawn by `index.html`), while a legal page downloads, while a payment goes through, and over a demo video that waits for data. It appears only after a moment, so quick loads never flash it, and with reduced motion the dots only fade. When the API arrives, use `ScreenLoader` for a screen that fetches and `LoaderMark` in a button that waits.
 - Type scale (Rabar has one weight): 12/18, 14/22, 16/24, 18/28, 20/30, 24/34, 30/40, 40/52.
+- Kurdish display titles stretch one joining letter with a kashida (ـ, as in نرخـی, پاکێجـەکان); Rabar draws it. Only titles, ribbons and badges, never body text, so search and reading stay plain.
 - Touch targets at least 44px on phones. Right-to-left mirrors automatically; Western digits in all three languages.
 
 ## Files to add by hand
@@ -52,10 +57,11 @@ The app runs on demo data kept in the browser (`src/data/store.ts`), so every bu
 | `public/brand/facebook-logo.svg` | Official Facebook mark (blue), for the landing page |
 | `public/brand/facebook-logo-white.svg` | Official Facebook mark (white), for the "Continue with Facebook" button |
 | `public/brand/instagram-logo.svg` | Official Instagram mark |
+| `public/brand/telegram-logo.svg` | Official Telegram mark, for the social links in About |
 
-Download the brand files from Meta's brand resources and follow Meta's guidelines. Until they are added, the slots stay empty and the text next to them carries the meaning.
+Download the brand files from Meta's and Telegram's brand resources and follow their guidelines. Until they are added, the slots stay empty and the text next to them carries the meaning.
 
-**Sample values to replace before launch:** prices, limits and contact details in `src/data/catalog.ts`.
+**Sample values to replace before launch:** prices, limits, the phone number and the social media links in `src/data/catalog.ts`, and the address (`landing.address`) in `src/i18n/ckb.ts`, `ar.ts` and `en.ts`.
 
 ## Landing page recordings
 
@@ -80,7 +86,7 @@ Timing checks fail on a developer machine and only warn on shared CI runners.
 
 ## Security headers
 
-`vercel.json` sets a strict Content-Security-Policy (no `unsafe-inline`), `nosniff`, `DENY` framing, a referrer policy and a permissions policy. The small start-up script in `index.html` (it applies the saved language and theme before first paint) is allowed by its SHA-256 hash. If you edit that script, update the hash in `vercel.json`; the QA run checks that they match.
+`vercel.json` sets a strict Content-Security-Policy (no `unsafe-inline`; the only outside address the app may talk to is Welambot's server, api.welambot.com), `nosniff`, `DENY` framing, a referrer policy and a permissions policy, and keeps `/admin` out of search engines. The small start-up script in `index.html` (it applies the saved language and theme before first paint) is allowed by its SHA-256 hash. If you edit that script, update the hash in `vercel.json`; the QA run checks that they match.
 
 ## Layout
 

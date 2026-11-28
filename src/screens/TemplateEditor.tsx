@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
 import { AtSign, ImageIcon, ImagePlus, Plus, Send, X, type IconComponent } from '../components/icons'
-import { Avatar, buttonClass, CheckBadge, Field, inputClass, Pill, Switch } from '../components/ui'
+import { Avatar, buttonClass, Field, inputClass, Switch } from '../components/ui'
 import { saveTemplate, selectedPage, useApp, type Template } from '../data/store'
 import type { Messages } from '../i18n'
 import { cx } from '../lib/cx'
@@ -10,27 +10,13 @@ export const MAX_REPLIES = 10
 export const MAX_IMAGES = 5
 const MAX_BYTES = 5 * 1024 * 1024
 
-/** Small summary chips: how many replies, and which extras are on. */
-export function TemplateChips({ template, t }: { template: Template; t: Messages }) {
-  const chip = 'inline-flex h-7 items-center gap-1.5 rounded-pill border border-line bg-surface px-2.5 text-caption text-fg-2'
-  return (
-    <span className="flex flex-wrap gap-1.5">
-      <span className={chip}>{t.summary.replies(template.replies.length)}</span>
-      {template.tag && (
-        <span className={chip}>
-          <CheckBadge size={14} />
-          {t.summary.tag}
-        </span>
-      )}
-      {template.dm && (
-        <span className={chip}>
-          <CheckBadge size={14} />
-          {t.summary.dm}
-        </span>
-      )}
-      {template.sendImages && template.images.length > 0 && <span className={chip}>{t.summary.images(template.images.length)}</span>}
-    </span>
-  )
+/** One quiet line: how many replies, and which extras are on. */
+export function templateSummary(template: Template, t: Messages): string {
+  const parts = [t.summary.replies(template.replies.length)]
+  if (template.tag) parts.push(t.summary.tag)
+  if (template.dm) parts.push(t.summary.dm)
+  if (template.sendImages && template.images.length > 0) parts.push(t.summary.images(template.images.length))
+  return parts.join(' · ')
 }
 
 type ErrorKey = 'name' | 'reply' | 'dm' | 'images' | 'file'
@@ -44,15 +30,26 @@ function readAsDataUrl(file: File): Promise<string> {
   })
 }
 
-/** A reply field that looks like a comment bubble: soft fill, the number at the start, remove at the end. */
-const bubbleClass = (invalid: boolean) =>
-  cx(
-    'block max-h-60 min-h-[52px] w-full resize-none rounded-control border bg-subtle py-3 pe-12 ps-11 text-body text-fg placeholder:text-fg-3 [field-sizing:content]',
-    'transition-[border-color,box-shadow,background-color] duration-100 focus:border-accent focus:bg-surface focus:shadow-[0_0_0_4px_var(--c-tint)] focus-visible:outline-offset-0',
-    invalid ? 'border-danger' : 'border-transparent',
+/** A titled part of the form. Parts are separated by a line, not boxed, so the form reads as one page. */
+function FormSection({ title, hint, aside, children }: { title: string; hint?: string; aside?: ReactNode; children: ReactNode }) {
+  const id = useId()
+  return (
+    <section aria-labelledby={id} className="border-b border-line py-6 first:pt-0 last:border-b-0 last:pb-0">
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 id={id} className="text-title-sm text-fg">
+            {title}
+          </h2>
+          {hint && <p className="mt-1 text-label text-fg-3">{hint}</p>}
+        </div>
+        {aside}
+      </div>
+      {children}
+    </section>
   )
+}
 
-/** One extra that goes with the reply: an icon, what it does, and its switch. Its settings open below when on. */
+/** One extra that goes with the reply: what it does and its switch. Its settings open below when on. */
 function OptionRow({
   icon: Icon,
   title,
@@ -71,18 +68,16 @@ function OptionRow({
   children?: ReactNode
 }) {
   return (
-    <li className="px-4 py-3.5">
+    <li className="py-3.5">
       <div className="flex items-center gap-3">
-        <span aria-hidden="true" className={cx('inline-flex size-10 shrink-0 items-center justify-center rounded-pill transition-colors duration-150', checked ? 'bg-tint' : 'bg-subtle')}>
-          <Icon size={20} className={checked ? 'text-accent' : 'text-icon'} />
-        </span>
+        <Icon size={20} className="shrink-0 text-icon" />
         <div className="min-w-0 flex-1">
           <p className="text-body text-fg">{title}</p>
           <p className="text-caption text-fg-3">{hint}</p>
         </div>
         <Switch checked={checked} onChange={onChange} label={title} qa={qa} />
       </div>
-      {checked && children && <div className="mt-3 sm:ps-[52px]">{children}</div>}
+      {checked && children && <div className="mt-3 ps-8">{children}</div>}
     </li>
   )
 }
@@ -116,23 +111,24 @@ function ReplyPreview({
   const page = selectedPage(app)
   const pageName = page?.name ?? 'Welambot'
   const empty = <span className="text-fg-3">{t.editor.previewEmpty}</span>
+  const bubble = 'min-w-0 rounded-bubble bg-surface px-3.5 py-2 shadow-card'
   return (
-    <section aria-labelledby="preview-title" data-qa="reply-preview" className={cx('rounded-card bg-subtle p-4', className)}>
-      <h2 id="preview-title" className="text-title-sm text-fg">
+    <section aria-labelledby="preview-title" data-qa="reply-preview" className={cx('border border-line bg-subtle p-4', className)}>
+      <h2 id="preview-title" className="text-label text-fg">
         {t.editor.preview}
       </h2>
       <p className="text-caption text-fg-3">{t.editor.previewHint}</p>
       <div className="mt-4 flex flex-col gap-3">
         <div className="flex items-start gap-2.5">
           <Avatar name={t.editor.sampleName} size={32} tone={1} />
-          <div className="min-w-0 rounded-card bg-surface px-3.5 py-2 shadow-card">
+          <div className={bubble}>
             <p className="text-caption text-fg">{t.editor.sampleName}</p>
             <p className="text-label text-fg-2">{t.editor.sampleComment}</p>
           </div>
         </div>
         <div className="flex items-start gap-2.5 ps-10">
           <Avatar name={pageName} src={page?.picture} size={32} />
-          <div className="min-w-0 rounded-card bg-surface px-3.5 py-2 shadow-card">
+          <div className={bubble}>
             <p className="text-caption text-fg">
               <bdi>{pageName}</bdi>
             </p>
@@ -147,7 +143,7 @@ function ReplyPreview({
           </div>
         </div>
         {dm && (
-          <div className="rounded-card bg-surface p-3.5 shadow-card" data-qa="preview-dm">
+          <div className="border border-line bg-surface p-3.5" data-qa="preview-dm">
             <p className="flex items-center gap-2 text-caption text-fg-3">
               <Send size={16} className="text-icon" />
               {t.editor.previewDm(t.editor.sampleName)}
@@ -158,7 +154,7 @@ function ReplyPreview({
             {images.length > 0 && (
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {images.map((src, index) => (
-                  <img key={`${index}-${src.length}`} src={src} alt="" className="size-12 rounded-mark object-cover" />
+                  <img key={`${index}-${src.length}`} src={src} alt="" className="size-12 object-cover" />
                 ))}
               </div>
             )}
@@ -191,8 +187,6 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
   const formRef = useRef<HTMLFormElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const replyRefs = useRef<(HTMLTextAreaElement | null)[]>([])
-  const repliesTitle = useId()
-  const optionsTitle = useId()
 
   const validate = (): Partial<Record<ErrorKey, string>> => {
     const next: Partial<Record<ErrorKey, string>> = {}
@@ -264,48 +258,39 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
   return (
     <form ref={formRef} onSubmit={submit} noValidate data-qa="template-form" className={cx('flex flex-col', embedded && 'min-h-0 flex-1')}>
       <div className={cx(embedded ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-4' : 'pb-6')}>
-        <div className={cx('flex flex-col gap-5', !embedded && 'xl:grid xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start xl:gap-8')}>
-          <div className="flex min-w-0 flex-col gap-5">
-            <Field label={t.editor.name} error={errors.name}>
-              {({ id, describedBy, invalid }) => (
-                <input
-                  id={id}
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid}
-                  data-qa="template-name"
-                  value={name}
-                  maxLength={60}
-                  onChange={(e) => {
-                    setName(e.target.value)
-                    if (e.target.value.trim()) clearError('name')
-                  }}
-                  placeholder={t.editor.namePlaceholder}
-                  className={cx(inputClass(invalid), 'h-12')}
-                />
-              )}
-            </Field>
+        <div className={cx('flex flex-col gap-6', !embedded && 'xl:grid xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start xl:gap-10')}>
+          <div className="min-w-0">
+            <FormSection title={t.editor.name}>
+              <Field label={t.editor.name} error={errors.name} hideLabel>
+                {({ id, describedBy, invalid }) => (
+                  <input
+                    id={id}
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid}
+                    data-qa="template-name"
+                    value={name}
+                    maxLength={60}
+                    onChange={(e) => {
+                      setName(e.target.value)
+                      if (e.target.value.trim()) clearError('name')
+                    }}
+                    placeholder={t.editor.namePlaceholder}
+                    className={cx(inputClass(invalid), 'h-12')}
+                  />
+                )}
+              </Field>
+            </FormSection>
 
-            <section aria-labelledby={repliesTitle} className="rounded-card border border-line bg-surface p-4 shadow-card">
-              <div className="flex items-center justify-between gap-3">
-                <h2 id={repliesTitle} className="text-title-sm text-fg">
-                  {t.editor.replies}
-                </h2>
-                <Pill tone="tint" className="tabular-nums">
-                  {t.editor.count(filledReplies, MAX_REPLIES)}
-                </Pill>
-              </div>
-              <p className="mt-1 text-caption text-fg-3">{t.editor.repliesHint}</p>
-              <ol className="mt-4 flex flex-col gap-2.5">
+            <FormSection
+              title={t.editor.replies}
+              hint={t.editor.repliesHint}
+              aside={<span className="shrink-0 pt-1 text-label text-fg-3 tabular-nums">{t.editor.count(filledReplies, MAX_REPLIES)}</span>}
+            >
+              <ol className="flex flex-col gap-2.5">
                 {replies.map((reply, index) => {
                   const invalid = Boolean(errors.reply) && index === 0 && !reply.trim()
                   return (
-                    <li key={index} className="relative">
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute start-3 top-[13px] inline-flex size-6 items-center justify-center rounded-pill bg-tint text-caption text-accent-text tabular-nums"
-                      >
-                        {index + 1}
-                      </span>
+                    <li key={index} className="flex items-start gap-1">
                       <textarea
                         ref={(el) => {
                           replyRefs.current[index] = el
@@ -318,7 +303,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                         aria-invalid={invalid}
                         placeholder={t.editor.replyPlaceholder(index + 1)}
                         onChange={(e) => setReply(index, e.target.value)}
-                        className={bubbleClass(invalid)}
+                        className={cx(inputClass(invalid), 'max-h-60 min-h-12 resize-none py-[11px] [field-sizing:content]')}
                       />
                       <button
                         type="button"
@@ -326,7 +311,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                         disabled={replies.length === 1}
                         onClick={() => removeReply(index)}
                         data-qa="remove-reply"
-                        className="absolute end-1 top-1 inline-flex size-11 items-center justify-center rounded-pill transition-colors duration-100 hover:bg-line disabled:invisible"
+                        className="-me-[13px] inline-flex size-11 shrink-0 items-center justify-center rounded-control transition-colors duration-100 hover:bg-subtle disabled:invisible"
                       >
                         <X size={18} className="text-icon" />
                       </button>
@@ -344,18 +329,15 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                 onClick={addReply}
                 disabled={replies.length >= MAX_REPLIES}
                 data-qa="add-reply"
-                className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-control border border-dashed border-line-strong text-label text-accent-text transition-colors duration-100 hover:border-accent hover:bg-tint disabled:pointer-events-none disabled:opacity-45"
+                className="-ms-2 mt-3 inline-flex h-11 items-center gap-2 rounded-control px-2 text-label text-accent-text transition-colors duration-100 hover:bg-tint disabled:pointer-events-none disabled:opacity-45"
               >
                 <Plus size={18} className="text-icon" />
                 {t.editor.addReply}
               </button>
-            </section>
+            </FormSection>
 
-            <section aria-labelledby={optionsTitle} className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
-              <h2 id={optionsTitle} className="px-4 pt-4 text-title-sm text-fg">
-                {t.editor.optionsTitle}
-              </h2>
-              <ul className="mt-1 divide-y divide-line">
+            <FormSection title={t.editor.optionsTitle}>
+              <ul className="-mt-3.5 divide-y divide-line">
                 <OptionRow icon={AtSign} title={t.editor.tag} hint={t.editor.tagHint} checked={tag} onChange={() => setTag((v) => !v)} qa="tag-switch" />
 
                 <OptionRow
@@ -383,7 +365,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                           setDmText(e.target.value)
                           if (e.target.value.trim()) clearError('dm')
                         }}
-                        className={cx(inputClass(invalid), 'max-h-72 min-h-[96px] resize-none py-3 [field-sizing:content]')}
+                        className={cx(inputClass(invalid), 'max-h-72 min-h-24 resize-none py-[11px] [field-sizing:content]')}
                       />
                     )}
                   </Field>
@@ -402,7 +384,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                 >
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                     {images.map((src, index) => (
-                      <div key={`${index}-${src.length}`} className="relative aspect-square overflow-hidden rounded-control border border-line">
+                      <div key={`${index}-${src.length}`} className="relative aspect-square overflow-hidden border border-line">
                         <img src={src} alt="" className="size-full object-cover" />
                         <button
                           type="button"
@@ -423,7 +405,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                         onClick={() => fileRef.current?.click()}
                         data-qa="add-images"
                         aria-invalid={Boolean(errors.images)}
-                        className="flex aspect-square flex-col items-center justify-center gap-1 rounded-control border border-dashed border-line-strong text-caption text-accent-text transition-colors duration-100 hover:border-accent hover:bg-tint"
+                        className="flex aspect-square flex-col items-center justify-center gap-1 border border-dashed border-line-strong text-caption text-accent-text transition-colors duration-100 hover:border-accent hover:bg-tint"
                       >
                         <ImagePlus size={22} className="text-icon" />
                         {t.editor.addImages}
@@ -439,7 +421,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                   )}
                 </OptionRow>
               </ul>
-            </section>
+            </FormSection>
           </div>
 
           <ReplyPreview
@@ -455,7 +437,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
       </div>
 
       <div className={cx('flex gap-3 border-t border-line bg-surface p-4', !embedded && 'sticky bottom-0 -mx-4 lg:-mx-8 lg:px-8')}>
-        <button type="submit" data-qa="template-save" className={buttonClass('primary', 'flex-1')}>
+        <button type="submit" data-qa="template-save" className={buttonClass('primary', 'flex-1 sm:flex-none sm:min-w-40')}>
           {t.common.save}
         </button>
         <button type="button" onClick={onCancel} className={buttonClass('secondary')}>

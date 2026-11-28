@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { MessageCircle, MessageCircleActive, ThumbsUp, ThumbsUpActive } from '../components/icons'
+import { Clock, MessageCircle, MessageCircleActive, ThumbsUp, ThumbsUpActive } from '../components/icons'
 import { MediaArt } from '../components/MediaArt'
 import { CheckBadge, Switch, toast } from '../components/ui'
 import { setAutoLike, togglePost, type Post } from '../data/store'
@@ -28,7 +28,11 @@ export const PostCard = memo(function PostCard({ post, templateName }: { post: P
   const { t } = useSettings()
   const { openOverlay } = useRouterActions()
   const published = parseDate(post.date)
-  const when = published.getFullYear() === new Date().getFullYear() ? t.formatDay(published) : t.formatDate(published)
+  const when = post.scheduledAt
+    ? t.formatDayTime(new Date(post.scheduledAt))
+    : published.getFullYear() === new Date().getFullYear()
+      ? t.formatDay(published)
+      : t.formatDate(published)
   const [likePop, endLikePop] = usePop(post.autoLike)
   const [replyPop, endReplyPop] = usePop(post.active)
 
@@ -44,19 +48,30 @@ export const PostCard = memo(function PostCard({ post, templateName }: { post: P
       data-qa="post-card"
       data-post={post.id}
       data-active={post.active}
+      data-scheduled={post.scheduledAt ? 'true' : undefined}
       className="flex flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card"
     >
-      <header className="flex min-h-14 items-center gap-2 pe-1 ps-4">
+      <header className="flex min-h-14 items-center gap-2 px-4">
         <p className="flex min-w-0 flex-1 items-center gap-2 text-label">
-          {post.active ? (
+          {post.scheduledAt ? (
+            // Scheduled: the status and when it goes live on two lines, so the time is never cut off.
             <>
-              <CheckBadge size={16} />
-              <span className="text-accent-text">{t.card.active}</span>
+              <Clock size={18} className="shrink-0 text-icon" />
+              <span className="min-w-0">
+                <span className="block text-fg">{t.media.scheduled}</span>
+                <span className="block text-caption text-fg-3 tabular-nums">{when}</span>
+              </span>
             </>
           ) : (
-            <span className="text-fg-3">{t.card.inactive}</span>
+            <>
+              {post.active && <CheckBadge size={16} />}
+              {/* One run of text, so the space either side of the dot is the same. */}
+              <span className="min-w-0 truncate">
+                <span className={post.active ? 'text-accent-text' : 'text-fg-3'}>{post.active ? t.card.active : t.card.inactive}</span>
+                <span className="text-fg-3"> · {when}</span>
+              </span>
+            </>
           )}
-          <span className="truncate text-fg-3">· {when}</span>
         </p>
         <Switch checked={post.active} onChange={onToggle} label={`${t.card.toggle}: ${post.caption}`} qa="post-switch" />
       </header>
@@ -69,7 +84,10 @@ export const PostCard = memo(function PostCard({ post, templateName }: { post: P
           <p dir="auto" className="line-clamp-3 text-start text-body text-fg md:line-clamp-2">
             {post.caption}
           </p>
-          <p className="mt-1 truncate text-caption text-fg-3">{templateName ? t.card.template(templateName) : t.card.noTemplate}</p>
+          <p className="mt-1 line-clamp-2 text-caption text-fg-3">
+            {templateName ? t.card.template(templateName) : t.card.noTemplate}
+            {post.scheduledAt && post.active && ` · ${t.card.startsOnPublish}`}
+          </p>
         </div>
       </div>
       {/* Off: an outline icon. On: the icon turns solid and icon and text turn blue. */}

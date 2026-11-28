@@ -28,7 +28,17 @@
     <script type="module" src="/src/main.tsx"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Until the app starts (a slow line): the same loading sign as inside the app (components/Loader.tsx). -->
+      <div class="wb-boot" role="status" aria-label="Welambot">
+        <svg class="wb-loader" viewBox="128 128 768 768" width="56" height="56" aria-hidden="true" focusable="false">
+          <path class="wb-loader-bubble" d="M 380.3 872.7 A 307.2 307.2 0 0 0 166.6 873.9 Q 137.3 886.7 150.1 857.4 A 307.2 307.2 0 0 0 151.3 643.7 A 384 384 0 1 1 380.3 872.7 Z" />
+          <circle class="wb-loader-dot" cx="352" cy="512" r="58" />
+          <circle class="wb-loader-dot" cx="512" cy="512" r="58" />
+          <circle class="wb-loader-dot" cx="672" cy="512" r="58" />
+        </svg>
+      </div>
+    </div>
     <noscript>Welambot needs JavaScript to run.</noscript>
   </body>
 </html>

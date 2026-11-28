@@ -1,6 +1,6 @@
 import { useCallback, useState, useSyncExternalStore } from 'react'
 import { parseDate } from '../i18n'
-import { findPackage, type Package, type PackageId } from './catalog'
+import { findPackage, priceOf, type Package, type PackageId } from './catalog'
 import {
   isoInDays,
   seedNotices,
@@ -39,7 +39,7 @@ export interface AppState {
   notices: Notice[]
 }
 
-const STORAGE_KEY = 'welambot.demo.v2'
+const STORAGE_KEY = 'welambot.demo.v3'
 const DAY_MS = 86_400_000
 
 function seed(): AppState {
@@ -279,6 +279,14 @@ export function restoreActive(ids: readonly string[]): number {
   return restored
 }
 
+/**
+ * Stands in for the payment provider's answer, which takes a moment on a real payment (the pay button
+ * shows the loading sign meanwhile). Replace it with the provider's call; nothing else changes.
+ */
+export function paymentProvider(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 900))
+}
+
 export function buyPackage(packageId: PackageId, pageId: string): Purchase | null {
   const pkg = findPackage(packageId)
   const page = state.pages.find((p) => p.id === pageId)
@@ -286,7 +294,8 @@ export function buyPackage(packageId: PackageId, pageId: string): Purchase | nul
   // A running paid plan is extended; otherwise the new plan starts today.
   const startDays = page.plan && hasActivePaidPlan(page) ? daysUntil(page.plan.endsAt) : 0
   const endsAt = isoInDays(startDays + pkg.months * 30)
-  const purchase: Purchase = { id: `o${Date.now().toString(36)}`, date: isoInDays(0), packageId, pageId, amount: pkg.price }
+  // The price paid: the offer price while an offer runs.
+  const purchase: Purchase = { id: `o${Date.now().toString(36)}`, date: isoInDays(0), packageId, pageId, amount: priceOf(pkg) }
   update({
     pages: state.pages.map((p) => (p.id === pageId ? { ...p, plan: { packageId, endsAt } } : p)),
     purchases: [purchase, ...state.purchases],

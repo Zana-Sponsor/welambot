@@ -1,30 +1,38 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { mediaPath, useRouterActions, type MediaFilter } from '../app/router'
 import { useSettings } from '../app/settings'
 import { buttonClass, EmptyState, inputClass, ScreenHeader, Tabs } from '../components/ui'
-import { planInfo, selectedPage, useApp, type MediaType } from '../data/store'
+import { planInfo, selectedPage, useApp, type MediaType, type Post } from '../data/store'
 import { formatNumber } from '../i18n'
 import { cx } from '../lib/cx'
 import { sortNewest } from './Home'
 import { PostCard } from './PostCard'
 
-type Filter = 'all' | 'active' | 'inactive'
 const PAGE_SIZE = 6
 
-/** Posts or reels of the selected page only: search, filter, and one-click on/off on each card. */
-export function MediaScreen({ type }: { type: MediaType }) {
+/** Active and inactive are published posts; scheduled ones are not live yet, whatever their switch. */
+export function matchesFilter(post: Post, filter: MediaFilter): boolean {
+  if (filter === 'all') return true
+  if (filter === 'scheduled') return Boolean(post.scheduledAt)
+  return !post.scheduledAt && post.active === (filter === 'active')
+}
+
+/** Posts or reels of the selected page only: search, a status filter with its own address, and one-click on/off. */
+export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFilter }) {
   const { t } = useSettings()
   const app = useApp()
+  const { navigate } = useRouterActions()
   const page = selectedPage(app)
-  const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
   const [shown, setShown] = useState(PAGE_SIZE)
+  useEffect(() => setShown(PAGE_SIZE), [filter])
   const info = planInfo(app, page)
   const templateNames = useMemo(() => new Map(app.templates.map((tpl) => [tpl.id, tpl.name])), [app.templates])
 
   const all = useMemo(() => (page ? sortNewest(app.posts.filter((p) => p.pageId === page.id && p.type === type)) : []), [app.posts, page, type])
   const items = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return all.filter((p) => (filter === 'all' || (filter === 'active') === p.active) && (!q || p.caption.toLowerCase().includes(q)))
+    return all.filter((p) => matchesFilter(p, filter) && (!q || p.caption.toLowerCase().includes(q)))
   }, [all, filter, query])
   if (!page) return null
 
@@ -42,20 +50,18 @@ export function MediaScreen({ type }: { type: MediaType }) {
         placeholder={type === 'post' ? t.media.searchPosts : t.media.searchReels}
         aria-label={type === 'post' ? t.media.searchPosts : t.media.searchReels}
         data-qa="media-search"
-        className={cx(inputClass(), 'mb-4 h-11')}
+        className={cx(inputClass(), 'mb-4 h-12')}
       />
       <Tabs
         value={filter}
-        onChange={(value) => {
-          setFilter(value)
-          setShown(PAGE_SIZE)
-        }}
+        onChange={(value) => navigate(mediaPath(type, value), { replace: true })}
         label={title}
         qa="media-filter"
         options={[
           { value: 'all', label: t.media.all },
           { value: 'active', label: t.media.active },
           { value: 'inactive', label: t.media.inactive },
+          { value: 'scheduled', label: t.media.scheduled },
         ]}
       />
       <div className="mt-4">

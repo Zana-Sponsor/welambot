@@ -1,9 +1,10 @@
 import type { Ref } from 'react'
 import { Link, useRoute, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { ChevronsUpDown, ExternalLink, X } from '../components/icons'
+import { ChevronsUpDown, ExternalLink, Send, X } from '../components/icons'
 import { Logo } from '../components/Logo'
 import { Avatar } from '../components/ui'
+import { TELEGRAM_URL } from '../data/catalog'
 import { selectedPage, useApp } from '../data/store'
 import { cx } from '../lib/cx'
 import { activeNavKey, NAV_ITEMS } from './nav'
@@ -33,7 +34,7 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
           <Logo height={26} decorative />
         </Link>
         {onClose && (
-          <button type="button" aria-label={t.menu.close} onClick={onClose} data-qa="menu-close" className="inline-flex size-11 items-center justify-center rounded-pill hover:bg-subtle">
+          <button type="button" aria-label={t.menu.close} onClick={onClose} data-qa="menu-close" className="inline-flex size-11 items-center justify-center rounded-control hover:bg-subtle">
             <X size={22} className="text-icon" />
           </button>
         )}
@@ -95,6 +96,21 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
           })}
         </ul>
       </nav>
+
+      {/* Help is one tap away: it opens Telegram straight away. */}
+      <div className="px-3">
+        <a
+          href={TELEGRAM_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-qa="support"
+          className="flex h-12 items-center gap-3 rounded-control px-3 text-body text-fg transition-colors duration-100 hover:bg-subtle"
+        >
+          <Send size={20} className="shrink-0 text-icon" />
+          <span className="min-w-0 flex-1">{t.menu.support}</span>
+          <span className="text-caption text-fg-3">{t.menu.supportHint}</span>
+        </a>
+      </div>
 
       {app.session && (
         <Link to="/profile" data-qa="account" className="m-3 mt-6 flex items-center gap-3 rounded-control border border-line px-3 py-2.5 transition-colors duration-100 hover:bg-subtle">

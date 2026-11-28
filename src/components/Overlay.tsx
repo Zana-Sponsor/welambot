@@ -262,7 +262,7 @@ export function PanelHeader({ id, title, onClose, closeLabel, start }: { id: str
       <h2 id={id} className="min-w-0 flex-1 truncate text-title-sm text-fg">
         {title}
       </h2>
-      <button type="button" aria-label={closeLabel} onClick={onClose} data-qa="panel-close" className="inline-flex size-11 items-center justify-center rounded-pill hover:bg-subtle">
+      <button type="button" aria-label={closeLabel} onClick={onClose} data-qa="panel-close" className="inline-flex size-11 items-center justify-center rounded-control hover:bg-subtle">
         <X size={22} className="text-icon" />
       </button>
     </div>

@@ -7,6 +7,8 @@ export interface Messages {
   skipToContent: string
   common: {
     save: string
+    /** Beside the loading sign. */
+    loading: string
     cancel: string
     close: string
     back: string
@@ -33,6 +35,9 @@ export interface Messages {
     switchPage: string
     openPage: string
     facebookAccount: string
+    /** Opens Telegram straight away. */
+    support: string
+    supportHint: string
   }
   pages: { title: string; add: string; switched: (name: string) => string; current: string }
   notifications: {
@@ -50,15 +55,21 @@ export interface Messages {
   plan: {
     title: string
     active: string
+    /** "23 days left", for page lists. */
     ending: N
+    /** The status when 3 days or fewer are left. */
+    endingSoon: string
     expired: string
     none: string
-    endsOn: string
+    timeLeft: string
+    days: N
+    today: string
+    until: (date: string) => string
     activePosts: string
     viewPlans: string
     buy: string
     noneText: string
-    endingText: N
+    endingText: string
     expiredText: string
   }
   packages: Record<'free' | 'basic' | 'pro' | 'pro3', string> & {
@@ -70,13 +81,23 @@ export interface Messages {
     recommended: string
     /** How much a longer package saves against paying month by month (amount includes the currency). */
     save: (amount: string) => string
-    /** Shown beside the Facebook and Instagram marks on each package. */
+    /** On each package: it replies on Facebook and Instagram. */
     worksOn: string
+    /** On paid packages: the plan can move to another page. */
+    transfer: string
+    /** An offer's badge: "20% off". */
+    sale: (percent: number) => string
+    /** Until when an offer runs (the date is formatted). */
+    saleUntil: (date: string) => string
+    /** Read before a crossed-out price. */
+    was: string
   }
   home: { welcome: (name: string) => string; page: (name: string) => string; latest: string }
   card: {
     active: string
     inactive: string
+    /** Shown with the template of a scheduled post that is on. */
+    startsOnPublish: string
     toggle: string
     autoLike: string
     reply: string
@@ -102,6 +123,7 @@ export interface Messages {
     usage: (used: string, limit: string) => string
     all: string
     active: string
+    scheduled: string
     inactive: string
     searchPosts: string
     searchReels: string
@@ -166,7 +188,8 @@ export interface Messages {
     current: (page: string) => string
     choose: string
     buyFor: (page: string) => string
-    perMonths: N
+    /** The period after a price, as in "15,000 IQD/month": the word for one month. */
+    month: string
     historyEmpty: string
     paid: string
   }
@@ -179,8 +202,41 @@ export interface Messages {
     price: string
     note: string
     pay: string
+    /** On the pay button while the payment goes through. */
+    paying: string
     success: string
     successBody: (page: string, date: string) => string
+  }
+  /** The price panel at /admin: prices, limits and offers, saved to the database. */
+  admin: {
+    title: string
+    intro: string
+    signInTitle: string
+    email: string
+    password: string
+    signIn: string
+    signingIn: string
+    wrong: string
+    tooMany: string
+    offline: string
+    notAdmin: (email: string) => string
+    signOut: string
+    signedInAs: (email: string) => string
+    price: string
+    postLimit: string
+    months: string
+    recommended: string
+    offer: string
+    salePrice: string
+    saleEnds: string
+    saleTooHigh: string
+    /** A field that does not hold a usable number. */
+    invalid: (field: string) => string
+    saving: string
+    saved: string
+    failed: string
+    preview: string
+    noChanges: string
   }
   profile: {
     title: string
@@ -238,8 +294,13 @@ export interface Messages {
     packagesBody: string
     start: string
     startFree: string
+    /** The About block's name, for screen readers and the header link. */
     aboutTitle: string
-    about: string[]
+    policiesTitle: string
+    socialTitle: string
+    addressTitle: string
+    /** The business address, written for this language. */
+    address: string
     contactTitle: string
     contactBody: string
     phone: string
@@ -250,10 +311,12 @@ export interface Messages {
     /** Facebook and Instagram, written as people write them in this language. */
     platforms: [string, string]
   }
-  legal: { privacy: string; terms: string; updated: (date: string) => string; backHome: string }
+  legal: { privacy: string; terms: string; refunds: string; updated: (date: string) => string; backHome: string }
   errors: { title: string; body: string; retry: string }
   notFound: { title: string; body: string; backHome: string }
   formatDate: (date: Date) => string
   /** Day and month, for dates in the current year. */
   formatDay: (date: Date) => string
+  /** Day, month and time (24h), for scheduled posts. */
+  formatDayTime: (date: Date) => string
 }

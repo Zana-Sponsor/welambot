@@ -1,6 +1,11 @@
+import { useSyncExternalStore } from 'react'
+import { fetchPackageRows, type PackageRow } from './api'
+
 /**
- * Packages and contact details shown on the site and in Plans.
- * SAMPLE VALUES: replace prices, limits and contact details with the real ones before launch.
+ * Packages: their prices, limits and offers come from the database (table `packages`), set in the price
+ * panel at /admin. Until the database answers, this device shows the prices it saw last time; on a first
+ * visit the price lists show the loading sign meanwhile, and fall back to the defaults below if the
+ * database cannot be reached.
  */
 
 export type PackageId = 'free' | 'basic' | 'pro' | 'pro3'
@@ -11,36 +16,146 @@ export interface Package {
   months: number
   /** Posts and reels that can auto-reply at the same time on one page. */
   postLimit: number
-  /** Price in Iraqi dinars. */
+  /** Price in Iraqi dinars for the whole period. */
   price: number
   /** The free month: given once per page, cannot be bought or transferred. */
   free: boolean
   /** Highlighted on the site and in Plans. One package at most. */
   recommended?: boolean
+  /** An offer: the reduced price for the whole period ... */
+  salePrice?: number | null
+  /** ... until this moment (ISO); none: until the offer is removed. */
+  saleEndsAt?: string | null
 }
 
-export const PACKAGES: readonly Package[] = [
+/** The packages as they were when this version was built (the same as the database's first rows). */
+export const DEFAULT_PACKAGES: readonly Package[] = [
   { id: 'free', months: 1, postLimit: 10, price: 0, free: true },
   { id: 'basic', months: 1, postLimit: 50, price: 15000, free: false },
   { id: 'pro', months: 1, postLimit: 150, price: 30000, free: false, recommended: true },
   { id: 'pro3', months: 3, postLimit: 150, price: 80000, free: false },
 ]
 
-export const PAID_PACKAGES = PACKAGES.filter((p) => !p.free)
+const IDS: readonly PackageId[] = ['free', 'basic', 'pro', 'pro3']
+const CACHE_KEY = 'welambot.packages.v1'
 
-export function findPackage(id: string): Package | undefined {
-  return PACKAGES.find((p) => p.id === id)
+export function packageFromRow(row: PackageRow): Package | null {
+  if (!IDS.includes(row.id as PackageId)) return null
+  return {
+    id: row.id as PackageId,
+    months: row.months,
+    postLimit: row.post_limit,
+    price: row.price,
+    free: row.id === 'free',
+    recommended: row.recommended || undefined,
+    salePrice: row.sale_price,
+    saleEndsAt: row.sale_ends_at,
+  }
+}
+
+function fromRows(rows: PackageRow[]): Package[] | null {
+  const list = rows.map(packageFromRow).filter((p): p is Package => p !== null)
+  return list.length > 0 ? list : null
+}
+
+function readCache(): Package[] | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null') as Package[] | null
+    return Array.isArray(saved) && saved.length > 0 && saved.every((p) => IDS.includes(p.id)) ? saved : null
+  } catch {
+    return null
+  }
+}
+
+interface CatalogState {
+  packages: readonly Package[]
+  /** 'loading': a first visit, the database has not answered yet. */
+  status: 'loading' | 'ready'
+}
+
+const cached = typeof window === 'undefined' ? null : readCache()
+let state: CatalogState = { packages: cached ?? DEFAULT_PACKAGES, status: cached ? 'ready' : 'loading' }
+const listeners = new Set<() => void>()
+
+function setState(next: CatalogState) {
+  state = next
+  for (const listener of listeners) listener()
+}
+
+/** Puts packages in place everywhere (after the database answers, or after an admin saves). */
+export function setPackages(packages: readonly Package[]) {
+  setState({ packages, status: 'ready' })
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(packages))
+  } catch {
+    // Private mode: the prices are fetched again next time.
+  }
+}
+
+let loading: Promise<void> | null = null
+
+/** Fetches the packages once per visit. Failing (offline, slow line), the prices already shown stay. */
+export function loadPackages(): Promise<void> {
+  loading ??= fetchPackageRows(8000)
+    .then((rows) => {
+      const packages = fromRows(rows)
+      if (packages) setPackages(packages)
+      else setState({ ...state, status: 'ready' })
+    })
+    .catch(() => setState({ ...state, status: 'ready' }))
+  return loading
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+/** The current packages, and whether a first visit is still waiting for them. Re-renders when they change. */
+export function usePackages(): CatalogState {
+  return useSyncExternalStore(subscribe, () => state)
+}
+
+export function getPackages(): readonly Package[] {
+  return state.packages
+}
+
+export function paidPackages(packages: readonly Package[] = state.packages): Package[] {
+  return packages.filter((p) => !p.free)
+}
+
+export function findPackage(id: string | undefined): Package | undefined {
+  return state.packages.find((p) => p.id === id)
+}
+
+/** The running offer on a package, if any: its price, how much off in percent, and until when. */
+export function saleOf(pkg: Package, now = Date.now()): { price: number; percent: number; endsAt: string | null } | null {
+  if (pkg.free || pkg.salePrice == null || pkg.salePrice >= pkg.price) return null
+  if (pkg.saleEndsAt && Date.parse(pkg.saleEndsAt) <= now) return null
+  return { price: pkg.salePrice, percent: Math.round((1 - pkg.salePrice / pkg.price) * 100), endsAt: pkg.saleEndsAt ?? null }
+}
+
+/** What the package costs today: its offer price while an offer runs. */
+export function priceOf(pkg: Package): number {
+  return saleOf(pkg)?.price ?? pkg.price
 }
 
 /** What a longer package saves against the one-month package with the same limit, paid month by month. */
-export function packageSaving(pkg: Package): number {
+export function packageSaving(pkg: Package, packages: readonly Package[] = state.packages): number {
   if (pkg.free || pkg.months <= 1) return 0
-  const monthly = PACKAGES.find((p) => !p.free && p.months === 1 && p.postLimit === pkg.postLimit)
-  return monthly ? Math.max(0, monthly.price * pkg.months - pkg.price) : 0
+  const monthly = packages.find((p) => !p.free && p.months === 1 && p.postLimit === pkg.postLimit)
+  return monthly ? Math.max(0, priceOf(monthly) * pkg.months - priceOf(pkg)) : 0
 }
 
+// Samples until the real ones are confirmed: the phone number, the social accounts (and the address in src/i18n).
 export const CONTACT = {
   phone: '+964 7XX XXX XXXX',
   email: 'support@welambot.com',
   telegram: '@welambot',
+  facebook: 'https://www.facebook.com/welambot',
+  instagram: 'https://www.instagram.com/welambot',
 }
+
+export const TELEGRAM_URL = `https://t.me/${CONTACT.telegram.replace(/^@/, '')}`

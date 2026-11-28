@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { buttonClass, Card, CheckBadge, ScreenHeader, SectionTitle, Tabs } from '../components/ui'
@@ -18,7 +18,7 @@ export function StatusBadge({ info }: { info: PlanInfo }) {
       </span>
     )
   }
-  const text = info.status === 'ending' ? t.plan.ending(info.daysLeft) : info.status === 'expired' ? t.plan.expired : t.plan.none
+  const text = info.status === 'ending' ? t.plan.endingSoon : info.status === 'expired' ? t.plan.expired : t.plan.none
   return (
     <span
       data-qa="plan-status"
@@ -29,58 +29,68 @@ export function StatusBadge({ info }: { info: PlanInfo }) {
   )
 }
 
-/** Plan name, status, end date and how many of the page's slots are in use. */
+/**
+ * The page's plan at a glance. On top: the plan, its status and the one action. Below: the two figures that
+ * matter, time left and posts in use. And when something needs attention, one line saying what happens next.
+ */
 export function PlanCard({ page, info, showAction = true }: { page: Page; info: PlanInfo; showAction?: boolean }) {
   const { t } = useSettings()
   const running = info.status === 'active' || info.status === 'ending'
   const percent = info.limit > 0 ? Math.min(100, (info.used / info.limit) * 100) : 0
-  const note =
-    info.status === 'none' ? t.plan.noneText : info.status === 'expired' ? t.plan.expiredText : info.status === 'ending' ? t.plan.endingText(info.daysLeft) : null
-  // Phones: label and value on one line. From md: a label above its value, side by side.
-  const row = 'flex items-center justify-between gap-3 border-t border-line pt-3 md:block md:border-0 md:pt-0'
-  const label = 'text-label text-fg-2 md:text-caption md:text-fg-3'
-  const value = 'text-label text-fg md:mt-0.5 md:text-body'
+  const note = info.status === 'none' ? t.plan.noneText : info.status === 'expired' ? t.plan.expiredText : info.status === 'ending' ? t.plan.endingText : null
+  const label = 'text-caption text-fg-3'
+  const figure = 'mt-1 text-title tabular-nums'
 
   return (
-    <Card qa="plan-card" className="p-4 md:px-5">
-      <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-x-10 md:gap-y-4">
-        <div className="min-w-0 md:min-w-[200px]">
-          <p className="text-caption text-fg-3">
+    <Card qa="plan-card">
+      <div className="flex items-center gap-4 p-4">
+        <div className="min-w-0 flex-1">
+          <p className={label}>
             {t.plan.title} · <bdi>{page.name}</bdi>
           </p>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <p className="truncate text-title-sm text-fg">{info.pkg ? t.packages[info.pkg.id] : t.plan.none}</p>
-            <StatusBadge info={info} />
-          </div>
-        </div>
-        {info.endsAt && (
-          <dl className={row}>
-            <dt className={label}>{t.plan.endsOn}</dt>
-            <dd className={value}>{t.formatDate(parseDate(info.endsAt))}</dd>
-          </dl>
-        )}
-        {running && (
-          <div className="border-t border-line pt-3 md:min-w-[220px] md:flex-1 md:border-0 md:pt-0">
-            <dl className="flex items-center justify-between gap-3">
-              <dt className={label}>{t.plan.activePosts}</dt>
-              <dd className="text-label text-fg tabular-nums md:text-body" data-qa="plan-usage">
-                {t.common.usage(formatNumber(info.used), formatNumber(info.limit))}
-              </dd>
-            </dl>
-            <div aria-hidden="true" className="mt-2 h-2 overflow-hidden rounded-pill bg-tint">
-              <div className="h-full rounded-pill bg-accent" style={{ width: `${percent.toFixed(1)}%` }} />
+          {info.pkg ? (
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <p className="text-title text-fg">{t.packages[info.pkg.id]}</p>
+              <StatusBadge info={info} />
             </div>
-          </div>
-        )}
+          ) : (
+            // No plan: the name itself is the status, so it is not said twice.
+            <p data-qa="plan-status" className="mt-1 text-title text-fg">
+              {t.plan.none}
+            </p>
+          )}
+        </div>
         {showAction && (
-          <div className="pt-1 md:ms-auto md:pt-0">
-            <Link to="/plans" data-qa="plan-action" className={buttonClass(info.status === 'active' ? 'secondary' : 'primary')}>
-              {info.status === 'active' ? t.plan.viewPlans : t.plan.buy}
-            </Link>
-          </div>
+          <Link to="/plans" data-qa="plan-action" className={buttonClass(info.status === 'active' ? 'secondary' : 'primary')}>
+            {info.status === 'active' ? t.plan.viewPlans : t.plan.buy}
+          </Link>
         )}
       </div>
-      {note && <p className={cx('mt-4 text-label', info.status === 'ending' ? 'text-warn' : 'text-danger')}>{note}</p>}
+      {running && info.endsAt && (
+        <dl className="grid grid-cols-2 border-t border-line">
+          <div className="p-4">
+            <dt className={label}>{t.plan.timeLeft}</dt>
+            <dd data-qa="plan-days" className={cx(figure, info.status === 'ending' ? 'text-warn' : 'text-fg')}>
+              {info.daysLeft === 0 ? t.plan.today : t.plan.days(info.daysLeft)}
+            </dd>
+            <dd className="mt-0.5 text-caption text-fg-3">{t.plan.until(t.formatDate(parseDate(info.endsAt)))}</dd>
+          </div>
+          <div className="border-s border-line p-4">
+            <dt className={label}>{t.plan.activePosts}</dt>
+            <dd className={cx(figure, 'text-fg')} data-qa="plan-usage">
+              {t.common.usage(formatNumber(info.used), formatNumber(info.limit))}
+            </dd>
+            <dd aria-hidden="true" className="mt-2.5 h-1.5 overflow-hidden rounded-pill bg-tint">
+              <div className="h-full rounded-pill bg-accent" style={{ width: `${percent.toFixed(1)}%` }} />
+            </dd>
+          </div>
+        </dl>
+      )}
+      {note && (
+        <p data-qa="plan-note" className={cx('border-t border-line px-4 py-3 text-label', info.status === 'ending' ? 'bg-warn-tint text-warn' : 'bg-danger-tint text-danger')}>
+          {note}
+        </p>
+      )}
     </Card>
   )
 }
@@ -90,12 +100,11 @@ export function sortNewest<T extends { date: string; id: string }>(list: T[]): T
 }
 
 /** Welcome, the page's plan and status, and its newest posts and reels. No numbers to read. */
-export function HomeScreen() {
+export function HomeScreen({ tab }: { tab: MediaType }) {
   const { t } = useSettings()
   const app = useApp()
-  const { openOverlay } = useRouterActions()
+  const { navigate, openOverlay } = useRouterActions()
   const page = selectedPage(app)
-  const [tab, setTab] = useState<MediaType>('post')
   // Whole rows only: 3 cards in one column, 4 in two, 6 in three.
   const wide = useMediaQuery('(min-width: 1280px)')
   const medium = useMediaQuery('(min-width: 768px)')
@@ -103,7 +112,8 @@ export function HomeScreen() {
   const info = planInfo(app, page)
   const templateNames = useMemo(() => new Map(app.templates.map((tpl) => [tpl.id, tpl.name])), [app.templates])
   const latest = useMemo(
-    () => (page ? sortNewest(app.posts.filter((p) => p.pageId === page.id && p.type === tab)).slice(0, count) : []),
+    // Published only: scheduled posts wait in Posts and Reels until they go live.
+    () => (page ? sortNewest(app.posts.filter((p) => p.pageId === page.id && p.type === tab && !p.scheduledAt)).slice(0, count) : []),
     [app.posts, page, tab, count],
   )
   if (!page || !app.session) return null
@@ -125,7 +135,7 @@ export function HomeScreen() {
         <SectionTitle
           id="latest-title"
           action={
-            <Link to={tab === 'post' ? '/posts' : '/reels'} data-qa="see-all" className="inline-flex min-h-11 items-center px-2 text-label text-accent-text hover:underline">
+            <Link to={tab === 'post' ? '/posts' : '/reels'} data-qa="see-all" className="-me-2 inline-flex min-h-11 items-center px-2 text-label text-accent-text hover:underline">
               {t.common.seeAll}
             </Link>
           }
@@ -134,7 +144,7 @@ export function HomeScreen() {
         </SectionTitle>
         <Tabs
           value={tab}
-          onChange={setTab}
+          onChange={(value) => navigate(value === 'post' ? '/home' : '/home/reels', { replace: true })}
           label={t.home.latest}
           qa="home-tabs"
           options={[

@@ -7,7 +7,8 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
-    // One small bundle: every screen opens without waiting for a download.
+    // One small bundle, so every screen opens without waiting for a download. The one exception is the
+    // legal texts (three languages, long, rarely read): their screen loads when opened (src/shell/AppShell.tsx).
     modulePreload: { polyfill: false },
   },
   server: { port: 5173 },
