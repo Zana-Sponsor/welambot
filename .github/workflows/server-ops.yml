@@ -83,3 +83,7 @@ jobs:
               jq -cn --arg email "$ADMIN_EMAIL" --arg password "$ADMIN_PASSWORD" '{email: $email, password: $password}' | remote '/opt/welambot/bin/admin.sh reset-admin-password' ;;
           esac 2>&1 | tee /tmp/out.txt
           { echo "### $ACTION"; echo '```'; cat /tmp/out.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          # The report as an annotation too, so it can be read without opening the log (nothing in it is secret).
+          if [[ $ACTION == status || $ACTION == restart ]]; then
+            echo "::notice title=$ACTION::$(tail -n 40 /tmp/out.txt | sed -e 's/%/%25/g' -e 's/\r//g' | awk 'BEGIN { ORS = "%0A" } { print }')"
+          fi
