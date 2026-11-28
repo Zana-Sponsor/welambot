@@ -7,28 +7,41 @@ import type { Store } from './store.ts'
 /*
  * Commands the deploy runs inside the API container:
  *
- *   ensure-admin           e-mail and password on stdin: makes sure that account exists as an active super
+ *   ensure-admin           e-mail and password on stdin (JSON): makes sure that account exists as an active super
  *                          admin. Creates it with that password the first time; later it never changes the
  *                          password (the admin may have changed it in the panel).
- *   reset-admin-password   e-mail and password on stdin: sets that super admin's password and signs it out
+ *   reset-admin-password   e-mail and password on stdin (JSON): sets that super admin's password and signs it out
  *                          everywhere.
  *   check                  answers whether the database is up, with counts.
  *
- * Secrets come on stdin, never as arguments (arguments show in process lists). Nothing secret is printed.
+ * Secrets come on stdin as JSON, never as arguments (arguments show in process lists). Nothing secret is
+ * printed.
  */
 
-async function readStdinLines(): Promise<string[]> {
+async function readStdin(): Promise<string> {
   const chunks: Buffer[] = []
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer)
-  return Buffer.concat(chunks).toString('utf8').split('\n').map((line) => line.replace(/\r$/, ''))
+  return Buffer.concat(chunks).toString('utf8')
 }
 
+/**
+ * The e-mail and password, sent as JSON on stdin ({"email": ..., "password": ...}), so any character in
+ * the password arrives as it is. A line break pasted at the end of a secret is dropped; nothing else is.
+ */
 async function credentials(): Promise<{ email: string; password: string }> {
-  const [emailLine = '', password = ''] = await readStdinLines()
-  const email = normaliseEmail(emailLine)
+  let input: { email?: unknown; password?: unknown }
+  try {
+    input = JSON.parse(await readStdin()) as { email?: unknown; password?: unknown }
+  } catch {
+    throw new Error('expected {"email": ..., "password": ...} on stdin')
+  }
+  const email = normaliseEmail(input.email)
   if (!email) throw new Error('ADMIN_EMAIL is not a valid e-mail address')
+  const password = typeof input.password === 'string' ? input.password.replace(/[\r\n]+$/, '') : ''
+  if (!password) throw new Error('ADMIN_PASSWORD is empty (check the secret is a repository secret with that exact name)')
   const problem = passwordProblem(password, email)
-  if (problem) throw new Error(`ADMIN_PASSWORD cannot be used: ${problem.replaceAll('_', ' ')} (at least 12 characters, not just the e-mail)`)
+  if (problem === 'password_too_short') throw new Error('ADMIN_PASSWORD has fewer than 12 characters')
+  if (problem) throw new Error(`ADMIN_PASSWORD cannot be used: ${problem.replaceAll('_', ' ')}`)
   return { email, password }
 }
 

@@ -80,6 +80,6 @@ jobs:
             restart) remote '. /opt/welambot/bin/common.sh && compose restart && compose ps --format "table {{.Service}}\t{{.Status}}"' ;;
             reset-admin-password)
               [[ -n $ADMIN_EMAIL && -n $ADMIN_PASSWORD ]] || { echo "::error::Add the ADMIN_EMAIL and ADMIN_PASSWORD secrets first."; exit 1; }
-              printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | remote '/opt/welambot/bin/admin.sh reset-admin-password' ;;
+              jq -cn --arg email "$ADMIN_EMAIL" --arg password "$ADMIN_PASSWORD" '{email: $email, password: $password}' | remote '/opt/welambot/bin/admin.sh reset-admin-password' ;;
           esac 2>&1 | tee /tmp/out.txt
           { echo "### $ACTION"; echo '```'; cat /tmp/out.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"

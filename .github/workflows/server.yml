@@ -11,6 +11,8 @@ on:
       - 'server/**'
       - '.github/workflows/server.yml'
       - '.github/scripts/server-ssh.sh'
+      - '.github/scripts/api-check.sh'
+      - '.github/workflows/server-check.yml'
   workflow_dispatch:
   repository_dispatch:
     types: [deploy]
@@ -114,7 +116,7 @@ jobs:
             exit 0
           fi
           # A problem here (say, a password too short) is a warning: the release itself is already running.
-          printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | STEP_LEVEL=warning step 'Super admin' remote '/opt/welambot/bin/admin.sh ensure-admin' || true
+          jq -cn --arg email "$ADMIN_EMAIL" --arg password "$ADMIN_PASSWORD" '{email: $email, password: $password}' | STEP_LEVEL=warning step 'Super admin' remote '/opt/welambot/bin/admin.sh ensure-admin' || true
 
       - name: Report
         run: |
@@ -123,3 +125,9 @@ jobs:
           { echo '### Server'; echo '```'; cat /tmp/status.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
           echo "::notice title=Deployed::release $RELEASE is running on the server"
           echo "::notice title=Server status::$(grep -E '^(https|database)' /tmp/status.txt | tr '\n' ' ')"
+
+  check:
+    name: Check the live API
+    needs: deploy
+    uses: ./.github/workflows/server-check.yml
+    secrets: inherit

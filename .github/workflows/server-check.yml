@@ -1,0 +1,29 @@
+name: Server checks
+
+# The live API checked from outside (.github/scripts/api-check.sh): HTTPS and its certificate, health,
+# packages, security headers, CORS, roles and body rules, and a real super admin sign-in and sign-out.
+# Runs after every deploy, and on demand (Actions, Server checks, Run workflow).
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [server-check]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the live API
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checks
+        shell: bash
+        env:
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: bash .github/scripts/api-check.sh
