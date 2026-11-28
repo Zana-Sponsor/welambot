@@ -7,6 +7,9 @@ name: Server operations
 #   rollback              go back to the previous release (type YES); run again to come back
 #   restart               restart the API, the database and Caddy
 #   reset-admin-password  set the super admin's password from the ADMIN_PASSWORD secret (type YES)
+#   ssh-keys-only         SSH with the VPS_SSH_KEY secret only, passwords refused (checked before and after;
+#                         undone at once if the key stops working)
+#   ssh-passwords-on      allow SSH passwords again (type YES; needs the key to work)
 
 on:
   workflow_dispatch:
@@ -16,16 +19,16 @@ on:
         type: choice
         required: true
         default: status
-        options: [status, backup, restore, rollback, restart, reset-admin-password]
+        options: [status, backup, restore, rollback, restart, reset-admin-password, ssh-keys-only, ssh-passwords-on]
       backup:
         description: 'restore: which backup (latest, or a name from status)'
         type: string
         default: latest
       confirm:
-        description: 'restore, rollback, reset-admin-password: type YES'
+        description: 'restore, rollback, reset-admin-password, ssh-passwords-on: type YES'
         type: string
         default: ''
-  # From outside the GitHub page (e.g. a script with repository access): status and backup only.
+  # From outside the GitHub page (e.g. a script with repository access): status, backup and ssh-keys-only.
   repository_dispatch:
     types: [server-ops]
 
@@ -47,6 +50,7 @@ jobs:
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
       SSHPASS: ${{ secrets.VPS_PASSWORD }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
       EVENT: ${{ github.event_name }}
       ACTION: ${{ inputs.action || github.event.client_payload.action || 'status' }}
       BACKUP: ${{ inputs.backup || 'latest' }}
@@ -56,17 +60,18 @@ jobs:
 
       - name: Check the request
         run: |
-          if [[ $EVENT == repository_dispatch && $ACTION != status && $ACTION != backup ]]; then
+          if [[ $EVENT == repository_dispatch && $ACTION != status && $ACTION != backup && $ACTION != ssh-keys-only ]]; then
             echo "::error::$ACTION only from the Run workflow button."
             exit 1
           fi
           case $ACTION in
-            restore | rollback | reset-admin-password)
+            restore | rollback | reset-admin-password | ssh-passwords-on)
               [[ $CONFIRM == YES ]] || { echo "::error title=Not confirmed::Type YES in confirm to $ACTION."; exit 1; } ;;
           esac
           [[ $BACKUP =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::The backup name has characters a backup name never has."; exit 1; }
 
       - name: Run
+        if: env.ACTION != 'ssh-keys-only' && env.ACTION != 'ssh-passwords-on'
         env:
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
@@ -86,4 +91,36 @@ jobs:
           # The report as an annotation too, so it can be read without opening the log (nothing in it is secret).
           if [[ $ACTION == status || $ACTION == restart ]]; then
             echo "::notice title=$ACTION::$(tail -n 40 /tmp/out.txt | sed -e 's/%/%25/g' -e 's/\r//g' | awk 'BEGIN { ORS = "%0A" } { print }')"
+          fi
+
+      - name: SSH with keys only
+        if: env.ACTION == 'ssh-keys-only' || env.ACTION == 'ssh-passwords-on'
+        run: |
+          [[ -n $VPS_SSH_KEY ]] || { echo "::error title=No key::Add the repository secret VPS_SSH_KEY first (an OpenSSH private key without a passphrase)."; exit 1; }
+          . .github/scripts/server-ssh.sh
+          pub=$(ssh-keygen -y -P '' -f "$WELAMBOT_KEY" 2>/dev/null | cut -d' ' -f1,2) || true
+          [[ -n $pub ]] || { echo "::error title=Key::VPS_SSH_KEY is not a usable private key (OpenSSH format, no passphrase)."; exit 1; }
+          pub="$pub welambot-github"
+          fresh=(-o ControlMaster=no -o ControlPath=none -o "StrictHostKeyChecking=$WELAMBOT_STRICT" -o "UserKnownHostsFile=$WELAMBOT_KNOWN" -o ConnectTimeout=20 -o LogLevel=ERROR)
+          keyonly() { ssh -o BatchMode=yes "${fresh[@]}" -i "$WELAMBOT_KEY" -o IdentitiesOnly=yes -o PreferredAuthentications=publickey "root@$VPS_HOST" "$@"; }
+          passwordonly() { sshpass -e ssh "${fresh[@]}" -o PubkeyAuthentication=no -o PreferredAuthentications=password -o NumberOfPasswordPrompts=1 "root@$VPS_HOST" "$@"; }
+          # 1. The key may sign in (added through the connection open now), and a new sign-in with it alone works.
+          printf '%s\n' "$pub" | remote 'bash /opt/welambot/bin/ssh-keys-only.sh add-key'
+          keyonly true || { echo "::error title=Key::a new sign-in with the key alone failed; nothing else was changed"; exit 1; }
+          if [[ $ACTION == ssh-passwords-on ]]; then
+            remote 'bash /opt/welambot/bin/ssh-keys-only.sh unlock'
+            echo "::notice title=SSH::passwords are allowed again (the key still signs in)"
+            exit 0
+          fi
+          # 2. Passwords off; a new sign-in with the key must still work, or passwords come back through the open connection.
+          remote 'bash /opt/welambot/bin/ssh-keys-only.sh lock'
+          if ! keyonly true; then
+            remote 'bash /opt/welambot/bin/ssh-keys-only.sh unlock'
+            echo "::error title=SSH::the key stopped working after the change; passwords are allowed again"
+            exit 1
+          fi
+          if [[ -n $SSHPASS ]] && passwordonly true 2>/dev/null; then
+            echo "::warning title=SSH::passwords are still accepted (check /etc/ssh/sshd_config.d)"
+          else
+            echo "::notice title=SSH::keys only: the key signs in and passwords are refused. For emergencies the Contabo panel's console still opens with the root password."
           fi

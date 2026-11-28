@@ -55,49 +55,18 @@ JSON
   systemctl enable docker >/dev/null
   systemctl restart docker
 
-  # Firewall: SSH, HTTP and HTTPS only (fail2ban below stops password guessing). The database is never
+  # Firewall: SSH (new connections limited per address), HTTP and HTTPS only. The database is never
   # published.
   ufw default deny incoming >/dev/null
   ufw default allow outgoing >/dev/null
-  ufw allow 22/tcp >/dev/null
+  ufw limit 22/tcp >/dev/null
   ufw allow 80/tcp >/dev/null
   ufw allow 443/tcp >/dev/null
   ufw allow 443/udp >/dev/null
   ufw --force enable >/dev/null
 
-  # fail2ban: 5 wrong SSH logins in 10 minutes = banned for an hour; repeat offenders for a week.
-  cat >/etc/fail2ban/jail.d/welambot.local <<'EOF'
-[sshd]
-enabled = true
-maxretry = 5
-findtime = 10m
-bantime = 1h
-
-[recidive]
-enabled = true
-logpath = /var/log/fail2ban.log
-backend = auto
-bantime = 1w
-findtime = 1d
-maxretry = 5
-EOF
+  # fail2ban and the SSH settings are written below, on every deploy.
   systemctl enable fail2ban >/dev/null
-  systemctl restart fail2ban
-
-  # SSH: fewer tries per connection, short login window, no forwarding. Password login stays on for root:
-  # GitHub uses it to deploy (the password lives only in GitHub's encrypted secrets).
-  cat >/etc/ssh/sshd_config.d/10-welambot.conf <<'EOF'
-MaxAuthTries 3
-LoginGraceTime 30
-PermitEmptyPasswords no
-X11Forwarding no
-AllowAgentForwarding no
-AllowTcpForwarding no
-ClientAliveInterval 300
-ClientAliveCountMax 2
-EOF
-  sshd -t
-  systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
 
   # Security updates every day; when one needs a restart, at 04:30 (the containers come back by themselves).
   cat >/etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
@@ -122,6 +91,87 @@ EOF
 
   echo "$SETUP_VERSION" >"$MARK"
   echo "setup: server prepared"
+fi
+
+# SSH and its guards, brought up to date on every deploy (each file is replaced only when it changed).
+replace_if_changed() { # replace_if_changed <file> <mode>: stdin becomes the file; true when it changed
+  local new
+  new=$(mktemp)
+  cat >"$new"
+  if [[ -f $1 ]] && cmp -s "$new" "$1"; then
+    rm -f "$new"
+    return 1
+  fi
+  if [[ -f $1 ]]; then cp -p "$1" "$1.previous"; fi
+  install -m "$2" "$new" "$1"
+  rm -f "$new"
+}
+
+# sshd: few tries and a short window per connection, no forwarding, modern cryptography only. Whether a
+# password may be used is decided by bin/ssh-keys-only.sh (keys only, once VPS_SSH_KEY is in place).
+if replace_if_changed /etc/ssh/sshd_config.d/10-welambot.conf 644 <<'EOF'
+# Welambot (bin/setup.sh): SSH hardening.
+MaxAuthTries 3
+LoginGraceTime 20
+MaxStartups 10:30:60
+PermitEmptyPasswords no
+X11Forwarding no
+AllowAgentForwarding no
+AllowTcpForwarding no
+PermitTunnel no
+ClientAliveInterval 300
+ClientAliveCountMax 2
+KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org
+Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
+HostKeyAlgorithms ssh-ed25519,ssh-ed25519-cert-v01@openssh.com,rsa-sha2-512,rsa-sha2-256
+EOF
+then
+  if problem=$(sshd -t 2>&1); then
+    systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
+    echo "setup: SSH settings updated"
+  else
+    mv /etc/ssh/sshd_config.d/10-welambot.conf.previous /etc/ssh/sshd_config.d/10-welambot.conf 2>/dev/null || rm -f /etc/ssh/sshd_config.d/10-welambot.conf
+    echo "::warning::sshd refused the new SSH settings ($(head -n 2 <<<"$problem" | tr '\n' ' ')); the previous ones stay"
+  fi
+fi
+
+# fail2ban: 3 wrong SSH sign-ins (or probes) in 10 minutes = banned for an hour, then twice as long each
+# time up to four weeks; anyone banned three times in a day, for a week.
+if replace_if_changed /etc/fail2ban/jail.d/welambot.local 644 <<'EOF'
+[DEFAULT]
+bantime.increment = true
+bantime.maxtime = 4w
+
+[sshd]
+enabled = true
+mode = aggressive
+maxretry = 3
+findtime = 10m
+bantime = 1h
+
+[recidive]
+enabled = true
+logpath = /var/log/fail2ban.log
+backend = auto
+bantime = 1w
+findtime = 1d
+maxretry = 3
+EOF
+then
+  if fail2ban-client -t >/dev/null 2>&1; then
+    systemctl restart fail2ban && echo "setup: fail2ban updated"
+  else
+    mv /etc/fail2ban/jail.d/welambot.local.previous /etc/fail2ban/jail.d/welambot.local 2>/dev/null || true
+    echo "::warning::fail2ban refused the new settings; the previous ones stay"
+  fi
+fi
+
+# Firewall: at most 6 new SSH connections per 30 seconds from one address (each GitHub run uses one).
+if ! grep -qE '^22/tcp +LIMIT' <<<"$(ufw status)"; then
+  ufw limit 22/tcp >/dev/null
+  ufw delete allow 22/tcp >/dev/null 2>&1 || true
+  echo "setup: new SSH connections limited per address"
 fi
 
 # The database passwords: made here once, readable only by root.

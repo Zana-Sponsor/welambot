@@ -16,6 +16,11 @@ on:
   workflow_dispatch:
   repository_dispatch:
     types: [deploy]
+  # Every Monday the same code again on fresh base images, so security fixes in Node.js, Debian, MongoDB and
+  # Caddy (patch versions only) arrive without waiting for a change; a release that is not healthy is rolled
+  # back. After the nightly server image (01:45 UTC), before the weekly security audit (03:23 UTC).
+  schedule:
+    - cron: '17 2 * * 1'
 
 permissions:
   contents: read
@@ -64,6 +69,7 @@ jobs:
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
       SSHPASS: ${{ secrets.VPS_PASSWORD }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -71,7 +77,7 @@ jobs:
         run: |
           missing=()
           [[ -n $VPS_HOST ]] || missing+=(VPS_HOST)
-          [[ -n $SSHPASS ]] || missing+=(VPS_PASSWORD)
+          [[ -n $SSHPASS || -n $VPS_SSH_KEY ]] || missing+=(VPS_SSH_KEY)
           if (( ${#missing[@]} )); then
             echo "::error title=Missing secrets::Add ${missing[*]} in Settings, Secrets and variables, Actions"
             exit 1
@@ -80,6 +86,8 @@ jobs:
       - name: Build the API image
         run: |
           RELEASE=$(git rev-parse --short=12 HEAD)
+          # The weekly refresh gets a name of its own, so the release before it can still be gone back to.
+          if [[ $GITHUB_EVENT_NAME == schedule ]]; then RELEASE="$RELEASE-p$(date -u +%Y%m%d)"; fi
           echo "RELEASE=$RELEASE" >>"$GITHUB_ENV"
           docker build --pull -t "welambot-server:$RELEASE" server
 
@@ -94,6 +102,17 @@ jobs:
           . .github/scripts/server-ssh.sh
           tar -C server/deploy --exclude=known_hosts -czf - . | step 'Sending the files' remote 'rm -rf /opt/welambot/incoming && mkdir -p /opt/welambot/incoming && tar -xzf - -C /opt/welambot/incoming'
           step 'Preparing the server' remote 'bash /opt/welambot/incoming/bin/setup.sh'
+          # The SSH settings may have changed: a new sign-in must still work, or the previous settings come
+          # back through the connection that is still open.
+          if ! remote_fresh true; then
+            remote 'f=/etc/ssh/sshd_config.d/10-welambot.conf; if [[ -f $f.previous ]]; then mv -f "$f.previous" "$f"; fi; sshd -t && { systemctl reload ssh || systemctl reload sshd; }'
+            if remote_fresh true; then
+              echo "::warning title=SSH::a new sign-in failed with the new SSH settings, so the previous ones are back"
+            else
+              echo "::error title=SSH::new sign-ins fail even with the previous SSH settings; open the server from the Contabo panel's console"
+              exit 1
+            fi
+          fi
 
       - name: Copy the image to the server
         run: |

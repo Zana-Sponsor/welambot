@@ -45,6 +45,7 @@ jobs:
       CONTABO_API_PASSWORD: ${{ secrets.CONTABO_API_PASSWORD }}
       VPS_HOST: ${{ secrets.VPS_HOST }}
       SSHPASS: ${{ secrets.VPS_PASSWORD }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
       EVENT: ${{ github.event_name }}
       INPUT_ACTION: ${{ inputs.action }}
       CONFIRM: ${{ inputs.confirm }}
@@ -76,6 +77,6 @@ jobs:
               exit 0
             fi
             # Everything written so far goes to disk before the image (an image holds the disk, not memory).
-            ( . .github/scripts/server-ssh.sh && remote 'sync; sleep 2; sync' ) || echo "::warning::could not flush the server's disks before the image"
+            ( . .github/scripts/server-ssh.sh && remote 'sync; sleep 2; sync' && remote_close ) || echo "::warning::could not flush the server's disks before the image"
           fi
           node .github/scripts/contabo-image.mjs "$ACTION"

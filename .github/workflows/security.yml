@@ -6,8 +6,9 @@ name: Security audit
 #   image          the API's Docker image and the database's and Caddy's (Trivy: high and critical)
 #   live           from outside: open ports (nmap, every TCP port), HTTPS (testssl.sh), the site's
 #                  security headers, the API's own checks (roles, CORS, hostile bodies, a real admin
-#                  sign-in), brute force (the per-address and per-account limits), SSH sign-in methods;
-#                  from inside: firewall, fail2ban, listening ports, SSH settings, updates, containers.
+#                  sign-in), brute force (the per-address and per-account limits), SSH sign-in methods and
+#                  algorithms; from inside (first): firewall, fail2ban, listening ports, SSH settings,
+#                  updates, containers.
 # Weekly on Monday, and Actions, Security audit, Run workflow (or repository_dispatch security-audit).
 
 on:
@@ -89,6 +90,8 @@ jobs:
             summary=$(jq -r '[.Results[]?.Vulnerabilities[]?] | "critical \(map(select(.Severity == "CRITICAL")) | length), high \(map(select(.Severity == "HIGH")) | length)"' trivy.json)
             top=$(jq -r '[.Results[]?.Vulnerabilities[]? | "\(.PkgName) \(.VulnerabilityID)"] | unique | .[0:6] | join(", ")' trivy.json)
             echo "::notice title=Trivy · $image::$summary${top:+ — $top}"
+            where=$(jq -r '[.Results[]? | select((.Vulnerabilities // []) | length > 0) | "\(.Target): \([.Vulnerabilities[].Severity] | group_by(.) | map("\(length) \(.[0] | ascii_downcase)") | join(", "))"] | join("; ")' trivy.json)
+            if [[ -n $where ]]; then echo "::notice title=Trivy · $image · in which files::$where"; fi
             if [[ $image == welambot-server:scan ]] && jq -e '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length > 0' trivy.json >/dev/null; then bad=1; fi
           done
           user=$(docker run --rm --entrypoint id welambot-server:scan -u)
@@ -105,10 +108,35 @@ jobs:
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
       SSHPASS: ${{ secrets.VPS_PASSWORD }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
     steps:
       - uses: actions/checkout@v4
 
+      # First, before anything from outside knocks on SSH (a scan may get this address banned).
+      - name: Inside the server
+        run: |
+          . .github/scripts/server-ssh.sh
+          remote 'bash -s' <<'EOF' | tee inside.txt
+          set +e
+          echo "firewall: $(ufw status | head -n 1 | sed 's/Status: //'); allowed: $(ufw status | awk '$2 == "ALLOW" {print $1}' | sort -u | tr '\n' ' ')limited: $(ufw status | awk '$2 == "LIMIT" {print $1}' | sort -u | tr '\n' ' ')"
+          echo "fail2ban: $(fail2ban-client status sshd 2>/dev/null | awk -F'\t' '/Currently banned|Total banned/ {gsub(/^[ |`-]+/, "", $1); printf "%s %s; ", $1, $2}')repeat offenders banned now: $(fail2ban-client status recidive 2>/dev/null | awk -F'\t' '/Currently banned/ {print $2}')"
+          f2b() { fail2ban-client get sshd "$1" 2>/dev/null || echo '?'; }
+          echo "fail2ban rules: $(f2b maxretry) failures in $(f2b findtime) s = banned $(f2b bantime) s, longer each time (up to 4 weeks)"
+          echo "listening: $(ss -tlnH | awk '{print $4}' | sed -E 's/.*:([0-9]+)$/\1/' | sort -nu | tr '\n' ' ')(database: $(ss -tlnH | grep -q ':27017 ' && echo 'ON A HOST PORT' || echo 'only inside Docker'))"
+          echo "ssh: $(sshd -T 2>/dev/null | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin|authenticationmethods|maxauthtries|logingracetime|allowtcpforwarding|x11forwarding) ' | tr '\n' ';'); keys allowed for root: $(grep -cE '^(ssh|ecdsa)-' /root/.ssh/authorized_keys 2>/dev/null || echo 0)"
+          echo "updates: automatic $(systemctl is-enabled unattended-upgrades 2>/dev/null); waiting $(apt-get -s upgrade 2>/dev/null | grep -c '^Inst'); reboot needed: $([[ -f /var/run/reboot-required ]] && echo yes || echo no)"
+          echo "api container: read-only $(docker inspect welambot-api-1 --format '{{.HostConfig.ReadonlyRootfs}}'), dropped $(docker inspect welambot-api-1 --format '{{.HostConfig.CapDrop}}'), $(docker inspect welambot-api-1 --format '{{.HostConfig.SecurityOpt}}'), user $(docker exec welambot-api-1 id -u)"
+          echo "database: auth $(docker inspect welambot-mongo-1 --format '{{.Args}}' | grep -q -- --auth && echo on || echo OFF), networks $(docker inspect welambot-mongo-1 --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}')"
+          echo "backups: $(ls -1 /var/backups/welambot/*.archive.gz 2>/dev/null | wc -l) kept; newest $(ls -1t /var/backups/welambot/*.archive.gz 2>/dev/null | head -n 1 | xargs -r basename); folder mode $(stat -c %a /var/backups/welambot)"
+          EOF
+          echo "::notice title=Inside the server::$(sed -e 's/%/%25/g' inside.txt | awk 'BEGIN { ORS = "%0A" } { print }')"
+          grep -q 'firewall: active' inside.txt || { echo "::error title=Firewall::not active"; exit 1; }
+          grep -q 'database: auth on' inside.txt || { echo "::error title=Database::auth is off"; exit 1; }
+          grep -q 'only inside Docker' inside.txt || { echo "::error title=Database::listens on a host port"; exit 1; }
+          grep -q 'passwordauthentication no' inside.txt || echo "::warning title=SSH::passwords are still allowed: add the VPS_SSH_KEY secret, then Server operations, ssh-keys-only"
+
       - name: Open ports (every TCP port)
+        if: always()
         run: |
           sudo apt-get install -y -qq nmap >/dev/null 2>&1
           open=$(sudo nmap -Pn -p- --min-rate 3000 -T4 api.welambot.com -oG - | grep -oE '[0-9]+/open' | cut -d/ -f1 | sort -n | tr '\n' ' ')
@@ -176,27 +204,23 @@ jobs:
         run: |
           methods=$(ssh -o BatchMode=yes -o PreferredAuthentications=none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 "root@api.welambot.com" true 2>&1 | grep -oE '\(([a-z,-]+)\)' | tr -d '()' || true)
           if [[ $methods == *password* ]]; then
-            echo "::warning title=SSH::accepts passwords ($methods); fail2ban bans guessing, but keys only (no passwords) would be stronger"
+            echo "::warning title=SSH::accepts passwords ($methods); fail2ban bans guessing, but keys only is stronger (VPS_SSH_KEY, then Server operations, ssh-keys-only)"
           else
             echo "::notice title=SSH::keys only ($methods)"
           fi
 
-      - name: Inside the server
+      - name: SSH algorithms
         if: always()
         run: |
-          . .github/scripts/server-ssh.sh
-          remote 'bash -s' <<'EOF' | tee inside.txt
-          set +e
-          echo "firewall: $(ufw status | head -n 1 | sed 's/Status: //'); allowed: $(ufw status | awk '/ALLOW/ && !/v6/ {print $1}' | sort -u | tr '\n' ' ')"
-          echo "fail2ban: $(fail2ban-client status sshd 2>/dev/null | awk -F'\t' '/Currently banned|Total banned/ {gsub(/^[ |`-]+/, "", $1); printf "%s %s; ", $1, $2}')"
-          echo "listening: $(ss -tlnH | awk '{print $4}' | sed -E 's/.*:([0-9]+)$/\1/' | sort -nu | tr '\n' ' ')(database: $(ss -tlnH | grep -q ':27017 ' && echo 'ON A HOST PORT' || echo 'only inside Docker'))"
-          echo "ssh: $(sshd -T 2>/dev/null | grep -E '^(permitrootlogin|passwordauthentication|maxauthtries|x11forwarding) ' | tr '\n' ';')"
-          echo "updates: automatic $(systemctl is-enabled unattended-upgrades 2>/dev/null); waiting $(apt-get -s upgrade 2>/dev/null | grep -c '^Inst'); reboot needed: $([[ -f /var/run/reboot-required ]] && echo yes || echo no)"
-          echo "api container: read-only $(docker inspect welambot-api-1 --format '{{.HostConfig.ReadonlyRootfs}}'), dropped $(docker inspect welambot-api-1 --format '{{.HostConfig.CapDrop}}'), $(docker inspect welambot-api-1 --format '{{.HostConfig.SecurityOpt}}'), user $(docker exec welambot-api-1 id -u)"
-          echo "database: auth $(docker inspect welambot-mongo-1 --format '{{.Args}}' | grep -q -- --auth && echo on || echo OFF), networks $(docker inspect welambot-mongo-1 --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}')"
-          echo "backups: $(ls -1 /var/backups/welambot/*.archive.gz 2>/dev/null | wc -l) kept; newest $(ls -1t /var/backups/welambot/*.archive.gz 2>/dev/null | head -n 1 | xargs -r basename); folder mode $(stat -c %a /var/backups/welambot)"
-          EOF
-          echo "::notice title=Inside the server::$(sed -e 's/%/%25/g' inside.txt | awk 'BEGIN { ORS = "%0A" } { print }')"
-          grep -q 'firewall: active' inside.txt || { echo "::error title=Firewall::not active"; exit 1; }
-          grep -q 'database: auth on' inside.txt || { echo "::error title=Database::auth is off"; exit 1; }
-          grep -q 'only inside Docker' inside.txt || { echo "::error title=Database::listens on a host port"; exit 1; }
+          command -v nmap >/dev/null || sudo apt-get install -y -qq nmap >/dev/null 2>&1
+          nmap -Pn -p22 --script ssh2-enum-algos api.welambot.com -oN algos.txt >/dev/null 2>&1 || true
+          # "kex: a b; host keys: …" from nmap's list (one connection).
+          summary=$(awk '/^\|/ && /_algorithms: \(/ { line = $0; sub(/^[|_ ]+/, "", line); split(line, h, "_algorithms"); name = h[1]; next }
+            /^\|/ && name != "" && !/:/ { line = $0; sub(/^[|_ ]+/, "", line); list[name] = list[name] " " line }
+            END { label["kex"] = "kex"; label["server_host_key"] = "host keys"; label["encryption"] = "ciphers"; label["mac"] = "MACs"
+                  n = split("kex server_host_key encryption mac", order, " ")
+                  for (i = 1; i <= n; i++) if (order[i] in list) printf "%s:%s; ", label[order[i]], list[order[i]] }' algos.txt)
+          [[ -n $summary ]] || { echo "::warning title=SSH algorithms::nmap listed nothing"; exit 0; }
+          weak=$(tr ' ;' '\n\n' <<<"$summary" | grep -E 'sha1|md5|cbc|3des|arcfour|blowfish|cast128|umac-64|group1-|group14|nistp|ssh-dss|^ssh-rsa$|^hmac-sha2-(256|512)$' | sort -u | tr '\n' ' ' || true)
+          echo "::notice title=SSH algorithms::$summary"
+          if [[ -n $weak ]]; then echo "::warning title=SSH algorithms::older algorithms still offered: $weak"; else echo "::notice title=SSH algorithms::modern only (no SHA-1, CBC, NIST curves or small MACs)"; fi

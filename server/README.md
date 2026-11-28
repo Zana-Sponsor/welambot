@@ -47,7 +47,15 @@ an admin marks it paid).
   values, or a `__proto__` key are refused.
 - MongoDB has its own network with no way in or out; the API has its own database account.
 - Containers: read-only file system for the API, no Linux capabilities, no privilege escalation.
-- Server: firewall (SSH, HTTP, HTTPS only), fail2ban for SSH, daily security updates.
+- Server: firewall (SSH, HTTP, HTTPS only; at most 6 new SSH connections per 30 seconds from one address),
+  daily security updates.
+- SSH: keys only once switched (`ssh-keys-only` below), modern algorithms only (no SHA-1, CBC, NIST curves or
+  64-bit MACs), 3 tries per connection, 20 seconds to sign in, no forwarding. fail2ban bans an address after
+  3 failures or probes in 10 minutes for an hour, twice as long each time after (up to 4 weeks), and anyone
+  banned 3 times in a day for a week. Kept up to date by every deploy (`bin/setup.sh`); if a new sign-in fails
+  after a change, the deploy puts the previous SSH settings back.
+- Images: every Monday the same code is deployed again on fresh base images, so security fixes in Node.js,
+  Debian, MongoDB and Caddy (patch versions only) arrive without waiting for a change.
 - Secrets live only in GitHub's encrypted secrets and in `/opt/welambot/.env` on the server (made there).
 
 ## GitHub secrets
@@ -55,7 +63,8 @@ an admin marks it paid).
 | Secret | What |
 | --- | --- |
 | `VPS_HOST` | the server's IP address |
-| `VPS_PASSWORD` | the server's root password |
+| `VPS_SSH_KEY` | the private key GitHub signs in to the server with (OpenSSH, no passphrase; see below) |
+| `VPS_PASSWORD` | the server's root password (SSH until keys only; always the Contabo console's) |
 | `ADMIN_EMAIL` | the super admin's e-mail |
 | `ADMIN_PASSWORD` | the super admin's first password (at least 12 characters) |
 | `CONTABO_CLIENT_ID`, `CONTABO_CLIENT_SECRET` | Contabo Customer Control Panel, API |
@@ -81,6 +90,19 @@ GitHub, Actions, **Server operations**, Run workflow:
 | `rollback` | the previous release; type `YES` (run again to come back) |
 | `restart` | restart all three services |
 | `reset-admin-password` | the super admin's password from `ADMIN_PASSWORD`; type `YES` |
+| `ssh-keys-only` | SSH with `VPS_SSH_KEY` only, passwords refused; checked before and after, and undone at once if the key stops working |
+| `ssh-passwords-on` | allow SSH passwords again (needs the key to work); type `YES` |
+
+## SSH with keys only
+
+1. Make an Ed25519 key (on a computer: `ssh-keygen -t ed25519 -N '' -C welambot-github -f welambot_key`).
+2. Repository Settings, Secrets and variables, Actions, New repository secret: name `VPS_SSH_KEY`, the whole
+   private key (from `-----BEGIN OPENSSH PRIVATE KEY-----` to the `END` line) as the value.
+3. **Server operations**, `ssh-keys-only`. The key is added for root, a new sign-in with the key alone is
+   tried, passwords are turned off, and the key is tried again (if it fails, passwords come back at once).
+
+If the key is ever lost: put a new one in `VPS_SSH_KEY` and open the server from the Contabo panel's
+console (root password), then `bash /opt/welambot/bin/ssh-keys-only.sh unlock` and run `ssh-keys-only` again.
 
 ## Backups
 
@@ -97,11 +119,20 @@ GitHub, Actions, **Server operations**, Run workflow:
 - Off the server: Contabo's Auto Backup add-on (Customer Control Panel, Servers & Hosting, VPS Auto Backup):
   a daily image stored on other machines, 10 days, restore with two clicks.
 
+## The images' findings
+
+Trivy lists findings per file. The API image has none with a fix. MongoDB's are in the programs bundled
+next to the database (the MongoDB shell and backup tools): they run only when a backup or a check runs them
+on the server, against our own database, and the database has no network out of Docker. Findings in the
+MongoDB or Caddy images are fixed when they publish a new image, which every deploy and the Monday refresh
+pull.
+
 ## Tests on the live server
 
 - **Security audit** (`security.yml`, weekly and on demand): npm audit, secrets in the history (gitleaks),
   the images (Trivy), open ports (nmap), HTTPS (testssl.sh), the site's headers, the API checks, brute
-  force limits, SSH sign-in methods, and the firewall, fail2ban, listening ports and containers inside.
+  force limits, SSH sign-in methods and algorithms, and the firewall, fail2ban, SSH settings, listening ports
+  and containers inside.
 - **Server load test** (`server-load.yml`, on demand): 50 to 400 users at once next to the API, and one
   address flooding through HTTPS; requests per second, p95/p99 and CPU and memory, as annotations.
 
