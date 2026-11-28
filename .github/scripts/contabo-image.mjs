@@ -75,7 +75,9 @@ async function listImages(call, instanceId) {
   return data.slice().sort((a, b) => Date.parse(a.createdDate) - Date.parse(b.createdDate))
 }
 
-const label = (image) => `${image.name} (${String(image.createdDate).slice(0, 16).replace('T', ' ')} UTC)`
+/** An image's name, and the day it was made (Erbil time). */
+const erbil = (date, options) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad', hourCycle: 'h23', ...options }).format(date)
+const label = (image) => `${image.name} (${erbil(new Date(image.createdDate), { year: 'numeric', month: '2-digit', day: '2-digit' })})`
 
 async function main() {
   const command = process.argv[2] ?? ''
@@ -113,7 +115,9 @@ async function main() {
     free += 1
   }
   if (free < 1) fail('Both image slots hold images made by hand; delete one in the Contabo panel')
-  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-')
+  // Named by the time in Erbil, e.g. auto-20261128-2055.
+  const now = new Date()
+  const stamp = `${erbil(now, { year: 'numeric', month: '2-digit', day: '2-digit' }).replaceAll('-', '')}-${erbil(now, { hour: '2-digit', minute: '2-digit' }).replace(':', '')}`
   const name = `${AUTO}${stamp}`
   await call('POST', `/v1/compute/instances/${instanceId}/snapshots`, { name, description: 'Welambot: full image of the server, taken automatically' })
   notice('Server image taken', `${name}; Contabo keeps each image 30 days, and this keeps the newest ${SLOTS}.`)
