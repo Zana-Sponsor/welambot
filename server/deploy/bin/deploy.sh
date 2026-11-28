@@ -11,6 +11,10 @@ if [[ -n $PREV ]] && running mongo; then
   /opt/welambot/bin/backup.sh pre-deploy || echo "::warning::the backup before this deploy failed"
 fi
 
+# The database's and Caddy's security fixes: the newest image of the versions in docker-compose.yml
+# (patches only; a new version is a change to that file). Without the network, the images there stay.
+compose pull --quiet mongo caddy 2>/dev/null || echo "::warning::could not check for newer database and Caddy images"
+
 if RELEASE=$NEW compose up -d --wait --wait-timeout 240 --remove-orphans; then
   echo "$NEW" >/opt/welambot/release
   export RELEASE=$NEW

@@ -396,7 +396,8 @@ describe('customers order, admins activate', () => {
 
 describe('notices', () => {
   test('to everyone or to one customer; each sees their own; an admin can take one back', async () => {
-    const other = await as(admin).post('/v1/admin/users', { name: 'Other', email: 'other@example.com', password: 'Other-strong-pass-1' })
+    // A made-up password for a test account (gitleaks:allow).
+    const other = await as(admin).post('/v1/admin/users', { name: 'Other', email: 'other@example.com', password: 'Other-strong-pass-1' }) // gitleaks:allow
     assert.equal((await as(admin).post('/v1/admin/notifications', { audience: 'user', title: 'Hi', body: 'x' })).body.field, 'userId')
     assert.equal((await as(admin).post('/v1/admin/notifications', { audience: 'all', title: '', body: 'x' })).body.field, 'title')
     const all = await as(admin).post('/v1/admin/notifications', { audience: 'all', title: 'نوێکاری', body: 'Welambot is faster now.' })

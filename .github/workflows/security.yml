@@ -119,8 +119,15 @@ jobs:
           fi
 
       - name: HTTPS (testssl.sh)
+        if: always()
         run: |
-          docker run --rm -u "$(id -u)" -v "$PWD:/out" drwetter/testssl.sh:3.2 --quiet --color 0 --warnings off --jsonfile /out/tls.json api.welambot.com >/dev/null 2>&1 || true
+          mkdir -p tls && chmod 777 tls
+          docker run --rm -v "$PWD/tls:/data" --workdir /data drwetter/testssl.sh:3.2 --quiet --color 0 --warnings off --jsonfile tls.json api.welambot.com >tls/out.txt 2>&1 || true
+          if [[ ! -s tls/tls.json ]]; then
+            echo "::warning title=HTTPS::testssl.sh wrote no results: $(tail -n 5 tls/out.txt | tr '\n' ' ' | cut -c1-300)"
+            exit 1
+          fi
+          mv tls/tls.json tls.json
           grade=$(jq -r '[.[] | select(.id == "overall_grade")][0].finding // "?"' tls.json)
           protocols=$(jq -r '[.[] | select(.id | test("^(SSLv2|SSLv3|TLS1|TLS1_1|TLS1_2|TLS1_3)$")) | "\(.id): \(.finding)"] | join("; ")' tls.json)
           problems=$(jq -r '[.[] | select(.severity == "HIGH" or .severity == "CRITICAL" or .severity == "MEDIUM") | "\(.id) (\(.severity))"] | join(", ")' tls.json)
@@ -129,6 +136,7 @@ jobs:
           [[ $grade == A* ]] || { echo "::error title=HTTPS::grade $grade"; exit 1; }
 
       - name: The site's security headers
+        if: always()
         run: |
           headers=$(curl -sSI --max-time 20 https://welambot.com/ | tr -d '\r' | tr 'A-Z' 'a-z')
           missing=''
@@ -139,12 +147,14 @@ jobs:
           grep -q "frame-ancestors 'none'" <<<"$headers" && grep -q "object-src 'none'" <<<"$headers" && echo "::notice title=Site CSP::no framing, no plugins, scripts only from the site"
 
       - name: The API's checks (roles, CORS, hostile bodies, a real admin sign-in)
+        if: always()
         env:
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
         run: bash .github/scripts/api-check.sh
 
       - name: Brute force
+        if: always()
         run: |
           site='Origin: https://welambot.com'
           email="brute-$RANDOM$RANDOM@example.com"
@@ -161,6 +171,7 @@ jobs:
           ((blocked > 0)) && echo "::notice title=One address::after 20 sign-in attempts in 15 minutes, this address waits ($blocked of the last 18 answered 429)" || { echo "::error title=One address::no limit after 24 attempts"; exit 1; }
 
       - name: SSH sign-in methods
+        if: always()
         run: |
           methods=$(ssh -o BatchMode=yes -o PreferredAuthentications=none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 "root@api.welambot.com" true 2>&1 | grep -oE '\(([a-z,-]+)\)' | tr -d '()' || true)
           if [[ $methods == *password* ]]; then
@@ -170,6 +181,7 @@ jobs:
           fi
 
       - name: Inside the server
+        if: always()
         run: |
           . .github/scripts/server-ssh.sh
           remote 'bash -s' <<'EOF' | tee inside.txt
