@@ -635,6 +635,7 @@ export function adminRoutes(kit: Kit): void {
     // At most one package is recommended: recommending this one takes it off the others.
     if (check.changes.recommended === true) await store.clearRecommended(id, user.id, context.now)
     const saved = await store.updatePackage(id, check.changes, user.id, context.now)
+    kit.forgetPackages()
     if (!saved) throw new HttpError(404, 'not_found')
     await audit(context, user.id, 'package.updated', id, changesForAudit(check.changes))
     return { status: 200, body: { package: packageJson(saved) } }

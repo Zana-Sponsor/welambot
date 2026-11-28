@@ -9,7 +9,7 @@ import type { Logger } from './log.ts'
 import { packageJson } from './packages.ts'
 import { BusyError, dummyHash, hashPassword, needsRehash, newId, newToken, normaliseEmail, PASSWORD_MAX, passwordProblem, tokenId, verifyPassword } from './security.ts'
 import type { Store, UserPatch } from './store.ts'
-import type { AppSettings, EventKind, Role, Session, User } from './types.ts'
+import type { AppSettings, EventKind, Package, Role, Session, User } from './types.ts'
 import { selfJson } from './views.ts'
 
 /*
@@ -30,6 +30,10 @@ export const SESSION_RULES: Record<Role, { maxAgeMs: number; idleMs: number }> =
 const TOUCH_EVERY_MS = 5 * MINUTE
 /** Whether the app is open is read from the database at most this often (a change in the panel applies at once). */
 const SETTINGS_FOR_MS = 5000
+/** The packages are read from the database at most this often (an admin's change applies at once). */
+const PACKAGES_FOR_MS = 5000
+/** Public reads that are not written to the log when they succeed (thousands a minute, nothing to learn). */
+const QUIET_PATHS = new Set(['/health', '/v1/packages', '/v1/status', '/v1/auth/session'])
 
 const SECURITY_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-store',
@@ -94,6 +98,7 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
 
   // ------------------------------------------------------------------ the kit the route modules use
   let settingsCache: { settings: AppSettings; at: number } | null = null
+  let packagesCache: { packages: Package[]; at: number } | null = null
 
   const router = new Router<Context>()
   const accessOf = new Map<string, Access>()
@@ -144,6 +149,15 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
     rememberAppSettings(settings) {
       settingsCache = { settings, at: Date.now() }
     },
+    async packages() {
+      if (packagesCache && Date.now() - packagesCache.at < PACKAGES_FOR_MS) return packagesCache.packages
+      const packages = await store.listPackages()
+      packagesCache = { packages, at: Date.now() }
+      return packages
+    },
+    forgetPackages() {
+      packagesCache = null
+    },
   }
   const { route, audit, event } = kit
 
@@ -173,7 +187,7 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
 
   // ------------------------------------------------------------------ packages (public)
   route('GET', '/v1/packages', 'public', async () => {
-    const [packages, settings] = await Promise.all([store.listPackages(), kit.appSettings()])
+    const [packages, settings] = await Promise.all([kit.packages(), kit.appSettings()])
     // Whether the app is open comes with the prices, so the site learns both in one request.
     const app = { open: settings.open, message: settings.open ? '' : settings.message }
     return { status: 200, body: { packages: packages.map(packageJson), app }, headers: { 'Cache-Control': 'public, max-age=30' } }
@@ -351,7 +365,7 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
 
     const finish = (reply: Reply) => {
       send(response, reply, base)
-      if (url.pathname !== '/health') {
+      if (!(reply.status < 400 && QUIET_PATHS.has(url.pathname))) {
         context.log.info('request', { method: request.method, path: url.pathname, status: reply.status, ms: Math.round(performance.now() - started), ip })
       }
     }

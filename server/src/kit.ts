@@ -3,7 +3,7 @@ import type { Config } from './config.ts'
 import { HttpError, type Reply } from './http.ts'
 import type { Logger } from './log.ts'
 import type { Store } from './store.ts'
-import type { AppSettings, EventKind, Session, User } from './types.ts'
+import type { AppSettings, EventKind, Package, Session, User } from './types.ts'
 
 /*
  * What the API's route modules share: the request context, the way routes are declared with who may call
@@ -52,6 +52,9 @@ export interface Kit {
   /** Whether the app is open (read at most every few seconds). */
   appSettings(): Promise<AppSettings>
   rememberAppSettings(settings: AppSettings): void
+  /** The packages (read at most every few seconds); `forgetPackages` after a change. */
+  packages(): Promise<Package[]>
+  forgetPackages(): void
 }
 
 export const signedIn = (context: Context) => context as SignedIn

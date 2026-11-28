@@ -79,28 +79,47 @@ export function clientIp(request: IncomingMessage, trustProxy: boolean): string 
 /**
  * Counts hits per key in fixed windows (in memory: the API runs as one process). `hit` says whether the key
  * is still under its limit and, if not, how many seconds until it may try again.
+ *
+ * Keys are kept in the order their windows end (a renewed key moves to the end), so old ones are dropped
+ * from the front a few at a time: the work per request stays the same however many addresses there are,
+ * and past `maxKeys` the oldest go even if their window runs (memory stays bounded under any flood).
  */
 export class RateLimiter {
   readonly limit: number
   readonly windowMs: number
+  readonly maxKeys: number
   private readonly now: () => number
   private readonly hits = new Map<string, { count: number; resetAt: number }>()
 
-  constructor(limit: number, windowMs: number, now: () => number = Date.now) {
+  constructor(limit: number, windowMs: number, now: () => number = Date.now, maxKeys = 200_000) {
     this.limit = limit
     this.windowMs = windowMs
     this.now = now
+    this.maxKeys = maxKeys
   }
 
   private entry(key: string): { count: number; resetAt: number } {
     const now = this.now()
     let entry = this.hits.get(key)
     if (!entry || entry.resetAt <= now) {
+      if (entry) this.hits.delete(key)
       entry = { count: 0, resetAt: now + this.windowMs }
       this.hits.set(key, entry)
-      if (this.hits.size > 50_000) this.sweep(now)
+      this.trim(now)
     }
     return entry
+  }
+
+  private trim(now: number): void {
+    for (const [key, entry] of this.hits) {
+      if (entry.resetAt > now && this.hits.size <= this.maxKeys) break
+      this.hits.delete(key)
+    }
+  }
+
+  /** How many keys are being counted (for tests). */
+  get size(): number {
+    return this.hits.size
   }
 
   /** Counts one hit. */
@@ -122,9 +141,6 @@ export class RateLimiter {
     this.hits.delete(key)
   }
 
-  private sweep(now: number): void {
-    for (const [key, entry] of this.hits) if (entry.resetAt <= now) this.hits.delete(key)
-  }
 }
 
 export interface Route<C> {

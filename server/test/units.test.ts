@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { loadConfig } from '../src/config.ts'
+import { RateLimiter } from '../src/http.ts'
 import { KeyedLock } from '../src/kit.ts'
 import { checkPackageChange, startingPackages } from '../src/packages.ts'
 import { currentPrice, daysLeft, grantPlan, planAfterRefund } from '../src/plans.ts'
@@ -189,5 +190,23 @@ describe('the hashing gate', () => {
     assert.equal(most, 2, 'never more than the limit at once')
     assert.equal(gate.queued, 0)
     assert.equal(await job(), 'done', 'free again afterwards')
+  })
+})
+
+describe('the rate limiter', () => {
+  test('counts per key in a window; old keys leave from the front; memory stays bounded', () => {
+    let now = 0
+    const limiter = new RateLimiter(2, 1000, () => now, 100)
+    assert.equal(limiter.hit('a').ok, true)
+    assert.equal(limiter.hit('a').ok, true)
+    assert.equal(limiter.hit('a').ok, false)
+    assert.equal(limiter.blocked('a').blocked, true)
+    now = 1001
+    assert.equal(limiter.hit('a').ok, true, 'a new window')
+    for (let i = 0; i < 1000; i += 1) limiter.hit(`ip-${i}`)
+    assert.ok(limiter.size <= 100, `bounded: ${limiter.size}`)
+    now = 5000
+    limiter.hit('late')
+    assert.equal(limiter.size, 1, 'expired keys are gone')
   })
 })
