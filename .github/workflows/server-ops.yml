@@ -101,15 +101,18 @@ jobs:
           pub=$(ssh-keygen -y -P '' -f "$WELAMBOT_KEY" 2>/dev/null | cut -d' ' -f1,2) || true
           [[ -n $pub ]] || { echo "::error title=Key::VPS_SSH_KEY is not a usable private key (OpenSSH format, no passphrase)."; exit 1; }
           pub="$pub welambot-github"
+          # The fingerprint is public: the same one the key page showed.
+          printf '%s\n' "$pub" >"$RUNNER_TEMP/welambot_key.pub"
+          fp=$(ssh-keygen -lf "$RUNNER_TEMP/welambot_key.pub" | awk '{print $2}')
           fresh=(-o ControlMaster=no -o ControlPath=none -o "StrictHostKeyChecking=$WELAMBOT_STRICT" -o "UserKnownHostsFile=$WELAMBOT_KNOWN" -o ConnectTimeout=20 -o LogLevel=ERROR)
           keyonly() { ssh -o BatchMode=yes "${fresh[@]}" -i "$WELAMBOT_KEY" -o IdentitiesOnly=yes -o PreferredAuthentications=publickey "root@$VPS_HOST" "$@"; }
           passwordonly() { sshpass -e ssh "${fresh[@]}" -o PubkeyAuthentication=no -o PreferredAuthentications=password -o NumberOfPasswordPrompts=1 "root@$VPS_HOST" "$@"; }
           # 1. The key may sign in (added through the connection open now), and a new sign-in with it alone works.
           printf '%s\n' "$pub" | remote 'bash /opt/welambot/bin/ssh-keys-only.sh add-key'
-          keyonly true || { echo "::error title=Key::a new sign-in with the key alone failed; nothing else was changed"; exit 1; }
+          keyonly true || { echo "::error title=Key::a new sign-in with the key $fp alone failed; nothing else was changed"; exit 1; }
           if [[ $ACTION == ssh-passwords-on ]]; then
             remote 'bash /opt/welambot/bin/ssh-keys-only.sh unlock'
-            echo "::notice title=SSH::passwords are allowed again (the key still signs in)"
+            echo "::notice title=SSH::passwords are allowed again (the key $fp still signs in)"
             exit 0
           fi
           # 2. Passwords off; a new sign-in with the key must still work, or passwords come back through the open connection.
@@ -122,5 +125,5 @@ jobs:
           if [[ -n $SSHPASS ]] && passwordonly true 2>/dev/null; then
             echo "::warning title=SSH::passwords are still accepted (check /etc/ssh/sshd_config.d)"
           else
-            echo "::notice title=SSH::keys only: the key signs in and passwords are refused. For emergencies the Contabo panel's console still opens with the root password."
+            echo "::notice title=SSH::keys only: the key $fp signs in and passwords are refused. For emergencies the Contabo panel's console still opens with the root password."
           fi
