@@ -34,9 +34,10 @@ remote() {
   sshpass -e ssh "${WELAMBOT_SSH[@]}" "root@$VPS_HOST" "$@"
 }
 
-# step <title> <command...>: runs the command; if it fails, its last lines become an annotation on the run.
+# step <title> <command...>: runs the command; if it fails, its last lines become an annotation on the run
+# (an error, or a warning with STEP_LEVEL=warning).
 step() {
-  local title=$1
+  local title=$1 level=${STEP_LEVEL:-error}
   shift
   local log
   log=$(mktemp)
@@ -46,7 +47,7 @@ step() {
   fi
   local lines
   lines=$(tail -n 15 "$log" | sed -e 's/%/%25/g' -e 's/\r//g' | awk 'BEGIN { ORS = "%0A" } { print }')
-  echo "::error title=$title failed::$lines"
+  echo "::$level title=$title failed::$lines"
   rm -f "$log"
   return 1
 }
