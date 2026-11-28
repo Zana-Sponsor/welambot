@@ -1,0 +1,86 @@
+name: Server recovery drill
+
+# Proves the server can be brought back, on the live server, without losing anything:
+#   db     a fresh backup restored into a scratch database (counts compared), then the live database
+#          restored from it (the real restore path), counts compared again;
+#   app    back to the previous release and forward again, healthy each time;
+#   image  a full image of the server now, then the whole server rolled back to it (a few minutes
+#          offline), watched until it answers again.
+# Actions, Server recovery drill, Run workflow (parts: db,app,image).
+
+on:
+  workflow_dispatch:
+    inputs:
+      parts:
+        description: 'What to drill: db, app, image (comma separated)'
+        type: string
+        default: db,app,image
+  repository_dispatch:
+    types: [server-drill]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server
+  cancel-in-progress: false
+
+jobs:
+  drill:
+    name: Recovery drill
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      SSHPASS: ${{ secrets.VPS_PASSWORD }}
+      CONTABO_CLIENT_ID: ${{ secrets.CONTABO_CLIENT_ID }}
+      CONTABO_CLIENT_SECRET: ${{ secrets.CONTABO_CLIENT_SECRET }}
+      CONTABO_API_USER: ${{ secrets.CONTABO_API_USER }}
+      CONTABO_API_PASSWORD: ${{ secrets.CONTABO_API_PASSWORD }}
+      PARTS: ${{ inputs.parts || github.event.client_payload.parts || 'db,app,image' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Database restore
+        if: contains(env.PARTS, 'db')
+        run: |
+          . .github/scripts/server-ssh.sh
+          step 'Database drill' remote /opt/welambot/bin/drill-db.sh
+
+      - name: App rollback
+        if: contains(env.PARTS, 'app')
+        run: |
+          . .github/scripts/server-ssh.sh
+          step 'App drill' remote /opt/welambot/bin/drill-app.sh
+
+      - name: Full image restore
+        if: contains(env.PARTS, 'image')
+        run: |
+          node .github/scripts/contabo-image.mjs drill
+          # Watch the API go offline (the server restarting from the image) and come back.
+          started=$(date +%s); down=''; up=''
+          while (( $(date +%s) - started < 1500 )); do
+            if curl -fsS --max-time 5 https://api.welambot.com/health >/dev/null 2>&1; then
+              if [[ -n $down ]]; then up=$(date +%s); break; fi
+            elif [[ -z $down ]]; then
+              down=$(date +%s); echo "offline after $((down - started)) s"
+            fi
+            sleep 5
+          done
+          if [[ -z $down ]]; then
+            echo "::warning title=Image drill::the API never went offline in 25 minutes; check the server in the Contabo panel"
+          elif [[ -z $up ]]; then
+            echo "::error title=Image drill::the API did not come back within 25 minutes"; exit 1
+          else
+            echo "::notice title=Image restored::the whole server went back to the new image: offline $((up - down)) s, answering again"
+          fi
+          . .github/scripts/server-ssh.sh
+          remote 'uptime -p; /opt/welambot/bin/status.sh' | tee /tmp/status.txt
+          echo "::notice title=After the drill::$(grep -E '^(release|https|database)' /tmp/status.txt | tr '\n' ' ')"

@@ -3,6 +3,7 @@
 //   node contabo-image.mjs snapshot         take an image now; the oldest automatic one makes room
 //   node contabo-image.mjs list             list the images
 //   node contabo-image.mjs restore-latest   put the whole server back as it was in the newest image
+//   node contabo-image.mjs drill            recovery drill: an image now, then the whole server back to it
 //
 // Settings (GitHub secrets): CONTABO_CLIENT_ID, CONTABO_CLIENT_SECRET, CONTABO_API_USER (the e-mail of the
 // Contabo account), CONTABO_API_PASSWORD, and VPS_HOST (to find this server among the account's).
@@ -81,7 +82,7 @@ const label = (image) => `${image.name} (${erbil(new Date(image.createdDate), { 
 
 async function main() {
   const command = process.argv[2] ?? ''
-  if (!['snapshot', 'list', 'restore-latest'].includes(command)) fail(`unknown command "${command}"`)
+  if (!['snapshot', 'list', 'restore-latest', 'drill'].includes(command)) fail(`unknown command "${command}"`)
   const missing = required.filter((name) => !process.env[name])
   if (missing.length) {
     // Not set up yet: nothing to do (a scheduled run should not fail every day for that).
@@ -105,7 +106,38 @@ async function main() {
     return
   }
 
-  // snapshot: make room by removing the oldest automatic image, never one made by hand.
+  const name = await snapshot(call, instanceId, images)
+  if (command === 'snapshot') {
+    notice('Server image taken', `${name}; Contabo keeps each image 30 days, and this keeps the newest ${SLOTS}.`)
+    return
+  }
+
+  // drill: the whole server back to the image just taken (same data, so nothing is lost); Contabo accepts
+  // the rollback once the image is complete, so it is tried for up to ten minutes.
+  let image
+  for (let attempt = 0; attempt < 24 && !image; attempt += 1) {
+    image = (await listImages(call, instanceId)).filter((item) => item.name === name).at(-1)
+    if (!image) await sleep(5000)
+  }
+  if (!image) fail(`the new image ${name} did not appear`)
+  const started = Date.now()
+  for (;;) {
+    try {
+      await call('POST', `/v1/compute/instances/${instanceId}/snapshots/${image.snapshotId}/rollback`, {})
+      break
+    } catch (error) {
+      if (Date.now() - started > 10 * 60_000) throw error
+      console.log(`the image is not ready yet (${error instanceof Error ? error.message : error}); trying again in 30 s`)
+      await sleep(30_000)
+    }
+  }
+  notice('Image drill', `${name} taken; the whole server is going back to it now`)
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** Takes an image, first removing the oldest automatic one if the plan's slots are full. Returns its name. */
+async function snapshot(call, instanceId, images) {
   const auto = images.filter((image) => String(image.name).startsWith(AUTO))
   let free = SLOTS - images.length
   while (free < 1 && auto.length) {
@@ -120,7 +152,7 @@ async function main() {
   const stamp = `${erbil(now, { year: 'numeric', month: '2-digit', day: '2-digit' }).replaceAll('-', '')}-${erbil(now, { hour: '2-digit', minute: '2-digit' }).replace(':', '')}`
   const name = `${AUTO}${stamp}`
   await call('POST', `/v1/compute/instances/${instanceId}/snapshots`, { name, description: 'Welambot: full image of the server, taken automatically' })
-  notice('Server image taken', `${name}; Contabo keeps each image 30 days, and this keeps the newest ${SLOTS}.`)
+  return name
 }
 
 main().catch((error) => fail(error instanceof Error ? error.message : String(error)))
