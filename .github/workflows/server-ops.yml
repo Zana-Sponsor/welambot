@@ -1,0 +1,77 @@
+name: Server operations
+
+# One-click buttons for the server (Actions, Server operations, Run workflow):
+#   status                see what is running, the latest backups, disk and memory
+#   backup                back up the database now
+#   restore               put the database back as it was in a backup (type YES)
+#   rollback              go back to the previous release (type YES); run again to come back
+#   restart               restart the API, the database and Caddy
+#   reset-admin-password  set the super admin's password from the ADMIN_PASSWORD secret (type YES)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        required: true
+        default: status
+        options: [status, backup, restore, rollback, restart, reset-admin-password]
+      backup:
+        description: 'restore: which backup (latest, or a name from status)'
+        type: string
+        default: latest
+      confirm:
+        description: 'restore, rollback, reset-admin-password: type YES'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: ${{ inputs.action }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      SSHPASS: ${{ secrets.VPS_PASSWORD }}
+      ACTION: ${{ inputs.action }}
+      BACKUP: ${{ inputs.backup }}
+      CONFIRM: ${{ inputs.confirm }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the request
+        run: |
+          case $ACTION in
+            restore | rollback | reset-admin-password)
+              [[ $CONFIRM == YES ]] || { echo "::error title=Not confirmed::Type YES in confirm to $ACTION."; exit 1; } ;;
+          esac
+          [[ $BACKUP =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::The backup name has characters a backup name never has."; exit 1; }
+
+      - name: Run
+        env:
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          . .github/scripts/server-ssh.sh
+          case $ACTION in
+            status) remote /opt/welambot/bin/status.sh ;;
+            backup) remote '/opt/welambot/bin/backup.sh manual' ;;
+            restore) remote "/opt/welambot/bin/restore.sh $BACKUP" ;;
+            rollback) remote /opt/welambot/bin/rollback.sh ;;
+            restart) remote '. /opt/welambot/bin/common.sh && compose restart && compose ps --format "table {{.Service}}\t{{.Status}}"' ;;
+            reset-admin-password)
+              [[ -n $ADMIN_EMAIL && -n $ADMIN_PASSWORD ]] || { echo "::error::Add the ADMIN_EMAIL and ADMIN_PASSWORD secrets first."; exit 1; }
+              printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | remote '/opt/welambot/bin/admin.sh reset-admin-password' ;;
+          esac 2>&1 | tee /tmp/out.txt
+          { echo "### $ACTION"; echo '```'; cat /tmp/out.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"

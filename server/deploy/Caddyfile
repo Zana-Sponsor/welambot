@@ -1,0 +1,30 @@
+# HTTPS for the API: Caddy gets and renews the certificate (Let's Encrypt) by itself once
+# api.welambot.com points at this server.
+{
+	admin off
+	servers {
+		timeouts {
+			read_body 10s
+			read_header 10s
+			write 30s
+			idle 2m
+		}
+	}
+}
+
+{$API_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 1MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+		-Via
+	}
+	reverse_proxy api:8080
+	log {
+		output stdout
+		format json
+	}
+}

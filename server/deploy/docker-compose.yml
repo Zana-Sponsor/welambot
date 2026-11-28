@@ -1,0 +1,94 @@
+# Welambot on the server: the API, its database and Caddy (HTTPS) in front.
+# /opt/welambot/.env holds the database passwords (made on the server at setup; never in the repository).
+# RELEASE (the image tag) is set by bin/deploy.sh.
+name: welambot
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  api:
+    image: welambot-server:${RELEASE:-none}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      RELEASE: ${RELEASE:-none}
+      TRUST_PROXY: "1"
+      CORS_ORIGINS: https://welambot.com,https://www.welambot.com
+      MONGO_URL: mongodb://welambot:${MONGO_APP_PASSWORD:?run setup first}@mongo:27017/welambot?authSource=welambot
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    networks: [internal, edge]
+    mem_limit: 1g
+    logging: *logging
+
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    command: ["--auth", "--wiredTigerCacheSizeGB", "2"]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?run setup first}
+      MONGO_INITDB_DATABASE: welambot
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?run setup first}
+    volumes:
+      - mongo-data:/data/db
+      - ./mongo-init.js:/docker-entrypoint-initdb.d/10-api-user.js:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--norc", "--eval", "quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    # Only on the internal network: nothing outside the server can reach the database, and it cannot reach out.
+    networks: [internal]
+    mem_limit: 4g
+    logging: *logging
+
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      API_DOMAIN: api.welambot.com
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [api]
+    networks: [edge]
+    logging: *logging
+
+networks:
+  internal:
+    internal: true
+  edge: {}
+
+volumes:
+  mongo-data: {}
+  caddy-data: {}
+  caddy-config: {}

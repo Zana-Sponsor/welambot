@@ -1,0 +1,116 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { createApp } from '../src/app.ts'
+import type { Config } from '../src/config.ts'
+import { silentLogger } from '../src/log.ts'
+import { startingPackages } from '../src/packages.ts'
+import { hashPassword, newId } from '../src/security.ts'
+import { MemoryStore } from '../src/store.ts'
+import type { Role, User } from '../src/types.ts'
+
+export const SITE = 'https://welambot.com'
+export const COST = 10
+
+/** A clock the tests can move forward. */
+export class Clock {
+  time: number
+  constructor(start = Date.parse('2026-11-28T10:00:00Z')) {
+    this.time = start
+  }
+  now = (): Date => new Date(this.time)
+  advance(ms: number): void {
+    this.time += ms
+  }
+}
+
+export interface Running {
+  store: MemoryStore
+  clock: Clock
+  base: string
+  close(): Promise<void>
+}
+
+export async function startApp(): Promise<Running> {
+  const clock = new Clock()
+  const store = new MemoryStore(startingPackages(clock.now()))
+  const config: Config = {
+    port: 0,
+    mongoUrl: 'mongodb://unused',
+    corsOrigins: [SITE, 'https://www.welambot.com'],
+    trustProxy: false,
+    cookieSecure: false,
+    release: 'test',
+    passwordCost: COST,
+  }
+  const app = createApp({ store, config, log: silentLogger, now: clock.now })
+  const server = createServer(app.handle)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as AddressInfo
+  return {
+    store,
+    clock,
+    base: `http://127.0.0.1:${port}`,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections()
+        server.close(() => resolve())
+      }),
+  }
+}
+
+export async function addUser(store: MemoryStore, { email, password, role = 'user', name = 'Test' }: { email: string; password?: string; role?: Role; name?: string }): Promise<User> {
+  const now = new Date('2026-11-01T00:00:00Z')
+  const user: User = {
+    id: newId('usr'),
+    email,
+    name,
+    role,
+    status: 'active',
+    passwordHash: password ? await hashPassword(password, COST) : null,
+    facebookId: null,
+    createdAt: now,
+    updatedAt: now,
+    lastLoginAt: null,
+  }
+  await store.createUser(user)
+  return user
+}
+
+export interface Answer {
+  status: number
+  headers: Headers
+  body: any
+  cookies: string[]
+}
+
+export async function call(
+  base: string,
+  method: string,
+  path: string,
+  options: { body?: unknown; rawBody?: string; contentType?: string; cookie?: string; origin?: string | null; headers?: Record<string, string> } = {},
+): Promise<Answer> {
+  const headers: Record<string, string> = { ...options.headers }
+  const origin = options.origin === undefined ? SITE : options.origin
+  if (origin) headers.origin = origin
+  if (options.cookie) headers.cookie = options.cookie
+  let body: string | undefined
+  if (options.rawBody !== undefined) body = options.rawBody
+  else if (options.body !== undefined) body = JSON.stringify(options.body)
+  if (body !== undefined) headers['content-type'] = options.contentType ?? 'application/json'
+  const response = await fetch(base + path, { method, headers, ...(body !== undefined ? { body } : {}) })
+  const text = await response.text()
+  return { status: response.status, headers: response.headers, body: text ? JSON.parse(text) : null, cookies: response.headers.getSetCookie() }
+}
+
+/** The `name=value` part of the session cookie in a reply, for the next request. */
+export function sessionFrom(answer: Answer): string {
+  const cookie = answer.cookies.find((line) => line.startsWith('wb_session='))
+  if (!cookie) throw new Error('no session cookie')
+  return cookie.split(';')[0] ?? ''
+}
+
+export async function signIn(base: string, email: string, password: string): Promise<string> {
+  const answer = await call(base, 'POST', '/v1/auth/login', { body: { email, password } })
+  if (answer.status !== 200) throw new Error(`sign-in failed: ${answer.status} ${JSON.stringify(answer.body)}`)
+  return sessionFrom(answer)
+}

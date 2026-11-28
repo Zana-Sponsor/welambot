@@ -1,0 +1,32 @@
+name: Server monitor
+
+# Every half hour: is the API answering? A failed run e-mails the repository owner. Does nothing until
+# api.welambot.com points at the server.
+
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: api.welambot.com
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Health
+        shell: bash
+        run: |
+          if ! getent hosts api.welambot.com >/dev/null; then
+            echo "api.welambot.com does not point anywhere yet; nothing to check."
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            if curl -fsS --max-time 10 https://api.welambot.com/health; then echo; exit 0; fi
+            sleep 20
+          done
+          echo "::error title=API down::https://api.welambot.com/health did not answer three times in a minute."
+          exit 1

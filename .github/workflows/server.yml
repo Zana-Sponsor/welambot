@@ -1,0 +1,121 @@
+name: Server
+
+# Tests the API, then deploys it to the server (VPS): prepares the server the first time (Docker, firewall,
+# fail2ban, security updates), copies the new image over SSH, backs up the database, starts the new
+# release and goes back to the previous one if it is not healthy.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - '.github/workflows/server.yml'
+      - '.github/scripts/server-ssh.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Test the API
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install
+        run: npm install --no-audit --no-fund --ignore-scripts
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Tests
+        run: |
+          if ! node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=/tmp/tap.txt "test/*.test.ts"; then
+            grep -E '^\s*not ok' /tmp/tap.txt | sed -E 's/^\s*not ok [0-9]+ - /::error title=Test failed::/' | head -n 10
+            exit 1
+          fi
+
+  deploy:
+    name: Deploy to the server
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      SSHPASS: ${{ secrets.VPS_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the server secrets
+        run: |
+          missing=()
+          [[ -n $VPS_HOST ]] || missing+=(VPS_HOST)
+          [[ -n $SSHPASS ]] || missing+=(VPS_PASSWORD)
+          if (( ${#missing[@]} )); then
+            echo "::error title=Missing secrets::Add ${missing[*]} in Settings, Secrets and variables, Actions"
+            exit 1
+          fi
+
+      - name: Build the API image
+        run: |
+          RELEASE=$(git rev-parse --short=12 HEAD)
+          echo "RELEASE=$RELEASE" >>"$GITHUB_ENV"
+          docker build --pull -t "welambot-server:$RELEASE" server
+
+      - name: Connect to the server
+        run: |
+          . .github/scripts/server-ssh.sh
+          step 'Connecting' remote '. /etc/os-release; echo "connected: $PRETTY_NAME, $(nproc) CPUs"; free -h | head -n 2'
+          host_key_notice
+
+      - name: Prepare the server and send its files
+        run: |
+          . .github/scripts/server-ssh.sh
+          tar -C server/deploy --exclude=known_hosts -czf - . | step 'Sending the files' remote 'rm -rf /opt/welambot/incoming && mkdir -p /opt/welambot/incoming && tar -xzf - -C /opt/welambot/incoming'
+          step 'Preparing the server' remote 'bash /opt/welambot/incoming/bin/setup.sh'
+
+      - name: Copy the image to the server
+        run: |
+          . .github/scripts/server-ssh.sh
+          docker save "welambot-server:$RELEASE" | gzip -1 | step 'Copying the image' remote 'gunzip | docker load'
+
+      - name: Start the new release
+        run: |
+          . .github/scripts/server-ssh.sh
+          step 'Starting the release' remote "/opt/welambot/bin/deploy.sh $RELEASE"
+
+      - name: Super admin account
+        env:
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          . .github/scripts/server-ssh.sh
+          if [[ -z $ADMIN_EMAIL || -z $ADMIN_PASSWORD ]]; then
+            echo "::warning title=No super admin yet::Add the ADMIN_EMAIL and ADMIN_PASSWORD secrets, then run this workflow again."
+            exit 0
+          fi
+          printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | step 'Super admin' remote '/opt/welambot/bin/admin.sh ensure-admin'
+
+      - name: Report
+        run: |
+          . .github/scripts/server-ssh.sh
+          step 'Status' remote /opt/welambot/bin/status.sh | tee /tmp/status.txt
+          { echo '### Server'; echo '```'; cat /tmp/status.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Deployed::release $RELEASE is running on the server"

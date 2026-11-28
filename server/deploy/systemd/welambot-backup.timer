@@ -1,0 +1,10 @@
+[Unit]
+Description=Welambot daily database backup at 03:30 Erbil time
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Baghdad
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

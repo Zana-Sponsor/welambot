@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Starts release $1 (its image is already loaded). Backs up the database first; if the new release does not
+# become healthy, goes back to the one before and fails.
+# shellcheck source=common.sh
+. /opt/welambot/bin/common.sh
+NEW=${1:?usage: deploy.sh <release>}
+PREV=$(current_release)
+docker image inspect "welambot-server:$NEW" >/dev/null 2>&1 || { echo "::error::image welambot-server:$NEW is not on the server"; exit 1; }
+
+if [[ -n $PREV ]] && running mongo; then
+  /opt/welambot/bin/backup.sh pre-deploy || echo "::warning::the backup before this deploy failed"
+fi
+
+if RELEASE=$NEW compose up -d --wait --wait-timeout 240 --remove-orphans; then
+  echo "$NEW" >/opt/welambot/release
+  if [[ -n $PREV && $PREV != "$NEW" ]]; then echo "$PREV" >/opt/welambot/release.previous; fi
+  echo "deploy: release $NEW is up"
+else
+  echo "::error::release $NEW did not become healthy"
+  # Warnings and errors only, without visitors' addresses (these logs may be public).
+  RELEASE=$NEW compose logs --no-color --tail 200 api mongo 2>/dev/null | grep -E '"level":"(warn|error)"|"s":"(E|F|W)"|Error' | sed -E 's/"ip":"[^"]*"/"ip":"-"/g' | tail -40 || true
+  if [[ -n $PREV && $PREV != "$NEW" ]]; then
+    RELEASE=$PREV compose up -d --wait --wait-timeout 240 && echo "::warning::went back to release $PREV"
+  fi
+  exit 1
+fi
+
+# Keep the images of the five newest releases (and never the running or previous one).
+keep="$NEW $(cat /opt/welambot/release.previous 2>/dev/null || true)"
+docker image ls welambot-server --format '{{.CreatedAt}}|{{.Tag}}' | sort -r | tail -n +6 | cut -d'|' -f2 | while read -r tag; do
+  [[ " $keep " == *" $tag "* ]] || docker image rm "welambot-server:$tag" >/dev/null 2>&1 || true
+done
+docker image prune -f >/dev/null 2>&1 || true
