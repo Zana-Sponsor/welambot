@@ -29,19 +29,19 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Lint
-        run: npm run lint
+        run: bash .github/scripts/annotate.sh 'Lint' npm run lint
 
       - name: Type check
-        run: npm run typecheck
+        run: bash .github/scripts/annotate.sh 'Type check' npm run typecheck
 
       - name: QA build (test hooks on)
-        run: npm run build:qa
+        run: bash .github/scripts/annotate.sh 'QA build' npm run build:qa
 
       - name: Install Chromium for QA
         run: npx playwright install --with-deps chromium
 
       - name: QA (layout, interactions, stability, speed)
-        run: npm run qa
+        run: bash .github/scripts/annotate.sh 'QA' npm run qa
 
       - name: Upload QA report and screenshots
         if: always()
@@ -52,4 +52,4 @@ jobs:
           retention-days: 14
 
       - name: Production build (test hooks off)
-        run: npm run build
+        run: bash .github/scripts/annotate.sh 'Production build' npm run build
