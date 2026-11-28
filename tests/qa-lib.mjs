@@ -498,7 +498,8 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
   for (const el of all) {
     if (el.closest('[inert]') || invisible(el) || skipArt(el)) continue
     const s = style(el)
-    if (!el.closest('[data-round]') && !el.closest('svg')) {
+    // Visually hidden controls (1px, clipped) show no corners; newer Chrome gives native radios a 50% radius.
+    if (!el.closest('[data-round]') && !el.closest('svg') && !srOnly(el)) {
       const r = Math.max(parseFloat(s.borderTopLeftRadius), parseFloat(s.borderTopRightRadius), parseFloat(s.borderBottomLeftRadius), parseFloat(s.borderBottomRightRadius))
       if (r > 0) rounded.push(`${describe(el)} ${r}px`)
     }

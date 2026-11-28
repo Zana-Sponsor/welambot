@@ -35,10 +35,12 @@ function focusableIn(panel: HTMLElement): HTMLElement[] {
 function usePresence(open: boolean, duration: number) {
   const [mounted, setMounted] = useState(open)
   const [visible, setVisible] = useState(open)
+  // Mount in the same render that opens the panel, so Escape and focus handling are live
+  // before the next key press. Mounting from an effect left a gap in which Escape was lost.
+  if (open && !mounted) setMounted(true)
 
   useEffect(() => {
     if (open) {
-      setMounted(true)
       // Two frames: the closed position is painted first, so the transition always runs.
       let inner = 0
       const outer = requestAnimationFrame(() => {
