@@ -283,7 +283,7 @@ describe('accounts (super admin)', () => {
     assert.equal(answer.status, 200)
     assert.equal((await call(app.base, 'GET', '/v1/auth/me', { cookie: customerCookie })).status, 401)
     const audit = await call(app.base, 'GET', '/v1/admin/audit?limit=5', { cookie: admin })
-    assert.equal(audit.body.entries[0].action, 'user.updated')
+    assert.equal(audit.body.entries[0].action, 'user.blocked')
   })
 })
 

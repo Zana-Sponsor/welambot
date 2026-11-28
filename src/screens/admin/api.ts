@@ -1,0 +1,204 @@
+import { apiCall } from '../../data/api'
+
+/*
+ * The admin console's calls to Welambot's server. Every one of them needs a super admin's sign-in; the
+ * server checks it (and every rule) itself, whatever this page does. Shapes match server/src/views.ts.
+ */
+
+export type Role = 'user' | 'super_admin'
+export type UserStatus = 'active' | 'suspended'
+export type Platform = 'facebook' | 'instagram'
+export type PageStatus = 'active' | 'blocked'
+export type PlanState = 'active' | 'expired' | 'none'
+export type PlanSource = 'order' | 'admin' | 'free' | 'transfer'
+export type PackageId = 'free' | 'basic' | 'pro' | 'pro3'
+export type OrderStatus = 'pending' | 'paid' | 'cancelled' | 'refunded'
+export type PaymentMethod = 'cash' | 'transfer' | 'fib' | 'fastpay' | 'zaincash' | 'card' | 'gift'
+export type EventKind = 'error' | 'activity' | 'security'
+
+export const PAYMENT_METHODS: readonly PaymentMethod[] = ['fib', 'fastpay', 'zaincash', 'cash', 'transfer', 'card', 'gift']
+export const PACKAGE_IDS: readonly PackageId[] = ['free', 'basic', 'pro', 'pro3']
+
+export interface AdminUser {
+  id: string
+  email: string | null
+  name: string
+  role: Role
+  phone: string | null
+  status: UserStatus
+  createdAt: string
+  updatedAt: string
+  lastLoginAt: string | null
+  signsInWith: { password: boolean; facebook: boolean }
+}
+
+export interface Plan {
+  packageId: PackageId
+  postLimit: number
+  startsAt: string
+  endsAt: string
+  orderId: string | null
+  source: PlanSource
+  state: 'active' | 'expired'
+  daysLeft: number
+}
+
+export interface AdminPage {
+  id: string
+  ownerId: string
+  platform: Platform
+  externalId: string | null
+  name: string
+  url: string | null
+  status: PageStatus
+  plan: Plan | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Order {
+  id: string
+  userId: string
+  pageId: string
+  packageId: PackageId
+  months: number
+  amount: number
+  status: OrderStatus
+  method: PaymentMethod
+  note: string
+  createdAt: string
+  updatedAt: string
+  paidAt: string | null
+  createdBy: string | null
+}
+
+export interface Notice {
+  id: string
+  audience: 'all' | 'user'
+  userId: string | null
+  title: string
+  body: string
+  createdAt: string
+  createdBy: string
+}
+
+export interface LogEvent {
+  id: string
+  at: string
+  kind: EventKind
+  action: string
+  userId: string | null
+  ip: string | null
+  path: string | null
+  status: number | null
+  message: string | null
+  requestId: string | null
+  details: Record<string, unknown>
+}
+
+export interface AuditEntry {
+  id: string
+  at: string
+  actorId: string | null
+  action: string
+  target: string | null
+  ip: string | null
+  details: Record<string, unknown>
+}
+
+export interface AppState {
+  open: boolean
+  message: string
+  updatedAt: string | null
+  updatedBy: string | null
+}
+
+export type Person = { name: string; email: string | null; role: Role; status: UserStatus }
+export type People = Record<string, Person>
+export type PageNames = Record<string, { name: string; platform: Platform; ownerId: string }>
+
+export interface Sum {
+  count: number
+  amount: number
+}
+
+export interface Overview {
+  app: AppState
+  server: { release: string; db: 'up' | 'down'; uptimeSeconds: number; memoryMb: number; node: string; time: string }
+  users: { total: number; customers: number; admins: number; suspended: number }
+  pages: { total: number; active: number; expired: number; none: number; blocked: number }
+  sales: { today: Sum; last7: Sum; last30: Sum; thisMonth: Sum; all: Sum; byDay: DaySum[]; pending: Sum }
+  logs: { errors24h: number; security24h: number; activity24h: number }
+}
+
+export interface DaySum extends Sum {
+  /** yyyy-mm-dd, in Erbil time. */
+  day: string
+}
+
+export interface SalesReport {
+  days: number
+  totals: { today: Sum; last7: Sum; last30: Sum; thisMonth: Sum; all: Sum }
+  byDay: DaySum[]
+  byPackage: (Sum & { id: PackageId })[]
+  byMethod: (Sum & { id: PaymentMethod })[]
+  pending: Sum
+}
+
+export interface Paged {
+  next: string | null
+}
+
+const query = (params: Record<string, string | number | null | undefined>) => {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== null && value !== '') search.set(key, String(value))
+  const text = search.toString()
+  return text ? `?${text}` : ''
+}
+
+const id = (value: string) => encodeURIComponent(value)
+
+export const admin = {
+  overview: () => apiCall<Overview>('/v1/admin/overview'),
+  sales: (days: number) => apiCall<SalesReport>(`/v1/admin/sales${query({ days })}`),
+
+  users: (params: { q?: string; role?: Role; status?: UserStatus; before?: string | null; limit?: number }) =>
+    apiCall<{ users: AdminUser[] } & Paged>(`/v1/admin/users${query(params)}`),
+  user: (userId: string) => apiCall<{ user: AdminUser; pages: AdminPage[]; orders: Order[]; pageNames: PageNames }>(`/v1/admin/users/${id(userId)}`),
+  createUser: (body: { name: string; email?: string; phone?: string; role: Role; password?: string }) => apiCall<{ user: AdminUser }>('/v1/admin/users', { method: 'POST', body }),
+  updateUser: (userId: string, body: Partial<{ name: string; phone: string | null; role: Role; status: UserStatus }>) =>
+    apiCall<{ user: AdminUser }>(`/v1/admin/users/${id(userId)}`, { method: 'PATCH', body }),
+  setPassword: (userId: string, password: string) => apiCall<null>(`/v1/admin/users/${id(userId)}/password`, { method: 'POST', body: { password } }),
+  signOutEverywhere: (userId: string) => apiCall<{ ended: number }>(`/v1/admin/users/${id(userId)}/sessions`, { method: 'DELETE' }),
+
+  pages: (params: { q?: string; plan?: PlanState; status?: PageStatus; platform?: Platform; ownerId?: string; before?: string | null; limit?: number }) =>
+    apiCall<{ pages: AdminPage[]; people: People } & Paged>(`/v1/admin/pages${query(params)}`),
+  page: (pageId: string) => apiCall<{ page: AdminPage; owner: AdminUser | null; orders: Order[] }>(`/v1/admin/pages/${id(pageId)}`),
+  createPage: (body: { ownerId: string; platform: Platform; name: string; url?: string }) => apiCall<{ page: AdminPage }>('/v1/admin/pages', { method: 'POST', body }),
+  updatePage: (pageId: string, body: Partial<{ name: string; url: string | null; status: PageStatus; ownerId: string }>) =>
+    apiCall<{ page: AdminPage }>(`/v1/admin/pages/${id(pageId)}`, { method: 'PATCH', body }),
+  activatePlan: (pageId: string, body: { packageId: PackageId; months?: number; endsAt?: string }) =>
+    apiCall<{ page: AdminPage }>(`/v1/admin/pages/${id(pageId)}/plan`, { method: 'POST', body }),
+  removePlan: (pageId: string) => apiCall<{ page: AdminPage }>(`/v1/admin/pages/${id(pageId)}/plan`, { method: 'DELETE' }),
+  transferPlan: (pageId: string, toPageId: string) =>
+    apiCall<{ from: AdminPage; to: AdminPage }>(`/v1/admin/pages/${id(pageId)}/transfer`, { method: 'POST', body: { toPageId } }),
+
+  orders: (params: { status?: OrderStatus; userId?: string; pageId?: string; before?: string | null; limit?: number }) =>
+    apiCall<{ orders: Order[]; people: People; pages: PageNames } & Paged>(`/v1/admin/orders${query(params)}`),
+  createOrder: (body: { pageId: string; packageId: PackageId; quantity?: number; amount?: number; method: PaymentMethod; note?: string; paid?: boolean }) =>
+    apiCall<{ order: Order; page: AdminPage | null }>('/v1/admin/orders', { method: 'POST', body }),
+  setOrderStatus: (orderId: string, status: OrderStatus, note?: string) =>
+    apiCall<{ order: Order; page: AdminPage | null }>(`/v1/admin/orders/${id(orderId)}/status`, { method: 'POST', body: note ? { status, note } : { status } }),
+
+  notices: (before?: string | null) => apiCall<{ notices: Notice[]; people: People } & Paged>(`/v1/admin/notifications${query({ before })}`),
+  sendNotice: (body: { audience: 'all' | 'user'; userId?: string; title: string; body: string }) => apiCall<{ notice: Notice }>('/v1/admin/notifications', { method: 'POST', body }),
+  deleteNotice: (noticeId: string) => apiCall<null>(`/v1/admin/notifications/${id(noticeId)}`, { method: 'DELETE' }),
+
+  app: () => apiCall<{ app: AppState; people: People }>('/v1/admin/app'),
+  setApp: (open: boolean, message: string) => apiCall<{ app: AppState; people: People }>('/v1/admin/app', { method: 'PUT', body: { open, message } }),
+
+  logs: (kind: EventKind, before?: string | null) => apiCall<{ events: LogEvent[]; people: People } & Paged>(`/v1/admin/logs${query({ kind, before })}`),
+  audit: (before?: string | null) => apiCall<{ entries: AuditEntry[]; people: People } & Paged>(`/v1/admin/audit${query({ before })}`),
+
+  changeMyPassword: (current: string, next: string) => apiCall<null>('/v1/auth/password', { method: 'POST', body: { current, next } }),
+}

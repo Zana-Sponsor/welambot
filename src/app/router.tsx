@@ -50,9 +50,15 @@ export type Route =
   | { name: 'templateEdit'; id: string }
   | { name: 'plans'; tab: 'packages' | 'history' }
   | { name: 'profile' }
-  /** The price panel: prices, limits and offers (admins only). */
-  | { name: 'admin' }
+  /** The admin console (super admins only): /admin and /admin/<section>. */
+  | { name: 'admin'; section: AdminSection }
   | { name: 'notFound' }
+
+/** The admin console's sections; the overview is /admin itself. */
+export const ADMIN_SECTIONS = ['overview', 'accounts', 'pages', 'orders', 'sales', 'packages', 'notices', 'app', 'logs', 'me'] as const
+export type AdminSection = (typeof ADMIN_SECTIONS)[number]
+
+export const adminPath = (section: AdminSection) => (section === 'overview' ? '/admin' : `/admin/${section}`)
 
 /** Screens that belong to a signed-in customer. */
 export const APP_ROUTES: ReadonlySet<Route['name']> = new Set([
@@ -100,8 +106,11 @@ export function matchRoute(path: string): Route {
     case '/profile':
       return { name: 'profile' }
     case '/admin':
-      return { name: 'admin' }
+      return { name: 'admin', section: 'overview' }
   }
+  const adminSection = /^\/admin\/([a-z]+)$/.exec(clean)?.[1]
+  const section = ADMIN_SECTIONS.find((name) => name !== 'overview' && name === adminSection)
+  if (section) return { name: 'admin', section }
   const media = /^\/(posts|reels)\/filter\/([a-z]+)$/.exec(clean)
   const filter = MEDIA_FILTERS.find((f) => f === media?.[2])
   if (media && filter) return { name: media[1] === 'posts' ? 'posts' : 'reels', filter }

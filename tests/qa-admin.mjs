@@ -1,0 +1,530 @@
+// QA for the admin console (welambot.com/admin): every section's flows against the real server code
+// (tests/qa-api.mjs), and the design rules on every section × width × language × theme.
+import path from 'node:path'
+import {
+  CONTENT_ICONS,
+  FONTS_PRESENT,
+  ICON_COLORS,
+  LANGS,
+  PALETTE,
+  SHOTS,
+  auditInPage,
+  check,
+  ctx,
+  dialog,
+  group,
+  openPage,
+  ready,
+  settle,
+  step,
+  timing,
+  unexpected,
+  waitOpen,
+} from './qa-lib.mjs'
+import { QA_ADMIN, QA_CUSTOMER, SEED, startRealApi } from './qa-api.mjs'
+
+const SECTIONS = ['overview', 'accounts', 'pages', 'orders', 'sales', 'packages', 'notices', 'app', 'logs', 'me']
+const pathOf = (section) => (section === 'overview' ? '/admin' : `/admin/${section}`)
+// The console's own icons in its content: status marks, the section actions, the log kinds.
+const ADMIN_ICONS = ['user-plus', 'search', 'circle-check', 'hourglass', 'ban', 'power', 'server', 'trash-2', 'external-link', 'bug', 'shield-alert', 'activity', 'user-round']
+const TYPE_SCALE = new Set(['11/14', '12/18', '14/22', '16/24', '18/28', '20/30', '24/34', '30/40', '40/52'])
+const DAY = 24 * 60 * 60 * 1000
+const ERBIL = 3 * 60 * 60 * 1000
+// Asking who is signed in before signing in is answered 401, and so is a wrong password tried on purpose.
+const EXPECTED = [/^401 \/v1\/auth\/(me|login)$/]
+
+const shot = (page, name, fullPage = true) => page.screenshot({ path: path.join(SHOTS, `${name}.jpg`), fullPage, type: 'jpeg', quality: 82 })
+const text = (page, selector) => page.locator(selector).first().innerText()
+const count = (page, selector) => page.locator(selector).count()
+const digits = (value) => Number(String(value).replace(/[^\d]/g, ''))
+const toastText = async (page) => {
+  await page.locator('[data-qa=toast]').last().waitFor({ timeout: 4000 })
+  return page.locator('[data-qa=toast]').last().innerText()
+}
+
+async function signInAdmin(page, { email = QA_ADMIN.email, password = QA_ADMIN.password } = {}) {
+  await page.locator('[data-qa=admin-sign-in]').waitFor()
+  await page.fill('[data-qa=admin-sign-in] input[type=email]', email)
+  await page.fill('[data-qa=admin-sign-in] input[type=password]', password)
+  await page.click('[data-qa=admin-sign-in-button]')
+}
+
+async function openConsole(api, { width = 1280, lang = 'ckb', theme = 'light', section = 'overview' } = {}) {
+  const opened = await openPage({ width, lang, theme, route: pathOf(section), waitFor: '[data-qa=admin]', api })
+  await signInAdmin(opened.page)
+  await opened.page.locator(`[data-qa=admin][data-section=${section}]`).waitFor()
+  await ready(opened.page)
+  return opened
+}
+
+/** Goes to a section with the console's own links (no reload), and waits for its content. */
+async function section(page, name, wait) {
+  const mobile = (page.viewportSize()?.width ?? 1280) < 1024
+  if (mobile) {
+    await page.click('[data-qa=admin-menu]')
+    await waitOpen(page, 'admin-drawer')
+  }
+  await page.click(`[data-qa=admin-nav-item][data-section=${name}]`)
+  await page.locator(`[data-qa=admin][data-section=${name}]`).waitFor()
+  if (wait) await page.locator(wait).first().waitFor()
+  await ready(page)
+}
+
+const openRow = async (page, id) => {
+  await page.locator(`[data-qa=admin-row][data-id="${id}"] [data-qa=admin-row-open]`).first().click()
+}
+
+const confirm = async (page) => {
+  await waitOpen(page, 'admin-confirm')
+  await page.click(`${dialog('admin-confirm')} [data-qa=admin-confirm-button]`)
+}
+
+function salesExpected(now = Date.now()) {
+  const today = Math.floor((now + ERBIL) / DAY) * DAY - ERBIL
+  const paid = SEED.orders.map((order, index) => ({ ...order, at: now - order.daysAgo * DAY - (index + 1) * 60 * 1000 })).filter((order) => order.status === 'paid')
+  const sum = (from) => paid.filter((order) => order.at >= from).reduce((total, order) => total + order.amount, 0)
+  const shifted = new Date(now + ERBIL)
+  const month = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), 1) - ERBIL
+  return { today: sum(today), last7: sum(today - 6 * DAY), last30: sum(today - 29 * DAY), month: sum(month), all: sum(0), pending: SEED.orders.filter((o) => o.status === 'pending').reduce((t, o) => t + o.amount, 0) }
+}
+
+// ---------------------------------------------------------------- flows
+export async function adminConsoleFlows() {
+  group('Admin console: every section works, against the real server code')
+  const api = await startRealApi()
+  try {
+    await step('Sign-in, then the overview shows the real numbers', async () => {
+      const { context, page, log } = await openPage({ width: 1280, route: '/admin', waitFor: '[data-qa=admin]', api })
+      await signInAdmin(page, { password: 'not-the-password-1' })
+      await page.locator('[data-qa=admin-sign-in] [role=alert]').waitFor()
+      check('A wrong password is turned away, and logged as a security event', (await api.store.listEvents({ limit: 20, kind: 'security' })).some((event) => event.action === 'auth.login_failed' && event.details.email === QA_ADMIN.email))
+      await page.fill('[data-qa=admin-sign-in] input[type=password]', QA_ADMIN.password)
+      const started = Date.now()
+      await page.click('[data-qa=admin-sign-in-button]')
+      await page.locator('[data-qa=admin-overview]').waitFor()
+      timing('The overview is ready within 1.5 s of signing in', Date.now() - started < 1500, `${Date.now() - started} ms`)
+      const expected = salesExpected()
+      const hero = digits(await text(page, '[data-qa=admin-hero]'))
+      check('This month’s sales is the hero number, from paid orders only', hero === expected.month, `${hero} vs ${expected.month}`)
+      const tile = async (qa) => ({ value: digits(await text(page, `[data-qa=${qa}] [data-qa=tile-value]`)), sub: await text(page, `[data-qa=${qa}] [data-qa=tile-sub]`) })
+      const waiting = await tile('admin-tile-waiting')
+      check('Waiting orders: their number and their total', waiting.value === 2 && digits(waiting.sub) === expected.pending, JSON.stringify(waiting))
+      const plans = await tile('admin-tile-plans')
+      check('Pages with a running plan, and how many expired', plans.value === 3 && digits(plans.sub) === 1, JSON.stringify(plans))
+      const customers = await tile('admin-tile-customers')
+      check('Customers, and how many are blocked', customers.value === 6 && digits(customers.sub) === 1, JSON.stringify(customers))
+      check('The app is open; the database answers', (await count(page, '[data-qa=admin-app-card] [data-tone=good]')) === 1 && (await page.locator('[data-qa=admin-db-status]').getAttribute('data-tone')) === 'good')
+      const bars = await count(page, '[data-qa=admin-week-chart] [data-qa=chart-bar]')
+      check('The last 7 days of sales as columns (days with sales only)', bars === 2, `${bars} bars`)
+      await page.locator('[data-qa=admin-week-chart] [data-qa=chart-plot]').focus()
+      await page.keyboard.press('End')
+      const tip = await text(page, '[data-qa=chart-tooltip]')
+      check('Arrow keys and End read each day’s sales in the tooltip (keyboard as well as pointer)', digits(tip.split('\n')[0]) === expected.today, tip.replace(/\s+/g, ' '))
+      await page.click('[data-qa=admin-tile-waiting]')
+      await page.locator('[data-qa=admin][data-section=orders]').waitFor()
+      await page.locator('[data-qa=admin-orders]').waitFor()
+      const rows = await count(page, '[data-qa=admin-row]')
+      check('A tile opens its section, already filtered (waiting orders)', rows === 2 && (await page.locator('[data-qa=admin-filter] [aria-checked=true]').getAttribute('data-value')) === 'pending', `${rows} rows`)
+      await shot(page, 'admin-overview-1280-ckb')
+      const bad = unexpected(log, EXPECTED)
+      check('No console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+      await context.close()
+    })
+
+    await step('Accounts: search, open, block and unblock, change the role, create, set a password', async () => {
+      const { context, page } = await openConsole(api, { width: 390, section: 'accounts' })
+      await page.locator('[data-qa=admin-accounts]').waitFor()
+      check('Every account is listed (customers and the admin)', (await count(page, '[data-qa=admin-row]')) === 7)
+      await page.fill('[data-qa=admin-search]', 'karwan')
+      await page.waitForFunction(() => document.querySelectorAll('[data-qa=admin-row]').length === 1)
+      check('Search by name finds one account', (await count(page, '[data-qa=admin-row]')) === 1)
+      await page.fill('[data-qa=admin-search]', '770 333')
+      await page.waitForFunction(() => document.querySelectorAll('[data-qa=admin-row]').length === 1 && document.querySelector('[data-qa=admin-row]').dataset.id === 'usr_qa_dara')
+      check('Search by phone finds the account', true)
+      await page.fill('[data-qa=admin-search]', '')
+      await page.click('[data-qa=admin-filter] [data-value=blocked]')
+      await page.waitForFunction(() => document.querySelectorAll('[data-qa=admin-row]').length === 1)
+      check('The blocked filter shows the blocked account', (await page.locator('[data-qa=admin-row]').getAttribute('data-id')) === 'usr_qa_blocked')
+      await page.click('[data-qa=admin-filter] [data-value=all]')
+      await page.locator('[data-qa=admin-row][data-id=usr_qa_karwan]').waitFor()
+
+      const customer = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]', api })
+      const customerSignIn = await customer.page.evaluate(
+        async ({ email, password }) => (await fetch('https://api.welambot.com/v1/auth/login', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) })).status,
+        QA_CUSTOMER,
+      )
+      await openRow(page, 'usr_qa_karwan')
+      await waitOpen(page, 'admin-account')
+      await page.locator(`${dialog('admin-account')} [data-qa=account-block]`).waitFor()
+      check('An account opens with its pages and orders', (await page.locator(dialog('admin-account')).innerText()).includes('Aras Shop'))
+      await page.click(`${dialog('admin-account')} [data-qa=account-block]`)
+      await confirm(page)
+      await page.locator(`${dialog('admin-account')} [data-qa=user-status][data-tone=bad]`).waitFor()
+      const blocked = await api.store.findUserById('usr_qa_karwan')
+      const meAfter = await customer.page.evaluate(async () => (await fetch('https://api.welambot.com/v1/auth/me', { credentials: 'include' })).status)
+      check('Block: stored, and the customer is signed out at once', customerSignIn === 200 && blocked.status === 'suspended' && meAfter === 401, `sign-in ${customerSignIn}, status ${blocked.status}, then /me ${meAfter}`)
+      const audit = await api.store.listAudit(1)
+      check('…and the audit says who blocked whom', audit[0]?.action === 'user.blocked' && audit[0]?.target === 'usr_qa_karwan' && audit[0]?.actorId === api.ids.users.admin)
+      await page.click(`${dialog('admin-account')} [data-qa=account-unblock]`)
+      await confirm(page)
+      await page.locator(`${dialog('admin-account')} [data-qa=user-status][data-tone=good]`).waitFor()
+      check('Unblock lets them back', (await api.store.findUserById('usr_qa_karwan')).status === 'active')
+
+      await page.click(`${dialog('admin-account')} [data-qa=account-password]`)
+      await page.fill(`${dialog('admin-account')} [data-qa=account-password-form] input`, 'short')
+      await page.click(`${dialog('admin-account')} [data-qa=account-password-save]`)
+      const tooShort = await page.locator(`${dialog('admin-account')} [data-qa=account-password-form] input:invalid`).count()
+      await page.fill(`${dialog('admin-account')} [data-qa=account-password-form] input`, 'A-new-customer-pass-1')
+      await page.click(`${dialog('admin-account')} [data-qa=account-password-save]`)
+      await toastText(page)
+      const newPassword = await customer.page.evaluate(
+        async ({ email }) => (await fetch('https://api.welambot.com/v1/auth/login', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'A-new-customer-pass-1' }) })).status,
+        QA_CUSTOMER,
+      )
+      check('Set a customer’s password: too short is stopped; the new one works', tooShort === 1 && newPassword === 200, `${tooShort} ${newPassword}`)
+      await customer.context.close()
+      await page.click(`${dialog('admin-account')} [data-qa=panel-close]`)
+
+      await page.click('[data-qa=admin-add-account]')
+      await waitOpen(page, 'admin-new-account')
+      await page.fill('[data-qa=new-account-name]', 'Hawre Jamal')
+      await page.fill('[data-qa=new-account-phone]', '+964 750 999 8877')
+      await page.click('[data-qa=new-account-create]')
+      await waitOpen(page, 'admin-account')
+      const created = (await api.store.listUsers({ limit: 1 }))[0]
+      check('Create a customer: stored with the phone, and opened', created?.name === 'Hawre Jamal' && created.phone === '+964 750 999 8877' && created.role === 'user')
+      await page.click(`${dialog('admin-account')} [data-qa=panel-close]`)
+
+      await page.click('[data-qa=admin-add-account]')
+      await waitOpen(page, 'admin-new-account')
+      await page.click(`${dialog('admin-new-account')} label:has(input[value=super_admin])`)
+      await page.fill('[data-qa=new-account-name]', 'Second admin')
+      await page.fill('[data-qa=new-account-email]', 'second@welambot.com')
+      await page.fill('[data-qa=new-account-password]', 'Second-admin-pass-9')
+      await page.click('[data-qa=new-account-create]')
+      await waitOpen(page, 'admin-account')
+      const second = await api.store.findUserByEmail('second@welambot.com')
+      check('Create a super admin: needs an e-mail and a strong password', second?.role === 'super_admin' && Boolean(second.passwordHash))
+      await page.click(`${dialog('admin-account')} [data-qa=account-role]`)
+      await confirm(page)
+      await toastText(page)
+      check('Change a role (super admin → customer), confirmed first', (await api.store.findUserByEmail('second@welambot.com')).role === 'user')
+      await shot(page, 'admin-account-390-ckb', false)
+      await context.close()
+    })
+
+    await step('Pages: activate a plan, add months, move it, remove it, block the page', async () => {
+      const { context, page } = await openConsole(api, { width: 1280, lang: 'en', section: 'pages' })
+      await page.locator('[data-qa=admin-pages]').waitFor()
+      check('Every page is listed with its owner and plan', (await count(page, '[data-qa=admin-row]')) === SEED.pages.length)
+      await page.click('[data-qa=admin-filter] [data-value=expired]')
+      await page.waitForFunction(() => document.querySelectorAll('[data-qa=admin-row]').length === 1)
+      check('Filter: expired plans', (await page.locator('[data-qa=admin-row]').getAttribute('data-id')) === 'pag_qa_old')
+      await page.click('[data-qa=admin-filter] [data-value=all]')
+      await page.locator('[data-qa=admin-row][data-id=pag_qa_zin]').waitFor()
+      await openRow(page, 'pag_qa_zin')
+      await waitOpen(page, 'admin-page')
+      await page.click(`${dialog('admin-page')} [data-qa=page-activate]`)
+      await page.selectOption('[data-qa=activate-package]', 'pro')
+      await page.fill('[data-qa=activate-months]', '2')
+      await page.click('[data-qa=activate-form-submit]')
+      await toastText(page)
+      let zin = await api.store.findPage('pag_qa_zin')
+      const days = Math.round((zin.plan.endsAt - Date.now()) / DAY)
+      check('Activate Pro for 2 months: stored, from now', zin.plan?.packageId === 'pro' && days >= 58 && days <= 62 && zin.plan.source === 'admin', `${zin.plan?.packageId} ${days} days`)
+      await page.click(`${dialog('admin-page')} [data-qa=page-activate]`)
+      await page.selectOption('[data-qa=activate-package]', 'pro')
+      await page.fill('[data-qa=activate-months]', '1')
+      await page.click('[data-qa=activate-form-submit]')
+      await toastText(page)
+      zin = await api.store.findPage('pag_qa_zin')
+      const more = Math.round((zin.plan.endsAt - Date.now()) / DAY)
+      check('The same package again adds its months to the end', more >= 88 && more <= 93, `${more} days`)
+
+      await page.click(`${dialog('admin-page')} [data-qa=page-transfer]`)
+      await page.fill('[data-qa=transfer-target]', 'بغداد')
+      await page.locator('[data-qa=picker-option]').first().waitFor()
+      await page.locator('[data-qa=picker-option]').first().click()
+      await page.click('[data-qa=transfer-form-submit]')
+      await toastText(page)
+      const from = await api.store.findPage('pag_qa_zin')
+      const to = await api.store.findPage('pag_qa_baghdad')
+      check('Move a plan to another page: the same end date, gone from the first', from.plan === null && to.plan?.packageId === 'pro' && to.plan.source === 'transfer' && to.plan.endsAt.getTime() === zin.plan.endsAt.getTime())
+      check('…and the moved-to page opens', (await page.locator(dialog('admin-page')).innerText()).includes('بغداد'))
+      await page.click(`${dialog('admin-page')} [data-qa=page-remove-plan]`)
+      await confirm(page)
+      await toastText(page)
+      check('Remove a plan, confirmed first', (await api.store.findPage('pag_qa_baghdad')).plan === null)
+      await page.click(`${dialog('admin-page')} [data-qa=page-block]`)
+      await confirm(page)
+      await toastText(page)
+      check('Block a page', (await api.store.findPage('pag_qa_baghdad')).status === 'blocked')
+      const actions = (await api.store.listAudit(10)).map((entry) => entry.action)
+      check('Each change is in the audit', ['page.plan_activated', 'page.plan_transferred', 'page.plan_removed', 'page.blocked'].every((action) => actions.includes(action)), actions.join(', '))
+      await shot(page, 'admin-page-1280-en', false)
+      await context.close()
+    })
+
+    await step('Orders: record one, mark it paid once (the plan starts), refund it', async () => {
+      const { context, page } = await openConsole(api, { width: 1280, lang: 'ar', section: 'orders' })
+      await page.locator('[data-qa=admin-orders]').waitFor()
+      check('Every order is listed', (await count(page, '[data-qa=admin-row]')) === SEED.orders.length)
+      await page.click('[data-qa=admin-add-order]')
+      await waitOpen(page, 'admin-new-order')
+      await page.fill('[data-qa=new-order-page]', 'Zin')
+      await page.locator('[data-qa=picker-option]').first().waitFor()
+      await page.locator('[data-qa=picker-option]').first().click()
+      await page.selectOption('[data-qa=new-order-package]', 'basic')
+      await page.selectOption('[data-qa=new-order-method]', 'fastpay')
+      const placeholder = await page.locator('[data-qa=new-order-amount]').getAttribute('placeholder')
+      check('Today’s price is the default amount', placeholder === '15000', placeholder)
+      await page.fill('[data-qa=new-order-amount]', '12000')
+      await page.click('[data-qa=new-order-create]')
+      await waitOpen(page, 'admin-order')
+      const order = (await api.store.listOrders({ limit: 1 }))[0]
+      check('Recorded as waiting, with the discount', order?.status === 'pending' && order.amount === 12000 && order.method === 'fastpay' && order.pageId === 'pag_qa_zin')
+      await page.click(`${dialog('admin-order')} [data-qa=order-mark-paid]`)
+      await waitOpen(page, 'admin-confirm')
+      // Two clicks on "confirm" at once: the order is paid once, and the plan gets one month.
+      await page.locator(`${dialog('admin-confirm')} [data-qa=admin-confirm-button]`).dblclick()
+      await toastText(page)
+      const paid = await api.store.findOrder(order.id)
+      const zin = await api.store.findPage('pag_qa_zin')
+      const days = Math.round((zin.plan.endsAt - Date.now()) / DAY)
+      check('Mark paid: the plan starts, once (a double click pays once)', paid.status === 'paid' && zin.plan?.packageId === 'basic' && zin.plan.orderId === order.id && days >= 27 && days <= 32, `${paid.status} ${zin.plan?.packageId} ${days} days`)
+      await page.locator(`${dialog('admin-order')} [data-qa=order-refund]`).click()
+      await confirm(page)
+      await toastText(page)
+      const refunded = await api.store.findOrder(order.id)
+      check('Refund: the order is refunded and its month comes off (no plan left)', refunded.status === 'refunded' && (await api.store.findPage('pag_qa_zin')).plan === null)
+      check('A refunded order cannot be paid again (no button for it)', (await count(page, `${dialog('admin-order')} [data-qa=order-mark-paid]`)) === 0)
+      await page.click(`${dialog('admin-order')} [data-qa=panel-close]`)
+      await page.click('[data-qa=admin-filter] [data-value=pending]')
+      await page.waitForFunction(() => document.querySelectorAll('[data-qa=admin-row]').length === 2)
+      await openRow(page, 'ord_qa_6')
+      await waitOpen(page, 'admin-order')
+      await page.click(`${dialog('admin-order')} [data-qa=order-cancel]`)
+      await confirm(page)
+      await toastText(page)
+      check('Cancel a waiting order', (await api.store.findOrder('ord_qa_6')).status === 'cancelled')
+      await shot(page, 'admin-orders-1280-ar', false)
+      await context.close()
+    })
+
+    await step('Sales: totals, the chart and its table, by package and payment method', async () => {
+      const { context, page } = await openConsole(api, { width: 1280, section: 'sales' })
+      await page.locator('[data-qa=admin-sales]').waitFor()
+      const report = await page.evaluate(async () => (await fetch('https://api.welambot.com/v1/admin/sales?days=30', { credentials: 'include' })).json())
+      const expected = salesExpected()
+      const today = digits(await text(page, '[data-qa=sales-today] [data-qa=tile-value]'))
+      const all = digits(await text(page, '[data-qa=sales-all] [data-qa=tile-value]'))
+      check('Today and all time match the paid orders (refunds and waiting orders left out)', today === expected.today && all === expected.all && report.totals.all.amount === expected.all, `${today}/${expected.today} ${all}/${report.totals.all.amount}`)
+      const bars = await count(page, '[data-qa=admin-sales-chart] [data-qa=chart-bar]')
+      check('One column per day with sales (30 days)', bars === report.byDay.filter((day) => day.amount > 0).length && report.byDay.length === 30, `${bars} bars`)
+      await page.click('[data-qa=admin-sales-chart] [data-qa=chart-table-toggle]')
+      const rows = await count(page, '[data-qa=admin-sales-chart] tbody tr')
+      check('The same numbers as a table (every value without hovering)', rows === 30, `${rows} rows`)
+      const packages = await count(page, '[data-qa=sales-by-package] [data-qa=rank-row]')
+      const methods = await count(page, '[data-qa=sales-by-method] [data-qa=rank-row]')
+      check('By package and by payment method', packages === report.byPackage.length && methods === report.byMethod.length && packages > 0, `${packages} packages, ${methods} methods`)
+      await page.click('[data-qa=admin-filter] [data-value="7"]')
+      await page.waitForFunction(() => document.querySelectorAll('[data-qa=admin-sales-chart] tbody tr').length === 7)
+      check('The period filter scopes the chart (7 days)', true)
+      await shot(page, 'admin-sales-1280-ckb')
+      await context.close()
+    })
+
+    await step('Notices: to every customer and to one; each sees theirs; take one back', async () => {
+      const { context, page } = await openConsole(api, { width: 390, lang: 'en', section: 'notices' })
+      await page.locator('[data-qa=notice-compose]').waitFor()
+      await page.fill('[data-qa=notice-title]', 'New: faster replies')
+      await page.fill('[data-qa=notice-body]', 'Welambot now answers in under a second.')
+      await page.click('[data-qa=notice-send]')
+      await toastText(page)
+      await page.click('[data-qa=notice-compose] label:has(input[value=user])')
+      await page.fill('[data-qa=notice-customer]', 'Karwan')
+      await page.locator('[data-qa=picker-option]').first().waitFor()
+      await page.locator('[data-qa=picker-option]').first().click()
+      await page.fill('[data-qa=notice-title]', 'Your plan')
+      await page.fill('[data-qa=notice-body]', 'Your Pro plan renews soon.')
+      await page.click('[data-qa=notice-send]')
+      await toastText(page)
+      const customer = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]', api })
+      const seen = await customer.page.evaluate(async ({ email }) => {
+        await fetch('https://api.welambot.com/v1/auth/login', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'A-new-customer-pass-1' }) })
+        return (await (await fetch('https://api.welambot.com/v1/notifications', { credentials: 'include' })).json()).notices.map((n) => n.title)
+      }, QA_CUSTOMER)
+      check('The customer sees the notice to everyone and the one to them', seen[0] === 'Your plan' && seen.includes('New: faster replies'), seen.join(' | '))
+      await page.locator('[data-qa=notice-row]').first().locator('[data-qa=notice-delete]').click()
+      await confirm(page)
+      await toastText(page)
+      const after = await customer.page.evaluate(async () => (await (await fetch('https://api.welambot.com/v1/notifications', { credentials: 'include' })).json()).notices.map((n) => n.title))
+      check('Take one back: it is gone for the customer', !after.includes('Your plan'), after.join(' | '))
+      await customer.context.close()
+      await context.close()
+    })
+
+    await step('App status: close with a message (customers refused, admins carry on), then reopen', async () => {
+      const { context, page } = await openConsole(api, { width: 1280, section: 'app' })
+      await page.locator('[data-qa=app-close]').waitFor()
+      await page.fill('[data-qa=app-message]', 'Welambot is being updated. Back at 22:00.')
+      await page.click('[data-qa=app-close]')
+      await confirm(page)
+      await page.locator('[data-qa=app-status][data-tone=bad]').waitFor()
+      const customer = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]', api })
+      const closed = await customer.page.evaluate(async ({ email }) => {
+        const status = await (await fetch('https://api.welambot.com/v1/status')).json()
+        const login = await fetch('https://api.welambot.com/v1/auth/login', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'A-new-customer-pass-1' }) })
+        return { status, login: login.status, body: await login.json() }
+      }, QA_CUSTOMER)
+      check('Closed: the site is told, with the message', closed.status.open === false && closed.status.message.includes('22:00'), JSON.stringify(closed.status))
+      check('Closed: a customer cannot sign in (503 with the message)', closed.login === 503 && closed.body.error === 'app_closed', `${closed.login} ${JSON.stringify(closed.body)}`)
+      await customer.page.reload()
+      await customer.page.locator('[data-qa=app-closed]').waitFor({ timeout: 4000 })
+      const notice = await customer.page.locator('[data-qa=app-closed]').innerText()
+      check('Closed: the site shows a notice with the message on every page', notice.includes('22:00'), notice)
+      await section(page, 'overview', '[data-qa=admin-overview]')
+      check('Closed: the console keeps working, and the overview says it is closed', (await count(page, '[data-qa=admin-app-card] [data-tone=bad]')) === 1)
+      await section(page, 'app', '[data-qa=app-open]')
+      await page.click('[data-qa=app-open]')
+      await confirm(page)
+      await page.locator('[data-qa=app-status][data-tone=good]').waitFor()
+      const reopened = await customer.page.evaluate(async () => (await (await fetch('https://api.welambot.com/v1/status')).json()).open)
+      check('Reopen: customers are let back in', reopened === true)
+      const actions = (await api.store.listAudit(5)).map((entry) => entry.action)
+      check('Both are in the audit', actions.includes('app.closed') && actions.includes('app.opened'), actions.join(', '))
+      await customer.context.close()
+      await context.close()
+    })
+
+    await step('Logs: errors, security events, customer activity and admin actions', async () => {
+      const { context, page } = await openConsole(api, { width: 1280, lang: 'en', section: 'logs' })
+      await page.locator('[data-qa=admin-log] [data-qa=log-row]').first().waitFor()
+      check('Errors: the server error with its request id', (await page.locator('[data-qa=admin-log]').innerText()).includes('Server error'))
+      await page.locator('[data-qa=log-row] summary').first().click()
+      check('An entry opens to its details (request id, path)', (await page.locator('[data-qa=log-row] details[open]').innerText()).includes('0123456789abcdef'))
+      for (const [tab, expected] of [
+        ['security', 'Wrong password'],
+        ['activity', 'Signed in'],
+        ['admin', 'Account blocked'],
+      ]) {
+        await page.click(`[data-qa=admin-log-tabs] [data-value=${tab}]`)
+        await page.locator('[data-qa=admin-log] [data-qa=log-row]').first().waitFor()
+        const body = await page.locator('[data-qa=admin-log]').innerText()
+        check(`${tab === 'admin' ? 'Admin actions' : tab === 'activity' ? 'Customer activity' : 'Security'}: “${expected}” is there`, body.includes(expected), body.slice(0, 120).replace(/\s+/g, ' '))
+      }
+      const all = JSON.stringify([...(await api.store.listEvents({ limit: 500 })), ...(await api.store.listAudit(500))])
+      check('No password is ever in the logs', !all.includes(QA_ADMIN.password) && !all.includes('A-new-customer-pass-1') && !all.includes('Second-admin-pass-9'))
+      await shot(page, 'admin-logs-1280-en')
+      await context.close()
+    })
+
+    await step('My account: change the password (wrong current refused; the new one works)', async () => {
+      const { context, page } = await openConsole(api, { width: 390, section: 'me' })
+      await page.fill('[data-qa=me-current]', 'wrong-current-pass')
+      await page.fill('[data-qa=me-next]', 'Brand-new-admin-pass-1')
+      await page.fill('[data-qa=me-repeat]', 'Brand-new-admin-pass-2')
+      await page.click('[data-qa=me-change]')
+      const mismatch = await text(page, '[data-qa=admin-form-error]')
+      await page.fill('[data-qa=me-repeat]', 'Brand-new-admin-pass-1')
+      await page.click('[data-qa=me-change]')
+      await page.waitForFunction((before) => document.querySelector('[data-qa=admin-form-error]')?.textContent !== before, mismatch)
+      const wrong = await text(page, '[data-qa=admin-form-error]')
+      await page.fill('[data-qa=me-current]', QA_ADMIN.password)
+      await page.click('[data-qa=me-change]')
+      await toastText(page)
+      const fresh = await openPage({ width: 390, route: '/admin', waitFor: '[data-qa=admin]', api })
+      await signInAdmin(fresh.page, { password: 'Brand-new-admin-pass-1' })
+      await fresh.page.locator('[data-qa=admin-overview]').waitFor()
+      check('Mismatch and a wrong current password are explained; the new password signs in', mismatch.length > 0 && wrong.length > 0 && mismatch !== wrong)
+      // Back to the QA password for the sections that follow.
+      const { hashPassword } = await import('../server/src/security.ts')
+      await api.store.updateUser(api.ids.users.admin, { passwordHash: await hashPassword(QA_ADMIN.password, 10) }, new Date())
+      await fresh.context.close()
+      await context.close()
+    })
+
+    await step('A sign-in that ends mid-way returns to the sign-in form', async () => {
+      const { context, page } = await openConsole(api, { width: 1280, section: 'accounts' })
+      await page.locator('[data-qa=admin-accounts]').waitFor()
+      await api.store.deleteUserSessions(api.ids.users.admin)
+      await page.click('[data-qa=admin-filter] [data-value=customers]')
+      await page.locator('[data-qa=admin-sign-in]').waitFor({ timeout: 4000 })
+      check('Signed out on the server: the console asks to sign in again (no broken screen)', (await count(page, '[data-qa=admin-sign-in]')) === 1)
+      await context.close()
+    })
+
+    await step('Blocked from the console: customers and signed-out visitors', async () => {
+      const { context, page } = await openPage({ width: 390, route: '/admin/orders', waitFor: '[data-qa=admin]', api })
+      await signInAdmin(page, { email: QA_CUSTOMER.email, password: 'A-new-customer-pass-1' })
+      await page.locator('[data-qa=admin-denied]').waitFor()
+      const raw = await page.evaluate(async () => (await fetch('https://api.welambot.com/v1/admin/orders', { credentials: 'include' })).status)
+      check('A customer is told they are not an admin, and the server refuses them (403)', (await count(page, '[data-qa=admin-orders]')) === 0 && raw === 403, String(raw))
+      await context.close()
+    })
+  } finally {
+    await api.close()
+  }
+}
+
+// ---------------------------------------------------------------- design rules, every section
+export async function adminLayout() {
+  group('Admin console: design rules (every section × width × language × theme)')
+  const api = await startRealApi()
+  const tally = new Map()
+  const note = (screen, name, ok, label, detail) => {
+    const key = `${screen}|${name}`
+    const entry = tally.get(key) ?? { screen, name, runs: 0, fails: [] }
+    entry.runs += 1
+    if (!ok) entry.fails.push(`${label}: ${detail}`)
+    tally.set(key, entry)
+  }
+  const combos = []
+  for (const width of [320, 390, 768, 1280, 1440]) for (const lang of LANGS) combos.push({ width, lang, theme: 'light' })
+  for (const width of [390, 1440]) for (const lang of LANGS) combos.push({ width, lang, theme: 'dark' })
+  try {
+    for (const { width, lang, theme } of combos) {
+      const mobile = width < 1024
+      const label = `${width}px ${lang} ${theme}`
+      const { context, page, log } = await openConsole(api, { width, lang, theme })
+      for (const name of SECTIONS) {
+        if (name !== 'overview') await page.goto(ctx.BASE + pathOf(name))
+        await page.locator(`[data-qa=admin][data-section=${name}]`).waitFor()
+        await page.waitForFunction(() => !document.querySelector('[data-qa=screen-loader]'), null, { timeout: 5000 }).catch(() => undefined)
+        await ready(page)
+        await settle(page)
+        const a = await page.evaluate(auditInPage, {
+          minTarget: mobile ? 44 : 40,
+          palette: [...PALETTE[theme], ...PALETTE.shared],
+          iconColors: ICON_COLORS[theme],
+          contentIcons: [...CONTENT_ICONS, ...ADMIN_ICONS],
+        })
+        note(name, 'no sideways scrolling', a.overflowX <= 0, label, `${a.overflowX}px too wide`)
+        note(name, 'touch targets ≥ 44px on phones, 40px on desktop', a.small.length === 0, label, a.small.slice(0, 2).map((t) => `${t.el} ${t.w}×${t.h}`).join('; '))
+        note(name, 'every control has a name', a.unnamed.length === 0, label, a.unnamed.slice(0, 2).map((t) => t.el).join('; '))
+        note(name, 'no clipped text', a.truncated.length === 0 || !FONTS_PRESENT, label, a.truncated.slice(0, 2).join('; '))
+        note(name, 'text contrast meets WCAG AA', a.contrastFails.length === 0, label, a.contrastFails.slice(0, 2).map((c) => `${c.el} ${c.ratio}:1`).join('; '))
+        const offScale = Object.keys(a.typeScale).filter((k) => !TYPE_SCALE.has(k))
+        note(name, 'sizes only from the type scale', offScale.length === 0, label, offScale.map((k) => `${k} ${a.typeScale[k].sample[0]}`).join('; '))
+        note(name, 'one font family (Rabar)', a.families.length === 1 && a.families[0] === 'Rabar', label, a.families.join(', '))
+        note(name, 'corners from the radius scale', a.rounded.length === 0, label, a.rounded.slice(0, 2).join('; '))
+        note(name, 'colours only from the palette', a.offPalette.length === 0, label, a.offPalette.slice(0, 2).join('; '))
+        note(name, 'icons: allowed ones, water blue (status icons in their status colour), stroke 2', a.icons.misplaced.length === 0 && a.icons.offColor.length === 0 && a.icons.offStroke === 0, label, [...a.icons.misplaced, ...a.icons.offColor].slice(0, 2).join('; ') + (a.icons.offStroke ? ` ${a.icons.offStroke} off stroke` : ''))
+        note(name, 'one h1; main, header and navigation landmarks', a.headings === 1 && a.landmarks.main === 1 && a.landmarks.header >= 1 && (mobile || a.landmarks.nav >= 1), label, `h1=${a.headings} main=${a.landmarks.main} header=${a.landmarks.header} nav=${a.landmarks.nav}`)
+        note(name, 'language and direction', a.lang === lang && a.dir === (lang === 'en' ? 'ltr' : 'rtl'), label, `${a.lang} ${a.dir}`)
+        const current = await page.evaluate(() => [...document.querySelectorAll('[data-qa=admin-nav-item][aria-current=page]')].map((link) => link.dataset.section))
+        note(name, 'desktop: the sidebar marks this section; phones: the menu button opens it', mobile ? (await count(page, '[data-qa=admin-menu]')) === 1 && current.length === 0 : current.join() === name, label, current.join())
+        if ((width === 390 || width === 1440) && (lang === 'ckb' || theme === 'dark' || name === 'overview')) await shot(page, `admin-${name}-${width}-${lang}-${theme}`)
+      }
+      const bad = unexpected(log, EXPECTED)
+      note('all sections', 'no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, label, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+      await context.close()
+    }
+  } finally {
+    await api.close()
+  }
+  for (const entry of tally.values()) {
+    const detail = entry.fails.length ? `${entry.fails.length}/${entry.runs} failed — ${entry.fails.slice(0, 3).join(' · ')}` : `${entry.runs} checks`
+    check(`admin ${entry.screen}: ${entry.name}`, entry.fails.length === 0, detail)
+  }
+}

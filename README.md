@@ -15,7 +15,7 @@ npm run preview    # serve the production build
 
 The app runs on demo data kept in the browser (`src/data/store.ts`), so every button works before the API exists. Each action there is a plain function (`togglePost`, `saveTemplate`, `buyPackage`, `transferPlan` …) with the result the API will return; replace their bodies with API calls and the screens stay as they are.
 
-**Prices and offers come from Welambot's server** (`server/`, at `https://api.welambot.com`): price, months, posts at once, the recommended package, and an offer (sale price until an end date). The site reads them with `GET /v1/packages` (`src/data/api.ts`); only a super admin can change them, in the price panel at `/admin` (e-mail and password; the server keeps the sign-in in an HttpOnly cookie and checks the role on every change). The first super admin comes from the GitHub secrets `ADMIN_EMAIL` and `ADMIN_PASSWORD` at the next deploy (see `server/README.md`). The device keeps the last prices it saw; on a first visit the price lists show the loading sign until the server answers, and if it cannot be reached the built-in prices in `src/data/catalog.ts` show.
+**Prices and offers come from Welambot's server** (`server/`, at `https://api.welambot.com`): price, months, posts at once, the recommended package, and an offer (sale price until an end date). The site reads them with `GET /v1/packages` (`src/data/api.ts`); only a super admin can change them, in the admin console at `/admin/packages` (e-mail and password; the server keeps the sign-in in an HttpOnly cookie and checks the role on every change). The first super admin comes from the GitHub secrets `ADMIN_EMAIL` and `ADMIN_PASSWORD` at the next deploy (see `server/README.md`). The device keeps the last prices it saw; on a first visit the price lists show the loading sign until the server answers, and if it cannot be reached the built-in prices in `src/data/catalog.ts` show.
 
 ## Screens
 
@@ -30,7 +30,7 @@ The app runs on demo data kept in the browser (`src/data/store.ts`), so every bu
 | `/templates`, `/templates/new`, `/templates/:id` | Create, edit and delete reply templates |
 | `/plans`, `/plans/history` | Buy a package for the selected page, purchase history |
 | `/profile` | Account, reconnect, language, appearance, plan transfer, turn off every post, sign out |
-| `/admin` | The price panel (admins only, not indexed): each package's price, posts at once, length, the recommended one and offers, with a live preview of the cards |
+| `/admin` | The admin console (super admins only, not indexed), Kurdish, Arabic and English: overview, accounts, pages and plans, orders, sales, packages and prices (with a live preview of the cards), notices, opening and closing the app, logs, and the admin's own password. Each section is `/admin/<section>`; every change is checked again by the server |
 
 **Post card:** status with ✓ and date, an on/off switch (one tap), the post image, and two buttons: *Like comments* and *Replies* (choose or create a template), each with an outline icon that fills when on. Turning on a post that has no template opens the template choice first. A scheduled post shows a clock and when it goes live; switched on, it starts replying the moment it is published (its place in the plan is kept).
 

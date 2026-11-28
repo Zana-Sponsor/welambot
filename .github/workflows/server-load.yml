@@ -1,0 +1,120 @@
+name: Server load test
+
+# How much the API carries before it slows down, measured on the live server:
+#   inside   k6 next to the API (on its Docker network, past Caddy and the per-address limit, each request
+#            from a different address): 50, 100, 200 and 400 users at once, each asking again as soon as it
+#            has an answer. Mixed like real traffic: prices, app status, health, and wrong-password sign-ins
+#            (the most expensive request there is). Requests per second, p95/p99 per kind, errors, and the
+#            API's and the database's CPU and memory at each step.
+#   outside  one address flooding https://api.welambot.com, to see the per-address limit answer 429 while
+#            the API stays quick.
+# Every result is an annotation on the run. Actions, Server load test, Run workflow (or repository_dispatch
+# server-load). The site keeps working during the test; it lasts about four minutes.
+
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [server-load]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server
+  cancel-in-progress: false
+
+jobs:
+  load:
+    name: Load test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      SSHPASS: ${{ secrets.VPS_PASSWORD }}
+      K6_IMAGE: grafana/k6:0.54.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inside the server (past the per-address limit)
+        run: |
+          . .github/scripts/server-ssh.sh
+          remote "docker pull -q $K6_IMAGE >/dev/null && rm -rf /tmp/welambot-load && install -d -m 777 /tmp/welambot-load"
+          remote 'cat >/tmp/welambot-load/load.js' <<'EOF'
+          import http from 'k6/http'
+          const BASE = 'http://api:8080'
+          const part = () => Math.floor(Math.random() * 250) + 1
+          const tags = (name) => ({ name })
+          export const options = {
+            scenarios: { load: { executor: 'constant-vus', vus: Number(__ENV.VUS), duration: __ENV.DURATION } },
+            // Thresholds only so that each kind of request gets its own numbers in the summary.
+            thresholds: {
+              'http_req_duration{name:packages}': ['p(95)<60000'],
+              'http_req_duration{name:status}': ['p(95)<60000'],
+              'http_req_duration{name:health}': ['p(95)<60000'],
+              'http_req_duration{name:login}': ['p(95)<60000'],
+              'http_req_failed{name:packages}': ['rate<1'],
+              'http_req_failed{name:status}': ['rate<1'],
+              'http_req_failed{name:health}': ['rate<1'],
+              'http_req_failed{name:login}': ['rate<1'],
+            },
+            summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'p(99)', 'max'],
+          }
+          export default function () {
+            const headers = { 'X-Forwarded-For': `10.${part()}.${part()}.${part()}`, Origin: 'https://welambot.com' }
+            const r = Math.random()
+            if (r < 0.6) http.get(`${BASE}/v1/packages`, { headers, tags: tags('packages') })
+            else if (r < 0.85) http.get(`${BASE}/v1/status`, { headers, tags: tags('status') })
+            else if (r < 0.97) http.get(`${BASE}/health`, { headers, tags: tags('health') })
+            else
+              http.post(`${BASE}/v1/auth/login`, JSON.stringify({ email: `load-${Math.random().toString(36).slice(2)}@example.com`, password: 'not-the-password-123' }), {
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                tags: tags('login'),
+                responseCallback: http.expectedStatuses(401),
+              })
+          }
+          EOF
+          for vus in 50 100 200 400; do
+            # The API's and the database's CPU and memory, halfway through the step.
+            remote "(sleep 15; docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' welambot-api-1 welambot-mongo-1 >/tmp/welambot-load/stats-$vus.txt) >/dev/null 2>&1 &
+              docker run --rm --network welambot_edge -e VUS=$vus -e DURATION=30s -v /tmp/welambot-load:/out $K6_IMAGE run --quiet --no-color --summary-export /out/summary-$vus.json /out/load.js >/dev/null 2>&1; echo k6 exit \$?"
+            remote "cat /tmp/welambot-load/summary-$vus.json" >summary-$vus.json
+            stats=$(remote "cat /tmp/welambot-load/stats-$vus.txt 2>/dev/null" | awk '{printf "%s CPU %s, memory %s %s %s; ", $1, $2, $3, $4, $5}' | sed 's/welambot-//g; s/-1 / /g')
+            line=$(jq -r --arg vus "$vus" '
+              def ms(x): if x == null then "-" else ((x * 10 | floor) / 10 | tostring) + " ms" end;
+              def m(n; s): .metrics["http_req_duration{name:" + n + "}"][s];
+              "\($vus) users: \(.metrics.http_reqs.rate | floor) requests/s, \(.metrics.http_reqs.count) in 30 s; failed \((.metrics.http_req_failed.value * 1000 | floor) / 10)%. " +
+              "p95 / p99: prices \(ms(m("packages"; "p(95)"))) / \(ms(m("packages"; "p(99)"))), status \(ms(m("status"; "p(95)"))) / \(ms(m("status"; "p(99)"))), health \(ms(m("health"; "p(95)"))) / \(ms(m("health"; "p(99)"))), wrong-password sign-in \(ms(m("login"; "p(95)"))) / \(ms(m("login"; "p(99)")))."
+            ' summary-$vus.json)
+            echo "::notice title=Load inside · $vus users::$line ${stats}"
+            sleep 10
+          done
+          errors=$(remote '. /opt/welambot/bin/common.sh && compose logs --since 10m --no-color api 2>/dev/null | grep -c "\"level\":\"error\"" || true')
+          echo "::notice title=Server errors during the test::$errors error lines in the API's log in the last 10 minutes"
+
+      - name: Outside, through HTTPS (one address flooding)
+        run: |
+          cat >outside.js <<'EOF'
+          import http from 'k6/http'
+          export const options = {
+            scenarios: { flood: { executor: 'constant-vus', vus: 50, duration: '20s' } },
+            summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'p(99)', 'max'],
+          }
+          export default function () {
+            http.get('https://api.welambot.com/v1/packages', { headers: { Origin: 'https://welambot.com' }, responseCallback: http.expectedStatuses(200, 429) })
+          }
+          export function handleSummary(data) {
+            return { 'outside.json': JSON.stringify(data) }
+          }
+          EOF
+          docker run --rm -u "$(id -u)" -v "$PWD:/work" -w /work "$K6_IMAGE" run --quiet --no-color outside.js >/dev/null 2>&1 || true
+          ok=$(jq '.metrics.http_reqs.values.count' outside.json)
+          p95=$(jq '.metrics.http_req_duration.values["p(95)"] | floor' outside.json)
+          codes=$(for i in $(seq 1 5); do curl -s -o /dev/null -w '%{http_code} ' --max-time 10 -H 'Origin: https://welambot.com' https://api.welambot.com/v1/packages; done)
+          echo "::notice title=Load outside · one address::$ok requests in 20 s from one address, p95 $p95 ms; right after, five more answered: $codes(429 = the per-address limit at work, 600 a minute)"
+          sleep 61
+          health=$(curl -fsS --max-time 10 https://api.welambot.com/health || echo down)
+          echo "::notice title=After the load test::$health"
+          [[ $health == *'"ok":true'* ]]

@@ -46,6 +46,7 @@ import {
   waitOpen,
   warnIf,
 } from './qa-lib.mjs'
+import { adminConsoleFlows, adminLayout } from './qa-admin.mjs'
 
 const MOBILE_WIDTHS = [320, 360, 390, 414, 768]
 const DESKTOP_WIDTHS = [1024, 1280, 1440, 1920]
@@ -113,6 +114,8 @@ async function main() {
     await run('menu', menuAndSidebar)
     await run('panels', panelBehaviour)
     await run('database', databaseFlows)
+    await run('admin', adminConsoleFlows)
+    await run('admin-layout', adminLayout)
     await run('history', historyFlows)
     await run('keyboard', keyboardAndA11y)
     await run('resilience', resilience)
@@ -1334,7 +1337,7 @@ async function databaseFlows() {
   })
 
   await step('The price panel: an admin changes prices, an offer and the recommended package', async () => {
-    const { context, page, db } = await openPage({ width: 1280, route: '/admin', waitFor: '[data-qa=admin]' })
+    const { context, page, db } = await openPage({ width: 1280, route: '/admin/packages', waitFor: '[data-qa=admin]' })
     await page.locator('[data-qa=admin-sign-in]').waitFor()
     check('The price panel opens with a sign-in: e-mail and password', (await count(page, '[data-qa=admin-sign-in] input[type=email], [data-qa=admin-sign-in] input[type=password]')) === 2)
     await page.fill('[data-qa=admin-sign-in] input[type=email]', QA_ADMIN.email)
@@ -1373,7 +1376,7 @@ async function databaseFlows() {
   })
 
   await step('The price panel: an account that is not an admin cannot change anything', async () => {
-    const { context, page } = await openPage({ width: 390, route: '/admin', waitFor: '[data-qa=admin]' })
+    const { context, page } = await openPage({ width: 390, route: '/admin/packages', waitFor: '[data-qa=admin]' })
     await page.fill('[data-qa=admin-sign-in] input[type=email]', 'helper@welambot.com')
     await page.fill('[data-qa=admin-sign-in] input[type=password]', QA_ADMIN.password)
     await page.click('[data-qa=admin-sign-in-button]')

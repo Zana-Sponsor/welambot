@@ -12,13 +12,16 @@ export class HttpError extends Error {
   readonly code: string
   readonly headers: Record<string, string>
   readonly field: string | undefined
+  /** More for the answer's body (e.g. the message shown while the app is closed). */
+  readonly extra: Record<string, unknown>
 
-  constructor(status: number, code: string, options: { headers?: Record<string, string>; field?: string } = {}) {
+  constructor(status: number, code: string, options: { headers?: Record<string, string>; field?: string; extra?: Record<string, unknown> } = {}) {
     super(code)
     this.status = status
     this.code = code
     this.headers = options.headers ?? {}
     this.field = options.field
+    this.extra = options.extra ?? {}
   }
 }
 

@@ -1,0 +1,189 @@
+name: Security audit
+
+# A full security check of Welambot, each result an annotation on the run:
+#   dependencies   known vulnerabilities in the site's and the server's packages (npm audit)
+#   secrets        passwords, keys or tokens anywhere in the repository's history (gitleaks; redacted)
+#   image          the API's Docker image and the database's and Caddy's (Trivy: high and critical)
+#   live           from outside: open ports (nmap, every TCP port), HTTPS (testssl.sh), the site's
+#                  security headers, the API's own checks (roles, CORS, hostile bodies, a real admin
+#                  sign-in), brute force (the per-address and per-account limits), SSH sign-in methods;
+#                  from inside: firewall, fail2ban, listening ports, SSH settings, updates, containers.
+# Weekly on Monday, and Actions, Security audit, Run workflow (or repository_dispatch security-audit).
+
+on:
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [security-audit]
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    name: Dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: npm audit (site and server)
+        run: |
+          bad=0
+          for dir in . server; do
+            name=$([[ $dir == . ]] && echo site || echo server)
+            (cd "$dir" && npm install --no-audit --no-fund --ignore-scripts >/dev/null 2>&1)
+            for scope in prod all; do
+              flags=$([[ $scope == prod ]] && echo '--omit=dev' || echo '')
+              (cd "$dir" && npm audit $flags --json >"/tmp/audit-$name-$scope.json" 2>/dev/null || true)
+              counts=$(jq -r '.metadata.vulnerabilities // {} | "critical \(.critical // 0), high \(.high // 0), moderate \(.moderate // 0), low \(.low // 0)"' "/tmp/audit-$name-$scope.json")
+              top=$(jq -r '[.vulnerabilities // {} | to_entries[] | "\(.key) (\(.value.severity))"] | .[0:6] | join(", ")' "/tmp/audit-$name-$scope.json")
+              echo "::notice title=npm audit · $name · $([[ $scope == prod ]] && echo 'shipped packages' || echo 'with build tools')::$counts${top:+ — $top}"
+              if [[ $scope == prod ]] && jq -e '(.metadata.vulnerabilities.critical // 0) + (.metadata.vulnerabilities.high // 0) > 0' "/tmp/audit-$name-$scope.json" >/dev/null; then bad=1; fi
+            done
+          done
+          ((bad == 0)) || { echo "::error title=npm audit::a shipped package has a high or critical vulnerability"; exit 1; }
+
+  secrets:
+    name: Secrets in the history
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks (every commit; findings redacted)
+        shell: bash
+        run: |
+          docker run --rm -u "$(id -u)" -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 detect --source /repo --redact --no-banner --report-format json --report-path /repo/gitleaks.json --exit-code 0 >/dev/null 2>&1 || true
+          count=$(jq 'length' gitleaks.json 2>/dev/null || echo 0)
+          commits=$(git rev-list --count HEAD)
+          if ((count == 0)); then
+            echo "::notice title=Secrets::none found in $commits commits (every file, every version)"
+          else
+            echo "::error title=Secrets::$count possible secrets: $(jq -r '[.[] | "\(.File):\(.StartLine) \(.RuleID)"] | .[0:8] | join(", ")' gitleaks.json)"
+            exit 1
+          fi
+
+  image:
+    name: Container images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy (high and critical, fixable)
+        shell: bash
+        run: |
+          docker build -q -t welambot-server:scan server >/dev/null
+          bad=0
+          for image in welambot-server:scan mongo:8.0 caddy:2.10; do
+            [[ $image == welambot-server:scan ]] || docker pull -q "$image" >/dev/null
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache aquasec/trivy:0.57.1 image --quiet --severity HIGH,CRITICAL --ignore-unfixed --format json "$image" >trivy.json 2>/dev/null || true
+            summary=$(jq -r '[.Results[]?.Vulnerabilities[]?] | "critical \(map(select(.Severity == "CRITICAL")) | length), high \(map(select(.Severity == "HIGH")) | length)"' trivy.json)
+            top=$(jq -r '[.Results[]?.Vulnerabilities[]? | "\(.PkgName) \(.VulnerabilityID)"] | unique | .[0:6] | join(", ")' trivy.json)
+            echo "::notice title=Trivy · $image::$summary${top:+ — $top}"
+            if [[ $image == welambot-server:scan ]] && jq -e '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length > 0' trivy.json >/dev/null; then bad=1; fi
+          done
+          user=$(docker run --rm --entrypoint id welambot-server:scan -u)
+          [[ $user != 0 ]] && echo "::notice title=API image::runs as user $user, not root" || { echo "::error title=API image::runs as root"; bad=1; }
+          ((bad == 0)) || { echo "::error title=Trivy::the API image has a critical vulnerability with a fix"; exit 1; }
+
+  live:
+    name: Live server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      SSHPASS: ${{ secrets.VPS_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Open ports (every TCP port)
+        run: |
+          sudo apt-get install -y -qq nmap >/dev/null 2>&1
+          open=$(sudo nmap -Pn -p- --min-rate 3000 -T4 api.welambot.com -oG - | grep -oE '[0-9]+/open' | cut -d/ -f1 | sort -n | tr '\n' ' ')
+          if [[ $open == '22 80 443 ' ]]; then
+            echo "::notice title=Open ports::only $open(SSH, HTTP to HTTPS, HTTPS); the database and the API are not reachable from outside"
+          else
+            echo "::error title=Open ports::$open(expected only 22 80 443)"
+            exit 1
+          fi
+
+      - name: HTTPS (testssl.sh)
+        run: |
+          docker run --rm -u "$(id -u)" -v "$PWD:/out" drwetter/testssl.sh:3.2 --quiet --color 0 --warnings off --jsonfile /out/tls.json api.welambot.com >/dev/null 2>&1 || true
+          grade=$(jq -r '[.[] | select(.id == "overall_grade")][0].finding // "?"' tls.json)
+          protocols=$(jq -r '[.[] | select(.id | test("^(SSLv2|SSLv3|TLS1|TLS1_1|TLS1_2|TLS1_3)$")) | "\(.id): \(.finding)"] | join("; ")' tls.json)
+          problems=$(jq -r '[.[] | select(.severity == "HIGH" or .severity == "CRITICAL" or .severity == "MEDIUM") | "\(.id) (\(.severity))"] | join(", ")' tls.json)
+          echo "::notice title=HTTPS grade::$grade — $protocols"
+          if [[ -n $problems ]]; then echo "::warning title=HTTPS findings::$problems"; else echo "::notice title=HTTPS findings::no medium, high or critical findings"; fi
+          [[ $grade == A* ]] || { echo "::error title=HTTPS::grade $grade"; exit 1; }
+
+      - name: The site's security headers
+        run: |
+          headers=$(curl -sSI --max-time 20 https://welambot.com/ | tr -d '\r' | tr 'A-Z' 'a-z')
+          missing=''
+          for h in content-security-policy strict-transport-security x-frame-options x-content-type-options referrer-policy permissions-policy cross-origin-opener-policy; do
+            grep -q "^$h:" <<<"$headers" || missing="$missing $h"
+          done
+          if [[ -z $missing ]]; then echo "::notice title=Site headers::CSP, HSTS, no framing, nosniff, referrer, permissions and opener policies all present"; else echo "::error title=Site headers::missing:$missing"; exit 1; fi
+          grep -q "frame-ancestors 'none'" <<<"$headers" && grep -q "object-src 'none'" <<<"$headers" && echo "::notice title=Site CSP::no framing, no plugins, scripts only from the site"
+
+      - name: The API's checks (roles, CORS, hostile bodies, a real admin sign-in)
+        env:
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: bash .github/scripts/api-check.sh
+
+      - name: Brute force
+        run: |
+          site='Origin: https://welambot.com'
+          email="brute-$RANDOM$RANDOM@example.com"
+          codes=''
+          for i in $(seq 1 6); do
+            codes+=$(curl -s -o /dev/null -w '%{http_code} ' --max-time 20 -X POST -H "$site" -H 'Content-Type: application/json' --data "{\"email\":\"$email\",\"password\":\"wrong-password-$i\"}" https://api.welambot.com/v1/auth/login)
+          done
+          [[ $codes == '401 401 401 401 401 429 ' ]] && echo "::notice title=One account::five wrong passwords, then that account waits 15 minutes: $codes" || { echo "::error title=One account::expected 5 × 401 then 429, got $codes"; exit 1; }
+          later=''
+          for i in $(seq 1 18); do
+            later+=$(curl -s -o /dev/null -w '%{http_code} ' --max-time 20 -X POST -H "$site" -H 'Content-Type: application/json' --data "{\"email\":\"other-$i-$RANDOM@example.com\",\"password\":\"wrong-password\"}" https://api.welambot.com/v1/auth/login)
+          done
+          blocked=$(grep -o 429 <<<"$later" | wc -l)
+          ((blocked > 0)) && echo "::notice title=One address::after 20 sign-in attempts in 15 minutes, this address waits ($blocked of the last 18 answered 429)" || { echo "::error title=One address::no limit after 24 attempts"; exit 1; }
+
+      - name: SSH sign-in methods
+        run: |
+          methods=$(ssh -o BatchMode=yes -o PreferredAuthentications=none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 "root@api.welambot.com" true 2>&1 | grep -oE '\(([a-z,-]+)\)' | tr -d '()' || true)
+          if [[ $methods == *password* ]]; then
+            echo "::warning title=SSH::accepts passwords ($methods); fail2ban bans guessing, but keys only (no passwords) would be stronger"
+          else
+            echo "::notice title=SSH::keys only ($methods)"
+          fi
+
+      - name: Inside the server
+        run: |
+          . .github/scripts/server-ssh.sh
+          remote 'bash -s' <<'EOF' | tee inside.txt
+          set +e
+          echo "firewall: $(ufw status | head -n 1 | sed 's/Status: //'); allowed: $(ufw status | awk '/ALLOW/ && !/v6/ {print $1}' | sort -u | tr '\n' ' ')"
+          echo "fail2ban: $(fail2ban-client status sshd 2>/dev/null | awk -F'\t' '/Currently banned|Total banned/ {gsub(/^[ |`-]+/, "", $1); printf "%s %s; ", $1, $2}')"
+          echo "listening: $(ss -tlnH | awk '{print $4}' | sed -E 's/.*:([0-9]+)$/\1/' | sort -nu | tr '\n' ' ')(database: $(ss -tlnH | grep -q ':27017 ' && echo 'ON A HOST PORT' || echo 'only inside Docker'))"
+          echo "ssh: $(sshd -T 2>/dev/null | grep -E '^(permitrootlogin|passwordauthentication|maxauthtries|x11forwarding) ' | tr '\n' ';')"
+          echo "updates: automatic $(systemctl is-enabled unattended-upgrades 2>/dev/null); waiting $(apt-get -s upgrade 2>/dev/null | grep -c '^Inst'); reboot needed: $([[ -f /var/run/reboot-required ]] && echo yes || echo no)"
+          echo "api container: read-only $(docker inspect welambot-api-1 --format '{{.HostConfig.ReadonlyRootfs}}'), dropped $(docker inspect welambot-api-1 --format '{{.HostConfig.CapDrop}}'), $(docker inspect welambot-api-1 --format '{{.HostConfig.SecurityOpt}}'), user $(docker exec welambot-api-1 id -u)"
+          echo "database: auth $(docker inspect welambot-mongo-1 --format '{{.Args}}' | grep -q -- --auth && echo on || echo OFF), networks $(docker inspect welambot-mongo-1 --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}')"
+          echo "backups: $(ls -1 /var/backups/welambot/*.archive.gz 2>/dev/null | wc -l) kept; newest $(ls -1t /var/backups/welambot/*.archive.gz 2>/dev/null | head -n 1 | xargs -r basename); folder mode $(stat -c %a /var/backups/welambot)"
+          EOF
+          echo "::notice title=Inside the server::$(sed -e 's/%/%25/g' inside.txt | awk 'BEGIN { ORS = "%0A" } { print }')"
+          grep -q 'firewall: active' inside.txt || { echo "::error title=Firewall::not active"; exit 1; }
+          grep -q 'database: auth on' inside.txt || { echo "::error title=Database::auth is off"; exit 1; }
+          grep -q 'only inside Docker' inside.txt || { echo "::error title=Database::listens on a host port"; exit 1; }

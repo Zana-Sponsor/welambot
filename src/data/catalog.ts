@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { fetchPackageRows, type PackageRow } from './api'
+import { fetchCatalog, type AppStatus, type PackageRow } from './api'
 
 /**
  * Packages: their prices, limits and offers come from the database (table `packages`), set in the price
@@ -71,10 +71,12 @@ interface CatalogState {
   packages: readonly Package[]
   /** 'loading': a first visit, the database has not answered yet. */
   status: 'loading' | 'ready'
+  /** Whether the app is open (from the same answer); open until the server says otherwise. */
+  app: AppStatus
 }
 
 const cached = typeof window === 'undefined' ? null : readCache()
-let state: CatalogState = { packages: cached ?? DEFAULT_PACKAGES, status: cached ? 'ready' : 'loading' }
+let state: CatalogState = { packages: cached ?? DEFAULT_PACKAGES, status: cached ? 'ready' : 'loading', app: { open: true, message: '' } }
 const listeners = new Set<() => void>()
 
 function setState(next: CatalogState) {
@@ -84,7 +86,7 @@ function setState(next: CatalogState) {
 
 /** Puts packages in place everywhere (after the database answers, or after an admin saves). */
 export function setPackages(packages: readonly Package[]) {
-  setState({ packages, status: 'ready' })
+  setState({ ...state, packages, status: 'ready' })
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify(packages))
   } catch {
@@ -96,8 +98,9 @@ let loading: Promise<void> | null = null
 
 /** Fetches the packages once per visit. Failing (offline, slow line), the prices already shown stay. */
 export function loadPackages(): Promise<void> {
-  loading ??= fetchPackageRows(8000)
-    .then((rows) => {
+  loading ??= fetchCatalog(8000)
+    .then(({ rows, app }) => {
+      if (app.open !== state.app.open || app.message !== state.app.message) setState({ ...state, app })
       const packages = fromRows(rows)
       if (packages) setPackages(packages)
       else setState({ ...state, status: 'ready' })

@@ -44,6 +44,7 @@ jobs:
       CONTABO_API_USER: ${{ secrets.CONTABO_API_USER }}
       CONTABO_API_PASSWORD: ${{ secrets.CONTABO_API_PASSWORD }}
       VPS_HOST: ${{ secrets.VPS_HOST }}
+      SSHPASS: ${{ secrets.VPS_PASSWORD }}
       EVENT: ${{ github.event_name }}
       INPUT_ACTION: ${{ inputs.action }}
       CONFIRM: ${{ inputs.confirm }}
@@ -67,5 +68,14 @@ jobs:
           if [[ $ACTION == restore-latest && $CONFIRM != YES ]]; then
             echo "::error title=Not confirmed::Type YES in confirm to put the whole server back to its newest image."
             exit 1
+          fi
+          if [[ $ACTION == snapshot && -n $VPS_HOST && -n $SSHPASS ]]; then
+            # The nightly image is taken only of a healthy server, so a broken one never pushes a good image out.
+            if [[ $EVENT == schedule ]] && ! curl -fsS --max-time 10 https://api.welambot.com/health >/dev/null 2>&1; then
+              echo "::warning title=No image tonight::the API did not answer healthy; the images already there are kept"
+              exit 0
+            fi
+            # Everything written so far goes to disk before the image (an image holds the disk, not memory).
+            ( . .github/scripts/server-ssh.sh && remote 'sync; sleep 2; sync' ) || echo "::warning::could not flush the server's disks before the image"
           fi
           node .github/scripts/contabo-image.mjs "$ACTION"

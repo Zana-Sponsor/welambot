@@ -207,7 +207,7 @@ export interface Messages {
     success: string
     successBody: (page: string, date: string) => string
   }
-  /** The price panel at /admin: prices, limits and offers, saved to the database. */
+  /** The admin console at /admin (its own words are in screens/admin/text.ts); the sign-in and the price editor. */
   admin: {
     title: string
     intro: string
@@ -219,6 +219,8 @@ export interface Messages {
     wrong: string
     tooMany: string
     offline: string
+    /** The account is blocked. */
+    blocked: string
     notAdmin: (email: string) => string
     signOut: string
     signedInAs: (email: string) => string
@@ -314,6 +316,8 @@ export interface Messages {
   legal: { privacy: string; terms: string; refunds: string; updated: (date: string) => string; backHome: string }
   errors: { title: string; body: string; retry: string }
   notFound: { title: string; body: string; backHome: string }
+  /** Shown across the site while an admin has closed the app; the admin's message follows it. */
+  appClosed: { title: string; body: string }
   formatDate: (date: Date) => string
   /** Day and month, for dates in the current year. */
   formatDay: (date: Date) => string

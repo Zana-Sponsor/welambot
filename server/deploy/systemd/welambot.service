@@ -1,0 +1,14 @@
+[Unit]
+Description=Welambot: the API, the database and Caddy (started at boot, also after a restore from an image)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/welambot/bin/up.sh
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target

@@ -1,22 +1,24 @@
 import { randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { adminRoutes } from './admin.ts'
 import type { Config } from './config.ts'
+import { customerRoutes } from './customer.ts'
 import { clientIp, HttpError, parseCookies, RateLimiter, readJson, Router, sessionCookie, type Reply } from './http.ts'
+import { type Access, asObject, type Context, DAY, type EventFields, header, HOUR, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
 import type { Logger } from './log.ts'
-import { changesForAudit, checkPackageChange, isPackageId, packageJson } from './packages.ts'
+import { packageJson } from './packages.ts'
 import { dummyHash, hashPassword, needsRehash, newId, newToken, normaliseEmail, PASSWORD_MAX, passwordProblem, tokenId, verifyPassword } from './security.ts'
 import type { Store, UserPatch } from './store.ts'
-import { ROLES, USER_STATUSES, type AuditEntry, type Role, type Session, type User, type UserStatus } from './types.ts'
+import type { AppSettings, EventKind, Role, Session, User } from './types.ts'
+import { selfJson } from './views.ts'
 
 /*
  * The API. Every request goes through the same steps: security headers; CORS for the site only; for anything
  * that changes data, a check that it comes from the site (not another site posting with the visitor's
- * cookie); a rate limit; the sign-in (if the route needs one) and the role; then the route.
+ * cookie); a rate limit; the sign-in (if the route needs one) and the role; whether the app is open; then
+ * the route. Errors and security events go to the log the panel shows; admins' changes to the audit record.
  */
 
-const MINUTE = 60 * 1000
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
 const BODY_LIMIT = 16 * 1024
 
 /** How long a sign-in lasts: at most `maxAgeMs`, and it ends after `idleMs` without use. */
@@ -26,6 +28,8 @@ export const SESSION_RULES: Record<Role, { maxAgeMs: number; idleMs: number }> =
 }
 /** A session's last use is written at most this often. */
 const TOUCH_EVERY_MS = 5 * MINUTE
+/** Whether the app is open is read from the database at most this often (a change in the panel applies at once). */
+const SETTINGS_FOR_MS = 5000
 
 const SECURITY_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-store',
@@ -39,25 +43,8 @@ const SECURITY_HEADERS: Record<string, string> = {
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
-/** Who may call a route: anyone; anyone, with the sign-in read if there is one; signed in; super admins. */
-type Access = 'public' | 'optional' | 'user' | 'super_admin'
-
-interface Context {
-  request: IncomingMessage
-  url: URL
-  params: Record<string, string>
-  ip: string
-  log: Logger
-  now: Date
-  session: Session | null
-  user: User | null
-}
-
-/** A context whose route requires a sign-in. */
-interface SignedIn extends Context {
-  session: Session
-  user: User
-}
+/** Refusals worth a line in the security log. */
+const SECURITY_CODES = new Set(['too_many_requests', 'cross_site', 'bad_origin', 'forbidden', 'suspended'])
 
 export interface AppOptions {
   store: Store
@@ -72,44 +59,15 @@ export interface App {
 
 const tooMany = (retryAfter: number) => new HttpError(429, 'too_many_requests', { headers: { 'Retry-After': String(Math.max(1, retryAfter)) } })
 
-function header(request: IncomingMessage, name: string): string | undefined {
-  const value = request.headers[name]
-  return Array.isArray(value) ? value[0] : value
-}
+/** The answer while the app is closed, with the message customers see. */
+export const appClosed = (settings: AppSettings) => new HttpError(503, 'app_closed', { headers: { 'Retry-After': '300' }, extra: { message: settings.message } })
 
-function asObject(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new HttpError(400, 'bad_body')
-  return value as Record<string, unknown>
-}
-
-function onlyFields(body: Record<string, unknown>, allowed: readonly string[]): void {
-  const unknown = Object.keys(body).find((key) => !allowed.includes(key))
-  if (unknown) throw new HttpError(400, 'unknown_field', { field: unknown })
-}
-
-function userJson(user: User) {
-  return { id: user.id, email: user.email, name: user.name, role: user.role }
-}
-
-function adminUserJson(user: User) {
-  return {
-    ...userJson(user),
-    status: user.status,
-    createdAt: user.createdAt.toISOString(),
-    lastLoginAt: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
-    signsInWith: { password: Boolean(user.passwordHash), facebook: Boolean(user.facebookId) },
+function errorSummary(error: unknown): { message: string; details: Record<string, unknown> } {
+  if (error instanceof Error) {
+    const stack = (error.stack ?? '').split('\n').slice(1, 6).map((line) => line.trim())
+    return { message: `${error.name}: ${error.message}`.slice(0, 500), details: { stack } }
   }
-}
-
-function auditJson(entry: AuditEntry) {
-  return { ...entry, at: entry.at.toISOString() }
-}
-
-function wholeParam(raw: string | null, fallback: number, min: number, max: number): number {
-  if (raw === null) return fallback
-  const value = Number(raw)
-  if (!Number.isInteger(value)) throw new HttpError(400, 'bad_query')
-  return Math.min(max, Math.max(min, value))
+  return { message: String(error).slice(0, 500), details: {} }
 }
 
 export function createApp({ store, config, log, now = () => new Date() }: AppOptions): App {
@@ -124,14 +82,70 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
     loginByEmail: new RateLimiter(5, 15 * MINUTE),
     passwordChange: new RateLimiter(5, 15 * MINUTE),
   }
-
-  async function audit(context: Context, actorId: string | null, action: string, target: string | null, details: Record<string, unknown> = {}) {
-    try {
-      await store.addAudit({ id: newId('aud'), at: context.now, actorId, action, target, ip: context.ip, details })
-    } catch (error) {
-      context.log.error('audit.failed', { action, error })
-    }
+  /** Keeps the log readable and the database safe when someone floods the API. */
+  const eventLimits = {
+    /** The same error or security event from the same place. */
+    perKey: new RateLimiter(3, MINUTE),
+    /** Errors and security events, all together. */
+    noisy: new RateLimiter(240, MINUTE),
+    /** Customers' actions, all together. */
+    activity: new RateLimiter(3000, MINUTE),
   }
+
+  // ------------------------------------------------------------------ the kit the route modules use
+  let settingsCache: { settings: AppSettings; at: number } | null = null
+
+  const router = new Router<Context>()
+  const accessOf = new Map<string, Access>()
+
+  const kit: Kit = {
+    store,
+    config,
+    route(method, path, access, handler) {
+      accessOf.set(`${method} ${path}`, access)
+      router.add(method, path, handler)
+    },
+    async audit(context, actorId, action, target, details = {}) {
+      try {
+        await store.addAudit({ id: newId('aud'), at: context.now, actorId, action, target, ip: context.ip, details })
+      } catch (error) {
+        context.log.error('audit.failed', { action, error })
+      }
+    },
+    event(context: Context, kind: EventKind, action: string, fields: EventFields = {}) {
+      if (kind === 'activity') {
+        if (!eventLimits.activity.hit('all').ok) return
+      } else {
+        const where = kind === 'error' ? context.url.pathname : context.ip
+        if (!eventLimits.perKey.hit(`${kind}|${action}|${where}`).ok || !eventLimits.noisy.hit('all').ok) return
+      }
+      store
+        .addEvent({
+          id: newId('evt'),
+          at: context.now,
+          kind,
+          action,
+          userId: fields.userId === undefined ? (context.user?.id ?? null) : fields.userId,
+          ip: context.ip,
+          path: context.url.pathname.slice(0, 200),
+          status: fields.status ?? null,
+          message: fields.message ? fields.message.slice(0, 500) : null,
+          requestId: context.requestId,
+          details: fields.details ?? {},
+        })
+        .catch((error: unknown) => context.log.error('event.failed', { action, error }))
+    },
+    async appSettings() {
+      if (settingsCache && Date.now() - settingsCache.at < SETTINGS_FOR_MS) return settingsCache.settings
+      const settings = await store.getAppSettings()
+      settingsCache = { settings, at: Date.now() }
+      return settings
+    },
+    rememberAppSettings(settings) {
+      settingsCache = { settings, at: Date.now() }
+    },
+  }
+  const { route, audit, event } = kit
 
   /** The sign-in from the cookie, or why there is none. Ends sessions that are too old or idle. */
   async function readSession(cookies: Map<string, string>, at: Date): Promise<{ session: Session; user: User } | 'none' | 'ended'> {
@@ -151,14 +165,6 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
     return { session, user }
   }
 
-  const router = new Router<Context>()
-  const accessOf = new Map<string, Access>()
-  const route = (method: string, path: string, access: Access, handler: (context: Context) => Promise<Reply>) => {
-    accessOf.set(`${method} ${path}`, access)
-    router.add(method, path, handler)
-  }
-  const signedIn = (context: Context) => context as SignedIn
-
   // ------------------------------------------------------------------ health
   route('GET', '/health', 'public', async () => {
     const up = await store.ping().catch(() => false)
@@ -167,8 +173,10 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
 
   // ------------------------------------------------------------------ packages (public)
   route('GET', '/v1/packages', 'public', async () => {
-    const packages = await store.listPackages()
-    return { status: 200, body: { packages: packages.map(packageJson) }, headers: { 'Cache-Control': 'public, max-age=30' } }
+    const [packages, settings] = await Promise.all([store.listPackages(), kit.appSettings()])
+    // Whether the app is open comes with the prices, so the site learns both in one request.
+    const app = { open: settings.open, message: settings.open ? '' : settings.message }
+    return { status: 200, body: { packages: packages.map(packageJson), app }, headers: { 'Cache-Control': 'public, max-age=30' } }
   })
 
   // ------------------------------------------------------------------ sign-in
@@ -181,7 +189,10 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
     const password = typeof body.password === 'string' ? body.password : ''
     if (!email || !password || password.length > PASSWORD_MAX) throw new HttpError(400, 'bad_body')
     const locked = limits.loginByEmail.blocked(email)
-    if (locked.blocked) throw tooMany(locked.retryAfter)
+    if (locked.blocked) {
+      event(context, 'security', 'auth.locked', { userId: null, status: 429, details: { email } })
+      throw tooMany(locked.retryAfter)
+    }
 
     const user = await store.findUserByEmail(email)
     let ok = false
@@ -189,10 +200,15 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
     else await verifyPassword(password, await dummyHash(config.passwordCost))
     if (!ok || !user) {
       limits.loginByEmail.hit(email)
-      await audit(context, null, 'auth.login_failed', user?.id ?? null, { email })
+      event(context, 'security', 'auth.login_failed', { userId: user?.id ?? null, status: 401, details: { email } })
       throw new HttpError(401, 'invalid_credentials')
     }
     if (user.status !== 'active') throw new HttpError(403, 'suspended')
+    // While the app is closed only super admins sign in.
+    if (user.role !== 'super_admin') {
+      const settings = await kit.appSettings()
+      if (!settings.open) throw appClosed(settings)
+    }
     limits.loginByEmail.reset(email)
 
     // A new session every time (an old cookie on this browser is ended first).
@@ -211,19 +227,21 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
     const patch: UserPatch = { lastLoginAt: context.now }
     if (user.passwordHash && needsRehash(user.passwordHash, config.passwordCost)) patch.passwordHash = await hashPassword(password, config.passwordCost)
     await store.updateUser(user.id, patch, context.now)
-    await audit(context, user.id, 'auth.login', user.id)
-    return { status: 200, body: { user: userJson(user) }, cookies: [sessionCookie(cookieName, token, rules.maxAgeMs / 1000, config.cookieSecure)] }
+    if (user.role === 'super_admin') await audit(context, user.id, 'auth.login', user.id)
+    else event(context, 'activity', 'auth.login', { userId: user.id })
+    return { status: 200, body: { user: selfJson(user) }, cookies: [sessionCookie(cookieName, token, rules.maxAgeMs / 1000, config.cookieSecure)] }
   })
 
   route('POST', '/v1/auth/logout', 'optional', async (context) => {
     if (context.session && context.user) {
       await store.deleteSession(context.session.id)
-      await audit(context, context.user.id, 'auth.logout', context.user.id)
+      if (context.user.role === 'super_admin') await audit(context, context.user.id, 'auth.logout', context.user.id)
+      else event(context, 'activity', 'auth.logout')
     }
     return { status: 204, cookies: [clearCookie] }
   })
 
-  route('GET', '/v1/auth/me', 'user', async (context) => ({ status: 200, body: { user: userJson(signedIn(context).user) } }))
+  route('GET', '/v1/auth/me', 'user', async (context) => ({ status: 200, body: { user: selfJson(signedIn(context).user) } }))
 
   route('POST', '/v1/auth/password', 'user', async (context) => {
     const { user, session } = signedIn(context)
@@ -234,75 +252,22 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
     const current = typeof body.current === 'string' ? body.current : ''
     const next = typeof body.next === 'string' ? body.next : ''
     if (!user.passwordHash) throw new HttpError(400, 'no_password')
-    if (!(await verifyPassword(current, user.passwordHash))) throw new HttpError(403, 'wrong_password')
+    if (!(await verifyPassword(current, user.passwordHash))) {
+      event(context, 'security', 'auth.password_wrong', { status: 403 })
+      throw new HttpError(403, 'wrong_password')
+    }
     const problem = passwordProblem(next, user.email)
     if (problem) throw new HttpError(400, problem)
     if (next === current) throw new HttpError(400, 'password_unchanged')
     await store.updateUser(user.id, { passwordHash: await hashPassword(next, config.passwordCost) }, context.now)
     const ended = await store.deleteUserSessions(user.id, session.id)
-    await audit(context, user.id, 'auth.password_changed', user.id, { otherSessionsEnded: ended })
+    if (user.role === 'super_admin') await audit(context, user.id, 'auth.password_changed', user.id, { otherSessionsEnded: ended })
+    else event(context, 'activity', 'auth.password_changed', { details: { otherSessionsEnded: ended } })
     return { status: 204 }
   })
 
-  // ------------------------------------------------------------------ super admin
-  route('PATCH', '/v1/admin/packages/:id', 'super_admin', async (context) => {
-    const { user } = signedIn(context)
-    const id = context.params.id ?? ''
-    if (!isPackageId(id)) throw new HttpError(404, 'not_found')
-    const current = await store.findPackage(id)
-    if (!current) throw new HttpError(404, 'not_found')
-    const check = checkPackageChange(current, await readJson(context.request, BODY_LIMIT), context.now)
-    if (!check.ok) throw new HttpError(400, check.error, check.field ? { field: check.field } : {})
-    if (Object.keys(check.changes).length === 0) return { status: 200, body: { package: packageJson(current) } }
-    // At most one package is recommended: recommending this one takes it off the others.
-    if (check.changes.recommended === true) await store.clearRecommended(id, user.id, context.now)
-    const saved = await store.updatePackage(id, check.changes, user.id, context.now)
-    if (!saved) throw new HttpError(404, 'not_found')
-    await audit(context, user.id, 'package.updated', id, changesForAudit(check.changes))
-    return { status: 200, body: { package: packageJson(saved) } }
-  })
-
-  route('GET', '/v1/admin/users', 'super_admin', async (context) => {
-    const limit = wholeParam(context.url.searchParams.get('limit'), 50, 1, 100)
-    const beforeText = context.url.searchParams.get('before')
-    const before = beforeText ? new Date(beforeText) : undefined
-    if (before && Number.isNaN(before.getTime())) throw new HttpError(400, 'bad_query')
-    const users = await store.listUsers(before ? { limit, before } : { limit })
-    const last = users.at(-1)
-    return { status: 200, body: { users: users.map(adminUserJson), next: users.length === limit && last ? last.createdAt.toISOString() : null } }
-  })
-
-  route('PATCH', '/v1/admin/users/:id', 'super_admin', async (context) => {
-    const { user: admin } = signedIn(context)
-    const body = asObject(await readJson(context.request, BODY_LIMIT))
-    onlyFields(body, ['role', 'status'])
-    const role = body.role
-    const status = body.status
-    if (role !== undefined && !(ROLES as readonly unknown[]).includes(role)) throw new HttpError(400, 'invalid', { field: 'role' })
-    if (status !== undefined && !(USER_STATUSES as readonly unknown[]).includes(status)) throw new HttpError(400, 'invalid', { field: 'status' })
-    const target = await store.findUserById(context.params.id ?? '')
-    if (!target) throw new HttpError(404, 'not_found')
-    // Nobody changes their own role or locks themselves out; another super admin has to.
-    if (target.id === admin.id) throw new HttpError(403, 'not_yourself')
-    const patch: UserPatch = {}
-    if (role !== undefined && role !== target.role) patch.role = role as Role
-    if (status !== undefined && status !== target.status) patch.status = status as UserStatus
-    if (Object.keys(patch).length === 0) return { status: 200, body: { user: adminUserJson(target) } }
-    const losesAdmin = target.role === 'super_admin' && target.status === 'active' && (patch.role === 'user' || patch.status === 'suspended')
-    if (losesAdmin && (await store.countActiveSuperAdmins()) <= 1) throw new HttpError(409, 'last_super_admin')
-    const saved = await store.updateUser(target.id, patch, context.now)
-    if (!saved) throw new HttpError(404, 'not_found')
-    // A new role or a suspension takes effect now: the account signs in again.
-    const ended = await store.deleteUserSessions(target.id)
-    await audit(context, admin.id, 'user.updated', target.id, { ...patch, sessionsEnded: ended })
-    return { status: 200, body: { user: adminUserJson(saved) } }
-  })
-
-  route('GET', '/v1/admin/audit', 'super_admin', async (context) => {
-    const limit = wholeParam(context.url.searchParams.get('limit'), 100, 1, 200)
-    const entries = await store.listAudit(limit)
-    return { status: 200, body: { entries: entries.map(auditJson) } }
-  })
+  customerRoutes(kit)
+  adminRoutes(kit)
 
   // ------------------------------------------------------------------ every request
   async function dispatch(request: IncomingMessage, context: Context, allowedOrigin: string | null): Promise<Reply> {
@@ -332,11 +297,13 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
         context.log = context.log.child({ user: signIn.user.id })
       } else {
         clear = signIn === 'ended'
-        if (access === 'user' || access === 'super_admin') {
-          throw new HttpError(401, 'signed_out', { headers: clear ? { 'Set-Cookie': clearCookie } : {} })
-        }
+        if (access !== 'optional') throw new HttpError(401, 'signed_out', { headers: clear ? { 'Set-Cookie': clearCookie } : {} })
       }
       if (access === 'super_admin' && context.user?.role !== 'super_admin') throw new HttpError(403, 'forbidden')
+      if (access === 'customer' && context.user?.role !== 'super_admin') {
+        const settings = await kit.appSettings()
+        if (!settings.open) throw appClosed(settings)
+      }
     }
     const reply = await found.route.handler(context)
     if (clear && !reply.cookies) reply.cookies = [clearCookie]
@@ -377,7 +344,7 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
     } catch {
       url = new URL('http://api.invalid/')
     }
-    const context: Context = { request, url, params: {}, ip, log: log.child({ request: requestId }), now: now(), session: null, user: null }
+    const context: Context = { request, url, params: {}, ip, requestId, log: log.child({ request: requestId }), now: now(), session: null, user: null }
 
     const finish = (reply: Reply) => {
       send(response, reply, base)
@@ -390,7 +357,9 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
       // The browser asks before a cross-origin change; only the site gets a yes.
       finish({
         status: 204,
-        headers: allowedOrigin ? { 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600' } : {},
+        headers: allowedOrigin
+          ? { 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600' }
+          : {},
       })
       return
     }
@@ -400,10 +369,13 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
     work
       .catch((error: unknown): Reply => {
         if (error instanceof HttpError) {
-          return { status: error.status, body: { error: error.code, ...(error.field ? { field: error.field } : {}) }, headers: error.headers }
+          if (SECURITY_CODES.has(error.code)) event(context, 'security', `refused.${error.code}`, { status: error.status, details: { method: request.method } })
+          return { status: error.status, body: { error: error.code, ...(error.field ? { field: error.field } : {}), ...error.extra }, headers: error.headers }
         }
         context.log.error('request.failed', { path: url.pathname, error })
-        return { status: 500, body: { error: 'internal' } }
+        const summary = errorSummary(error)
+        event(context, 'error', 'request.failed', { status: 500, message: summary.message, details: { ...summary.details, method: request.method } })
+        return { status: 500, body: { error: 'internal', requestId } }
       })
       .then(finish)
       .catch((error: unknown) => {

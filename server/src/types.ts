@@ -20,6 +20,8 @@ export interface User {
   /** scrypt hash (see security.ts), or null when the account signs in another way. */
   passwordHash: string | null
   facebookId: string | null
+  /** A phone number to reach the customer (set by an admin), or null. */
+  phone: string | null
   createdAt: Date
   updatedAt: Date
   lastLoginAt: Date | null
@@ -70,3 +72,101 @@ export interface AuditEntry {
   ip: string | null
   details: Record<string, unknown>
 }
+
+export const PLATFORMS = ['facebook', 'instagram'] as const
+export type Platform = (typeof PLATFORMS)[number]
+
+export const PAGE_STATUSES = ['active', 'blocked'] as const
+export type PageStatus = (typeof PAGE_STATUSES)[number]
+
+/** Where a page's plan came from. */
+export type PlanSource = 'order' | 'admin' | 'free' | 'transfer'
+
+/** The plan a page runs on: which package, how many posts, from when until when. */
+export interface PagePlan {
+  packageId: PackageId
+  postLimit: number
+  startsAt: Date
+  endsAt: Date
+  /** The order that paid for it, if any. */
+  orderId: string | null
+  source: PlanSource
+}
+
+/** A Facebook page or Instagram account a customer runs Welambot on. */
+export interface Page {
+  id: string
+  ownerId: string
+  platform: Platform
+  /** The page's id on Facebook or Instagram, once connected through them. */
+  externalId: string | null
+  name: string
+  url: string | null
+  status: PageStatus
+  plan: PagePlan | null
+  createdAt: Date
+  updatedAt: Date
+}
+
+export const ORDER_STATUSES = ['pending', 'paid', 'cancelled', 'refunded'] as const
+export type OrderStatus = (typeof ORDER_STATUSES)[number]
+
+export const PAYMENT_METHODS = ['cash', 'transfer', 'fib', 'fastpay', 'zaincash', 'card', 'gift'] as const
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
+
+/** A purchase of a package for a page. Paid orders are the sales. */
+export interface Order {
+  id: string
+  userId: string
+  pageId: string
+  packageId: PackageId
+  months: number
+  /** Iraqi dinars. */
+  amount: number
+  status: OrderStatus
+  method: PaymentMethod
+  note: string
+  createdAt: Date
+  updatedAt: Date
+  paidAt: Date | null
+  /** Who made it: a customer or an admin (user id). */
+  createdBy: string | null
+}
+
+/** A message to every customer, or to one. */
+export interface Notice {
+  id: string
+  audience: 'all' | 'user'
+  userId: string | null
+  title: string
+  body: string
+  createdAt: Date
+  createdBy: string
+}
+
+/** Whether customers can use Welambot now; when closed, the message they see. */
+export interface AppSettings {
+  open: boolean
+  message: string
+  updatedAt: Date
+  updatedBy: string | null
+}
+
+export const EVENT_KINDS = ['error', 'activity', 'security'] as const
+export type EventKind = (typeof EVENT_KINDS)[number]
+
+/** A log entry: a server error, something a customer did, or a security event (refused, rate limited). */
+export interface LogEvent {
+  id: string
+  at: Date
+  kind: EventKind
+  action: string
+  userId: string | null
+  ip: string | null
+  path: string | null
+  status: number | null
+  message: string | null
+  requestId: string | null
+  details: Record<string, unknown>
+}
+

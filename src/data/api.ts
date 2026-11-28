@@ -21,17 +21,25 @@ export interface PackageRow {
 export type PackagePatch = Partial<Pick<PackageRow, 'price' | 'months' | 'post_limit' | 'recommended' | 'sale_price' | 'sale_ends_at'>>
 
 export interface SignedInUser {
+  id?: string
   email: string
+  name?: string
   role: 'user' | 'super_admin'
 }
 
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
-  constructor(status: number, code: string) {
+  /** The field the server refused, when it names one. */
+  readonly field: string | undefined
+  /** The rest of the error answer (e.g. the message shown while the app is closed). */
+  readonly details: Record<string, unknown>
+  constructor(status: number, code: string, field?: string, details: Record<string, unknown> = {}) {
     super(code)
     this.status = status
     this.code = code
+    this.field = field
+    this.details = details
   }
 }
 
@@ -75,20 +83,48 @@ async function request(path: string, options: { method?: string; body?: unknown;
 }
 
 async function failure(response: Response): Promise<ApiError> {
-  let code = 'error'
   try {
-    code = ((await response.json()) as { error?: string }).error ?? code
+    const { error, field, ...details } = (await response.json()) as { error?: string; field?: string } & Record<string, unknown>
+    return new ApiError(response.status, error ?? 'error', field, details)
   } catch {
     // Not JSON (a proxy's error page): the status says enough.
+    return new ApiError(response.status, 'error')
   }
-  return new ApiError(response.status, code)
+}
+
+/**
+ * Calls the API and returns its JSON answer (null for an empty one). Any refusal is an ApiError with the
+ * server's code; a network failure or time-out is an ApiError with status 0.
+ */
+export async function apiCall<T>(path: string, options: { method?: string; body?: unknown; timeout?: number } = {}): Promise<T> {
+  let response: Response
+  try {
+    response = await request(path, options)
+  } catch {
+    throw new ApiError(0, 'offline')
+  }
+  if (!response.ok) throw await failure(response)
+  if (response.status === 204) return null as T
+  return (await response.json()) as T
+}
+
+/** Whether customers can use Welambot now; when closed, the message an admin wrote for them. */
+export interface AppStatus {
+  open: boolean
+  message: string
+}
+
+/** Every package, in the order they are shown, and whether the app is open (one request). */
+export async function fetchCatalog(timeout?: number): Promise<{ rows: PackageRow[]; app: AppStatus }> {
+  const response = await request('/v1/packages', { timeout })
+  if (!response.ok) throw await failure(response)
+  const body = (await response.json()) as { packages: ApiPackage[]; app?: Partial<AppStatus> }
+  return { rows: body.packages.map(rowOf), app: { open: body.app?.open !== false, message: typeof body.app?.message === 'string' ? body.app.message : '' } }
 }
 
 /** Every package, in the order they are shown. */
 export async function fetchPackageRows(timeout?: number): Promise<PackageRow[]> {
-  const response = await request('/v1/packages', { timeout })
-  if (!response.ok) throw await failure(response)
-  return ((await response.json()) as { packages: ApiPackage[] }).packages.map(rowOf)
+  return (await fetchCatalog(timeout)).rows
 }
 
 /** Signs in with e-mail and password. Wrong ones: ApiError 401; too many tries: 429. */

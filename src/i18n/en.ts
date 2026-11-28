@@ -217,7 +217,7 @@ export const en: Messages = {
     successBody: (page, date) => `${page}'s plan is active until ${date}.`,
   },
   admin: {
-    title: 'Prices and offers',
+    title: 'Admin console',
     intro: 'What you change here shows at once on the site and in the app.',
     signInTitle: 'Admin sign-in',
     email: 'Email',
@@ -227,6 +227,7 @@ export const en: Messages = {
     wrong: 'Wrong email or password.',
     tooMany: 'Too many tries. Wait a few minutes, then try again.',
     offline: 'Could not reach the server. Try again.',
+    blocked: 'This account is blocked.',
     notAdmin: (email) => `${email} can't change prices.`,
     signOut: 'Sign out',
     signedInAs: (email) => `Signed in as ${email}`,
@@ -342,6 +343,7 @@ export const en: Messages = {
     body: "This section couldn't load. Try again.",
     retry: 'Try again',
   },
+  appClosed: { title: 'Welambot is closed for a while', body: 'We will be back soon. Thank you for waiting.' },
   notFound: {
     title: 'Page not found',
     body: 'The link may be wrong, or the page was removed.',

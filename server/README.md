@@ -1,17 +1,35 @@
 # Welambot server
 
-The API behind welambot.com: accounts and roles, packages and offers, and the super admin panel's data.
+The API behind welambot.com: accounts and roles, pages and their plans, orders and sales, packages and
+offers, notices to customers, opening and closing the app, the logs, and the admin console's data.
 It runs on the VPS as three containers: the API (Node.js), MongoDB and Caddy (HTTPS for `api.welambot.com`).
 
 ## Roles
 
 | Role | Who | Can |
 | --- | --- | --- |
-| `user` | customers (sign in with Facebook, coming next) | their own account |
-| `super_admin` | whoever runs Welambot | prices and offers, accounts and roles, the audit record |
+| `user` | customers (sign in with Facebook, coming next) | their own account, pages, orders and notices |
+| `super_admin` | whoever runs Welambot | everything below, from the console at welambot.com/admin |
 
-Every route checks the role on the server. Nobody can change their own role, and the last super admin
-cannot be demoted or suspended.
+Every route checks the role on the server. Nobody can change their own role or block themselves, and the
+last super admin cannot be made a customer or blocked.
+
+## The admin console's API (super admins only)
+
+| Area | Routes | What |
+| --- | --- | --- |
+| Overview | `GET /v1/admin/overview` | sales (today, month, all), waiting orders, plans, accounts, errors and security events in 24 h, app and server state |
+| Accounts | `GET/POST /v1/admin/users`, `GET/PATCH /v1/admin/users/:id`, `POST …/:id/password`, `DELETE …/:id/sessions` | search, create (customer or super admin), rename, phone, block and unblock (signed out at once), role, a customer's password, sign out everywhere |
+| Pages and plans | `GET/POST /v1/admin/pages`, `GET/PATCH /v1/admin/pages/:id`, `POST/DELETE …/:id/plan`, `POST …/:id/transfer` | add a page for a customer, block it, give it to another account, activate a plan (more of the same package adds months to its end; or an end date), remove it, move it to another page (not the free month) |
+| Orders | `GET/POST /v1/admin/orders`, `POST /v1/admin/orders/:id/status` | record an order (today's price, or less for a discount; paid at once if wanted), mark paid (the plan starts), cancel, refund (its months come off the plan). Each change applies once, however often it is sent |
+| Sales | `GET /v1/admin/sales?days=7..90` | paid orders by day (Erbil time), by package, by payment method; refunds left out |
+| Packages | `PATCH /v1/admin/packages/:id` | price, months, posts at once, recommended, offer price and end date |
+| Notices | `GET/POST /v1/admin/notifications`, `DELETE …/:id` | to every customer or to one; take one back |
+| App | `GET/PUT /v1/admin/app` | open or close the app, with a message. Closed: customers' routes and sign-ins answer 503 with the message; super admins carry on; `GET /v1/status` and the prices say so |
+| Logs | `GET /v1/admin/logs?kind=error\|security\|activity`, `GET /v1/admin/audit` | server errors (with the request id), security events, customers' activity (90 days); every admin change with what it changed (400 days) |
+
+Customers: `GET /v1/notifications`, `GET /v1/my/pages`, `GET/POST /v1/my/orders` (an order for their own page;
+an admin marks it paid).
 
 ## Security
 
@@ -22,7 +40,11 @@ cannot be demoted or suspended.
   and a wrong password look the same and take as long.
 - Changes are accepted only from welambot.com (Origin and Sec-Fetch-Site checks, CORS for the site only,
   JSON bodies only, 16 KB at most).
-- Every change by an admin goes into the audit record (kept 400 days).
+- Every change by an admin goes into the audit record (kept 400 days). Errors, security events (wrong
+  passwords, floods, refused requests) and customers' activity go into the log (90 days), a few lines a
+  minute at most per kind and address, so a flood cannot fill the database.
+- Search text is matched as text (never as a pattern); bodies with unknown fields, operators instead of
+  values, or a `__proto__` key are refused.
 - MongoDB has its own network with no way in or out; the API has its own database account.
 - Containers: read-only file system for the API, no Linux capabilities, no privilege escalation.
 - Server: firewall (SSH, HTTP, HTTPS only), fail2ban for SSH, daily security updates.
@@ -44,7 +66,8 @@ cannot be demoted or suspended.
 Every push to `main` that touches `server/` runs **Server** (`.github/workflows/server.yml`): type check and
 tests, then the image is built, copied to the server over SSH, the database is backed up, and the new
 release starts. If it is not healthy, the previous release comes back and the run fails.
-The first run also prepares the server (Docker, firewall, fail2ban, updates).
+The first run also prepares the server (Docker, firewall, fail2ban, updates). At every boot (also after a
+restore from a full image) `welambot.service` starts whatever is not running (`bin/up.sh`).
 
 ## One-click operations
 
@@ -65,10 +88,22 @@ GitHub, Actions, **Server operations**, Run workflow:
   Files: `/var/backups/welambot` on the server.
 - The whole server, as images (**Server image**, `.github/workflows/server-image.yml`): every night at
   04:45 a Contabo snapshot through Contabo's API; the two newest are kept (Contabo deletes any after
-  30 days). Buttons: `snapshot`, `list`, `restore-latest` (type `YES`: the whole server goes back to the
+  30 days). The disks are flushed first, and a nightly image is taken only of a healthy server (so a broken
+  one never pushes a good image out). Buttons: `snapshot`, `list`, `status` (the server's state at
+  Contabo), `start` (only if stopped), `restore-latest` (type `YES`: the whole server goes back to the
   newest image). Also restorable in the Contabo panel (Snapshots, Rollback).
+- **Server recovery drill** (`server-drill.yml`): a backup restored into a scratch database and then into
+  the live one, the previous release and back, and a full image taken and restored, each checked.
 - Off the server: Contabo's Auto Backup add-on (Customer Control Panel, Servers & Hosting, VPS Auto Backup):
   a daily image stored on other machines, 10 days, restore with two clicks.
+
+## Tests on the live server
+
+- **Security audit** (`security.yml`, weekly and on demand): npm audit, secrets in the history (gitleaks),
+  the images (Trivy), open ports (nmap), HTTPS (testssl.sh), the site's headers, the API checks, brute
+  force limits, SSH sign-in methods, and the firewall, fail2ban, listening ports and containers inside.
+- **Server load test** (`server-load.yml`, on demand): 50 to 400 users at once next to the API, and one
+  address flooding through HTTPS; requests per second, p95/p99 and CPU and memory, as annotations.
 
 ## Local development
 

@@ -276,6 +276,8 @@ export async function openPage({
   init,
   waitFor,
   db: dbOptions,
+  /** The real server code (tests/qa-api.mjs) instead of the stand-in. */
+  api,
 } = {}) {
   const mobile = width < 1024
   const context = await ctx.browser.newContext({
@@ -296,7 +298,7 @@ export async function openPage({
     { lang, theme },
   )
   if (init) await context.addInitScript(init)
-  const db = await standInDatabase(context, dbOptions)
+  const db = api ? await api.attach(context) : await standInDatabase(context, dbOptions)
   // Timing observers keep references to clicked elements, so the memory test runs without them.
   if (perf) await context.addInitScript(PERF_OBSERVERS)
   const page = await context.newPage()
@@ -606,6 +608,8 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
   const offColorIcons = icons
     .filter((s) => {
       const c = parse(style(s).color)
+      // A status icon (in a pill or a mark that says good, waiting or bad) takes its status colour from the palette.
+      if (s.closest('[data-tone]')) return !inPalette(c)
       return !iconTokens.some((t) => Math.abs(t.r - c.r) <= 3 && Math.abs(t.g - c.g) <= 3 && Math.abs(t.b - c.b) <= 3)
     })
     .map((s) => `${s.dataset.icon} ${style(s).color}`)

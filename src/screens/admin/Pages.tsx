@@ -1,0 +1,560 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useSettings } from '../../app/settings'
+import { ScreenLoader } from '../../components/Loader'
+import { ExternalLink, Plus } from '../../components/icons'
+import { buttonClass, Field, inputClass, Segmented, toast } from '../../components/ui'
+import { cx } from '../../lib/cx'
+import { admin, PACKAGE_IDS, type AdminPage, type AdminUser, type PackageId, type Platform, type PlanState } from './api'
+import {
+  AccountPicker,
+  BusyButton,
+  Confirm,
+  DataTable,
+  Fact,
+  FilterChips,
+  FormDialog,
+  FormError,
+  ListState,
+  LoadMore,
+  PagePicker,
+  personName,
+  SearchBox,
+  SectionHeader,
+  SelectField,
+  StatusPill,
+  useDates,
+  useLoad,
+  useMoney,
+  usePaged,
+  useProblem,
+  When,
+} from './kit'
+import { useAdminText } from './text'
+
+/*
+ * Pages: every Facebook page and Instagram account on Welambot, with its owner and plan. A page opens
+ * with its plan and orders; a super admin can activate a plan (more of the same package adds months to
+ * its end), set its end date, remove it, move it to another page, block the page or give it to another
+ * account. Until pages connect through Facebook, an admin adds them here for a customer.
+ */
+
+type Filter = 'all' | PlanState | 'blocked'
+
+const initialFilter = (): Filter => {
+  const plan = new URLSearchParams(window.location.search).get('plan')
+  return plan === 'active' || plan === 'expired' || plan === 'none' ? plan : 'all'
+}
+
+export function PagesSection() {
+  const a = useAdminText()
+  const [q, setQ] = useState('')
+  const [filter, setFilter] = useState<Filter>(initialFilter)
+  const [open, setOpen] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const list = usePaged(async (before) => {
+    const page = await admin.pages({ q, before, ...(filter === 'blocked' ? { status: 'blocked' } : filter === 'all' ? {} : { plan: filter }) })
+    return { items: page.pages, next: page.next, people: page.people }
+  }, `${q}|${filter}`)
+
+  const replace = (page: AdminPage) => list.setItems((items) => items.map((item) => (item.id === page.id ? page : item)))
+
+  return (
+    <>
+      <SectionHeader
+        title={a.sections.pages}
+        action={
+          <button type="button" onClick={() => setAdding(true)} data-qa="admin-add-page" className={buttonClass('primary')}>
+            <Plus size={18} />
+            {a.pages.add}
+          </button>
+        }
+      />
+      <div className="mb-4 flex flex-col gap-3">
+        <SearchBox label={a.pages.searchLabel} value={q} onChange={setQ} qa="admin-search" />
+        <FilterChips
+          label={a.pages.plan}
+          value={filter}
+          onChange={setFilter}
+          qa="admin-filter"
+          options={(['all', 'active', 'expired', 'none', 'blocked'] as const).map((value) => ({ value, label: a.pages.filters[value] }))}
+        />
+      </div>
+      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.common.noResults} onRetry={list.reload}>
+        <DataTable
+          label={a.sections.pages}
+          qa="admin-pages"
+          rows={list.items}
+          rowKey={(page) => page.id}
+          onOpen={(page) => setOpen(page.id)}
+          title={(page) => <bdi>{page.name}</bdi>}
+          sub={(page) => (
+            <>
+              {a.platforms[page.platform]} · <bdi>{personName(list.people, page.ownerId, a)}</bdi>
+            </>
+          )}
+          columns={[
+            {
+              key: 'page',
+              header: a.pages.page,
+              cell: (page) => (
+                <span className="block min-w-0">
+                  <span className="block break-words">
+                    <bdi>{page.name}</bdi>
+                  </span>
+                  <span className="block break-words text-caption text-fg-2">{a.platforms[page.platform]}</span>
+                </span>
+              ),
+            },
+            { key: 'owner', header: a.pages.owner, cell: (page) => <bdi>{personName(list.people, page.ownerId, a)}</bdi> },
+            { key: 'plan', header: a.pages.plan, cell: (page) => <PlanPill page={page} /> },
+            { key: 'status', header: a.pages.status, cell: (page) => <PageStatusPill page={page} /> },
+            { key: 'created', header: a.accounts.joined, cell: (page) => <When iso={page.createdAt} className="text-fg-2" /> },
+          ]}
+        />
+        <LoadMore next={list.next} busy={list.state === 'more'} onMore={list.more} />
+      </ListState>
+      <PageDialog id={open} onClose={() => setOpen(null)} onChanged={replace} onOpenPage={setOpen} />
+      <NewPageDialog
+        open={adding}
+        onClose={() => setAdding(false)}
+        onCreated={(page) => {
+          setAdding(false)
+          list.setItems((items) => [page, ...items])
+          setOpen(page.id)
+        }}
+      />
+    </>
+  )
+}
+
+/** The plan in a few words: the package and the days left, expired, or none. */
+export function PlanPill({ page }: { page: Pick<AdminPage, 'plan'> }) {
+  const { t } = useSettings()
+  const a = useAdminText()
+  if (!page.plan) return <StatusPill tone="neutral">{a.status.noPlan}</StatusPill>
+  if (page.plan.state === 'expired')
+    return (
+      <StatusPill tone="neutral" qa="plan-pill">
+        {t.packages[page.plan.packageId]} · {a.status.expired}
+      </StatusPill>
+    )
+  return (
+    <StatusPill tone={page.plan.daysLeft <= 3 ? 'warn' : 'good'} qa="plan-pill">
+      {t.packages[page.plan.packageId]} · {a.pages.daysLeft(page.plan.daysLeft)}
+    </StatusPill>
+  )
+}
+
+function PageStatusPill({ page }: { page: Pick<AdminPage, 'status'> }) {
+  const a = useAdminText()
+  return page.status === 'active' ? <StatusPill tone="good">{a.status.active}</StatusPill> : <StatusPill tone="bad">{a.status.blocked}</StatusPill>
+}
+
+type Panel = 'activate' | 'transfer' | 'owner' | 'edit' | null
+type Ask = 'remove' | 'block' | 'unblock' | null
+
+function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null; onClose: () => void; onChanged: (page: AdminPage) => void; onOpenPage: (id: string) => void }) {
+  const { t } = useSettings()
+  const a = useAdminText()
+  const problem = useProblem()
+  const money = useMoney()
+  const dates = useDates()
+  const details = useLoad(() => (id ? admin.page(id) : Promise.resolve(null)), id ?? '')
+  const [panel, setPanel] = useState<Panel>(null)
+  const [ask, setAsk] = useState<Ask>(null)
+  const page = details.data?.page ?? null
+
+  useEffect(() => {
+    setPanel(null)
+    setAsk(null)
+  }, [id])
+
+  const apply = (next: AdminPage) => {
+    details.setData((current) => (current ? { ...current, page: next } : current))
+    onChanged(next)
+  }
+
+  const run = async (work: () => Promise<{ page: AdminPage }>, done: string) => {
+    try {
+      const result = await work()
+      apply(result.page)
+      toast(done)
+      setAsk(null)
+      setPanel(null)
+    } catch (error) {
+      toast(problem(error))
+    }
+  }
+
+  return (
+    <FormDialog open={id !== null} onClose={onClose} title={page?.name ?? a.sections.pages} qa="admin-page">
+      {details.loading && !details.data && <ScreenLoader label={a.common.loading} />}
+      {details.error && <FormError text={details.error} />}
+      {page && details.data && (
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <PlanPill page={page} />
+            <PageStatusPill page={page} />
+            <StatusPill tone="neutral" icon={null}>
+              {a.platforms[page.platform]}
+            </StatusPill>
+          </div>
+
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+            <Fact label={a.pages.owner}>
+              <bdi>{details.data.owner?.name ?? a.common.unknown}</bdi>
+              {details.data.owner?.email && (
+                <span className="block text-caption text-fg-2">
+                  <bdi>{details.data.owner.email}</bdi>
+                </span>
+              )}
+            </Fact>
+            <Fact label={a.pages.url}>
+              {page.url ? (
+                <a href={page.url} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex min-h-11 items-center gap-1.5 text-accent-text hover:underline">
+                  <ExternalLink size={16} className="shrink-0 text-icon" />
+                  {a.pages.open}
+                </a>
+              ) : (
+                '—'
+              )}
+            </Fact>
+            {page.plan && (
+              <>
+                <Fact label={a.pages.plan}>
+                  {t.packages[page.plan.packageId]} · {a.pages.posts(page.plan.postLimit)}
+                </Fact>
+                <Fact label={page.plan.state === 'active' ? a.pages.daysLeft(page.plan.daysLeft) : a.status.expired}>
+                  {page.plan.state === 'active' ? a.pages.until(dates.day(page.plan.endsAt)) : a.pages.endedOn(dates.day(page.plan.endsAt))}
+                </Fact>
+                <Fact label={a.pages.source}>{a.sources[page.plan.source]}</Fact>
+              </>
+            )}
+          </dl>
+
+          <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+            <button type="button" onClick={() => setPanel(panel === 'activate' ? null : 'activate')} aria-expanded={panel === 'activate'} data-qa="page-activate" className={buttonClass('primary')}>
+              {a.pages.activate}
+            </button>
+            {page.plan && (
+              <button type="button" onClick={() => setAsk('remove')} data-qa="page-remove-plan" className={buttonClass('danger')}>
+                {a.pages.removePlan}
+              </button>
+            )}
+            {page.plan?.state === 'active' && page.plan.packageId !== 'free' && (
+              <button type="button" onClick={() => setPanel(panel === 'transfer' ? null : 'transfer')} aria-expanded={panel === 'transfer'} data-qa="page-transfer" className={buttonClass('secondary')}>
+                {a.pages.transfer}
+              </button>
+            )}
+            <button type="button" onClick={() => setPanel(panel === 'edit' ? null : 'edit')} aria-expanded={panel === 'edit'} data-qa="page-edit" className={buttonClass('secondary')}>
+              {a.common.change}
+            </button>
+            <button type="button" onClick={() => setPanel(panel === 'owner' ? null : 'owner')} aria-expanded={panel === 'owner'} data-qa="page-owner" className={buttonClass('secondary')}>
+              {a.pages.changeOwner}
+            </button>
+            {page.status === 'active' ? (
+              <button type="button" onClick={() => setAsk('block')} data-qa="page-block" className={buttonClass('danger')}>
+                {a.pages.block}
+              </button>
+            ) : (
+              <button type="button" onClick={() => setAsk('unblock')} data-qa="page-unblock" className={buttonClass('secondary')}>
+                {a.pages.unblock}
+              </button>
+            )}
+          </div>
+
+          {panel === 'activate' && <ActivatePlan page={page} onCancel={() => setPanel(null)} onDone={(next) => run(async () => ({ page: next }), a.pages.activated)} />}
+          {panel === 'transfer' && (
+            <TransferPlan
+              page={page}
+              onCancel={() => setPanel(null)}
+              onDone={(from, to) => {
+                apply(from)
+                onChanged(to)
+                toast(a.pages.transferred)
+                setPanel(null)
+                onOpenPage(to.id)
+              }}
+            />
+          )}
+          {panel === 'edit' && <EditPage page={page} onCancel={() => setPanel(null)} onDone={(next) => run(async () => ({ page: next }), a.pages.saved)} />}
+          {panel === 'owner' && <ChangeOwner page={page} onCancel={() => setPanel(null)} onDone={(next) => run(async () => ({ page: next }), a.pages.ownerChanged)} />}
+
+          <section aria-label={a.pages.orders}>
+            <h3 className="text-label text-fg-2">{a.pages.orders}</h3>
+            {details.data.orders.length === 0 ? (
+              <p className="mt-2 text-label text-fg-3">{a.accounts.noOrders}</p>
+            ) : (
+              <ul className="mt-2 flex flex-col divide-y divide-line rounded-control border border-line">
+                {details.data.orders.map((order) => (
+                  <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+                    <span className="min-w-0">
+                      <span className="block break-words text-label text-fg">
+                        {t.packages[order.packageId]} · <bdi>{money(order.amount)}</bdi>
+                      </span>
+                      <span className="block text-caption text-fg-3">
+                        {a.methods[order.method]} · {dates.day(order.createdAt)}
+                      </span>
+                    </span>
+                    <StatusPill tone={order.status === 'paid' ? 'good' : order.status === 'pending' ? 'warn' : order.status === 'refunded' ? 'bad' : 'neutral'}>{a.status.order[order.status]}</StatusPill>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+
+      {page && (
+        <>
+          <Confirm
+            open={ask === 'remove'}
+            title={a.pages.removeTitle}
+            body={a.pages.removeBody}
+            confirm={a.pages.removePlan}
+            variant="destructive"
+            onClose={() => setAsk(null)}
+            onConfirm={() => run(() => admin.removePlan(page.id), a.pages.removed)}
+          />
+          <Confirm
+            open={ask === 'block'}
+            title={a.pages.blockTitle(page.name)}
+            body={a.pages.blockBody}
+            confirm={a.pages.block}
+            variant="destructive"
+            onClose={() => setAsk(null)}
+            onConfirm={() => run(() => admin.updatePage(page.id, { status: 'blocked' }), a.pages.saved)}
+          />
+          <Confirm
+            open={ask === 'unblock'}
+            title={a.pages.unblock}
+            body={a.accounts.unblockBody}
+            confirm={a.pages.unblock}
+            onClose={() => setAsk(null)}
+            onConfirm={() => run(() => admin.updatePage(page.id, { status: 'active' }), a.pages.saved)}
+          />
+        </>
+      )}
+    </FormDialog>
+  )
+}
+
+function SubForm({ title, hint, onSubmit, busy, error, submit, onCancel, children, qa }: { title: string; hint?: string; onSubmit: (event: FormEvent) => void; busy: boolean; error: string | null; submit: string; onCancel: () => void; children: ReactNode; qa?: string }) {
+  const a = useAdminText()
+  return (
+    <form onSubmit={onSubmit} data-qa={qa} className="flex flex-col gap-4 rounded-control border border-line bg-subtle p-4">
+      <div>
+        <h3 className="text-title-sm text-fg">{title}</h3>
+        {hint && <p className="mt-1 text-label text-fg-2">{hint}</p>}
+      </div>
+      {children}
+      <FormError text={error} />
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" onClick={onCancel} className={buttonClass('secondary')}>
+          {a.common.cancel}
+        </button>
+        <BusyButton busy={busy} qa={qa ? `${qa}-submit` : undefined}>
+          {submit}
+        </BusyButton>
+      </div>
+    </form>
+  )
+}
+
+function useSubmit<T>(work: () => Promise<T>, onDone: (value: T) => void) {
+  const problem = useProblem()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      onDone(await work())
+    } catch (failure) {
+      setError(problem(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { busy, error, submit, setError }
+}
+
+function ActivatePlan({ page, onCancel, onDone }: { page: AdminPage; onCancel: () => void; onDone: (page: AdminPage) => void }) {
+  const { t } = useSettings()
+  const a = useAdminText()
+  const [packageId, setPackageId] = useState<PackageId>(page.plan?.packageId ?? 'basic')
+  const [months, setMonths] = useState(packageId === 'pro3' ? '3' : '1')
+  const [endsAt, setEndsAt] = useState('')
+  const action = useSubmit(async () => {
+    const whole = Number(months)
+    return (
+      await admin.activatePlan(page.id, endsAt ? { packageId, endsAt: new Date(`${endsAt}T23:59:59`).toISOString() } : { packageId, months: Number.isInteger(whole) && whole > 0 ? whole : 1 })
+    ).page
+  }, onDone)
+
+  return (
+    <SubForm title={a.pages.activate} hint={a.pages.activateHint} onSubmit={action.submit} busy={action.busy} error={action.error} submit={a.pages.activate} onCancel={onCancel} qa="activate-form">
+      <SelectField
+        label={a.pages.package}
+        value={packageId}
+        qa="activate-package"
+        onChange={(value) => {
+          setPackageId(value)
+          setMonths(value === 'pro3' ? '3' : '1')
+        }}
+        options={PACKAGE_IDS.map((id) => ({ value: id, label: t.packages[id] }))}
+      />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={a.pages.months}>
+          {({ id }) => (
+            <input
+              id={id}
+              type="text"
+              inputMode="numeric"
+              dir="ltr"
+              disabled={Boolean(endsAt)}
+              value={months}
+              data-qa="activate-months"
+              onChange={(e) => setMonths(e.target.value.replace(/[^\d]/g, '').slice(0, 2))}
+              className={cx(inputClass(), 'h-12 tabular-nums rtl:text-right disabled:opacity-45')}
+            />
+          )}
+        </Field>
+        <Field label={`${a.pages.endsAt} (${a.common.optional})`} hint={a.pages.endsAtHint}>
+          {({ id, describedBy }) => <input id={id} type="date" dir="ltr" value={endsAt} aria-describedby={describedBy} data-qa="activate-ends" onChange={(e) => setEndsAt(e.target.value)} className={cx(inputClass(), 'h-12 rtl:text-right')} />}
+        </Field>
+      </div>
+    </SubForm>
+  )
+}
+
+function TransferPlan({ page, onCancel, onDone }: { page: AdminPage; onCancel: () => void; onDone: (from: AdminPage, to: AdminPage) => void }) {
+  const a = useAdminText()
+  const [target, setTarget] = useState<AdminPage | null>(null)
+  const action = useSubmit(
+    async () => {
+      if (!target) throw new Error('no target')
+      return admin.transferPlan(page.id, target.id)
+    },
+    ({ from, to }) => onDone(from, to),
+  )
+  return (
+    <SubForm title={a.pages.transfer} hint={a.pages.transferHint} onSubmit={action.submit} busy={action.busy} error={action.error} submit={a.pages.transfer} onCancel={onCancel} qa="transfer-form">
+      <PagePicker label={a.pages.transferTo} value={target} onChange={setTarget} exclude={page.id} qa="transfer-target" />
+    </SubForm>
+  )
+}
+
+function EditPage({ page, onCancel, onDone }: { page: AdminPage; onCancel: () => void; onDone: (page: AdminPage) => void }) {
+  const a = useAdminText()
+  const [name, setName] = useState(page.name)
+  const [url, setUrl] = useState(page.url ?? '')
+  const action = useSubmit(async () => (await admin.updatePage(page.id, { name: name.trim(), url: url.trim() || null })).page, onDone)
+  return (
+    <SubForm title={a.common.change} onSubmit={action.submit} busy={action.busy} error={action.error} submit={a.common.save} onCancel={onCancel} qa="page-edit-form">
+      <Field label={a.pages.name}>{({ id }) => <input id={id} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} className={cx(inputClass(), 'h-12')} />}</Field>
+      <Field label={`${a.pages.url} (${a.common.optional})`} hint={a.pages.urlHint}>
+        {({ id, describedBy }) => <input id={id} type="url" dir="ltr" maxLength={300} value={url} aria-describedby={describedBy} onChange={(e) => setUrl(e.target.value)} className={cx(inputClass(), 'h-12')} />}
+      </Field>
+    </SubForm>
+  )
+}
+
+function ChangeOwner({ page, onCancel, onDone }: { page: AdminPage; onCancel: () => void; onDone: (page: AdminPage) => void }) {
+  const a = useAdminText()
+  const [owner, setOwner] = useState<AdminUser | null>(null)
+  const action = useSubmit(async () => {
+    if (!owner) throw new Error('no owner')
+    return (await admin.updatePage(page.id, { ownerId: owner.id })).page
+  }, onDone)
+  return (
+    <SubForm title={a.pages.changeOwner} onSubmit={action.submit} busy={action.busy} error={action.error} submit={a.pages.changeOwner} onCancel={onCancel} qa="owner-form">
+      <AccountPicker label={a.pages.owner} value={owner} onChange={setOwner} qa="owner-picker" />
+    </SubForm>
+  )
+}
+
+function NewPageDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (page: AdminPage) => void }) {
+  const a = useAdminText()
+  const problem = useProblem()
+  const [owner, setOwner] = useState<AdminUser | null>(null)
+  const [platform, setPlatform] = useState<Platform>('facebook')
+  const [name, setName] = useState('')
+  const [url, setUrl] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const formId = 'admin-new-page'
+
+  const reset = () => {
+    setOwner(null)
+    setPlatform('facebook')
+    setName('')
+    setUrl('')
+    setError(null)
+    setBusy(false)
+  }
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (busy) return
+    if (!owner) {
+      setError(a.fieldInvalid(a.pages.owner))
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const { page } = await admin.createPage({ ownerId: owner.id, platform, name: name.trim(), ...(url.trim() ? { url: url.trim() } : {}) })
+      toast(a.pages.created)
+      reset()
+      onCreated(page)
+    } catch (failure) {
+      setError(problem(failure))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <FormDialog
+      open={open}
+      onClose={() => {
+        reset()
+        onClose()
+      }}
+      title={a.pages.add}
+      qa="admin-new-page"
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={buttonClass('secondary')}>
+            {a.common.cancel}
+          </button>
+          <BusyButton busy={busy} form={formId} qa="new-page-create">
+            {a.common.create}
+          </BusyButton>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={submit} className="flex flex-col gap-4">
+        <AccountPicker label={a.pages.owner} value={owner} onChange={setOwner} qa="new-page-owner" />
+        <Segmented
+          name="new-page-platform"
+          legend={a.pages.platform}
+          value={platform}
+          onChange={setPlatform}
+          options={[
+            { value: 'facebook', label: a.platforms.facebook },
+            { value: 'instagram', label: a.platforms.instagram },
+          ]}
+        />
+        <Field label={a.pages.name}>{({ id }) => <input id={id} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} data-qa="new-page-name" className={cx(inputClass(), 'h-12')} />}</Field>
+        <Field label={`${a.pages.url} (${a.common.optional})`} hint={a.pages.urlHint}>
+          {({ id, describedBy }) => <input id={id} type="url" dir="ltr" maxLength={300} value={url} aria-describedby={describedBy} onChange={(e) => setUrl(e.target.value)} data-qa="new-page-url" className={cx(inputClass(), 'h-12')} />}
+        </Field>
+        <FormError text={error} />
+      </form>
+    </FormDialog>
+  )
+}
+

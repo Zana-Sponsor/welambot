@@ -5,6 +5,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary'
 import { Bell, Menu } from '../components/icons'
 import { Drawer, Modal, Popover } from '../components/Overlay'
 import { IconButton, Toaster } from '../components/ui'
+import { usePackages } from '../data/catalog'
 import { selectedPage, useApp } from '../data/store'
 import type { Messages } from '../i18n'
 import { useIsDesktop, useScrolled } from '../lib/hooks'
@@ -273,6 +274,22 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
 }
 
 /** Picks the layout, guards the signed-in screens, and keeps the title and focus in step with the route. */
+/** While an admin has closed the app: a line across the top of every page, with the admin's message. */
+function ClosedNotice() {
+  const { t } = useSettings()
+  const { app } = usePackages()
+  if (app.open) return null
+  return (
+    <div role="status" data-qa="app-closed" className="bg-warn-tint px-4 py-2.5 text-center text-label text-warn">
+      <span>{t.appClosed.title}</span>
+      <span className="text-fg-2">
+        {' · '}
+        <bdi>{app.message || t.appClosed.body}</bdi>
+      </span>
+    </div>
+  )
+}
+
 export function AppShell() {
   const { t } = useSettings()
   const { route, path } = useRoute()
@@ -328,7 +345,7 @@ export function AppShell() {
     case 'admin':
       content = (
         <Suspense fallback={<PublicScreenLoader />}>
-          <AdminScreen />
+          <AdminScreen section={route.section} />
         </Suspense>
       )
       break
@@ -344,6 +361,7 @@ export function AppShell() {
 
   return (
     <>
+      {route.name !== 'admin' && <ClosedNotice />}
       {content}
       <Toaster />
     </>

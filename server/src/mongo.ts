@@ -1,74 +1,98 @@
-import { MongoClient, MongoServerError, type Collection, type Db } from 'mongodb'
+import { MongoClient, MongoServerError, type Collection, type Db, type Filter } from 'mongodb'
 import type { Logger } from './log.ts'
 import { DEFAULT_PACKAGES } from './packages.ts'
-import { ConflictError, defined, type Store, type UserPatch } from './store.ts'
-import type { AuditEntry, Package, PackageChanges, PackageId, Role, Session, User, UserStatus } from './types.ts'
+import {
+  ConflictError,
+  defined,
+  OPEN_APP,
+  type OrderPatch,
+  type OrderQuery,
+  type PagePatch,
+  type PageQuery,
+  type PlanState,
+  type Store,
+  type UserPatch,
+  type UserQuery,
+} from './store.ts'
+import type {
+  AppSettings,
+  AuditEntry,
+  EventKind,
+  LogEvent,
+  Notice,
+  Order,
+  OrderStatus,
+  Package,
+  PackageChanges,
+  PackageId,
+  Page,
+  PageStatus,
+  Role,
+  Session,
+  User,
+  UserStatus,
+} from './types.ts'
 
 /*
  * The MongoDB store. The database runs in its own container on a network with no way out, with its own
  * account for the API (read and write on the welambot database only).
  */
 
-interface UserDoc {
-  _id: string
-  email: string | null
-  name: string
-  role: Role
-  status: UserStatus
-  passwordHash: string | null
-  facebookId: string | null
-  createdAt: Date
-  updatedAt: Date
-  lastLoginAt: Date | null
+type Doc<T extends { id: string }> = Omit<T, 'id'> & { _id: T['id'] }
+
+type UserDoc = Doc<User>
+type SessionDoc = Doc<Session>
+type PackageDoc = Doc<Package>
+type PageDoc = Doc<Page>
+type OrderDoc = Doc<Order>
+type NoticeDoc = Doc<Notice>
+type EventDoc = Doc<LogEvent>
+type AuditDoc = Doc<AuditEntry>
+interface SettingsDoc extends AppSettings {
+  _id: 'app'
 }
 
-interface SessionDoc {
-  _id: string
-  userId: string
-  createdAt: Date
-  expiresAt: Date
-  lastSeenAt: Date
-  ip: string
-  userAgent: string
+function fromDoc<T extends { id: string }>(doc: Doc<T>): T {
+  const { _id, ...rest } = doc
+  return { id: _id, ...rest } as unknown as T
 }
 
-interface PackageDoc {
-  _id: PackageId
-  price: number
-  months: number
-  postLimit: number
-  recommended: boolean
-  salePrice: number | null
-  saleEndsAt: Date | null
-  sort: number
-  updatedAt: Date
-  updatedBy: string | null
+function toDoc<T extends { id: string }>(item: T): Doc<T> {
+  const { id, ...rest } = item
+  return { _id: id, ...rest } as unknown as Doc<T>
 }
 
-interface AuditDoc {
-  _id: string
-  at: Date
-  actorId: string | null
-  action: string
-  target: string | null
-  ip: string | null
-  details: Record<string, unknown>
-}
+/** Accounts made before phones were kept have no phone field. */
+const toUser = (doc: UserDoc): User => ({ ...fromDoc<User>(doc), phone: doc.phone ?? null })
 
-const toUser = ({ _id, ...rest }: UserDoc): User => ({ id: _id, ...rest })
-const toSession = ({ _id, ...rest }: SessionDoc): Session => ({ id: _id, ...rest })
-const toPackage = ({ _id, ...rest }: PackageDoc): Package => ({ id: _id, ...rest })
-const toAudit = ({ _id, ...rest }: AuditDoc): AuditEntry => ({ id: _id, ...rest })
+/** A filter built field by field (the driver's own type cannot follow dotted paths like 'plan.endsAt'). */
+const where = <T>(filter: Record<string, unknown>) => filter as unknown as Filter<T>
+
+/** Text typed into a search box, made safe to use inside a regular expression. */
+const searchable = (q: string) => new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
 
 const AUDIT_KEEP_SECONDS = 400 * 24 * 60 * 60
+const EVENTS_KEEP_SECONDS = 90 * 24 * 60 * 60
+
+function planFilter(plan: PlanState | undefined, now: Date): Record<string, unknown> {
+  if (plan === 'none') return { plan: null }
+  if (plan === 'active') return { 'plan.endsAt': { $gt: now } }
+  if (plan === 'expired') return { 'plan.endsAt': { $lte: now } }
+  return {}
+}
 
 export class MongoStore implements Store {
   private readonly client: MongoClient
+  private readonly db: Db
   private readonly users: Collection<UserDoc>
   private readonly sessions: Collection<SessionDoc>
   private readonly packages: Collection<PackageDoc>
+  private readonly pages: Collection<PageDoc>
+  private readonly orders: Collection<OrderDoc>
+  private readonly notices: Collection<NoticeDoc>
+  private readonly settings: Collection<SettingsDoc>
+  private readonly events: Collection<EventDoc>
   private readonly audit: Collection<AuditDoc>
-  private readonly db: Db
 
   constructor(client: MongoClient) {
     this.client = client
@@ -76,10 +100,15 @@ export class MongoStore implements Store {
     this.users = this.db.collection<UserDoc>('users')
     this.sessions = this.db.collection<SessionDoc>('sessions')
     this.packages = this.db.collection<PackageDoc>('packages')
+    this.pages = this.db.collection<PageDoc>('pages')
+    this.orders = this.db.collection<OrderDoc>('orders')
+    this.notices = this.db.collection<NoticeDoc>('notices')
+    this.settings = this.db.collection<SettingsDoc>('settings')
+    this.events = this.db.collection<EventDoc>('events')
     this.audit = this.db.collection<AuditDoc>('audit')
   }
 
-  /** Indexes (unique e-mails, sessions and old audit entries that remove themselves) and the starting packages. */
+  /** Indexes (unique e-mails, records that remove themselves after a while) and the starting packages. */
   async prepare(now: Date): Promise<void> {
     await this.users.createIndex({ email: 1 }, { unique: true, partialFilterExpression: { email: { $type: 'string' } } })
     await this.users.createIndex({ facebookId: 1 }, { unique: true, partialFilterExpression: { facebookId: { $type: 'string' } } })
@@ -87,6 +116,17 @@ export class MongoStore implements Store {
     await this.users.createIndex({ role: 1, status: 1 })
     await this.sessions.createIndex({ userId: 1 })
     await this.sessions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+    await this.pages.createIndex({ createdAt: -1 })
+    await this.pages.createIndex({ ownerId: 1 })
+    await this.pages.createIndex({ 'plan.endsAt': 1 })
+    await this.orders.createIndex({ createdAt: -1 })
+    await this.orders.createIndex({ status: 1, paidAt: 1 })
+    await this.orders.createIndex({ userId: 1 })
+    await this.orders.createIndex({ pageId: 1 })
+    await this.notices.createIndex({ createdAt: -1 })
+    await this.notices.createIndex({ userId: 1 })
+    await this.events.createIndex({ at: 1 }, { expireAfterSeconds: EVENTS_KEEP_SECONDS })
+    await this.events.createIndex({ kind: 1, at: -1 })
     await this.audit.createIndex({ at: 1 }, { expireAfterSeconds: AUDIT_KEEP_SECONDS })
     for (const { id, ...pkg } of DEFAULT_PACKAGES) {
       await this.packages.updateOne({ _id: id }, { $setOnInsert: { ...pkg, updatedAt: now, updatedBy: null } }, { upsert: true })
@@ -106,6 +146,7 @@ export class MongoStore implements Store {
     await this.client.close()
   }
 
+  // ---------------------------------------------------------------- users
   async findUserById(id: string): Promise<User | null> {
     const doc = await this.users.findOne({ _id: id })
     return doc ? toUser(doc) : null
@@ -116,10 +157,15 @@ export class MongoStore implements Store {
     return doc ? toUser(doc) : null
   }
 
+  async findUsersByIds(ids: readonly string[]): Promise<User[]> {
+    if (!ids.length) return []
+    const docs = await this.users.find(where<UserDoc>({ _id: { $in: [...new Set(ids)] } })).toArray()
+    return docs.map(toUser)
+  }
+
   async createUser(user: User): Promise<void> {
-    const { id, ...rest } = user
     try {
-      await this.users.insertOne({ _id: id, ...rest })
+      await this.users.insertOne(toDoc(user))
     } catch (error) {
       if (error instanceof MongoServerError && error.code === 11000) throw new ConflictError('duplicate')
       throw error
@@ -131,27 +177,32 @@ export class MongoStore implements Store {
     return doc ? toUser(doc) : null
   }
 
-  async listUsers({ limit, before }: { limit: number; before?: Date }): Promise<User[]> {
-    const docs = await this.users
-      .find(before ? { createdAt: { $lt: before } } : {})
-      .sort({ createdAt: -1 })
-      .limit(limit)
-      .toArray()
+  async listUsers({ limit, before, q, role, status }: UserQuery): Promise<User[]> {
+    const filter: Record<string, unknown> = {}
+    if (before) filter.createdAt = { $lt: before }
+    if (role) filter.role = role
+    if (status) filter.status = status
+    if (q) filter.$or = [{ email: searchable(q) }, { name: searchable(q) }, { phone: searchable(q) }]
+    const docs = await this.users.find(where<UserDoc>(filter)).sort({ createdAt: -1 }).limit(limit).toArray()
     return docs.map(toUser)
   }
 
-  async countActiveSuperAdmins(): Promise<number> {
-    return this.users.countDocuments({ role: 'super_admin', status: 'active' })
+  async countUsers({ role, status }: { role?: Role; status?: UserStatus }): Promise<number> {
+    return this.users.countDocuments(where<UserDoc>(defined({ role, status })))
   }
 
+  async countActiveSuperAdmins(): Promise<number> {
+    return this.countUsers({ role: 'super_admin', status: 'active' })
+  }
+
+  // ---------------------------------------------------------------- sessions
   async createSession(session: Session): Promise<void> {
-    const { id, ...rest } = session
-    await this.sessions.insertOne({ _id: id, ...rest })
+    await this.sessions.insertOne(toDoc(session))
   }
 
   async findSession(id: string): Promise<Session | null> {
     const doc = await this.sessions.findOne({ _id: id })
-    return doc ? toSession(doc) : null
+    return doc ? fromDoc<Session>(doc) : null
   }
 
   async touchSession(id: string, at: Date): Promise<void> {
@@ -167,33 +218,159 @@ export class MongoStore implements Store {
     return result.deletedCount
   }
 
+  // ---------------------------------------------------------------- packages
   async listPackages(): Promise<Package[]> {
     const docs = await this.packages.find({}).sort({ sort: 1 }).toArray()
-    return docs.map(toPackage)
+    return docs.map((doc) => fromDoc<Package>(doc))
   }
 
   async findPackage(id: PackageId): Promise<Package | null> {
     const doc = await this.packages.findOne({ _id: id })
-    return doc ? toPackage(doc) : null
+    return doc ? fromDoc<Package>(doc) : null
   }
 
   async updatePackage(id: PackageId, changes: PackageChanges, by: string, now: Date): Promise<Package | null> {
     const doc = await this.packages.findOneAndUpdate({ _id: id }, { $set: { ...defined(changes), updatedAt: now, updatedBy: by } }, { returnDocument: 'after' })
-    return doc ? toPackage(doc) : null
+    return doc ? fromDoc<Package>(doc) : null
   }
 
   async clearRecommended(exceptId: PackageId, by: string, now: Date): Promise<void> {
     await this.packages.updateMany({ _id: { $ne: exceptId }, recommended: true }, { $set: { recommended: false, updatedAt: now, updatedBy: by } })
   }
 
-  async addAudit(entry: AuditEntry): Promise<void> {
-    const { id, ...rest } = entry
-    await this.audit.insertOne({ _id: id, ...rest })
+  // ---------------------------------------------------------------- pages
+  async createPage(page: Page): Promise<void> {
+    await this.pages.insertOne(toDoc(page))
   }
 
-  async listAudit(limit: number): Promise<AuditEntry[]> {
-    const docs = await this.audit.find({}).sort({ at: -1 }).limit(limit).toArray()
-    return docs.map(toAudit)
+  async findPage(id: string): Promise<Page | null> {
+    const doc = await this.pages.findOne({ _id: id })
+    return doc ? fromDoc<Page>(doc) : null
+  }
+
+  async findPagesByIds(ids: readonly string[]): Promise<Page[]> {
+    if (!ids.length) return []
+    const docs = await this.pages.find(where<PageDoc>({ _id: { $in: [...new Set(ids)] } })).toArray()
+    return docs.map((doc) => fromDoc<Page>(doc))
+  }
+
+  async updatePage(id: string, patch: PagePatch, now: Date): Promise<Page | null> {
+    const doc = await this.pages.findOneAndUpdate({ _id: id }, { $set: { ...defined(patch), updatedAt: now } }, { returnDocument: 'after' })
+    return doc ? fromDoc<Page>(doc) : null
+  }
+
+  async listPages({ limit, before, q, ownerId, status, plan, platform, now }: PageQuery): Promise<Page[]> {
+    const filter: Record<string, unknown> = { ...planFilter(plan, now) }
+    if (before) filter.createdAt = { $lt: before }
+    if (ownerId) filter.ownerId = ownerId
+    if (platform) filter.platform = platform
+    if (status) filter.status = status
+    if (q) filter.$or = [{ name: searchable(q) }, { url: searchable(q) }, { externalId: searchable(q) }]
+    const docs = await this.pages.find(where<PageDoc>(filter)).sort({ createdAt: -1 }).limit(limit).toArray()
+    return docs.map((doc) => fromDoc<Page>(doc))
+  }
+
+  async countPages({ status, plan, now }: { status?: PageStatus; plan?: PlanState; now: Date }): Promise<number> {
+    return this.pages.countDocuments(where<PageDoc>({ ...defined({ status }), ...planFilter(plan, now) }))
+  }
+
+  // ---------------------------------------------------------------- orders
+  async createOrder(order: Order): Promise<void> {
+    await this.orders.insertOne(toDoc(order))
+  }
+
+  async findOrder(id: string): Promise<Order | null> {
+    const doc = await this.orders.findOne({ _id: id })
+    return doc ? fromDoc<Order>(doc) : null
+  }
+
+  async updateOrder(id: string, patch: OrderPatch, now: Date, whenStatus?: OrderStatus): Promise<Order | null> {
+    const filter = where<OrderDoc>(whenStatus ? { _id: id, status: whenStatus } : { _id: id })
+    const doc = await this.orders.findOneAndUpdate(filter, { $set: { ...defined(patch), updatedAt: now } }, { returnDocument: 'after' })
+    return doc ? fromDoc<Order>(doc) : null
+  }
+
+  async listOrders({ limit, before, status, userId, pageId }: OrderQuery): Promise<Order[]> {
+    const filter: Record<string, unknown> = defined({ status, userId, pageId })
+    if (before) filter.createdAt = { $lt: before }
+    const docs = await this.orders.find(where<OrderDoc>(filter)).sort({ createdAt: -1 }).limit(limit).toArray()
+    return docs.map((doc) => fromDoc<Order>(doc))
+  }
+
+  async countOrders({ status }: { status?: OrderStatus }): Promise<number> {
+    return this.orders.countDocuments(where<OrderDoc>(defined({ status })))
+  }
+
+  async paidOrdersSince(from: Date): Promise<Order[]> {
+    const docs = await this.orders.find({ status: 'paid', paidAt: { $gte: from } }).sort({ paidAt: 1 }).limit(100_000).toArray()
+    return docs.map((doc) => fromDoc<Order>(doc))
+  }
+
+  async salesTotal(): Promise<{ count: number; amount: number }> {
+    const [row] = await this.orders
+      .aggregate<{ count: number; amount: number }>([{ $match: { status: 'paid' } }, { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$amount' } } }])
+      .toArray()
+    return { count: row?.count ?? 0, amount: row?.amount ?? 0 }
+  }
+
+  // ---------------------------------------------------------------- notices
+  async createNotice(notice: Notice): Promise<void> {
+    await this.notices.insertOne(toDoc(notice))
+  }
+
+  async listNotices({ limit, before, userId }: { limit: number; before?: Date; userId?: string }): Promise<Notice[]> {
+    const filter: Record<string, unknown> = userId ? { $or: [{ audience: 'all' }, { userId }] } : {}
+    if (before) filter.createdAt = { $lt: before }
+    const docs = await this.notices.find(where<NoticeDoc>(filter)).sort({ createdAt: -1 }).limit(limit).toArray()
+    return docs.map((doc) => fromDoc<Notice>(doc))
+  }
+
+  async deleteNotice(id: string): Promise<boolean> {
+    const result = await this.notices.deleteOne({ _id: id })
+    return result.deletedCount === 1
+  }
+
+  // ---------------------------------------------------------------- app settings
+  async getAppSettings(): Promise<AppSettings> {
+    const doc = await this.settings.findOne({ _id: 'app' })
+    if (!doc) return { ...OPEN_APP }
+    const { _id, ...settings } = doc
+    void _id
+    return settings
+  }
+
+  async saveAppSettings(settings: AppSettings): Promise<void> {
+    await this.settings.updateOne({ _id: 'app' }, { $set: settings }, { upsert: true })
+  }
+
+  // ---------------------------------------------------------------- logs
+  async addEvent(event: LogEvent): Promise<void> {
+    await this.events.insertOne(toDoc(event))
+  }
+
+  async listEvents({ limit, before, kind }: { limit: number; before?: Date; kind?: EventKind }): Promise<LogEvent[]> {
+    const filter: Record<string, unknown> = defined({ kind })
+    if (before) filter.at = { $lt: before }
+    const docs = await this.events.find(where<EventDoc>(filter)).sort({ at: -1 }).limit(limit).toArray()
+    return docs.map((doc) => fromDoc<LogEvent>(doc))
+  }
+
+  async countEvents(kind: EventKind, since: Date): Promise<number> {
+    return this.events.countDocuments({ kind, at: { $gte: since } })
+  }
+
+  // ---------------------------------------------------------------- audit
+  async addAudit(entry: AuditEntry): Promise<void> {
+    await this.audit.insertOne(toDoc(entry))
+  }
+
+  async listAudit(limit: number, before?: Date): Promise<AuditEntry[]> {
+    const docs = await this.audit
+      .find(before ? { at: { $lt: before } } : {})
+      .sort({ at: -1 })
+      .limit(limit)
+      .toArray()
+    return docs.map((doc) => fromDoc<AuditEntry>(doc))
   }
 }
 
@@ -201,7 +378,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** Connects (waiting up to a minute for the database to start), then prepares indexes and packages. */
 export async function connectMongo(url: string, log: Logger, appName: string): Promise<MongoStore> {
-  const client = new MongoClient(url, { appName, serverSelectionTimeoutMS: 5000, maxPoolSize: 20 })
+  const client = new MongoClient(url, { appName, serverSelectionTimeoutMS: 5000, maxPoolSize: 50 })
   for (let attempt = 1; ; attempt += 1) {
     try {
       await client.connect()

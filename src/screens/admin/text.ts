@@ -1,0 +1,1541 @@
+import { useSettings } from '../../app/settings'
+import type { Lang } from '../../i18n'
+import type { EventKind, OrderStatus, PaymentMethod, PlanSource, Platform, Role } from './api'
+
+/*
+ * The admin console's words, in Kurdish (Sorani), Arabic and English. They live with the console (loaded
+ * only on /admin), not in the site's main messages. Numbers use Western digits in all three, as agreed.
+ */
+
+export type Section = 'overview' | 'accounts' | 'pages' | 'orders' | 'sales' | 'packages' | 'notices' | 'app' | 'logs' | 'me'
+export type LogTab = EventKind | 'admin'
+
+type N = (n: number) => string
+
+export interface AdminText {
+  console: string
+  sections: Record<Section, string>
+  groups: { customers: string; money: string; messages: string; system: string }
+  common: {
+    menu: string
+    loading: string
+    failed: string
+    retry: string
+    loadMore: string
+    refresh: string
+    save: string
+    saving: string
+    saved: string
+    cancel: string
+    close: string
+    create: string
+    search: string
+    all: string
+    optional: string
+    noResults: string
+    by: (name: string) => string
+    system: string
+    unknown: string
+    never: string
+    signOut: string
+    signedInAs: (email: string) => string
+    details: string
+    change: string
+    yes: string
+    no: string
+  }
+  time: { justNow: string; minutesAgo: N; hoursAgo: N; daysAgo: N; minutes: N; hours: N; days: N; months: N }
+  status: {
+    active: string
+    blocked: string
+    planActive: string
+    expired: string
+    noPlan: string
+    open: string
+    closed: string
+    order: Record<OrderStatus, string>
+  }
+  roles: Record<Role, string>
+  platforms: Record<Platform, string>
+  methods: Record<PaymentMethod, string>
+  sources: Record<PlanSource, string>
+  overview: {
+    hero: string
+    heroSub: (count: number) => string
+    today: string
+    waiting: string
+    waitingSub: (amount: string) => string
+    activePlans: string
+    activePlansSub: (expired: number) => string
+    customers: string
+    customersSub: (blocked: number) => string
+    errors: string
+    security: string
+    last24h: string
+    appOpen: string
+    appClosed: string
+    appOpenText: string
+    appClosedText: string
+    manage: string
+    server: string
+    database: string
+    dbUp: string
+    dbDown: string
+    release: string
+    uptime: string
+    memory: string
+    week: string
+    seeSales: string
+  }
+  accounts: {
+    add: string
+    searchLabel: string
+    filters: { all: string; customers: string; admins: string; blocked: string }
+    name: string
+    email: string
+    phone: string
+    role: string
+    status: string
+    lastLogin: string
+    joined: string
+    password: string
+    passwordHint: string
+    adminNeeds: string
+    created: string
+    block: string
+    unblock: string
+    blockTitle: (name: string) => string
+    blockBody: string
+    unblockTitle: (name: string) => string
+    unblockBody: string
+    blocked: string
+    unblocked: string
+    makeAdmin: string
+    makeCustomer: string
+    roleTitle: (name: string) => string
+    toAdminBody: string
+    toCustomerBody: string
+    roleChanged: string
+    setPassword: string
+    setPasswordHint: string
+    passwordSet: string
+    signOutAll: string
+    signOutAllBody: string
+    signedOut: N
+    yourself: string
+    pages: string
+    orders: string
+    noPages: string
+    noOrders: string
+    signsIn: string
+    withPassword: string
+    withFacebook: string
+    noSignIn: string
+  }
+  pages: {
+    add: string
+    searchLabel: string
+    filters: { all: string; active: string; expired: string; none: string; blocked: string }
+    page: string
+    owner: string
+    plan: string
+    status: string
+    platform: string
+    name: string
+    url: string
+    urlHint: string
+    created: string
+    daysLeft: N
+    until: (date: string) => string
+    endedOn: (date: string) => string
+    posts: N
+    open: string
+    activate: string
+    activateHint: string
+    package: string
+    months: string
+    endsAt: string
+    endsAtHint: string
+    activated: string
+    removePlan: string
+    removeTitle: string
+    removeBody: string
+    removed: string
+    transfer: string
+    transferTo: string
+    transferHint: string
+    transferred: string
+    block: string
+    unblock: string
+    blockTitle: (name: string) => string
+    blockBody: string
+    changeOwner: string
+    ownerChanged: string
+    saved: string
+    orders: string
+    source: string
+    pickPage: string
+  }
+  orders: {
+    add: string
+    filters: { pending: string; paid: string; cancelled: string; refunded: string; all: string }
+    page: string
+    customer: string
+    package: string
+    amount: string
+    method: string
+    status: string
+    date: string
+    note: string
+    quantity: string
+    amountHint: (price: string) => string
+    paidNow: string
+    paidNowHint: string
+    created: string
+    markPaid: string
+    paidTitle: string
+    paidBody: (pkg: string, page: string) => string
+    paid: string
+    cancel: string
+    cancelTitle: string
+    cancelBody: string
+    cancelled: string
+    refund: string
+    refundTitle: string
+    refundBody: string
+    refunded: string
+    months: N
+    discount: (amount: string) => string
+    paidAt: (date: string) => string
+    byAdmin: string
+    byCustomer: string
+    recordedBy: string
+  }
+  sales: {
+    range: string
+    days: N
+    today: string
+    last7: string
+    last30: string
+    thisMonth: string
+    all: string
+    waiting: string
+    byDay: string
+    byDayHint: string
+    byPackage: string
+    byMethod: string
+    orders: N
+    showTable: string
+    showChart: string
+    day: string
+    empty: string
+    total: string
+  }
+  notices: {
+    compose: string
+    audience: string
+    everyone: string
+    oneCustomer: string
+    customer: string
+    title: string
+    body: string
+    send: string
+    sent: string
+    history: string
+    toAll: string
+    toOne: (name: string) => string
+    delete: string
+    deleteTitle: string
+    deleteBody: string
+    deleted: string
+    empty: string
+    pickCustomer: string
+  }
+  app: {
+    openTitle: string
+    closedTitle: string
+    openText: string
+    closedText: string
+    close: string
+    open: string
+    message: string
+    messageHint: string
+    closeTitle: string
+    closeBody: string
+    openTitleConfirm: string
+    openBody: string
+    closedNow: string
+    openedNow: string
+    lastChange: (who: string, when: string) => string
+    saveMessage: string
+    messageSaved: string
+  }
+  logs: {
+    tabs: Record<LogTab, string>
+    hints: Record<LogTab, string>
+    time: string
+    what: string
+    who: string
+    where: string
+    empty: Record<LogTab, string>
+    request: string
+    path: string
+    code: string
+    more: string
+  }
+  me: {
+    title: string
+    intro: string
+    current: string
+    next: string
+    repeat: string
+    hint: string
+    mismatch: string
+    change: string
+    changed: string
+  }
+  actions: Record<string, string>
+  /** By the server's error code; `error` when there is no better word. */
+  errors: Record<string, string> & { error: string; offline: string; signed_out: string }
+  fieldInvalid: (field: string) => string
+  fields: Record<string, string>
+}
+
+const ckb: AdminText = {
+  console: 'پانێڵی بەڕێوەبردن',
+  sections: {
+    overview: 'سەرەتا',
+    accounts: 'هەژمارەکان',
+    pages: 'پەیجەکان',
+    orders: 'ئۆردەرەکان',
+    sales: 'فرۆشەکان',
+    packages: 'پاکێج و نرخەکان',
+    notices: 'ئاگادارییەکان',
+    app: 'دۆخی ئەپ',
+    logs: 'لۆگەکان',
+    me: 'هەژماری من',
+  },
+  groups: { customers: 'کڕیاران', money: 'پارە و فرۆش', messages: 'پەیوەندی', system: 'سیستەم' },
+  common: {
+    menu: 'بەشەکانی پانێڵ',
+    loading: 'بار دەکرێت…',
+    failed: 'بار نەکرا. دووبارە هەوڵبدەوە.',
+    retry: 'دووبارە هەوڵبدەوە',
+    loadMore: 'زیاتر پیشان بدە',
+    refresh: 'نوێکردنەوە',
+    save: 'پاشەکەوتکردن',
+    saving: 'پاشەکەوت دەکرێت…',
+    saved: 'پاشەکەوت کرا.',
+    cancel: 'پاشگەزبوونەوە',
+    close: 'داخستن',
+    create: 'دروستکردن',
+    search: 'گەڕان',
+    all: 'هەموو',
+    optional: 'ئارەزوومەندانە',
+    noResults: 'هیچ شتێک نەدۆزرایەوە.',
+    by: (name) => `لەلایەن ${name}`,
+    system: 'سیستەم',
+    unknown: 'نەناسراو',
+    never: 'هەرگیز',
+    signOut: 'چوونەدەرەوە',
+    signedInAs: (email) => `چوویتە ژوورەوە بە ${email}`,
+    details: 'وردەکاری',
+    change: 'گۆڕین',
+    yes: 'بەڵێ',
+    no: 'نەخێر',
+  },
+  time: {
+    justNow: 'ئێستا',
+    minutesAgo: (n) => `${n} خولەک لەمەوبەر`,
+    hoursAgo: (n) => `${n} کاتژمێر لەمەوبەر`,
+    daysAgo: (n) => `${n} ڕۆژ لەمەوبەر`,
+    minutes: (n) => `${n} خولەک`,
+    hours: (n) => `${n} کاتژمێر`,
+    days: (n) => `${n} ڕۆژ`,
+    months: (n) => `${n} مانگ`,
+  },
+  status: {
+    active: 'چالاک',
+    blocked: 'بلۆککراو',
+    planActive: 'پلانی چالاک',
+    expired: 'بەسەرچووە',
+    noPlan: 'بێ پلان',
+    open: 'کراوەیە',
+    closed: 'داخراوە',
+    order: { pending: 'چاوەڕوان', paid: 'پارەدراو', cancelled: 'هەڵوەشاوە', refunded: 'گەڕێنراوە' },
+  },
+  roles: { user: 'کڕیار', super_admin: 'سوپەر ئادمین' },
+  platforms: { facebook: 'فەیسبووک', instagram: 'ئینستاگرام' },
+  methods: { fib: 'FIB', fastpay: 'FastPay', zaincash: 'زەین کاش', cash: 'نەختینە', transfer: 'حەواڵەی بانکی', card: 'کارتی بانکی', gift: 'دیاری' },
+  sources: { order: 'ئۆردەر', admin: 'لەلایەن ئادمینەوە', free: 'مانگی بەخۆڕایی', transfer: 'گوازراوەتەوە' },
+  overview: {
+    hero: 'فرۆشی ئەم مانگە',
+    heroSub: (count) => `${count} ئۆردەری پارەدراو`,
+    today: 'فرۆشی ئەمڕۆ',
+    waiting: 'ئۆردەری چاوەڕوان',
+    waitingSub: (amount) => `کۆی ${amount}`,
+    activePlans: 'پەیجی پلان‌چالاک',
+    activePlansSub: (expired) => `${expired} بەسەرچووە`,
+    customers: 'کڕیاران',
+    customersSub: (blocked) => `${blocked} بلۆککراو`,
+    errors: 'هەڵەکانی سێرڤەر',
+    security: 'ڕووداوی ئاسایش',
+    last24h: '24 کاتژمێری ڕابردوو',
+    appOpen: 'ئەپەکە کراوەیە',
+    appClosed: 'ئەپەکە داخراوە',
+    appOpenText: 'کڕیاران دەتوانن ئەپەکە بەکاربهێنن.',
+    appClosedText: 'کڕیاران ناتوانن بچنە ژوورەوە؛ پەیامەکەت دەبینن.',
+    manage: 'بەڕێوەبردن',
+    server: 'سێرڤەر',
+    database: 'داتابەیس',
+    dbUp: 'کاردەکات',
+    dbDown: 'کارناکات',
+    release: 'وەشان',
+    uptime: 'ماوەی کارکردن',
+    memory: 'بیرگە',
+    week: 'فرۆشی 7 ڕۆژی ڕابردوو',
+    seeSales: 'هەموو فرۆشەکان',
+  },
+  accounts: {
+    add: 'هەژماری نوێ',
+    searchLabel: 'گەڕان بە ناو، ئیمەیڵ یان مۆبایل',
+    filters: { all: 'هەموو', customers: 'کڕیاران', admins: 'ئادمینەکان', blocked: 'بلۆککراو' },
+    name: 'ناو',
+    email: 'ئیمەیڵ',
+    phone: 'ژمارەی مۆبایل',
+    role: 'ڕۆڵ',
+    status: 'دۆخ',
+    lastLogin: 'دوایین چوونەژوورەوە',
+    joined: 'دروستکراوە',
+    password: 'وشەی نهێنی',
+    passwordHint: 'لانیکەم 12 پیت. بێ وشەی نهێنی، کڕیار بە فەیسبووک دەچێتە ژوورەوە.',
+    adminNeeds: 'سوپەر ئادمین پێویستی بە ئیمەیڵ و وشەی نهێنییەکی بەهێز هەیە.',
+    created: 'هەژمارەکە دروستکرا.',
+    block: 'بلۆککردن',
+    unblock: 'لابردنی بلۆک',
+    blockTitle: (name) => `${name} بلۆک بکرێت؟`,
+    blockBody: 'یەکسەر لە هەموو ئامێرەکان دەچێتە دەرەوە و ناتوانێت بچێتەوە ژوورەوە تا بلۆکەکە لادەبەیت.',
+    unblockTitle: (name) => `بلۆکی ${name} لاببرێت؟`,
+    unblockBody: 'دەتوانێت دووبارە بچێتە ژوورەوە و ئەپەکە بەکاربهێنێت.',
+    blocked: 'هەژمارەکە بلۆک کرا.',
+    unblocked: 'بلۆکەکە لابرا.',
+    makeAdmin: 'کردن بە سوپەر ئادمین',
+    makeCustomer: 'کردن بە کڕیار',
+    roleTitle: (name) => `ڕۆڵی ${name} بگۆڕدرێت؟`,
+    toAdminBody: 'دەسەڵاتی تەواوی پانێڵەکەی دەبێت: نرخ، هەژمار، پلان و داخستنی ئەپ.',
+    toCustomerBody: 'دەسەڵاتی پانێڵەکەی نامێنێت و لە هەموو ئامێرەکان دەچێتە دەرەوە.',
+    roleChanged: 'ڕۆڵەکە گۆڕدرا.',
+    setPassword: 'دانانی وشەی نهێنی',
+    setPasswordHint: 'لانیکەم 12 پیت. هەموو چوونەژوورەوەکانی ئێستای کۆتایی دێن.',
+    passwordSet: 'وشەی نهێنی دانرا.',
+    signOutAll: 'دەرکردن لە هەموو ئامێرەکان',
+    signOutAllBody: 'لە هەموو ئامێرێک دەچێتە دەرەوە و دەبێت دووبارە بچێتەوە ژوورەوە.',
+    signedOut: (n) => `لە ${n} ئامێر دەرکرا.`,
+    yourself: 'ئەمە هەژماری خۆتە.',
+    pages: 'پەیجەکانی',
+    orders: 'ئۆردەرەکانی',
+    noPages: 'هیچ پەیجێکی نییە.',
+    noOrders: 'هیچ ئۆردەرێکی نییە.',
+    signsIn: 'چوونەژوورەوە بە',
+    withPassword: 'ئیمەیڵ و وشەی نهێنی',
+    withFacebook: 'فەیسبووک',
+    noSignIn: 'هێشتا ناتوانێت بچێتە ژوورەوە',
+  },
+  pages: {
+    add: 'پەیجی نوێ',
+    searchLabel: 'گەڕان بە ناوی پەیج یان بەستەر',
+    filters: { all: 'هەموو', active: 'پلانی چالاک', expired: 'بەسەرچوو', none: 'بێ پلان', blocked: 'بلۆککراو' },
+    page: 'پەیج',
+    owner: 'خاوەن',
+    plan: 'پلان',
+    status: 'دۆخ',
+    platform: 'پلاتفۆرم',
+    name: 'ناوی پەیج',
+    url: 'بەستەری پەیج',
+    urlHint: 'بۆ نموونە https://www.facebook.com/…',
+    created: 'پەیجەکە زیادکرا.',
+    daysLeft: (n) => `${n} ڕۆژ ماوە`,
+    until: (date) => `تا ${date}`,
+    endedOn: (date) => `لە ${date} تەواو بوو`,
+    posts: (n) => `${n} پۆست`,
+    open: 'کردنەوەی پەیج',
+    activate: 'چالاککردنی پلان',
+    activateHint: 'ئەگەر هەمان پاکێج چالاک بێت، مانگەکان دەخرێنە سەر کۆتاییەکەی؛ ئەگەرنا پلانی نوێ لە ئێستاوە دەست پێدەکات.',
+    package: 'پاکێج',
+    months: 'ژمارەی مانگ',
+    endsAt: 'یان بەرواری کۆتایی',
+    endsAtHint: 'ئەگەر بەروار هەڵبژێریت، ژمارەی مانگ بەکارناهێنرێت.',
+    activated: 'پلانەکە چالاک کرا.',
+    removePlan: 'لابردنی پلان',
+    removeTitle: 'پلانەکە لاببرێت؟',
+    removeBody: 'پەیجەکە یەکسەر بێ پلان دەمێنێتەوە و وەڵامدانەوەکان دەوەستن.',
+    removed: 'پلانەکە لابرا.',
+    transfer: 'گواستنەوەی پلان',
+    transferTo: 'بۆ ئەم پەیجە',
+    transferHint: 'پلانەکە بە هەمان کۆتایی دەچێتە سەر پەیجەکەی تر. مانگی بەخۆڕایی ناگوازرێتەوە، و پەیجەکەی تر نابێت پلانی چالاکی هەبێت.',
+    transferred: 'پلانەکە گوازرایەوە.',
+    block: 'بلۆککردنی پەیج',
+    unblock: 'لابردنی بلۆکی پەیج',
+    blockTitle: (name) => `${name} بلۆک بکرێت؟`,
+    blockBody: 'پەیجەکە ناتوانێت ئۆردەری نوێ بکات تا بلۆکەکە لادەبەیت.',
+    changeOwner: 'گۆڕینی خاوەن',
+    ownerChanged: 'خاوەنی پەیجەکە گۆڕدرا.',
+    saved: 'پەیجەکە پاشەکەوت کرا.',
+    orders: 'ئۆردەرەکانی ئەم پەیجە',
+    source: 'سەرچاوە',
+    pickPage: 'پەیجێک هەڵبژێرە',
+  },
+  orders: {
+    add: 'ئۆردەری نوێ',
+    filters: { pending: 'چاوەڕوان', paid: 'پارەدراو', cancelled: 'هەڵوەشاوە', refunded: 'گەڕێنراوە', all: 'هەموو' },
+    page: 'پەیج',
+    customer: 'کڕیار',
+    package: 'پاکێج',
+    amount: 'بڕی پارە',
+    method: 'شێوازی پارەدان',
+    status: 'دۆخ',
+    date: 'بەروار',
+    note: 'تێبینی',
+    quantity: 'چەند جار (ماوە)',
+    amountHint: (price) => `بەتاڵی بهێڵە بۆ نرخی ئێستا (${price}). کەمتر بنووسە بۆ داشکاندن.`,
+    paidNow: 'پارەکە وەرگیراوە',
+    paidNowHint: 'پلانەکە یەکسەر چالاک دەبێت.',
+    created: 'ئۆردەرەکە تۆمار کرا.',
+    markPaid: 'پارەدرا — چالاککردن',
+    paidTitle: 'پارەدانەکە پشتڕاست دەکەیتەوە؟',
+    paidBody: (pkg, page) => `پلانی ${pkg} بۆ ${page} چالاک دەبێت (ئەگەر پێشتر چالاک بێت، مانگەکان دەخرێنە سەری).`,
+    paid: 'پارەدانەکە تۆمار کرا و پلانەکە چالاک بوو.',
+    cancel: 'هەڵوەشاندنەوە',
+    cancelTitle: 'ئۆردەرەکە هەڵبوەشێتەوە؟',
+    cancelBody: 'ئۆردەرەکە دادەخرێت و هیچ پلانێک چالاک نابێت.',
+    cancelled: 'ئۆردەرەکە هەڵوەشایەوە.',
+    refund: 'گەڕاندنەوەی پارە',
+    refundTitle: 'پارەکە بگەڕێنرێتەوە؟',
+    refundBody: 'مانگەکانی ئەم ئۆردەرە لە پلانی پەیجەکە کەم دەکرێنەوە؛ ئەگەر هیچ نەمێنێت، پلانەکە لادەبرێت. لە فرۆشەکان دەردەچێت.',
+    refunded: 'پارەکە گەڕێنرایەوە.',
+    months: (n) => `${n} مانگ`,
+    discount: (amount) => `داشکاندن ${amount}`,
+    paidAt: (date) => `پارەدراوە ${date}`,
+    byAdmin: 'لەلایەن ئادمینەوە',
+    byCustomer: 'لەلایەن کڕیارەوە',
+    recordedBy: 'تۆمارکراوە لەلایەن',
+  },
+  sales: {
+    range: 'ماوە',
+    days: (n) => `${n} ڕۆژ`,
+    today: 'ئەمڕۆ',
+    last7: '7 ڕۆژی ڕابردوو',
+    last30: '30 ڕۆژی ڕابردوو',
+    thisMonth: 'ئەم مانگە',
+    all: 'هەموو کات',
+    waiting: 'چاوەڕێی پارەدان',
+    byDay: 'فرۆش بە ڕۆژ',
+    byDayHint: 'بەپێی کاتی هەولێر. تەنها ئۆردەرە پارەدراوەکان؛ پارەی گەڕێنراوە ناژمێردرێت.',
+    byPackage: 'بەپێی پاکێج',
+    byMethod: 'بەپێی شێوازی پارەدان',
+    orders: (n) => `${n} ئۆردەر`,
+    showTable: 'وەک خشتە',
+    showChart: 'وەک چارت',
+    day: 'ڕۆژ',
+    empty: 'لەم ماوەیەدا هیچ فرۆشێک نییە.',
+    total: 'کۆ',
+  },
+  notices: {
+    compose: 'ئاگادارییەکی نوێ',
+    audience: 'بۆ کێ',
+    everyone: 'هەموو کڕیاران',
+    oneCustomer: 'یەک کڕیار',
+    customer: 'کڕیار',
+    title: 'سەردێڕ',
+    body: 'دەق',
+    send: 'ناردن',
+    sent: 'ئاگادارییەکە نێردرا.',
+    history: 'نێردراوەکان',
+    toAll: 'بۆ هەموو کڕیاران',
+    toOne: (name) => `بۆ ${name}`,
+    delete: 'سڕینەوە',
+    deleteTitle: 'ئاگادارییەکە بسڕدرێتەوە؟',
+    deleteBody: 'لای کڕیاران نامێنێت.',
+    deleted: 'ئاگادارییەکە سڕایەوە.',
+    empty: 'هێشتا هیچ ئاگادارییەک نەنێردراوە.',
+    pickCustomer: 'کڕیارێک هەڵبژێرە',
+  },
+  app: {
+    openTitle: 'ئەپەکە کراوەیە',
+    closedTitle: 'ئەپەکە داخراوە',
+    openText: 'کڕیاران دەتوانن بچنە ژوورەوە و ئەپەکە بەکاربهێنن.',
+    closedText: 'تەنها سوپەر ئادمینەکان دەتوانن بچنە ژوورەوە. کڕیاران ئەم پەیامە دەبینن:',
+    close: 'داخستنی ئەپ',
+    open: 'کردنەوەی ئەپ',
+    message: 'پەیام بۆ کڕیاران',
+    messageHint: 'بۆ نموونە: ئەپەکە نوێ دەکرێتەوە، کاتژمێر 22:00 دەگەڕێینەوە.',
+    closeTitle: 'ئەپەکە دابخرێت؟',
+    closeBody: 'کڕیاران یەکسەر ناتوانن ئەپەکە بەکاربهێنن و پەیامەکەت دەبینن. تۆ و سوپەر ئادمینەکانی تر بەردەوام دەبن.',
+    openTitleConfirm: 'ئەپەکە بکرێتەوە؟',
+    openBody: 'کڕیاران یەکسەر دەتوانن دووبارە بچنە ژوورەوە.',
+    closedNow: 'ئەپەکە داخرا.',
+    openedNow: 'ئەپەکە کرایەوە.',
+    lastChange: (who, when) => `دوایین گۆڕانکاری: ${who}، ${when}`,
+    saveMessage: 'پاشەکەوتکردنی پەیام',
+    messageSaved: 'پەیامەکە پاشەکەوت کرا.',
+  },
+  logs: {
+    tabs: { error: 'هەڵەکان', security: 'ئاسایش', activity: 'جووڵەی کڕیاران', admin: 'کارەکانی ئادمین' },
+    hints: {
+      error: 'هەڵەکانی سێرڤەر، بە ژمارەی داواکاری بۆ دۆزینەوە. 90 ڕۆژ دەمێننەوە.',
+      security: 'هەوڵی چوونەژوورەوەی هەڵە، داواکاری زۆر و ڕەتکراوەکان. 90 ڕۆژ دەمێننەوە.',
+      activity: 'چوونەژوورەوە، ئۆردەر و گۆڕانکارییەکانی کڕیاران. 90 ڕۆژ دەمێننەوە.',
+      admin: 'هەموو گۆڕانکارییەکی ئادمینەکان بە وردەکارییەوە. 400 ڕۆژ دەمێننەوە.',
+    },
+    time: 'کات',
+    what: 'چی',
+    who: 'کێ',
+    where: 'ناونیشانی IP',
+    empty: {
+      error: 'هیچ هەڵەیەک نییە.',
+      security: 'هیچ ڕووداوێکی ئاسایش نییە.',
+      activity: 'هێشتا هیچ جووڵەیەک نییە.',
+      admin: 'هێشتا هیچ کارێک نییە.',
+    },
+    request: 'ژمارەی داواکاری',
+    path: 'ڕێڕەو',
+    code: 'کۆد',
+    more: 'وردەکاری',
+  },
+  me: {
+    title: 'گۆڕینی وشەی نهێنی',
+    intro: 'دوای گۆڕین، لە هەموو ئامێرەکانی تر دەچیتە دەرەوە.',
+    current: 'وشەی نهێنی ئێستا',
+    next: 'وشەی نهێنی نوێ',
+    repeat: 'دووبارەکردنەوەی وشەی نوێ',
+    hint: 'لانیکەم 12 پیت.',
+    mismatch: 'دوو وشە نوێیەکە وەک یەک نین.',
+    change: 'گۆڕینی وشەی نهێنی',
+    changed: 'وشەی نهێنی گۆڕدرا. ئامێرەکانی تر دەرکران.',
+  },
+  actions: {
+    'auth.login': 'چوونەژوورەوە',
+    'auth.logout': 'چوونەدەرەوە',
+    'auth.login_failed': 'هەوڵی چوونەژوورەوەی هەڵە',
+    'auth.locked': 'هەژمار بۆ ماوەیەک داخرا (هەوڵی هەڵەی زۆر)',
+    'auth.password_changed': 'وشەی نهێنی گۆڕدرا',
+    'auth.password_wrong': 'وشەی نهێنی ئێستا هەڵە بوو',
+    'refused.too_many_requests': 'داواکاری زۆر — ڕاگیرا',
+    'refused.cross_site': 'داواکاری لە ماڵپەڕێکی ترەوە — ڕەتکرایەوە',
+    'refused.bad_origin': 'سەرچاوەی نەناسراو — ڕەتکرایەوە',
+    'refused.forbidden': 'هەوڵی چوونە ناو بەشی ئادمین — ڕەتکرایەوە',
+    'refused.suspended': 'هەژماری بلۆککراو هەوڵی چوونەژوورەوەی دا',
+    'request.failed': 'هەڵەی سێرڤەر',
+    'order.created': 'ئۆردەری نوێ',
+    'order.paid': 'ئۆردەر پارەدرا',
+    'order.cancelled': 'ئۆردەر هەڵوەشایەوە',
+    'order.refunded': 'پارەی ئۆردەر گەڕێنرایەوە',
+    'user.created': 'هەژماری نوێ',
+    'user.updated': 'هەژمار گۆڕدرا',
+    'user.blocked': 'هەژمار بلۆک کرا',
+    'user.unblocked': 'بلۆکی هەژمار لابرا',
+    'user.role_changed': 'ڕۆڵی هەژمار گۆڕدرا',
+    'user.password_set': 'وشەی نهێنی هەژمار دانرا',
+    'user.signed_out': 'لە هەموو ئامێرەکان دەرکرا',
+    'page.created': 'پەیجی نوێ',
+    'page.updated': 'پەیج گۆڕدرا',
+    'page.blocked': 'پەیج بلۆک کرا',
+    'page.unblocked': 'بلۆکی پەیج لابرا',
+    'page.owner_changed': 'خاوەنی پەیج گۆڕدرا',
+    'page.plan_activated': 'پلان چالاک کرا',
+    'page.plan_removed': 'پلان لابرا',
+    'page.plan_transferred': 'پلان گوازرایەوە',
+    'package.updated': 'نرخ یان ئۆفەری پاکێج گۆڕدرا',
+    'notice.sent': 'ئاگاداری نێردرا',
+    'notice.deleted': 'ئاگاداری سڕایەوە',
+    'app.opened': 'ئەپ کرایەوە',
+    'app.closed': 'ئەپ داخرا',
+    'app.message_changed': 'پەیامی ئەپ گۆڕدرا',
+    'admin.created': 'سوپەر ئادمین دروستکرا (لە دیپلۆیەوە)',
+    'admin.restored': 'ڕۆڵی سوپەر ئادمین گەڕێنرایەوە',
+    'admin.password_reset': 'وشەی نهێنی سوپەر ئادمین نوێکرایەوە',
+  },
+  errors: {
+    offline: 'پەیوەندی بە سێرڤەرەوە نەکرا. ئینتەرنێتەکەت بپشکنە و دووبارە هەوڵبدەوە.',
+    signed_out: 'ماوەی چوونەژوورەوەکەت تەواو بوو. دووبارە بچۆ ژوورەوە.',
+    forbidden: 'ئەم هەژمارە مۆڵەتی ئەم کارەی نییە.',
+    not_found: 'نەدۆزرایەوە؛ لەوانەیە گۆڕدرابێت. لیستەکە نوێ بکەرەوە.',
+    too_many_requests: 'داواکاری زۆر. کەمێک چاوەڕێ بکە.',
+    email_taken: 'ئەم ئیمەیڵە پێشتر بەکارهاتووە.',
+    email_required: 'ئیمەیڵ پێویستە.',
+    password_required: 'وشەی نهێنی پێویستە.',
+    password_too_short: 'وشەی نهێنی دەبێت لانیکەم 12 پیت بێت.',
+    password_too_long: 'وشەی نهێنی زۆر درێژە.',
+    password_too_simple: 'وشەی نهێنی زۆر سادەیە؛ پیتی جیاوازتر بەکاربهێنە.',
+    password_is_email: 'وشەی نهێنی نابێت ئیمەیڵەکە بێت.',
+    password_unchanged: 'وشەی نوێ دەبێت جیاواز بێت لە ئێستا.',
+    wrong_password: 'وشەی نهێنی ئێستا هەڵەیە.',
+    not_yourself: 'ناتوانیت ڕۆڵ یان دۆخی هەژماری خۆت بگۆڕیت؛ سوپەر ئادمینێکی تر دەتوانێت.',
+    last_super_admin: 'دوایین سوپەر ئادمین ناتوانرێت بکرێت بە کڕیار یان بلۆک بکرێت.',
+    admin_needs_password: 'بۆ سوپەر ئادمین، هەژمارەکە پێویستی بە ئیمەیڵ و وشەی نهێنی هەیە.',
+    not_for_admins: 'وشەی نهێنی سوپەر ئادمینێکی تر لێرەوە ناگۆڕدرێت.',
+    no_active_plan: 'ئەم پەیجە پلانی چالاکی نییە.',
+    free_not_transferable: 'مانگی بەخۆڕایی ناگوازرێتەوە.',
+    target_has_plan: 'پەیجەکەی تر پلانێکی چالاکی هەیە.',
+    same_page: 'هەمان پەیجە؛ پەیجێکی تر هەڵبژێرە.',
+    free_not_for_sale: 'مانگی بەخۆڕایی نافرۆشرێت؛ لە پەیجەکەوە چالاکی بکە.',
+    bad_transition: 'ئەم ئۆردەرە ئەم گۆڕانکارییە وەرناگرێت.',
+    order_changed: 'ئۆردەرەکە لە هەمان کاتدا گۆڕدرا. لیستەکە نوێ بکەرەوە.',
+    months_or_end_date: 'یان ژمارەی مانگ یان بەرواری کۆتایی، نەک هەردووکیان.',
+    app_closed: 'ئەپەکە داخراوە.',
+    error: 'کارەکە سەرنەکەوت. دووبارە هەوڵبدەوە.',
+  },
+  fieldInvalid: (field) => `${field} دروست نییە.`,
+  fields: {
+    name: 'ناو',
+    email: 'ئیمەیڵ',
+    phone: 'ژمارەی مۆبایل',
+    password: 'وشەی نهێنی',
+    role: 'ڕۆڵ',
+    url: 'بەستەر',
+    ownerId: 'خاوەن',
+    platform: 'پلاتفۆرم',
+    packageId: 'پاکێج',
+    months: 'ژمارەی مانگ',
+    endsAt: 'بەرواری کۆتایی',
+    amount: 'بڕی پارە',
+    quantity: 'ژمارە',
+    method: 'شێوازی پارەدان',
+    note: 'تێبینی',
+    title: 'سەردێڕ',
+    body: 'دەق',
+    userId: 'کڕیار',
+    pageId: 'پەیج',
+    toPageId: 'پەیج',
+    message: 'پەیام',
+  },
+}
+
+const arRules = new Intl.PluralRules('ar')
+const arCount = (n: number, forms: { one: string; two: string; few: string; many: string; other: string }) => {
+  const category = arRules.select(n)
+  const form = category === 'one' ? forms.one : category === 'two' ? forms.two : category === 'few' ? forms.few : category === 'many' ? forms.many : forms.other
+  return form.replace('{n}', String(n))
+}
+const arDays = (n: number) => arCount(n, { one: 'يوم واحد', two: 'يومان', few: '{n} أيام', many: '{n} يومًا', other: '{n} يوم' })
+const arMonths = (n: number) => arCount(n, { one: 'شهر واحد', two: 'شهران', few: '{n} أشهر', many: '{n} شهرًا', other: '{n} شهر' })
+const arOrders = (n: number) => arCount(n, { one: 'طلب واحد', two: 'طلبان', few: '{n} طلبات', many: '{n} طلبًا', other: '{n} طلب' })
+
+const ar: AdminText = {
+  console: 'لوحة الإدارة',
+  sections: {
+    overview: 'نظرة عامة',
+    accounts: 'الحسابات',
+    pages: 'الصفحات',
+    orders: 'الطلبات',
+    sales: 'المبيعات',
+    packages: 'الباقات والأسعار',
+    notices: 'الإشعارات',
+    app: 'حالة التطبيق',
+    logs: 'السجلات',
+    me: 'حسابي',
+  },
+  groups: { customers: 'العملاء', money: 'المال والمبيعات', messages: 'التواصل', system: 'النظام' },
+  common: {
+    menu: 'أقسام اللوحة',
+    loading: 'جارٍ التحميل…',
+    failed: 'تعذّر التحميل. حاول مرة أخرى.',
+    retry: 'حاول مرة أخرى',
+    loadMore: 'عرض المزيد',
+    refresh: 'تحديث',
+    save: 'حفظ',
+    saving: 'جارٍ الحفظ…',
+    saved: 'تم الحفظ.',
+    cancel: 'إلغاء',
+    close: 'إغلاق',
+    create: 'إنشاء',
+    search: 'بحث',
+    all: 'الكل',
+    optional: 'اختياري',
+    noResults: 'لا توجد نتائج.',
+    by: (name) => `بواسطة ${name}`,
+    system: 'النظام',
+    unknown: 'غير معروف',
+    never: 'أبدًا',
+    signOut: 'تسجيل الخروج',
+    signedInAs: (email) => `مسجّل الدخول باسم ${email}`,
+    details: 'التفاصيل',
+    change: 'تغيير',
+    yes: 'نعم',
+    no: 'لا',
+  },
+  time: {
+    justNow: 'الآن',
+    minutesAgo: (n) => `قبل ${arCount(n, { one: 'دقيقة', two: 'دقيقتين', few: '{n} دقائق', many: '{n} دقيقة', other: '{n} دقيقة' })}`,
+    hoursAgo: (n) => `قبل ${arCount(n, { one: 'ساعة', two: 'ساعتين', few: '{n} ساعات', many: '{n} ساعة', other: '{n} ساعة' })}`,
+    daysAgo: (n) => `قبل ${arCount(n, { one: 'يوم', two: 'يومين', few: '{n} أيام', many: '{n} يومًا', other: '{n} يوم' })}`,
+    minutes: (n) => arCount(n, { one: 'دقيقة واحدة', two: 'دقيقتان', few: '{n} دقائق', many: '{n} دقيقة', other: '{n} دقيقة' }),
+    hours: (n) => arCount(n, { one: 'ساعة واحدة', two: 'ساعتان', few: '{n} ساعات', many: '{n} ساعة', other: '{n} ساعة' }),
+    days: arDays,
+    months: arMonths,
+  },
+  status: {
+    active: 'نشط',
+    blocked: 'محظور',
+    planActive: 'باقة نشطة',
+    expired: 'منتهية',
+    noPlan: 'بلا باقة',
+    open: 'مفتوح',
+    closed: 'مغلق',
+    order: { pending: 'بانتظار الدفع', paid: 'مدفوع', cancelled: 'ملغى', refunded: 'مسترد' },
+  },
+  roles: { user: 'عميل', super_admin: 'مدير عام' },
+  platforms: { facebook: 'فيسبوك', instagram: 'إنستغرام' },
+  methods: { fib: 'FIB', fastpay: 'FastPay', zaincash: 'زين كاش', cash: 'نقدًا', transfer: 'تحويل بنكي', card: 'بطاقة مصرفية', gift: 'هدية' },
+  sources: { order: 'طلب', admin: 'من الإدارة', free: 'الشهر المجاني', transfer: 'منقولة' },
+  overview: {
+    hero: 'مبيعات هذا الشهر',
+    heroSub: (count) => `${arOrders(count)} مدفوعة`,
+    today: 'مبيعات اليوم',
+    waiting: 'طلبات بانتظار الدفع',
+    waitingSub: (amount) => `المجموع ${amount}`,
+    activePlans: 'صفحات بباقة نشطة',
+    activePlansSub: (expired) => `${expired} منتهية`,
+    customers: 'العملاء',
+    customersSub: (blocked) => `${blocked} محظور`,
+    errors: 'أخطاء الخادم',
+    security: 'أحداث الأمان',
+    last24h: 'آخر 24 ساعة',
+    appOpen: 'التطبيق مفتوح',
+    appClosed: 'التطبيق مغلق',
+    appOpenText: 'يمكن للعملاء استخدام التطبيق.',
+    appClosedText: 'لا يمكن للعملاء الدخول؛ يرون رسالتك.',
+    manage: 'إدارة',
+    server: 'الخادم',
+    database: 'قاعدة البيانات',
+    dbUp: 'تعمل',
+    dbDown: 'متوقفة',
+    release: 'الإصدار',
+    uptime: 'مدة التشغيل',
+    memory: 'الذاكرة',
+    week: 'مبيعات آخر 7 أيام',
+    seeSales: 'كل المبيعات',
+  },
+  accounts: {
+    add: 'حساب جديد',
+    searchLabel: 'ابحث بالاسم أو البريد أو الهاتف',
+    filters: { all: 'الكل', customers: 'العملاء', admins: 'المديرون', blocked: 'المحظورون' },
+    name: 'الاسم',
+    email: 'البريد الإلكتروني',
+    phone: 'رقم الهاتف',
+    role: 'الدور',
+    status: 'الحالة',
+    lastLogin: 'آخر دخول',
+    joined: 'تاريخ الإنشاء',
+    password: 'كلمة المرور',
+    passwordHint: '12 حرفًا على الأقل. بدون كلمة مرور يدخل العميل عبر فيسبوك.',
+    adminNeeds: 'المدير العام يحتاج بريدًا إلكترونيًا وكلمة مرور قوية.',
+    created: 'تم إنشاء الحساب.',
+    block: 'حظر',
+    unblock: 'رفع الحظر',
+    blockTitle: (name) => `حظر ${name}؟`,
+    blockBody: 'سيُسجَّل خروجه فورًا من كل الأجهزة ولن يتمكن من الدخول حتى ترفع الحظر.',
+    unblockTitle: (name) => `رفع الحظر عن ${name}؟`,
+    unblockBody: 'سيتمكن من الدخول واستخدام التطبيق مجددًا.',
+    blocked: 'تم حظر الحساب.',
+    unblocked: 'تم رفع الحظر.',
+    makeAdmin: 'جعله مديرًا عامًا',
+    makeCustomer: 'جعله عميلًا',
+    roleTitle: (name) => `تغيير دور ${name}؟`,
+    toAdminBody: 'سيحصل على صلاحيات اللوحة كاملة: الأسعار والحسابات والباقات وإغلاق التطبيق.',
+    toCustomerBody: 'ستُسحب صلاحيات اللوحة وسيُسجَّل خروجه من كل الأجهزة.',
+    roleChanged: 'تم تغيير الدور.',
+    setPassword: 'تعيين كلمة مرور',
+    setPasswordHint: '12 حرفًا على الأقل. تنتهي كل جلسات الدخول الحالية.',
+    passwordSet: 'تم تعيين كلمة المرور.',
+    signOutAll: 'تسجيل الخروج من كل الأجهزة',
+    signOutAllBody: 'سيُسجَّل خروجه من كل جهاز وعليه الدخول مجددًا.',
+    signedOut: (n) => `تم تسجيل الخروج من ${n} جهاز.`,
+    yourself: 'هذا حسابك.',
+    pages: 'صفحاته',
+    orders: 'طلباته',
+    noPages: 'لا صفحات.',
+    noOrders: 'لا طلبات.',
+    signsIn: 'يدخل عبر',
+    withPassword: 'البريد وكلمة المرور',
+    withFacebook: 'فيسبوك',
+    noSignIn: 'لا يمكنه الدخول بعد',
+  },
+  pages: {
+    add: 'صفحة جديدة',
+    searchLabel: 'ابحث باسم الصفحة أو الرابط',
+    filters: { all: 'الكل', active: 'باقة نشطة', expired: 'منتهية', none: 'بلا باقة', blocked: 'محظورة' },
+    page: 'الصفحة',
+    owner: 'المالك',
+    plan: 'الباقة',
+    status: 'الحالة',
+    platform: 'المنصة',
+    name: 'اسم الصفحة',
+    url: 'رابط الصفحة',
+    urlHint: 'مثال: https://www.facebook.com/…',
+    created: 'تمت إضافة الصفحة.',
+    daysLeft: (n) => `متبقٍ ${arDays(n)}`,
+    until: (date) => `حتى ${date}`,
+    endedOn: (date) => `انتهت في ${date}`,
+    posts: (n) => arCount(n, { one: 'منشور واحد', two: 'منشوران', few: '{n} منشورات', many: '{n} منشورًا', other: '{n} منشور' }),
+    open: 'فتح الصفحة',
+    activate: 'تفعيل باقة',
+    activateHint: 'إن كانت الباقة نفسها نشطة تُضاف الأشهر إلى نهايتها؛ وإلا تبدأ باقة جديدة من الآن.',
+    package: 'الباقة',
+    months: 'عدد الأشهر',
+    endsAt: 'أو تاريخ الانتهاء',
+    endsAtHint: 'إن اخترت تاريخًا فلن يُستخدم عدد الأشهر.',
+    activated: 'تم تفعيل الباقة.',
+    removePlan: 'إزالة الباقة',
+    removeTitle: 'إزالة الباقة؟',
+    removeBody: 'ستبقى الصفحة بلا باقة فورًا وتتوقف الردود.',
+    removed: 'تمت إزالة الباقة.',
+    transfer: 'نقل الباقة',
+    transferTo: 'إلى هذه الصفحة',
+    transferHint: 'تنتقل الباقة بتاريخ الانتهاء نفسه. الشهر المجاني لا يُنقل، ويجب ألا تكون للصفحة الأخرى باقة نشطة.',
+    transferred: 'تم نقل الباقة.',
+    block: 'حظر الصفحة',
+    unblock: 'رفع الحظر عن الصفحة',
+    blockTitle: (name) => `حظر ${name}؟`,
+    blockBody: 'لن تتمكن الصفحة من طلب باقة جديدة حتى ترفع الحظر.',
+    changeOwner: 'تغيير المالك',
+    ownerChanged: 'تم تغيير مالك الصفحة.',
+    saved: 'تم حفظ الصفحة.',
+    orders: 'طلبات هذه الصفحة',
+    source: 'المصدر',
+    pickPage: 'اختر صفحة',
+  },
+  orders: {
+    add: 'طلب جديد',
+    filters: { pending: 'بانتظار الدفع', paid: 'مدفوعة', cancelled: 'ملغاة', refunded: 'مستردة', all: 'الكل' },
+    page: 'الصفحة',
+    customer: 'العميل',
+    package: 'الباقة',
+    amount: 'المبلغ',
+    method: 'طريقة الدفع',
+    status: 'الحالة',
+    date: 'التاريخ',
+    note: 'ملاحظة',
+    quantity: 'عدد المدد',
+    amountHint: (price) => `اتركه فارغًا للسعر الحالي (${price}). اكتب أقل للخصم.`,
+    paidNow: 'تم استلام المبلغ',
+    paidNowHint: 'تُفعَّل الباقة فورًا.',
+    created: 'تم تسجيل الطلب.',
+    markPaid: 'مدفوع — تفعيل',
+    paidTitle: 'تأكيد الدفع؟',
+    paidBody: (pkg, page) => `ستُفعَّل باقة ${pkg} لـ ${page} (وإن كانت نشطة تُضاف الأشهر إليها).`,
+    paid: 'تم تسجيل الدفع وتفعيل الباقة.',
+    cancel: 'إلغاء الطلب',
+    cancelTitle: 'إلغاء الطلب؟',
+    cancelBody: 'يُغلق الطلب ولن تُفعَّل أي باقة.',
+    cancelled: 'تم إلغاء الطلب.',
+    refund: 'استرداد المبلغ',
+    refundTitle: 'استرداد المبلغ؟',
+    refundBody: 'تُخصم أشهر هذا الطلب من باقة الصفحة؛ وإن لم يبقَ شيء تُزال الباقة. ويخرج من المبيعات.',
+    refunded: 'تم استرداد المبلغ.',
+    months: arMonths,
+    discount: (amount) => `خصم ${amount}`,
+    paidAt: (date) => `دُفع ${date}`,
+    byAdmin: 'من الإدارة',
+    byCustomer: 'من العميل',
+    recordedBy: 'سُجّل بواسطة',
+  },
+  sales: {
+    range: 'المدة',
+    days: arDays,
+    today: 'اليوم',
+    last7: 'آخر 7 أيام',
+    last30: 'آخر 30 يومًا',
+    thisMonth: 'هذا الشهر',
+    all: 'كل الأوقات',
+    waiting: 'بانتظار الدفع',
+    byDay: 'المبيعات يوميًا',
+    byDayHint: 'بتوقيت أربيل. الطلبات المدفوعة فقط؛ لا تُحسب المبالغ المستردة.',
+    byPackage: 'حسب الباقة',
+    byMethod: 'حسب طريقة الدفع',
+    orders: arOrders,
+    showTable: 'كجدول',
+    showChart: 'كرسم بياني',
+    day: 'اليوم',
+    empty: 'لا مبيعات في هذه المدة.',
+    total: 'المجموع',
+  },
+  notices: {
+    compose: 'إشعار جديد',
+    audience: 'إلى من',
+    everyone: 'كل العملاء',
+    oneCustomer: 'عميل واحد',
+    customer: 'العميل',
+    title: 'العنوان',
+    body: 'النص',
+    send: 'إرسال',
+    sent: 'تم إرسال الإشعار.',
+    history: 'المرسلة',
+    toAll: 'إلى كل العملاء',
+    toOne: (name) => `إلى ${name}`,
+    delete: 'حذف',
+    deleteTitle: 'حذف الإشعار؟',
+    deleteBody: 'لن يبقى لدى العملاء.',
+    deleted: 'تم حذف الإشعار.',
+    empty: 'لم يُرسل أي إشعار بعد.',
+    pickCustomer: 'اختر عميلًا',
+  },
+  app: {
+    openTitle: 'التطبيق مفتوح',
+    closedTitle: 'التطبيق مغلق',
+    openText: 'يمكن للعملاء الدخول واستخدام التطبيق.',
+    closedText: 'يدخل المديرون العامون فقط. يرى العملاء هذه الرسالة:',
+    close: 'إغلاق التطبيق',
+    open: 'فتح التطبيق',
+    message: 'رسالة للعملاء',
+    messageHint: 'مثال: نُحدّث التطبيق، نعود الساعة 22:00.',
+    closeTitle: 'إغلاق التطبيق؟',
+    closeBody: 'لن يتمكن العملاء من استخدام التطبيق فورًا وسيرون رسالتك. أنت والمديرون الآخرون تتابعون.',
+    openTitleConfirm: 'فتح التطبيق؟',
+    openBody: 'يمكن للعملاء الدخول مجددًا فورًا.',
+    closedNow: 'تم إغلاق التطبيق.',
+    openedNow: 'تم فتح التطبيق.',
+    lastChange: (who, when) => `آخر تغيير: ${who}، ${when}`,
+    saveMessage: 'حفظ الرسالة',
+    messageSaved: 'تم حفظ الرسالة.',
+  },
+  logs: {
+    tabs: { error: 'الأخطاء', security: 'الأمان', activity: 'نشاط العملاء', admin: 'أعمال الإدارة' },
+    hints: {
+      error: 'أخطاء الخادم مع رقم الطلب لتتبعها. تُحفظ 90 يومًا.',
+      security: 'محاولات الدخول الخاطئة والطلبات الكثيرة والمرفوضة. تُحفظ 90 يومًا.',
+      activity: 'دخول العملاء وطلباتهم وتغييراتهم. تُحفظ 90 يومًا.',
+      admin: 'كل تغيير قام به المديرون بالتفاصيل. يُحفظ 400 يوم.',
+    },
+    time: 'الوقت',
+    what: 'ماذا',
+    who: 'من',
+    where: 'عنوان IP',
+    empty: { error: 'لا أخطاء.', security: 'لا أحداث أمان.', activity: 'لا نشاط بعد.', admin: 'لا أعمال بعد.' },
+    request: 'رقم الطلب',
+    path: 'المسار',
+    code: 'الرمز',
+    more: 'التفاصيل',
+  },
+  me: {
+    title: 'تغيير كلمة المرور',
+    intro: 'بعد التغيير يُسجَّل خروجك من كل الأجهزة الأخرى.',
+    current: 'كلمة المرور الحالية',
+    next: 'كلمة المرور الجديدة',
+    repeat: 'أعد كتابة الجديدة',
+    hint: '12 حرفًا على الأقل.',
+    mismatch: 'كلمتا المرور الجديدتان غير متطابقتين.',
+    change: 'تغيير كلمة المرور',
+    changed: 'تم تغيير كلمة المرور وتسجيل خروج الأجهزة الأخرى.',
+  },
+  actions: {
+    'auth.login': 'تسجيل دخول',
+    'auth.logout': 'تسجيل خروج',
+    'auth.login_failed': 'محاولة دخول خاطئة',
+    'auth.locked': 'أُوقف الحساب مؤقتًا (محاولات خاطئة كثيرة)',
+    'auth.password_changed': 'تغيير كلمة المرور',
+    'auth.password_wrong': 'كلمة المرور الحالية خاطئة',
+    'refused.too_many_requests': 'طلبات كثيرة — أُوقفت',
+    'refused.cross_site': 'طلب من موقع آخر — رُفض',
+    'refused.bad_origin': 'مصدر غير معروف — رُفض',
+    'refused.forbidden': 'محاولة دخول قسم الإدارة — رُفضت',
+    'refused.suspended': 'حساب محظور حاول الدخول',
+    'request.failed': 'خطأ في الخادم',
+    'order.created': 'طلب جديد',
+    'order.paid': 'دُفع الطلب',
+    'order.cancelled': 'أُلغي الطلب',
+    'order.refunded': 'استُرد مبلغ الطلب',
+    'user.created': 'حساب جديد',
+    'user.updated': 'تعديل حساب',
+    'user.blocked': 'حظر حساب',
+    'user.unblocked': 'رفع حظر حساب',
+    'user.role_changed': 'تغيير دور حساب',
+    'user.password_set': 'تعيين كلمة مرور حساب',
+    'user.signed_out': 'تسجيل خروج من كل الأجهزة',
+    'page.created': 'صفحة جديدة',
+    'page.updated': 'تعديل صفحة',
+    'page.blocked': 'حظر صفحة',
+    'page.unblocked': 'رفع حظر صفحة',
+    'page.owner_changed': 'تغيير مالك صفحة',
+    'page.plan_activated': 'تفعيل باقة',
+    'page.plan_removed': 'إزالة باقة',
+    'page.plan_transferred': 'نقل باقة',
+    'package.updated': 'تغيير سعر أو عرض باقة',
+    'notice.sent': 'إرسال إشعار',
+    'notice.deleted': 'حذف إشعار',
+    'app.opened': 'فتح التطبيق',
+    'app.closed': 'إغلاق التطبيق',
+    'app.message_changed': 'تغيير رسالة التطبيق',
+    'admin.created': 'إنشاء مدير عام (من النشر)',
+    'admin.restored': 'استعادة دور المدير العام',
+    'admin.password_reset': 'إعادة تعيين كلمة مرور المدير العام',
+  },
+  errors: {
+    offline: 'تعذّر الاتصال بالخادم. تحقق من الإنترنت وحاول مرة أخرى.',
+    signed_out: 'انتهت جلسة الدخول. سجّل الدخول مجددًا.',
+    forbidden: 'هذا الحساب لا يملك صلاحية هذا الإجراء.',
+    not_found: 'غير موجود؛ ربما تغيّر. حدّث القائمة.',
+    too_many_requests: 'طلبات كثيرة. انتظر قليلًا.',
+    email_taken: 'هذا البريد مستخدم من قبل.',
+    email_required: 'البريد الإلكتروني مطلوب.',
+    password_required: 'كلمة المرور مطلوبة.',
+    password_too_short: 'كلمة المرور 12 حرفًا على الأقل.',
+    password_too_long: 'كلمة المرور طويلة جدًا.',
+    password_too_simple: 'كلمة المرور بسيطة جدًا؛ استخدم أحرفًا أكثر تنوعًا.',
+    password_is_email: 'لا يجوز أن تكون كلمة المرور هي البريد.',
+    password_unchanged: 'يجب أن تختلف الجديدة عن الحالية.',
+    wrong_password: 'كلمة المرور الحالية خاطئة.',
+    not_yourself: 'لا يمكنك تغيير دور حسابك أو حالته؛ يستطيع ذلك مدير عام آخر.',
+    last_super_admin: 'لا يمكن تحويل آخر مدير عام إلى عميل أو حظره.',
+    admin_needs_password: 'المدير العام يحتاج حسابًا ببريد وكلمة مرور.',
+    not_for_admins: 'لا تُغيَّر كلمة مرور مدير عام آخر من هنا.',
+    no_active_plan: 'لا توجد باقة نشطة لهذه الصفحة.',
+    free_not_transferable: 'الشهر المجاني لا يُنقل.',
+    target_has_plan: 'للصفحة الأخرى باقة نشطة.',
+    same_page: 'الصفحة نفسها؛ اختر صفحة أخرى.',
+    free_not_for_sale: 'الشهر المجاني لا يُباع؛ فعّله من الصفحة.',
+    bad_transition: 'هذا الطلب لا يقبل هذا التغيير.',
+    order_changed: 'تغيّر الطلب في الوقت نفسه. حدّث القائمة.',
+    months_or_end_date: 'إما عدد الأشهر أو تاريخ الانتهاء، لا كلاهما.',
+    app_closed: 'التطبيق مغلق.',
+    error: 'لم ينجح الإجراء. حاول مرة أخرى.',
+  },
+  fieldInvalid: (field) => `${field} غير صحيح.`,
+  fields: {
+    name: 'الاسم',
+    email: 'البريد الإلكتروني',
+    phone: 'رقم الهاتف',
+    password: 'كلمة المرور',
+    role: 'الدور',
+    url: 'الرابط',
+    ownerId: 'المالك',
+    platform: 'المنصة',
+    packageId: 'الباقة',
+    months: 'عدد الأشهر',
+    endsAt: 'تاريخ الانتهاء',
+    amount: 'المبلغ',
+    quantity: 'العدد',
+    method: 'طريقة الدفع',
+    note: 'الملاحظة',
+    title: 'العنوان',
+    body: 'النص',
+    userId: 'العميل',
+    pageId: 'الصفحة',
+    toPageId: 'الصفحة',
+    message: 'الرسالة',
+  },
+}
+
+const s = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+const en: AdminText = {
+  console: 'Admin console',
+  sections: {
+    overview: 'Overview',
+    accounts: 'Accounts',
+    pages: 'Pages',
+    orders: 'Orders',
+    sales: 'Sales',
+    packages: 'Packages & prices',
+    notices: 'Notices',
+    app: 'App status',
+    logs: 'Logs',
+    me: 'My account',
+  },
+  groups: { customers: 'Customers', money: 'Money', messages: 'Messages', system: 'System' },
+  common: {
+    menu: 'Console sections',
+    loading: 'Loading…',
+    failed: 'Could not load. Try again.',
+    retry: 'Try again',
+    loadMore: 'Show more',
+    refresh: 'Refresh',
+    save: 'Save',
+    saving: 'Saving…',
+    saved: 'Saved.',
+    cancel: 'Cancel',
+    close: 'Close',
+    create: 'Create',
+    search: 'Search',
+    all: 'All',
+    optional: 'optional',
+    noResults: 'Nothing found.',
+    by: (name) => `by ${name}`,
+    system: 'System',
+    unknown: 'Unknown',
+    never: 'Never',
+    signOut: 'Sign out',
+    signedInAs: (email) => `Signed in as ${email}`,
+    details: 'Details',
+    change: 'Change',
+    yes: 'Yes',
+    no: 'No',
+  },
+  time: {
+    justNow: 'just now',
+    minutesAgo: (n) => `${s(n, 'minute', 'minutes')} ago`,
+    hoursAgo: (n) => `${s(n, 'hour', 'hours')} ago`,
+    daysAgo: (n) => `${s(n, 'day', 'days')} ago`,
+    minutes: (n) => s(n, 'minute', 'minutes'),
+    hours: (n) => s(n, 'hour', 'hours'),
+    days: (n) => s(n, 'day', 'days'),
+    months: (n) => s(n, 'month', 'months'),
+  },
+  status: {
+    active: 'Active',
+    blocked: 'Blocked',
+    planActive: 'Plan active',
+    expired: 'Expired',
+    noPlan: 'No plan',
+    open: 'Open',
+    closed: 'Closed',
+    order: { pending: 'Waiting', paid: 'Paid', cancelled: 'Cancelled', refunded: 'Refunded' },
+  },
+  roles: { user: 'Customer', super_admin: 'Super admin' },
+  platforms: { facebook: 'Facebook', instagram: 'Instagram' },
+  methods: { fib: 'FIB', fastpay: 'FastPay', zaincash: 'ZainCash', cash: 'Cash', transfer: 'Bank transfer', card: 'Card', gift: 'Gift' },
+  sources: { order: 'Order', admin: 'By an admin', free: 'Free month', transfer: 'Moved here' },
+  overview: {
+    hero: 'Sales this month',
+    heroSub: (count) => `${s(count, 'paid order', 'paid orders')}`,
+    today: 'Sales today',
+    waiting: 'Waiting orders',
+    waitingSub: (amount) => `${amount} in total`,
+    activePlans: 'Pages with a plan',
+    activePlansSub: (expired) => `${expired} expired`,
+    customers: 'Customers',
+    customersSub: (blocked) => `${blocked} blocked`,
+    errors: 'Server errors',
+    security: 'Security events',
+    last24h: 'Last 24 hours',
+    appOpen: 'The app is open',
+    appClosed: 'The app is closed',
+    appOpenText: 'Customers can use the app.',
+    appClosedText: 'Customers cannot sign in; they see your message.',
+    manage: 'Manage',
+    server: 'Server',
+    database: 'Database',
+    dbUp: 'Up',
+    dbDown: 'Down',
+    release: 'Release',
+    uptime: 'Uptime',
+    memory: 'Memory',
+    week: 'Sales, last 7 days',
+    seeSales: 'All sales',
+  },
+  accounts: {
+    add: 'New account',
+    searchLabel: 'Search by name, e-mail or phone',
+    filters: { all: 'All', customers: 'Customers', admins: 'Admins', blocked: 'Blocked' },
+    name: 'Name',
+    email: 'E-mail',
+    phone: 'Phone',
+    role: 'Role',
+    status: 'Status',
+    lastLogin: 'Last sign-in',
+    joined: 'Created',
+    password: 'Password',
+    passwordHint: 'At least 12 characters. Without one, the customer signs in with Facebook.',
+    adminNeeds: 'A super admin needs an e-mail and a strong password.',
+    created: 'Account created.',
+    block: 'Block',
+    unblock: 'Unblock',
+    blockTitle: (name) => `Block ${name}?`,
+    blockBody: 'They are signed out on every device at once and cannot sign in until you unblock them.',
+    unblockTitle: (name) => `Unblock ${name}?`,
+    unblockBody: 'They can sign in and use the app again.',
+    blocked: 'Account blocked.',
+    unblocked: 'Account unblocked.',
+    makeAdmin: 'Make super admin',
+    makeCustomer: 'Make customer',
+    roleTitle: (name) => `Change ${name}’s role?`,
+    toAdminBody: 'They get full control of this console: prices, accounts, plans and closing the app.',
+    toCustomerBody: 'They lose the console and are signed out on every device.',
+    roleChanged: 'Role changed.',
+    setPassword: 'Set a password',
+    setPasswordHint: 'At least 12 characters. Every current sign-in ends.',
+    passwordSet: 'Password set.',
+    signOutAll: 'Sign out everywhere',
+    signOutAllBody: 'They are signed out on every device and must sign in again.',
+    signedOut: (n) => `Signed out on ${s(n, 'device', 'devices')}.`,
+    yourself: 'This is your account.',
+    pages: 'Their pages',
+    orders: 'Their orders',
+    noPages: 'No pages.',
+    noOrders: 'No orders.',
+    signsIn: 'Signs in with',
+    withPassword: 'E-mail and password',
+    withFacebook: 'Facebook',
+    noSignIn: 'Cannot sign in yet',
+  },
+  pages: {
+    add: 'New page',
+    searchLabel: 'Search by page name or link',
+    filters: { all: 'All', active: 'Plan active', expired: 'Expired', none: 'No plan', blocked: 'Blocked' },
+    page: 'Page',
+    owner: 'Owner',
+    plan: 'Plan',
+    status: 'Status',
+    platform: 'Platform',
+    name: 'Page name',
+    url: 'Page link',
+    urlHint: 'For example https://www.facebook.com/…',
+    created: 'Page added.',
+    daysLeft: (n) => `${s(n, 'day', 'days')} left`,
+    until: (date) => `until ${date}`,
+    endedOn: (date) => `ended ${date}`,
+    posts: (n) => s(n, 'post', 'posts'),
+    open: 'Open page',
+    activate: 'Activate a plan',
+    activateHint: 'If the same package is running, the months are added to its end; otherwise a new plan starts now.',
+    package: 'Package',
+    months: 'Months',
+    endsAt: 'Or an end date',
+    endsAtHint: 'With a date, the months are not used.',
+    activated: 'Plan activated.',
+    removePlan: 'Remove plan',
+    removeTitle: 'Remove the plan?',
+    removeBody: 'The page has no plan from now on and its replies stop.',
+    removed: 'Plan removed.',
+    transfer: 'Move plan',
+    transferTo: 'To this page',
+    transferHint: 'The plan moves with the same end date. The free month does not move, and the other page must not have a running plan.',
+    transferred: 'Plan moved.',
+    block: 'Block page',
+    unblock: 'Unblock page',
+    blockTitle: (name) => `Block ${name}?`,
+    blockBody: 'The page cannot order a new plan until you unblock it.',
+    changeOwner: 'Change owner',
+    ownerChanged: 'Owner changed.',
+    saved: 'Page saved.',
+    orders: 'Orders for this page',
+    source: 'Source',
+    pickPage: 'Choose a page',
+  },
+  orders: {
+    add: 'New order',
+    filters: { pending: 'Waiting', paid: 'Paid', cancelled: 'Cancelled', refunded: 'Refunded', all: 'All' },
+    page: 'Page',
+    customer: 'Customer',
+    package: 'Package',
+    amount: 'Amount',
+    method: 'Payment method',
+    status: 'Status',
+    date: 'Date',
+    note: 'Note',
+    quantity: 'How many periods',
+    amountHint: (price) => `Leave empty for today’s price (${price}). Write less for a discount.`,
+    paidNow: 'Payment received',
+    paidNowHint: 'The plan starts at once.',
+    created: 'Order recorded.',
+    markPaid: 'Paid — activate',
+    paidTitle: 'Confirm the payment?',
+    paidBody: (pkg, page) => `${pkg} starts on ${page} (if it is already running, the months are added).`,
+    paid: 'Payment recorded; the plan is active.',
+    cancel: 'Cancel order',
+    cancelTitle: 'Cancel the order?',
+    cancelBody: 'The order closes and no plan starts.',
+    cancelled: 'Order cancelled.',
+    refund: 'Refund',
+    refundTitle: 'Refund the order?',
+    refundBody: 'Its months come off the page’s plan; if nothing is left, the plan is removed. It leaves the sales.',
+    refunded: 'Order refunded.',
+    months: (n) => s(n, 'month', 'months'),
+    discount: (amount) => `${amount} off`,
+    paidAt: (date) => `paid ${date}`,
+    byAdmin: 'by an admin',
+    byCustomer: 'by the customer',
+    recordedBy: 'Recorded by',
+  },
+  sales: {
+    range: 'Period',
+    days: (n) => s(n, 'day', 'days'),
+    today: 'Today',
+    last7: 'Last 7 days',
+    last30: 'Last 30 days',
+    thisMonth: 'This month',
+    all: 'All time',
+    waiting: 'Waiting for payment',
+    byDay: 'Sales by day',
+    byDayHint: 'Erbil time. Paid orders only; refunds are not counted.',
+    byPackage: 'By package',
+    byMethod: 'By payment method',
+    orders: (n) => s(n, 'order', 'orders'),
+    showTable: 'As a table',
+    showChart: 'As a chart',
+    day: 'Day',
+    empty: 'No sales in this period.',
+    total: 'Total',
+  },
+  notices: {
+    compose: 'New notice',
+    audience: 'To',
+    everyone: 'Every customer',
+    oneCustomer: 'One customer',
+    customer: 'Customer',
+    title: 'Title',
+    body: 'Message',
+    send: 'Send',
+    sent: 'Notice sent.',
+    history: 'Sent',
+    toAll: 'To every customer',
+    toOne: (name) => `To ${name}`,
+    delete: 'Delete',
+    deleteTitle: 'Delete the notice?',
+    deleteBody: 'Customers will not see it any more.',
+    deleted: 'Notice deleted.',
+    empty: 'No notices sent yet.',
+    pickCustomer: 'Choose a customer',
+  },
+  app: {
+    openTitle: 'The app is open',
+    closedTitle: 'The app is closed',
+    openText: 'Customers can sign in and use the app.',
+    closedText: 'Only super admins can sign in. Customers see this message:',
+    close: 'Close the app',
+    open: 'Open the app',
+    message: 'Message for customers',
+    messageHint: 'For example: We are updating Welambot; back at 22:00.',
+    closeTitle: 'Close the app?',
+    closeBody: 'Customers cannot use the app from now on and see your message. You and the other super admins carry on.',
+    openTitleConfirm: 'Open the app?',
+    openBody: 'Customers can sign in again at once.',
+    closedNow: 'The app is closed.',
+    openedNow: 'The app is open.',
+    lastChange: (who, when) => `Last change: ${who}, ${when}`,
+    saveMessage: 'Save message',
+    messageSaved: 'Message saved.',
+  },
+  logs: {
+    tabs: { error: 'Errors', security: 'Security', activity: 'Customer activity', admin: 'Admin actions' },
+    hints: {
+      error: 'Server errors, with a request id to trace them. Kept 90 days.',
+      security: 'Wrong passwords, floods and refused requests. Kept 90 days.',
+      activity: 'Customers’ sign-ins, orders and changes. Kept 90 days.',
+      admin: 'Every change an admin made, with its details. Kept 400 days.',
+    },
+    time: 'Time',
+    what: 'What',
+    who: 'Who',
+    where: 'IP address',
+    empty: { error: 'No errors.', security: 'No security events.', activity: 'No activity yet.', admin: 'No actions yet.' },
+    request: 'Request id',
+    path: 'Path',
+    code: 'Code',
+    more: 'Details',
+  },
+  me: {
+    title: 'Change your password',
+    intro: 'Your other devices are signed out after the change.',
+    current: 'Current password',
+    next: 'New password',
+    repeat: 'New password again',
+    hint: 'At least 12 characters.',
+    mismatch: 'The two new passwords are not the same.',
+    change: 'Change password',
+    changed: 'Password changed; your other devices are signed out.',
+  },
+  actions: {
+    'auth.login': 'Signed in',
+    'auth.logout': 'Signed out',
+    'auth.login_failed': 'Wrong password',
+    'auth.locked': 'Account paused (too many wrong passwords)',
+    'auth.password_changed': 'Changed their password',
+    'auth.password_wrong': 'Wrong current password',
+    'refused.too_many_requests': 'Too many requests — held back',
+    'refused.cross_site': 'Request from another site — refused',
+    'refused.bad_origin': 'Unknown origin — refused',
+    'refused.forbidden': 'Tried the admin console — refused',
+    'refused.suspended': 'A blocked account tried to sign in',
+    'request.failed': 'Server error',
+    'order.created': 'New order',
+    'order.paid': 'Order paid',
+    'order.cancelled': 'Order cancelled',
+    'order.refunded': 'Order refunded',
+    'user.created': 'New account',
+    'user.updated': 'Account changed',
+    'user.blocked': 'Account blocked',
+    'user.unblocked': 'Account unblocked',
+    'user.role_changed': 'Role changed',
+    'user.password_set': 'Password set for an account',
+    'user.signed_out': 'Signed out everywhere',
+    'page.created': 'New page',
+    'page.updated': 'Page changed',
+    'page.blocked': 'Page blocked',
+    'page.unblocked': 'Page unblocked',
+    'page.owner_changed': 'Page owner changed',
+    'page.plan_activated': 'Plan activated',
+    'page.plan_removed': 'Plan removed',
+    'page.plan_transferred': 'Plan moved',
+    'package.updated': 'Package price or offer changed',
+    'notice.sent': 'Notice sent',
+    'notice.deleted': 'Notice deleted',
+    'app.opened': 'App opened',
+    'app.closed': 'App closed',
+    'app.message_changed': 'App message changed',
+    'admin.created': 'Super admin created (by a deploy)',
+    'admin.restored': 'Super admin role restored',
+    'admin.password_reset': 'Super admin password reset',
+  },
+  errors: {
+    offline: 'Could not reach the server. Check the connection and try again.',
+    signed_out: 'Your sign-in has ended. Sign in again.',
+    forbidden: 'This account may not do that.',
+    not_found: 'Not found; it may have changed. Refresh the list.',
+    too_many_requests: 'Too many requests. Wait a moment.',
+    email_taken: 'This e-mail is already used.',
+    email_required: 'An e-mail is needed.',
+    password_required: 'A password is needed.',
+    password_too_short: 'The password needs at least 12 characters.',
+    password_too_long: 'The password is too long.',
+    password_too_simple: 'The password is too simple; use more different characters.',
+    password_is_email: 'The password cannot be the e-mail.',
+    password_unchanged: 'The new password must differ from the current one.',
+    wrong_password: 'The current password is wrong.',
+    not_yourself: 'You cannot change your own role or status; another super admin can.',
+    last_super_admin: 'The last super admin cannot become a customer or be blocked.',
+    admin_needs_password: 'A super admin needs an account with an e-mail and a password.',
+    not_for_admins: 'Another super admin’s password is not changed here.',
+    no_active_plan: 'This page has no running plan.',
+    free_not_transferable: 'The free month does not move.',
+    target_has_plan: 'The other page has a running plan.',
+    same_page: 'That is the same page; choose another.',
+    free_not_for_sale: 'The free month is not sold; activate it from the page.',
+    bad_transition: 'This order does not take that change.',
+    order_changed: 'The order changed at the same moment. Refresh the list.',
+    months_or_end_date: 'Months or an end date, not both.',
+    app_closed: 'The app is closed.',
+    error: 'That did not work. Try again.',
+  },
+  fieldInvalid: (field) => `${field} is not valid.`,
+  fields: {
+    name: 'Name',
+    email: 'E-mail',
+    phone: 'Phone',
+    password: 'Password',
+    role: 'Role',
+    url: 'Link',
+    ownerId: 'Owner',
+    platform: 'Platform',
+    packageId: 'Package',
+    months: 'Months',
+    endsAt: 'End date',
+    amount: 'Amount',
+    quantity: 'Quantity',
+    method: 'Payment method',
+    note: 'Note',
+    title: 'Title',
+    body: 'Message',
+    userId: 'Customer',
+    pageId: 'Page',
+    toPageId: 'Page',
+    message: 'Message',
+  },
+}
+
+export const ADMIN_TEXT: Record<Lang, AdminText> = { ckb, ar, en }
+
+export function useAdminText(): AdminText {
+  const { lang } = useSettings()
+  return ADMIN_TEXT[lang]
+}

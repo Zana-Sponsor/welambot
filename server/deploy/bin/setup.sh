@@ -140,7 +140,9 @@ install -m 600 "$INCOMING/docker-compose.yml" "$HOME_DIR/docker-compose.yml"
 install -m 644 "$INCOMING/Caddyfile" "$HOME_DIR/Caddyfile"
 install -m 644 "$INCOMING/mongo-init.js" "$HOME_DIR/mongo-init.js"
 install -m 700 "$INCOMING"/bin/*.sh "$HOME_DIR/bin/"
-install -m 644 "$INCOMING"/systemd/welambot-backup.service "$INCOMING"/systemd/welambot-backup.timer /etc/systemd/system/
+install -m 644 "$INCOMING"/systemd/welambot-backup.service "$INCOMING"/systemd/welambot-backup.timer "$INCOMING"/systemd/welambot.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now welambot-backup.timer >/dev/null
+# At every boot (also after a restore from a full image), whatever is not running is started again.
+systemctl enable welambot.service >/dev/null 2>&1
 echo "setup: files installed"

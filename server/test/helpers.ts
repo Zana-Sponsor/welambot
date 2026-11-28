@@ -68,6 +68,7 @@ export async function addUser(store: MemoryStore, { email, password, role = 'use
     status: 'active',
     passwordHash: password ? await hashPassword(password, COST) : null,
     facebookId: null,
+    phone: null,
     createdAt: now,
     updatedAt: now,
     lastLoginAt: null,

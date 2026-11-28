@@ -1,4 +1,23 @@
-import type { AuditEntry, Package, PackageChanges, PackageId, Role, Session, User, UserStatus } from './types.ts'
+import type {
+  AppSettings,
+  AuditEntry,
+  EventKind,
+  LogEvent,
+  Notice,
+  Order,
+  OrderStatus,
+  Package,
+  PackageChanges,
+  PackageId,
+  Page,
+  PagePlan,
+  PageStatus,
+  Platform,
+  Role,
+  Session,
+  User,
+  UserStatus,
+} from './types.ts'
 
 /*
  * Where the API keeps its data. The server uses MongoDB (mongo.ts); the tests use the in-memory store below,
@@ -11,6 +30,53 @@ export interface UserPatch {
   status?: UserStatus
   passwordHash?: string | null
   lastLoginAt?: Date
+  phone?: string | null
+}
+
+export interface UserQuery {
+  limit: number
+  /** Only accounts made before then (the next page of a list). */
+  before?: Date
+  /** Part of the e-mail, name or phone, any case. */
+  q?: string
+  role?: Role
+  status?: UserStatus
+}
+
+export type PlanState = 'active' | 'expired' | 'none'
+
+export interface PagePatch {
+  ownerId?: string
+  name?: string
+  url?: string | null
+  status?: PageStatus
+  plan?: PagePlan | null
+}
+
+export interface PageQuery {
+  limit: number
+  before?: Date
+  q?: string
+  ownerId?: string
+  status?: PageStatus
+  plan?: PlanState
+  platform?: Platform
+  /** What "active" and "expired" are measured against. */
+  now: Date
+}
+
+export interface OrderPatch {
+  status?: OrderStatus
+  paidAt?: Date | null
+  note?: string
+}
+
+export interface OrderQuery {
+  limit: number
+  before?: Date
+  status?: OrderStatus
+  userId?: string
+  pageId?: string
 }
 
 export interface Store {
@@ -20,11 +86,14 @@ export interface Store {
 
   findUserById(id: string): Promise<User | null>
   findUserByEmail(email: string): Promise<User | null>
+  /** The accounts with these ids (in no particular order; unknown ids are left out). */
+  findUsersByIds(ids: readonly string[]): Promise<User[]>
   /** Throws ConflictError when the e-mail is taken. */
   createUser(user: User): Promise<void>
   updateUser(id: string, patch: UserPatch, now: Date): Promise<User | null>
-  /** Newest first; `before`: only accounts made before then (for the next page). */
-  listUsers(options: { limit: number; before?: Date }): Promise<User[]>
+  /** Newest first. */
+  listUsers(query: UserQuery): Promise<User[]>
+  countUsers(filter: { role?: Role; status?: UserStatus }): Promise<number>
   countActiveSuperAdmins(): Promise<number>
 
   createSession(session: Session): Promise<void>
@@ -41,12 +110,49 @@ export interface Store {
   /** Takes "recommended" off every package except `exceptId`. */
   clearRecommended(exceptId: PackageId, by: string, now: Date): Promise<void>
 
+  createPage(page: Page): Promise<void>
+  findPage(id: string): Promise<Page | null>
+  findPagesByIds(ids: readonly string[]): Promise<Page[]>
+  updatePage(id: string, patch: PagePatch, now: Date): Promise<Page | null>
+  /** Newest first. */
+  listPages(query: PageQuery): Promise<Page[]>
+  countPages(filter: { status?: PageStatus; plan?: PlanState; now: Date }): Promise<number>
+
+  createOrder(order: Order): Promise<void>
+  findOrder(id: string): Promise<Order | null>
+  /** With `whenStatus`: only while the order still has that status (null otherwise), so a change applies once. */
+  updateOrder(id: string, patch: OrderPatch, now: Date, whenStatus?: OrderStatus): Promise<Order | null>
+  /** Newest first. */
+  listOrders(query: OrderQuery): Promise<Order[]>
+  countOrders(filter: { status?: OrderStatus }): Promise<number>
+  /** Paid orders paid at or after `from`, oldest first. */
+  paidOrdersSince(from: Date): Promise<Order[]>
+  /** All paid orders ever: how many, how much. */
+  salesTotal(): Promise<{ count: number; amount: number }>
+
+  createNotice(notice: Notice): Promise<void>
+  /** Newest first. With `userId`: the notices that customer sees (to everyone, and to them). */
+  listNotices(query: { limit: number; before?: Date; userId?: string }): Promise<Notice[]>
+  /** Whether there was such a notice. */
+  deleteNotice(id: string): Promise<boolean>
+
+  getAppSettings(): Promise<AppSettings>
+  saveAppSettings(settings: AppSettings): Promise<void>
+
+  addEvent(event: LogEvent): Promise<void>
+  /** Newest first. */
+  listEvents(query: { limit: number; before?: Date; kind?: EventKind }): Promise<LogEvent[]>
+  countEvents(kind: EventKind, since: Date): Promise<number>
+
   addAudit(entry: AuditEntry): Promise<void>
   /** Newest first. */
-  listAudit(limit: number): Promise<AuditEntry[]>
+  listAudit(limit: number, before?: Date): Promise<AuditEntry[]>
 }
 
 export class ConflictError extends Error {}
+
+/** The app as it starts: open. */
+export const OPEN_APP: AppSettings = { open: true, message: '', updatedAt: new Date(0), updatedBy: null }
 
 const copy = <T>(value: T): T => structuredClone(value)
 
@@ -55,12 +161,35 @@ export function defined<T extends object>(value: T): Partial<T> {
   return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as Partial<T>
 }
 
+/** Whether a page's plan is running at `now`, has ended, or there is none. */
+export function planState(page: Pick<Page, 'plan'>, now: Date): PlanState {
+  if (!page.plan) return 'none'
+  return page.plan.endsAt > now ? 'active' : 'expired'
+}
+
+const includes = (value: string | null | undefined, q: string) => Boolean(value && value.toLowerCase().includes(q.toLowerCase()))
+
+/** Newest first by a date (same date: the later one first), only those before `before`, at most `limit`. */
+function newest<T>(items: Iterable<T>, date: (item: T) => Date, limit: number, before?: Date): T[] {
+  return [...items]
+    .filter((item) => !before || date(item) < before)
+    .reverse()
+    .sort((a, b) => date(b).getTime() - date(a).getTime())
+    .slice(0, limit)
+    .map(copy)
+}
+
 /** The store for tests and local runs: everything in memory, gone when the process ends. */
 export class MemoryStore implements Store {
   private readonly users = new Map<string, User>()
   private readonly sessions = new Map<string, Session>()
   private readonly packages = new Map<PackageId, Package>()
+  private readonly pages = new Map<string, Page>()
+  private readonly orders = new Map<string, Order>()
+  private readonly notices: Notice[] = []
+  private readonly events: LogEvent[] = []
   private readonly audit: AuditEntry[] = []
+  private settings: AppSettings = copy(OPEN_APP)
   /** Makes `ping` fail, to test what happens when the database is down. */
   down = false
 
@@ -74,6 +203,7 @@ export class MemoryStore implements Store {
 
   async close(): Promise<void> {}
 
+  // ---------------------------------------------------------------- users
   async findUserById(id: string): Promise<User | null> {
     const user = this.users.get(id)
     return user ? copy(user) : null
@@ -82,6 +212,13 @@ export class MemoryStore implements Store {
   async findUserByEmail(email: string): Promise<User | null> {
     for (const user of this.users.values()) if (user.email === email) return copy(user)
     return null
+  }
+
+  async findUsersByIds(ids: readonly string[]): Promise<User[]> {
+    return [...new Set(ids)].flatMap((id) => {
+      const user = this.users.get(id)
+      return user ? [copy(user)] : []
+    })
   }
 
   async createUser(user: User): Promise<void> {
@@ -97,18 +234,25 @@ export class MemoryStore implements Store {
     return copy(user)
   }
 
-  async listUsers({ limit, before }: { limit: number; before?: Date }): Promise<User[]> {
-    return [...this.users.values()]
-      .filter((user) => !before || user.createdAt < before)
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .slice(0, limit)
-      .map(copy)
+  async listUsers({ limit, before, q, role, status }: UserQuery): Promise<User[]> {
+    const matching = [...this.users.values()].filter(
+      (user) =>
+        (!role || user.role === role) &&
+        (!status || user.status === status) &&
+        (!q || includes(user.email, q) || includes(user.name, q) || includes(user.phone, q)),
+    )
+    return newest(matching, (user) => user.createdAt, limit, before)
+  }
+
+  async countUsers({ role, status }: { role?: Role; status?: UserStatus }): Promise<number> {
+    return [...this.users.values()].filter((user) => (!role || user.role === role) && (!status || user.status === status)).length
   }
 
   async countActiveSuperAdmins(): Promise<number> {
-    return [...this.users.values()].filter((user) => user.role === 'super_admin' && user.status === 'active').length
+    return this.countUsers({ role: 'super_admin', status: 'active' })
   }
 
+  // ---------------------------------------------------------------- sessions
   async createSession(session: Session): Promise<void> {
     this.sessions.set(session.id, copy(session))
   }
@@ -138,6 +282,7 @@ export class MemoryStore implements Store {
     return count
   }
 
+  // ---------------------------------------------------------------- packages
   async listPackages(): Promise<Package[]> {
     return [...this.packages.values()].sort((a, b) => a.sort - b.sort).map(copy)
   }
@@ -160,18 +305,139 @@ export class MemoryStore implements Store {
     }
   }
 
+  // ---------------------------------------------------------------- pages
+  async createPage(page: Page): Promise<void> {
+    if (this.pages.has(page.id)) throw new ConflictError('id')
+    this.pages.set(page.id, copy(page))
+  }
+
+  async findPage(id: string): Promise<Page | null> {
+    const page = this.pages.get(id)
+    return page ? copy(page) : null
+  }
+
+  async findPagesByIds(ids: readonly string[]): Promise<Page[]> {
+    return [...new Set(ids)].flatMap((id) => {
+      const page = this.pages.get(id)
+      return page ? [copy(page)] : []
+    })
+  }
+
+  async updatePage(id: string, patch: PagePatch, now: Date): Promise<Page | null> {
+    const page = this.pages.get(id)
+    if (!page) return null
+    Object.assign(page, copy(defined(patch)), { updatedAt: now })
+    return copy(page)
+  }
+
+  async listPages({ limit, before, q, ownerId, status, plan, platform, now }: PageQuery): Promise<Page[]> {
+    const matching = [...this.pages.values()].filter(
+      (page) =>
+        (!ownerId || page.ownerId === ownerId) &&
+        (!platform || page.platform === platform) &&
+        (!status || page.status === status) &&
+        (!plan || planState(page, now) === plan) &&
+        (!q || includes(page.name, q) || includes(page.url, q) || includes(page.externalId, q)),
+    )
+    return newest(matching, (page) => page.createdAt, limit, before)
+  }
+
+  async countPages({ status, plan, now }: { status?: PageStatus; plan?: PlanState; now: Date }): Promise<number> {
+    return [...this.pages.values()].filter((page) => (!status || page.status === status) && (!plan || planState(page, now) === plan)).length
+  }
+
+  // ---------------------------------------------------------------- orders
+  async createOrder(order: Order): Promise<void> {
+    if (this.orders.has(order.id)) throw new ConflictError('id')
+    this.orders.set(order.id, copy(order))
+  }
+
+  async findOrder(id: string): Promise<Order | null> {
+    const order = this.orders.get(id)
+    return order ? copy(order) : null
+  }
+
+  async updateOrder(id: string, patch: OrderPatch, now: Date, whenStatus?: OrderStatus): Promise<Order | null> {
+    const order = this.orders.get(id)
+    if (!order || (whenStatus && order.status !== whenStatus)) return null
+    Object.assign(order, copy(defined(patch)), { updatedAt: now })
+    return copy(order)
+  }
+
+  async listOrders({ limit, before, status, userId, pageId }: OrderQuery): Promise<Order[]> {
+    const matching = [...this.orders.values()].filter(
+      (order) => (!status || order.status === status) && (!userId || order.userId === userId) && (!pageId || order.pageId === pageId),
+    )
+    return newest(matching, (order) => order.createdAt, limit, before)
+  }
+
+  async countOrders({ status }: { status?: OrderStatus }): Promise<number> {
+    return [...this.orders.values()].filter((order) => !status || order.status === status).length
+  }
+
+  async paidOrdersSince(from: Date): Promise<Order[]> {
+    return [...this.orders.values()]
+      .filter((order) => order.status === 'paid' && order.paidAt && order.paidAt >= from)
+      .sort((a, b) => (a.paidAt?.getTime() ?? 0) - (b.paidAt?.getTime() ?? 0))
+      .map(copy)
+  }
+
+  async salesTotal(): Promise<{ count: number; amount: number }> {
+    const paid = [...this.orders.values()].filter((order) => order.status === 'paid')
+    return { count: paid.length, amount: paid.reduce((sum, order) => sum + order.amount, 0) }
+  }
+
+  // ---------------------------------------------------------------- notices
+  async createNotice(notice: Notice): Promise<void> {
+    this.notices.push(copy(notice))
+  }
+
+  async listNotices({ limit, before, userId }: { limit: number; before?: Date; userId?: string }): Promise<Notice[]> {
+    const matching = this.notices.filter((notice) => !userId || notice.audience === 'all' || notice.userId === userId)
+    return newest(matching, (notice) => notice.createdAt, limit, before)
+  }
+
+  async deleteNotice(id: string): Promise<boolean> {
+    const index = this.notices.findIndex((notice) => notice.id === id)
+    if (index < 0) return false
+    this.notices.splice(index, 1)
+    return true
+  }
+
+  // ---------------------------------------------------------------- app settings
+  async getAppSettings(): Promise<AppSettings> {
+    return copy(this.settings)
+  }
+
+  async saveAppSettings(settings: AppSettings): Promise<void> {
+    this.settings = copy(settings)
+  }
+
+  // ---------------------------------------------------------------- logs
+  async addEvent(event: LogEvent): Promise<void> {
+    this.events.push(copy(event))
+  }
+
+  async listEvents({ limit, before, kind }: { limit: number; before?: Date; kind?: EventKind }): Promise<LogEvent[]> {
+    return newest(
+      this.events.filter((event) => !kind || event.kind === kind),
+      (event) => event.at,
+      limit,
+      before,
+    )
+  }
+
+  async countEvents(kind: EventKind, since: Date): Promise<number> {
+    return this.events.filter((event) => event.kind === kind && event.at >= since).length
+  }
+
+  // ---------------------------------------------------------------- audit
   async addAudit(entry: AuditEntry): Promise<void> {
     this.audit.push(copy(entry))
   }
 
-  async listAudit(limit: number): Promise<AuditEntry[]> {
-    // Newest first; entries made in the same millisecond keep the order they were made in.
-    return this.audit
-      .slice()
-      .reverse()
-      .sort((a, b) => b.at.getTime() - a.at.getTime())
-      .slice(0, limit)
-      .map(copy)
+  async listAudit(limit: number, before?: Date): Promise<AuditEntry[]> {
+    return newest(this.audit, (entry) => entry.at, limit, before)
   }
 
   /** For tests: how many sessions are stored. */

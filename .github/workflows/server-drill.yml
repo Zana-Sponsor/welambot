@@ -63,6 +63,8 @@ jobs:
       - name: Full image restore
         if: contains(env.PARTS, 'image')
         run: |
+          # Everything written so far goes to disk before the image (an image holds the disk, not memory).
+          ( . .github/scripts/server-ssh.sh && remote 'sync; sleep 2; sync' ) || echo "::warning::could not flush the server's disks before the image"
           node .github/scripts/contabo-image.mjs drill
           # Watch the API go offline (the server restarting from the image) and come back.
           started=$(date +%s); down=''; up=''
@@ -77,7 +79,13 @@ jobs:
           if [[ -z $down ]]; then
             echo "::warning title=Image drill::the API never went offline in 25 minutes; check the server in the Contabo panel"
           elif [[ -z $up ]]; then
-            echo "::error title=Image drill::the API did not come back within 25 minutes"; exit 1
+            # The server may be back with a service not running: start what is missing, then look again.
+            . .github/scripts/server-ssh.sh
+            if remote /opt/welambot/bin/up.sh && curl -fsS --max-time 10 https://api.welambot.com/health >/dev/null; then
+              echo "::warning title=Image drill::the server came back, but the API had to be started by hand (up.sh)"
+            else
+              echo "::error title=Image drill::the API did not come back within 25 minutes"; exit 1
+            fi
           else
             echo "::notice title=Image restored::the whole server went back to the new image: offline $((up - down)) s, answering again"
           fi

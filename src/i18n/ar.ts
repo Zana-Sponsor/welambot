@@ -239,7 +239,7 @@ export const ar: Messages = {
     successBody: (page, date) => `خطة ${page} فعّالة حتى ${date}.`,
   },
   admin: {
-    title: 'الأسعار والعروض',
+    title: 'لوحة الإدارة',
     intro: 'ما تغيّره هنا يظهر فورًا في الموقع والتطبيق.',
     signInTitle: 'دخول المسؤول',
     email: 'البريد الإلكتروني',
@@ -249,6 +249,7 @@ export const ar: Messages = {
     wrong: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
     tooMany: 'محاولات كثيرة. انتظر بضع دقائق ثم حاول مرة أخرى.',
     offline: 'تعذّر الاتصال بالخادم. حاول مرة أخرى.',
+    blocked: 'هذا الحساب محظور.',
     notAdmin: (email) => `لا يملك ${email} صلاحية تغيير الأسعار.`,
     signOut: 'خروج',
     signedInAs: (email) => `دخلت باسم ${email}`,
@@ -364,6 +365,7 @@ export const ar: Messages = {
     body: 'تعذّر تحميل هذا القسم. حاول مرة أخرى.',
     retry: 'إعادة المحاولة',
   },
+  appClosed: { title: 'Welambot مغلق مؤقتًا', body: 'نعود قريبًا. شكرًا لانتظارك.' },
   notFound: {
     title: 'الصفحة غير موجودة',
     body: 'ربما يكون الرابط خاطئًا أو تمت إزالته.',

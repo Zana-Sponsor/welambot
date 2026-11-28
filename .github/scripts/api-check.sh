@@ -54,6 +54,25 @@ status=$(req OPTIONS /v1/admin/packages/pro -H "Origin: $SITE" -H 'Access-Contro
 expect "preflight from the site: 204" "$status" 204
 contains "preflight allows PATCH" "$(header access-control-allow-methods)" PATCH
 
+contains "preflight allows PUT (open and close the app)" "$(header access-control-allow-methods)" PUT
+
+status=$(req GET /v1/status -H "Origin: $SITE")
+expect "app status: anyone can read it" "$status" 200
+contains "app status: says whether it is open" "$(body)" '"open":'
+
+for path in /v1/admin/overview /v1/admin/orders /v1/admin/pages /v1/admin/sales /v1/admin/logs /v1/admin/audit /v1/admin/notifications /v1/admin/app; do
+  expect "admin console $path signed out: 401" "$(req GET "$path" -H "Origin: $SITE")" 401
+done
+expect "closing the app signed out: 401" "$(req PUT /v1/admin/app -H "Origin: $SITE" -H 'Content-Type: application/json' --data '{"open":false}')" 401
+expect "customer routes signed out: 401" "$(req GET /v1/my/pages -H "Origin: $SITE")" 401
+
+# Hostile bodies: operators instead of text, a prototype key, wrong types. Refused, never run.
+expect "sign-in with query operators: 400" "$(req POST /v1/auth/login -H "Origin: $SITE" -H 'Content-Type: application/json' --data '{"email":{"$ne":null},"password":{"$ne":null}}')" 400
+expect "sign-in with a __proto__ key: 400" "$(req POST /v1/auth/login -H "Origin: $SITE" -H 'Content-Type: application/json' --data '{"__proto__":{"role":"super_admin"},"email":"a@b.co","password":"x"}')" 400
+expect "sign-in with broken JSON: 400" "$(req POST /v1/auth/login -H "Origin: $SITE" -H 'Content-Type: application/json' --data '{"email":')" 400
+code=$(req GET '/v1/admin/users/..%2F..%2Fetc%2Fpasswd' -H "Origin: $SITE")
+if [[ $code == 401 || $code == 404 ]]; then pass "path traversal in an id: refused ($code)"; else fail "path traversal in an id (got $code)"; fi
+
 status=$(req GET /v1/auth/me -H "Origin: $SITE")
 expect "who am I, signed out: 401" "$status" 401
 status=$(req PATCH /v1/admin/packages/pro -H "Origin: $SITE" -H 'Content-Type: application/json' --data '{"price":1}')
@@ -88,6 +107,15 @@ if [[ -n ${ADMIN_EMAIL:-} && -n ${ADMIN_PASSWORD:-} ]]; then
   expect "the super admin may call admin routes (price unchanged)" "$status" 200
   status=$(req GET /v1/admin/users -H "Origin: $SITE" -b "$JAR")
   expect "the super admin sees the accounts" "$status" 200
+  status=$(req GET /v1/admin/overview -H "Origin: $SITE" -b "$JAR")
+  expect "the console overview" "$status" 200
+  contains "the overview: the database is up" "$(body)" '"db":"up"'
+  for path in '/v1/admin/sales?days=30' '/v1/admin/pages' '/v1/admin/orders?status=pending' '/v1/admin/logs?kind=security' '/v1/admin/logs?kind=error' '/v1/admin/audit' '/v1/admin/notifications' '/v1/admin/app'; do
+    expect "the console: $path" "$(req GET "$path" -H "Origin: $SITE" -b "$JAR")" 200
+  done
+  expect "a price that is an operator: 400" "$(req PATCH /v1/admin/packages/basic -H "Origin: $SITE" -H 'Content-Type: application/json' -b "$JAR" --data '{"price":{"$gt":0}}')" 400
+  expect "a search that is a pattern finds nothing it should not" "$(req GET '/v1/admin/users?q=.%2A' -H "Origin: $SITE" -b "$JAR")" 200
+  lacks "…the pattern is searched as text" "$(body)" '"role":"super_admin"'
   status=$(req POST /v1/auth/logout -H "Origin: $SITE" -b "$JAR")
   expect "sign-out" "$status" 204
   status=$(req GET /v1/auth/me -H "Origin: $SITE" -b "$JAR")

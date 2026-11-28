@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { loadConfig } from '../src/config.ts'
+import { KeyedLock } from '../src/kit.ts'
 import { checkPackageChange, startingPackages } from '../src/packages.ts'
+import { currentPrice, daysLeft, grantPlan, planAfterRefund } from '../src/plans.ts'
 import { hashPassword, needsRehash, newToken, normaliseEmail, passwordProblem, tokenId, verifyPassword } from '../src/security.ts'
+import { addMonths, erbilDay, startOfErbilDay, startOfErbilMonth } from '../src/time.ts'
 import { COST } from './helpers.ts'
 
 const now = new Date('2026-11-28T10:00:00Z')
@@ -99,5 +102,69 @@ describe('settings', () => {
     assert.deepEqual(config.corsOrigins, ['https://welambot.com', 'https://www.welambot.com'])
     assert.throws(() => loadConfig({ MONGO_URL: 'mongodb://x', PASSWORD_COST: '12' }), /PASSWORD_COST/)
     assert.throws(() => loadConfig({ MONGO_URL: 'mongodb://x', CORS_ORIGINS: 'javascript:alert(1)' }), /CORS_ORIGINS/)
+  })
+})
+
+describe('dates in Erbil time', () => {
+  test('days start at midnight in Erbil (UTC+3); months keep their day, or the last one', () => {
+    assert.equal(erbilDay(new Date('2026-11-28T20:59:59Z')), '2026-11-28')
+    assert.equal(erbilDay(new Date('2026-11-28T21:00:00Z')), '2026-11-29')
+    assert.equal(startOfErbilDay(new Date('2026-11-28T22:00:00Z')).toISOString(), '2026-11-28T21:00:00.000Z')
+    assert.equal(startOfErbilMonth(new Date('2026-11-30T22:00:00Z')).toISOString(), '2026-11-30T21:00:00.000Z')
+    assert.equal(addMonths(new Date('2026-01-31T10:00:00Z'), 1).toISOString(), '2026-02-28T10:00:00.000Z')
+    assert.equal(addMonths(new Date('2026-03-31T10:00:00Z'), -1).toISOString(), '2026-02-28T10:00:00.000Z')
+    assert.equal(addMonths(new Date('2026-11-28T10:00:00Z'), 3).toISOString(), '2027-02-28T10:00:00.000Z')
+  })
+})
+
+describe('plans', () => {
+  test('the offer price counts while the offer runs', () => {
+    assert.equal(currentPrice(basic as never, now), 15000)
+    assert.equal(currentPrice({ ...(basic as object), salePrice: 9000, saleEndsAt: null } as never, now), 9000)
+    assert.equal(currentPrice({ ...(basic as object), salePrice: 9000, saleEndsAt: new Date('2026-11-01T00:00:00Z') } as never, now), 15000)
+  })
+
+  test('the same package adds to a running plan; anything else starts now', () => {
+    const grant = { pkg: pro as never, months: 1, source: 'admin' as const, orderId: null, now }
+    const first = grantPlan(null, grant)
+    assert.equal(first.endsAt.toISOString(), '2026-12-28T10:00:00.000Z')
+    const more = grantPlan(first, grant)
+    assert.equal(more.startsAt.toISOString(), first.startsAt.toISOString())
+    assert.equal(more.endsAt.toISOString(), '2027-01-28T10:00:00.000Z')
+    const other = grantPlan(more, { ...grant, pkg: basic as never })
+    assert.equal(other.endsAt.toISOString(), '2026-12-28T10:00:00.000Z')
+    const later = new Date('2027-03-01T00:00:00Z')
+    const expired = grantPlan(first, { ...grant, now: later })
+    assert.equal(expired.startsAt.toISOString(), later.toISOString())
+    assert.equal(daysLeft(first, now), 30)
+    assert.equal(daysLeft(first, later), 0)
+  })
+
+  test('a refund takes its months off; nothing left removes the plan; another package is not touched', () => {
+    const plan = grantPlan(null, { pkg: pro as never, months: 2, source: 'order', orderId: 'ord_1', now })
+    const after = planAfterRefund(plan, { packageId: 'pro', months: 1 }, now)
+    assert.ok(after && after !== 'unchanged')
+    assert.equal(after.endsAt.toISOString(), '2026-12-28T10:00:00.000Z')
+    assert.equal(planAfterRefund(plan, { packageId: 'pro', months: 2 }, now), null)
+    assert.equal(planAfterRefund(plan, { packageId: 'basic', months: 1 }, now), 'unchanged')
+    assert.equal(planAfterRefund(null, { packageId: 'pro', months: 1 }, now), 'unchanged')
+  })
+})
+
+describe('one change at a time', () => {
+  test('work for the same key waits its turn; other keys do not wait; a failure does not block the next', async () => {
+    const lock = new KeyedLock()
+    const order: string[] = []
+    const slow = (label: string, ms: number) => async () => {
+      await new Promise((resolve) => setTimeout(resolve, ms))
+      order.push(label)
+      return label
+    }
+    const failing = lock.run('a', async () => {
+      throw new Error('no')
+    })
+    await Promise.all([lock.run('a', slow('a1', 20)), lock.run('a', slow('a2', 1)), lock.run('b', slow('b1', 5)), failing.catch(() => 'failed')])
+    assert.deepEqual(order, ['b1', 'a1', 'a2'])
+    assert.equal(await lock.runBoth('x', 'y', async () => 'both'), 'both')
   })
 })

@@ -59,6 +59,7 @@ async function ensureAdmin(store: Store, cost: number): Promise<string> {
       status: 'active',
       passwordHash: await hashPassword(password, cost),
       facebookId: null,
+      phone: null,
       createdAt: now,
       updatedAt: now,
       lastLoginAt: null,
