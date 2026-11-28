@@ -226,7 +226,7 @@ async function layoutMatrix() {
       const offScale = Object.keys(a.typeScale).filter((k) => !TYPE_SCALE.has(k))
       note(s, 'sizes only from the type scale', offScale.length === 0, label, offScale.map((k) => `${k} ${a.typeScale[k].sample[0]}`).join('; '))
       note(s, 'one font family (Rabar)', a.families.length === 1 && a.families[0] === 'Rabar', label, a.families.join(', '))
-      note(s, 'sharp corners (round only for avatars, switches, badge, play)', a.rounded.length === 0, label, a.rounded.slice(0, 2).join('; '))
+      note(s, 'corners from the radius scale (6, 12, 16, 24 px or pill)', a.rounded.length === 0, label, a.rounded.slice(0, 2).join('; '))
       note(s, 'colours only from the palette (one blue)', a.offPalette.length === 0, label, a.offPalette.slice(0, 2).join('; '))
       note(
         s,
@@ -513,10 +513,31 @@ async function homeFlows() {
 
     const like = `${card('p1-post-3')} [data-qa=auto-like]`
     await page.click(like)
-    const liked = await page.evaluate((sel) => ({ pressed: document.querySelector(sel).getAttribute('aria-pressed'), tick: Boolean(document.querySelector(`${sel} [data-qa=check]`)) }), like)
+    const likeState = () =>
+      page.evaluate((sel) => ({ pressed: document.querySelector(sel).getAttribute('aria-pressed'), icon: document.querySelector(`${sel} svg[data-icon]`)?.dataset.icon }), like)
+    const liked = await likeState()
     await page.click(like)
-    const unliked = await page.getAttribute(like, 'aria-pressed')
-    check('One tap turns comment likes on (✓) and off', liked.pressed === 'true' && liked.tick && unliked === 'false')
+    const unliked = await likeState()
+    check(
+      'One tap turns comment likes on (solid blue thumb, blue text) and off (outline)',
+      liked.pressed === 'true' && liked.icon === 'thumbs-up-active' && unliked.pressed === 'false' && unliked.icon === 'thumbs-up',
+      `${JSON.stringify(liked)} ${JSON.stringify(unliked)}`,
+    )
+    const replyState = () =>
+      page.evaluate((sel) => {
+        const button = document.querySelector(sel)
+        return { icon: button.querySelector('svg[data-icon]')?.dataset.icon, blue: button.classList.contains('text-accent-text') }
+      }, `${card('p1-post-3')} [data-qa=reply-button]`)
+    const replyOn = await replyState()
+    await page.click(`${card('p1-post-3')} [data-qa=post-switch]`)
+    const replyOff = await replyState()
+    await page.click(`${card('p1-post-3')} [data-qa=post-switch]`)
+    const replyBack = await replyState()
+    check(
+      'Reply is a solid blue bubble with blue text while the post replies, an outline when it is off',
+      replyOn.icon === 'message-circle-active' && replyOn.blue && replyOff.icon === 'message-circle' && !replyOff.blue && replyBack.icon === 'message-circle-active',
+      `${JSON.stringify(replyOn)} ${JSON.stringify(replyOff)}`,
+    )
 
     await page.click(`${card('p1-post-1')} [data-qa=reply-button]`)
     await waitOpen(page, 'reply')

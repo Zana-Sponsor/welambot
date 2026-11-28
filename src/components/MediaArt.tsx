@@ -13,14 +13,19 @@ const PALETTES: readonly [string, string, string][] = [
   ['#e4e8ee', '#aab6c6', '#3a475a'],
 ]
 
-export function MediaArt({ seed, type, label }: { seed: number; type: MediaType; label: string }) {
+/** `thumb`: a small square at every width (the reply panel), with a smaller play mark. */
+export function MediaArt({ seed, type, label, thumb = false }: { seed: number; type: MediaType; label: string; thumb?: boolean }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const palette = PALETTES[seed % PALETTES.length] ?? PALETTES[0]!
   const [light, mid, dark] = palette
   const x = 30 + ((seed * 37) % 100)
   const y = 20 + ((seed * 23) % 60)
   return (
-    <div role="img" aria-label={label} className={cx('relative w-full overflow-hidden bg-subtle', type === 'reel' ? 'aspect-[4/5] md:aspect-square' : 'aspect-square md:aspect-[16/10]')}>
+    <div
+      role="img"
+      aria-label={label}
+      className={cx('relative w-full overflow-hidden bg-subtle', thumb ? 'aspect-square' : type === 'reel' ? 'aspect-[4/5] md:aspect-square' : 'aspect-square md:aspect-[16/10]')}
+    >
       <svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className="absolute inset-0 size-full">
         <defs>
           <linearGradient id={`g${id}`} x1="0" y1="0" x2="1" y2="1">
@@ -34,8 +39,11 @@ export function MediaArt({ seed, type, label }: { seed: number; type: MediaType;
         <rect x="0" y="72" width="160" height="28" fill={dark} opacity="0.12" />
       </svg>
       {type === 'reel' && (
-        <span data-round="" className="absolute inset-0 m-auto flex size-8 items-center justify-center rounded-full bg-[#10182899] text-white md:size-12">
-          <Play size={18} fill="currentColor" />
+        <span
+          data-round=""
+          className={cx('absolute inset-0 m-auto flex items-center justify-center rounded-full bg-[#10182899] text-white', thumb ? 'size-6' : 'size-8 md:size-12')}
+        >
+          <Play size={thumb ? 12 : 18} fill="currentColor" />
         </span>
       )}
     </div>

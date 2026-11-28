@@ -346,8 +346,10 @@ export const PALETTE = {
 }
 // Icons: the water blue, the logo blue when a nav item is current, white on blue or on artwork.
 export const ICON_COLORS = { light: ['#3a8dff', '#0866ff', '#ffffff'], dark: ['#6aa6ff', '#0866ff', '#ffffff'] }
-// Icons allowed inside the content area: ticks, remove, add image, back, play, retry.
-export const CONTENT_ICONS = ['check', 'x', 'image-plus', 'arrow-left', 'play', 'refresh-cw']
+// Icons allowed inside the content area: ticks, remove, add, add image, back, play, retry,
+// the three reply extras (tag, private message, images) in the reply editor,
+// and a post's two actions (like comments, reply): outline when off, solid blue when on.
+export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 'play', 'refresh-cw', 'at-sign', 'send', 'image', 'thumbs-up', 'thumbs-up-active', 'message-circle', 'message-circle-active']
 
 // ---------------------------------------------------------------- in-page audit
 export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
@@ -491,7 +493,8 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
     })
     .map(describe)
 
-  // Sharp corners everywhere, except shapes that carry meaning (avatars, switches, the count badge, play button).
+  // Soft corners from one scale (index.css --radius-*): 6, 12, 16 or 24 px, or a pill. Anything else is off-scale.
+  const RADII = [6, 12, 16, 24]
   const rounded = []
   // Every colour from the palette (artwork and videos excepted).
   const offPalette = new Map()
@@ -500,8 +503,12 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
     const s = style(el)
     // Visually hidden controls (1px, clipped) show no corners; newer Chrome gives native radios a 50% radius.
     if (!el.closest('[data-round]') && !el.closest('svg') && !srOnly(el)) {
-      const r = Math.max(parseFloat(s.borderTopLeftRadius), parseFloat(s.borderTopRightRadius), parseFloat(s.borderBottomLeftRadius), parseFloat(s.borderBottomRightRadius))
-      if (r > 0) rounded.push(`${describe(el)} ${r}px`)
+      const corners = [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomLeftRadius, s.borderBottomRightRadius]
+      const off = corners.find((c) => {
+        const r = parseFloat(c)
+        return r > 0 && (c.endsWith('%') || (r < 9999 && !RADII.includes(r)))
+      })
+      if (off) rounded.push(`${describe(el)} ${off}`)
     }
     if (el.closest('svg') && !el.matches('svg')) continue
     const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())

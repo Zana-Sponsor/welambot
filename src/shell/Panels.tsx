@@ -20,7 +20,7 @@ export const NOTIFICATIONS_TITLE_ID = 'notifications-title'
 
 function CloseButton({ onClose, label }: { onClose: () => void; label: string }) {
   return (
-    <button type="button" aria-label={label} onClick={onClose} data-qa="panel-close" className="inline-flex size-11 shrink-0 items-center justify-center hover:bg-subtle">
+    <button type="button" aria-label={label} onClick={onClose} data-qa="panel-close" className="inline-flex size-11 shrink-0 items-center justify-center rounded-pill hover:bg-subtle">
       <X size={22} className="text-icon" />
     </button>
   )
@@ -115,7 +115,7 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
           {t.notifications.title}
         </h2>
         {unread > 0 && (
-          <button type="button" onClick={markAllNoticesRead} data-qa="mark-all-read" className="h-11 shrink-0 px-3 text-label text-accent-text hover:bg-tint">
+          <button type="button" onClick={markAllNoticesRead} data-qa="mark-all-read" className="h-11 shrink-0 rounded-control px-3 text-label text-accent-text hover:bg-tint">
             {t.notifications.markAllRead}
           </button>
         )}

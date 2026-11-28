@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { usePanel, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
+import { BrandMark } from '../components/BrandMark'
 import { Modal, PanelHeader } from '../components/Overlay'
-import { buttonClass, CheckBadge, ScreenHeader, Tabs } from '../components/ui'
-import { findPackage, PAID_PACKAGES, type Package, type PackageId } from '../data/catalog'
+import { buttonClass, CheckBadge, Pill, RadioMark, ScreenHeader, Tabs } from '../components/ui'
+import { findPackage, PAID_PACKAGES, packageSaving, type Package, type PackageId } from '../data/catalog'
 import { buyPackage, planInfo, selectedPage, useApp, type Purchase } from '../data/store'
 import { formatNumber, parseDate, type Messages } from '../i18n'
 import { cx } from '../lib/cx'
@@ -12,12 +13,12 @@ import { PlanCard } from './Home'
 /** What every package has, listed once under the cards instead of repeated on each. */
 export function PackageIncludes({ t, className }: { t: Messages; className?: string }) {
   return (
-    <div className={className}>
-      <p className="text-label text-fg">{t.packages.includes}</p>
-      <ul className="mt-3 grid gap-x-6 gap-y-2 text-label text-fg-2 sm:grid-cols-2">
+    <div className={cx('rounded-card border border-line bg-surface p-5 shadow-card lg:p-6', className)}>
+      <p className="text-title-sm text-fg">{t.packages.includes}</p>
+      <ul className="mt-4 grid gap-x-8 gap-y-3 text-label text-fg-2 sm:grid-cols-2">
         {t.packages.features.map((feature) => (
-          <li key={feature} className="flex items-start gap-2">
-            <CheckBadge size={16} className="mt-[3px]" />
+          <li key={feature} className="flex items-start gap-3">
+            <CheckBadge size={20} className="mt-px" />
             <span>{feature}</span>
           </li>
         ))}
@@ -26,19 +27,45 @@ export function PackageIncludes({ t, className }: { t: Messages; className?: str
   )
 }
 
-/** Price, period and the one thing that differs between packages: how many posts reply at once. */
-export function PackageSummary({ pkg, t }: { pkg: Package; t: Messages }) {
+/** A large price with the currency and the period beside it in small type. */
+export function PackagePrice({ pkg, t, large = false, className }: { pkg: Package; t: Messages; large?: boolean; className?: string }) {
   return (
-    <>
-      <span className="block text-display-sm text-fg tabular-nums">
-        {pkg.free ? t.common.free : t.common.price(formatNumber(pkg.price))}
-        <span className="ms-1.5 text-label text-fg-3">{pkg.free ? t.common.months(pkg.months) : t.plans.perMonths(pkg.months)}</span>
+    <p className={cx('flex flex-wrap items-baseline gap-x-1.5', className)}>
+      <span className={cx('text-fg tabular-nums', large ? 'text-display' : 'text-display-sm')}>{pkg.free ? t.common.free : formatNumber(pkg.price)}</span>
+      {!pkg.free && <span className="text-label text-fg-2">{t.common.currency}</span>}
+      <span className="text-label text-fg-3">{pkg.free ? t.common.months(pkg.months) : t.plans.perMonths(pkg.months)}</span>
+    </p>
+  )
+}
+
+/** "Recommended" on the highlighted package; on longer packages, what they save. */
+export function PackageTag({ pkg, t }: { pkg: Package; t: Messages }) {
+  if (pkg.recommended) return <Pill tone="accent">{t.packages.recommended}</Pill>
+  const saving = packageSaving(pkg)
+  if (saving > 0) return <Pill tone="tint">{t.packages.save(t.common.price(formatNumber(saving)))}</Pill>
+  return null
+}
+
+/** The one thing that differs between packages: how many posts reply at once. */
+export function PackageLimit({ pkg, t, className }: { pkg: Package; t: Messages; className?: string }) {
+  return (
+    <p className={cx('flex items-center gap-2.5 text-label text-fg', className)}>
+      <CheckBadge size={20} />
+      {t.packages.postLimit(pkg.postLimit)}
+    </p>
+  )
+}
+
+/** Facebook and Instagram: the official marks when their files are added, the names always. */
+export function PlatformLine({ t, className }: { t: Messages; className?: string }) {
+  return (
+    <p className={cx('flex items-center gap-2.5 text-label text-fg-2', className)}>
+      <span className="inline-flex shrink-0 items-center gap-1.5 empty:hidden">
+        <BrandMark brand="facebook" size={20} />
+        <BrandMark brand="instagram" size={20} />
       </span>
-      <span className="mt-3 flex items-center gap-2 text-label text-fg">
-        <CheckBadge size={16} />
-        {t.packages.postLimit(pkg.postLimit)}
-      </span>
-    </>
+      {t.packages.worksOn}
+    </p>
   )
 }
 
@@ -90,18 +117,25 @@ export function PlansScreen({ tab }: { tab: 'packages' | 'history' }) {
                     data-qa="package-option"
                     data-package={pkg.id}
                     onClick={() => setChoice(pkg.id)}
-                    className={cx('flex flex-col border p-4 text-start transition-colors duration-100', selected ? 'border-accent bg-tint' : 'border-line bg-surface hover:bg-subtle')}
+                    className={cx(
+                      'flex flex-col rounded-card border-2 p-4 text-start transition-colors duration-100',
+                      selected ? 'border-accent bg-tint' : 'border-line bg-surface shadow-card hover:border-line-strong',
+                    )}
                   >
-                    <span className="mb-2 flex items-start justify-between gap-3">
-                      <span className="text-title-sm text-fg">{t.packages[pkg.id]}</span>
-                      {selected ? <CheckBadge size={20} qa="selected" /> : <span aria-hidden="true" className="size-5 shrink-0 border border-line-strong" />}
+                    <span className="flex items-start justify-between gap-3">
+                      <span className="flex min-h-7 flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <span className="text-title-sm text-fg">{t.packages[pkg.id]}</span>
+                        <PackageTag pkg={pkg} t={t} />
+                      </span>
+                      <RadioMark selected={selected} />
                     </span>
-                    <PackageSummary pkg={pkg} t={t} />
+                    <PackagePrice pkg={pkg} t={t} className="mt-3" />
+                    <PackageLimit pkg={pkg} t={t} className="mt-3" />
                   </button>
                 )
               })}
             </div>
-            <PackageIncludes t={t} className="mt-5 border border-line bg-surface p-4" />
+            <PackageIncludes t={t} className="mt-5" />
             <p className="mt-3 text-caption text-fg-3">{t.packages.freeNote}</p>
             {/* On phones the buy button stays in reach while the packages scroll. */}
             <div className="sticky bottom-0 z-10 -mx-4 mt-4 border-t border-line bg-bg px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
@@ -122,14 +156,14 @@ function History({ purchases }: { purchases: Purchase[] }) {
   const { t } = useSettings()
   const app = useApp()
   if (purchases.length === 0) {
-    return <p className="mt-5 border border-dashed border-line-strong px-4 py-10 text-center text-label text-fg-2">{t.plans.historyEmpty}</p>
+    return <p className="mt-5 rounded-card border border-dashed border-line-strong px-4 py-10 text-center text-label text-fg-2">{t.plans.historyEmpty}</p>
   }
   return (
-    <ul data-qa="history" className="mt-5 border-x border-t border-line">
+    <ul data-qa="history" className="mt-5 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
       {purchases.map((purchase) => {
         const page = app.pages.find((p) => p.id === purchase.pageId)
         return (
-          <li key={purchase.id} data-qa="history-row" className="flex items-center gap-3 border-b border-line bg-surface px-4 py-3">
+          <li key={purchase.id} data-qa="history-row" className="flex items-center gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
               <p className="truncate text-body text-fg">
                 {t.packages[purchase.packageId]} · <bdi>{page?.name ?? ''}</bdi>
@@ -183,9 +217,9 @@ function CheckoutContent({ pkg, pageId, onDone }: { pkg: Package; pageId: string
           </div>
         ) : (
           <>
-            <dl className="border-x border-t border-line">
+            <dl className="divide-y divide-line overflow-hidden rounded-card border border-line">
               {rows.map(([label, value]) => (
-                <div key={label} className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 text-label">
+                <div key={label} className="flex items-center justify-between gap-3 px-4 py-3 text-label">
                   <dt className="text-fg-2">{label}</dt>
                   <dd className="min-w-0 truncate text-fg tabular-nums">
                     <bdi>{value}</bdi>
@@ -193,7 +227,7 @@ function CheckoutContent({ pkg, pageId, onDone }: { pkg: Package; pageId: string
                 </div>
               ))}
             </dl>
-            <p className="mt-4 bg-subtle px-4 py-3 text-caption text-fg-2">{t.checkout.note}</p>
+            <p className="mt-4 rounded-control bg-subtle px-4 py-3 text-caption text-fg-2">{t.checkout.note}</p>
           </>
         )}
       </div>

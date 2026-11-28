@@ -38,8 +38,9 @@ The app runs on demo data kept in the browser (`src/data/store.ts`), so every bu
 ## Design
 
 - White surfaces, one brand colour: Meta blue `#0866FF` (the logo blue). Icons use a lighter "water" blue `#3A8DFF`. Dark theme with matching tokens. All colours are CSS variables in `src/styles/index.css`.
-- Sharp corners everywhere. Only avatars, switches, the count badge and the play button are round, because the shape carries meaning.
-- Icons only where they help: the sidebar sections, the menu and bell, close and back. ✓ marks show what is on.
+- Soft corners from one scale (`--radius-*` in `index.css`): fields and buttons 12px, cards 16px, sheets and dialogs 24px; chips, badges, check marks and switches are pills. Cards rest on a light shadow; the recommended package lifts a little more. Set the radius tokens to 0 for sharp edges.
+- Icons only where they help: the sidebar sections, the menu and bell, close and back, add, and the three reply extras (tag, private message, images). ✓ marks show what is on.
+- The reply editor shows a live preview of what the customer gets: their comment, the page's reply (tagging them when on), and the private message.
 - Type scale (Rabar has one weight): 12/18, 14/22, 16/24, 18/28, 20/30, 24/34, 30/40, 40/52.
 - Touch targets at least 44px on phones. Right-to-left mirrors automatically; Western digits in all three languages.
 
@@ -69,7 +70,7 @@ npm run qa         # writes qa-report/report.md, report.json and screenshots/
 
 `tests/qa.mjs` (helpers in `tests/qa-lib.mjs`) drives Chromium through:
 
-- **Every screen** at 320, 360, 390, 414, 768, 1024, 1280, 1440 and 1920px, in all three languages, and dark at 390 and 1440: no sideways scrolling, touch targets, accessible names, clipped text, WCAG AA contrast, type scale, the font actually rendered, sharp corners, colours only from the palette, icons only where allowed and in water blue, landmarks, direction, the app bar and sidebar contents, ✓ marks on active cards, whole rows of cards.
+- **Every screen** at 320, 360, 390, 414, 768, 1024, 1280, 1440 and 1920px, in all three languages, and dark at 390 and 1440: no sideways scrolling, touch targets, accessible names, clipped text, WCAG AA contrast, type scale, the font actually rendered, corners only from the radius scale, colours only from the palette, icons only where allowed and in water blue, landmarks, direction, the app bar and sidebar contents, ✓ marks on active cards, whole rows of cards.
 - **Every flow:** landing links, videos and language; sign-in, page choice, `?next=` and guards; switching and liking posts; replies and templates made inside the panel; search, filters and "show more"; page switching (phone and desktop); template validation, image limits, edit and delete; buying, checkout and history; language and theme (kept after reload, no flash); plan transfer and the free-plan rule; turn off all with Undo; notifications; menu and sidebar.
 - **Every panel** (menu, pages, notifications, replies, checkout, transfer, confirm) opened and closed by button, Escape, tapping outside and the back button, on phone and desktop: page behind locked, focus inside, focus returned. Sheets can be dragged down.
 - **Robustness:** back and forward with scroll restoration, double taps, fast tapping, damaged saved data, no storage, a failing screen (`?qa=crash`), stale history entries, going offline.

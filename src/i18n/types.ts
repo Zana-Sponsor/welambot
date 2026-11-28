@@ -19,6 +19,8 @@ export interface Messages {
     undo: string
     usage: (used: string, limit: string) => string
     price: (amount: string) => string
+    /** The currency on its own, for prices shown as a large number with a small currency. */
+    currency: string
     free: string
     months: N
     sample: string
@@ -65,6 +67,11 @@ export interface Messages {
     /** Heading for the features every package has. */
     includes: string
     freeNote: string
+    recommended: string
+    /** How much a longer package saves against paying month by month (amount includes the currency). */
+    save: (amount: string) => string
+    /** Shown beside the Facebook and Instagram marks on each package. */
+    worksOn: string
   }
   home: { welcome: (name: string) => string; page: (name: string) => string; latest: string }
   card: {
@@ -124,6 +131,7 @@ export interface Messages {
     addReply: string
     removeReply: N
     count: (n: number, max: number) => string
+    optionsTitle: string
     tag: string
     tagHint: string
     dm: string
@@ -143,6 +151,13 @@ export interface Messages {
       tooMany: N
     }
     notFound: string
+    preview: string
+    previewHint: string
+    /** A sample commenter for the preview, with a name common in this language. */
+    sampleName: string
+    sampleComment: string
+    previewEmpty: string
+    previewDm: (name: string) => string
   }
   plans: {
     title: string
@@ -222,6 +237,7 @@ export interface Messages {
     packagesTitle: string
     packagesBody: string
     start: string
+    startFree: string
     aboutTitle: string
     about: string[]
     contactTitle: string

@@ -43,7 +43,7 @@ export class ErrorBoundary extends Component<Props, State> {
 export function SectionError({ onRetry }: { onRetry: () => void }) {
   const { t } = useSettings()
   return (
-    <div role="alert" data-qa="section-error" className="flex flex-col items-center gap-3 border border-line bg-surface px-5 py-10 text-center">
+    <div role="alert" data-qa="section-error" className="flex flex-col items-center gap-3 rounded-card border border-line bg-surface px-5 py-10 text-center shadow-card">
       <p className="text-title-sm text-fg">{t.errors.title}</p>
       <p className="text-label text-fg-2">{t.errors.body}</p>
       <button type="button" onClick={onRetry} className={buttonClass('secondary')}>

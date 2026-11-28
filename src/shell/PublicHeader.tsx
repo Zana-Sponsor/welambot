@@ -16,7 +16,7 @@ export function LanguageSelect({ className }: { className?: string }) {
         value={lang}
         onChange={(e) => setLang(e.target.value as Lang)}
         data-qa="language-select"
-        className="h-11 cursor-pointer appearance-none border border-line-strong bg-surface pe-9 ps-3 text-label text-fg hover:bg-subtle focus:border-accent focus:outline-none"
+        className="h-11 cursor-pointer appearance-none rounded-control border border-line-strong bg-surface pe-9 ps-3.5 text-label text-fg hover:bg-subtle focus:border-accent focus:outline-none"
       >
         {LANGS.map((code) => (
           <option key={code} value={code} lang={code}>

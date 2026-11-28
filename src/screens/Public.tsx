@@ -32,7 +32,7 @@ export function LoginScreen() {
     <div data-qa="login" className="flex min-h-dvh flex-col bg-bg">
       <PublicHeader />
       <main id="main" tabIndex={-1} className="flex flex-1 items-start justify-center px-4 py-10 outline-none sm:items-center sm:py-16">
-        <div className="w-full max-w-[440px] border border-line bg-surface p-6 sm:p-8">
+        <div className="w-full max-w-[440px] rounded-panel border border-line bg-surface p-6 shadow-card sm:p-8">
           <h1 id="screen-title" tabIndex={-1} className="text-display-sm text-fg outline-none">
             {t.login.title}
           </h1>
@@ -41,7 +41,7 @@ export function LoginScreen() {
             type="button"
             onClick={onLogin}
             data-qa="facebook-login"
-            className="mt-6 flex h-12 w-full items-center justify-center gap-3 bg-accent px-4 text-body text-on-accent transition-colors duration-100 hover:bg-accent-hover"
+            className="mt-6 flex h-12 w-full items-center justify-center gap-3 rounded-control bg-accent px-4 text-body text-on-accent transition-colors duration-100 hover:bg-accent-hover"
           >
             <BrandMark brand="facebook-white" size={22} />
             {t.login.facebook}
@@ -77,11 +77,11 @@ export function SelectPageScreen() {
           {t.selectPage.title}
         </h1>
         <p className="mt-2 text-body text-fg-2">{t.selectPage.body}</p>
-        <ul className="mt-6 border-x border-t border-line bg-surface">
+        <ul className="mt-6 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
           {app.pages.map((page) => {
             const current = page.id === app.selectedPageId
             return (
-              <li key={page.id} className="border-b border-line">
+              <li key={page.id}>
                 <button
                   type="button"
                   data-qa="select-page-option"

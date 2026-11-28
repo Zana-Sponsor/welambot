@@ -33,14 +33,14 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
           <Logo height={26} decorative />
         </Link>
         {onClose && (
-          <button type="button" aria-label={t.menu.close} onClick={onClose} data-qa="menu-close" className="inline-flex size-11 items-center justify-center hover:bg-subtle">
+          <button type="button" aria-label={t.menu.close} onClick={onClose} data-qa="menu-close" className="inline-flex size-11 items-center justify-center rounded-pill hover:bg-subtle">
             <X size={22} className="text-icon" />
           </button>
         )}
       </div>
 
       {page && (
-        <div className="mx-3 border border-line">
+        <div className="mx-3 overflow-hidden rounded-card border border-line bg-surface shadow-card">
           <button
             ref={switcherRef}
             type="button"
@@ -83,7 +83,7 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
                   aria-current={isActive ? 'page' : undefined}
                   data-qa="nav-item"
                   className={cx(
-                    'flex h-12 items-center gap-3 px-3 text-body transition-colors duration-100',
+                    'flex h-12 items-center gap-3 rounded-control px-3 text-body transition-colors duration-100',
                     isActive ? 'bg-tint text-accent-text' : 'text-fg hover:bg-subtle',
                   )}
                 >
@@ -97,7 +97,7 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
       </nav>
 
       {app.session && (
-        <Link to="/profile" data-qa="account" className="m-3 mt-6 flex items-center gap-3 border-t border-line px-2 pb-1 pt-4 hover:bg-subtle">
+        <Link to="/profile" data-qa="account" className="m-3 mt-6 flex items-center gap-3 rounded-control border border-line px-3 py-2.5 transition-colors duration-100 hover:bg-subtle">
           <Avatar name={app.session.fullName} src={app.session.picture} size={36} tone={1} />
           <span className="min-w-0">
             <span className="block truncate text-label text-fg">

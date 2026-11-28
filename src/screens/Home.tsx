@@ -12,7 +12,7 @@ export function StatusBadge({ info }: { info: PlanInfo }) {
   const { t } = useSettings()
   if (info.status === 'active') {
     return (
-      <span data-qa="plan-status" className="inline-flex h-7 shrink-0 items-center gap-1.5 bg-tint px-2.5 text-label text-accent-text">
+      <span data-qa="plan-status" className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-pill bg-tint pe-3 ps-1.5 text-label text-accent-text">
         <CheckBadge size={14} />
         {t.plan.active}
       </span>
@@ -22,7 +22,7 @@ export function StatusBadge({ info }: { info: PlanInfo }) {
   return (
     <span
       data-qa="plan-status"
-      className={cx('inline-flex h-7 shrink-0 items-center px-2.5 text-label', info.status === 'ending' ? 'bg-warn-tint text-warn' : 'bg-danger-tint text-danger')}
+      className={cx('inline-flex h-7 shrink-0 items-center rounded-pill px-3 text-label', info.status === 'ending' ? 'bg-warn-tint text-warn' : 'bg-danger-tint text-danger')}
     >
       {text}
     </span>
@@ -67,8 +67,8 @@ export function PlanCard({ page, info, showAction = true }: { page: Page; info: 
                 {t.common.usage(formatNumber(info.used), formatNumber(info.limit))}
               </dd>
             </dl>
-            <div aria-hidden="true" className="mt-2 h-1.5 bg-tint">
-              <div className="h-full bg-accent" style={{ width: `${percent.toFixed(1)}%` }} />
+            <div aria-hidden="true" className="mt-2 h-2 overflow-hidden rounded-pill bg-tint">
+              <div className="h-full rounded-pill bg-accent" style={{ width: `${percent.toFixed(1)}%` }} />
             </div>
           </div>
         )}
@@ -143,7 +143,7 @@ export function HomeScreen() {
           ]}
         />
         {latest.length === 0 ? (
-          <p className="mt-4 border border-dashed border-line-strong px-4 py-10 text-center text-label text-fg-2">
+          <p className="mt-4 rounded-card border border-dashed border-line-strong px-4 py-10 text-center text-label text-fg-2">
             {tab === 'post' ? t.media.emptyPosts : t.media.emptyReels}
           </p>
         ) : (

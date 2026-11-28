@@ -27,21 +27,31 @@ export function TemplatesScreen() {
           {app.templates.map((template) => {
             const used = app.posts.filter((p) => p.templateId === template.id).length
             return (
-              <li key={template.id} data-qa="template-card" data-template={template.id} className="flex flex-col border border-line bg-surface">
-                <Link to={`/templates/${template.id}`} className="block flex-1 p-4 hover:bg-subtle">
-                  <span className="mb-2 block truncate text-body text-fg">{template.name}</span>
-                  <TemplateChips template={template} t={t} />
+              <li
+                key={template.id}
+                data-qa="template-card"
+                data-template={template.id}
+                className="flex flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card"
+              >
+                <Link to={`/templates/${template.id}`} className="block flex-1 p-4 transition-colors duration-100 hover:bg-subtle">
+                  <span className="block truncate text-title-sm text-fg">{template.name}</span>
+                  <span dir="auto" className="mt-0.5 line-clamp-2 text-start text-label text-fg-3">
+                    {template.replies[0]}
+                  </span>
+                  <span className="mt-3 block">
+                    <TemplateChips template={template} t={t} />
+                  </span>
                   <span className="mt-3 block text-caption text-fg-3">{t.summary.usedBy(used)}</span>
                 </Link>
                 <div className="grid grid-cols-2 border-t border-line">
-                  <Link to={`/templates/${template.id}`} className="flex h-11 items-center justify-center text-label text-fg hover:bg-subtle">
+                  <Link to={`/templates/${template.id}`} className="flex h-12 items-center justify-center text-label text-accent-text transition-colors duration-100 hover:bg-tint">
                     {t.common.edit}
                   </Link>
                   <button
                     type="button"
                     onClick={() => openOverlay('confirm', `deleteTemplate:${template.id}`)}
                     data-qa="template-delete"
-                    className="flex h-11 items-center justify-center border-s border-line text-label text-danger hover:bg-danger-tint"
+                    className="flex h-12 items-center justify-center border-s border-line text-label text-danger transition-colors duration-100 hover:bg-danger-tint"
                   >
                     {t.common.delete}
                   </button>
@@ -78,7 +88,7 @@ export function TemplateEditScreen({ id }: { id?: string }) {
   }
 
   return (
-    <div data-qa="template-edit-screen" className="max-w-[720px]">
+    <div data-qa="template-edit-screen" className="max-w-[720px] xl:max-w-none">
       <ScreenHeader title={template ? t.editor.editTitle : t.editor.newTitle} />
       <TemplateEditor
         key={id ?? 'new'}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { usePanel, useRouterActions } from '../app/router'
 import { useSettings, type ThemePref } from '../app/settings'
 import { Modal, PanelHeader } from '../components/Overlay'
-import { Avatar, buttonClass, Card, CheckBadge, ScreenHeader, Segmented, toast } from '../components/ui'
+import { Avatar, buttonClass, Card, RadioMark, ScreenHeader, Segmented, toast } from '../components/ui'
 import {
   activeCount,
   daysUntil,
@@ -95,7 +95,7 @@ export function ProfileScreen() {
         <p className="text-label text-fg">
           <bdi>{page.name}</bdi> · <span className="text-fg-2">{planLine(planInfo(app, page), t)}</span>
         </p>
-        {transferNote && <p className="bg-subtle px-3 py-2 text-label text-fg-2">{transferNote}</p>}
+        {transferNote && <p className="rounded-control bg-subtle px-3.5 py-2.5 text-label text-fg-2">{transferNote}</p>}
         <div>
           <button type="button" disabled={!transferable} onClick={() => openOverlay('transfer')} data-qa="transfer-open" className={buttonClass('secondary')}>
             {t.profile.transferButton}
@@ -175,8 +175,8 @@ function TransferContent({ onDone }: { onDone: () => void }) {
                 data-page={page.id}
                 onClick={() => setChoice(page.id)}
                 className={cx(
-                  'flex items-center gap-3 border p-3 text-start transition-colors duration-100 disabled:opacity-55',
-                  selected ? 'border-accent bg-tint' : 'border-line enabled:hover:bg-subtle',
+                  'flex items-center gap-3 rounded-card border-2 p-3 text-start transition-colors duration-100 disabled:opacity-55',
+                  selected ? 'border-accent bg-tint' : 'border-line bg-surface enabled:hover:border-line-strong',
                 )}
               >
                 <Avatar name={page.name} size={36} />
@@ -186,13 +186,13 @@ function TransferContent({ onDone }: { onDone: () => void }) {
                   </span>
                   <span className="block truncate text-caption text-fg-2">{blocked ? t.transfer.hasPlan : planLine(planInfo(app, page), t)}</span>
                 </span>
-                {selected ? <CheckBadge size={20} qa="selected" /> : <span aria-hidden="true" className="size-5 shrink-0 border border-line-strong" />}
+                <RadioMark selected={selected} />
               </button>
             )
           })}
         </div>
         {target && (
-          <div className="mt-5 flex flex-col gap-2 bg-subtle px-4 py-3 text-label">
+          <div className="mt-5 flex flex-col gap-2 rounded-control bg-subtle px-4 py-3 text-label">
             <p className="text-fg">{t.transfer.summary(days, target.name)}</p>
             <p className="text-warn">{t.transfer.warning(from.name)}</p>
           </div>

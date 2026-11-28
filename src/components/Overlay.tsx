@@ -208,13 +208,13 @@ export function Sheet({ open, onClose, labelledBy, children, initialFocus, qa }:
         ref={panelRef}
         {...panelProps(open, visible, labelledBy, qa, SHEET_MS)}
         className={cx(
-          'absolute inset-x-0 bottom-0 mx-auto flex max-h-[90dvh] w-full max-w-[640px] flex-col bg-surface shadow-overlay outline-none',
+          'absolute inset-x-0 bottom-0 mx-auto flex max-h-[90dvh] w-full max-w-[640px] flex-col overflow-hidden rounded-t-panel bg-surface shadow-overlay outline-none',
           'transition-transform ease-soft will-change-transform',
           visible ? 'translate-y-0' : 'translate-y-full',
         )}
       >
-        <div className="flex h-5 shrink-0 cursor-grab touch-none items-center justify-center" onPointerDown={onHandleDown}>
-          <span className="h-1 w-10 bg-line-strong" />
+        <div className="flex h-6 shrink-0 cursor-grab touch-none items-center justify-center" onPointerDown={onHandleDown}>
+          <span className="h-1 w-10 rounded-pill bg-line-strong" />
         </div>
         <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       </div>
@@ -236,7 +236,7 @@ export function Dialog({ open, onClose, labelledBy, children, initialFocus, qa }
         ref={panelRef}
         {...panelProps(open, visible, labelledBy, qa, POPOVER_MS)}
         className={cx(
-          'relative flex max-h-[85dvh] w-full max-w-[560px] flex-col bg-surface shadow-overlay outline-none',
+          'relative flex max-h-[85dvh] w-full max-w-[560px] flex-col overflow-hidden rounded-panel bg-surface shadow-overlay outline-none',
           'transition-[opacity,transform] ease-soft',
           visible ? 'scale-100 opacity-100' : 'scale-[0.98] opacity-0',
         )}
@@ -262,7 +262,7 @@ export function PanelHeader({ id, title, onClose, closeLabel, start }: { id: str
       <h2 id={id} className="min-w-0 flex-1 truncate text-title-sm text-fg">
         {title}
       </h2>
-      <button type="button" aria-label={closeLabel} onClick={onClose} data-qa="panel-close" className="inline-flex size-11 items-center justify-center hover:bg-subtle">
+      <button type="button" aria-label={closeLabel} onClick={onClose} data-qa="panel-close" className="inline-flex size-11 items-center justify-center rounded-pill hover:bg-subtle">
         <X size={22} className="text-icon" />
       </button>
     </div>
@@ -282,7 +282,7 @@ export function Drawer({ open, onClose, labelledBy, children, initialFocus, qa }
         ref={panelRef}
         {...panelProps(open, visible, labelledBy, qa, SHEET_MS)}
         className={cx(
-          'absolute inset-y-0 start-0 flex w-[min(320px,86vw)] flex-col overflow-y-auto overscroll-contain bg-surface shadow-overlay outline-none',
+          'absolute inset-y-0 start-0 flex w-[min(320px,86vw)] flex-col overflow-y-auto overscroll-contain rounded-e-panel bg-surface shadow-overlay outline-none',
           'pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] transition-transform ease-soft will-change-transform',
           visible ? 'translate-x-0' : 'ltr:-translate-x-full rtl:translate-x-full',
         )}
@@ -345,7 +345,7 @@ export function Popover({ open, onClose, labelledBy, children, initialFocus, qa,
           transitionDuration: `${POPOVER_MS}ms`,
         }}
         className={cx(
-          'absolute flex flex-col overflow-y-auto overscroll-contain border border-line bg-surface shadow-overlay outline-none',
+          'absolute flex flex-col overflow-y-auto overscroll-contain rounded-card border border-line bg-surface shadow-overlay outline-none',
           'origin-top transition-[opacity,transform] ease-soft',
           visible ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0',
         )}

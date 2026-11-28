@@ -3,8 +3,8 @@ import { cx } from '../lib/cx'
 import { Check, type IconComponent } from './icons'
 
 /*
- * The building blocks. One brand colour, sharp edges (cards, buttons and fields have no rounding);
- * only avatars are round and switches pill-shaped, since those shapes carry meaning.
+ * The building blocks. One brand colour and soft corners from one scale (index.css --radius-*):
+ * fields and buttons 12px, cards 16px, panels 24px; badges, chips, check marks and switches are pills.
  */
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'destructive'
@@ -21,7 +21,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
 /** Class names for anything that looks like a button, links included. */
 export function buttonClass(variant: ButtonVariant = 'primary', extra?: string): string {
   return cx(
-    'inline-flex h-11 shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap px-4 text-label',
+    'inline-flex h-11 shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-control px-4 text-label',
     'transition-colors duration-100 disabled:pointer-events-none disabled:opacity-45',
     VARIANTS[variant],
     extra,
@@ -42,7 +42,7 @@ export function IconButton({ label, icon: Icon, iconClassName, badge, className,
       ref={ref}
       type="button"
       aria-label={label}
-      className={cx('relative inline-flex size-11 shrink-0 items-center justify-center text-fg transition-colors duration-100 hover:bg-subtle active:bg-tint', className)}
+      className={cx('relative inline-flex size-11 shrink-0 items-center justify-center rounded-pill text-fg transition-colors duration-100 hover:bg-subtle active:bg-tint', className)}
       {...rest}
     >
       <Icon size={22} className={cx('text-icon', iconClassName)} />
@@ -60,16 +60,39 @@ export function IconButton({ label, icon: Icon, iconClassName, badge, className,
   )
 }
 
-/** The "on" mark: a blue square with a tick. `qa="selected"` marks the chosen item in a list. */
+/** The "on" mark: a blue circle with a tick. `qa="selected"` marks the chosen item in a list. */
 export function CheckBadge({ size = 18, className, qa = 'check' }: { size?: number; className?: string; qa?: string }) {
   return (
     <span
       aria-hidden="true"
       data-qa={qa}
       style={{ width: size, height: size }}
-      className={cx('inline-flex shrink-0 items-center justify-center bg-accent text-on-accent', className)}
+      className={cx('inline-flex shrink-0 items-center justify-center rounded-pill bg-accent text-on-accent', className)}
     >
-      <Check size={Math.round(size * 0.72)} strokeWidth={3} />
+      <Check size={Math.round(size * 0.64)} strokeWidth={3} />
+    </span>
+  )
+}
+
+/** The choice mark of a list of options: an empty ring, or the blue tick when chosen. */
+export function RadioMark({ selected, size = 22 }: { selected: boolean; size?: number }) {
+  if (selected) return <CheckBadge size={size} qa="selected" />
+  return <span aria-hidden="true" style={{ width: size, height: size }} className="inline-flex shrink-0 rounded-pill border-2 border-line-strong bg-surface" />
+}
+
+/** A small rounded label: "Recommended", a saving, a count. */
+export function Pill({ children, tone = 'plain', className }: { children: ReactNode; tone?: 'plain' | 'accent' | 'tint'; className?: string }) {
+  return (
+    <span
+      className={cx(
+        'inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-pill px-3 text-caption',
+        tone === 'accent' && 'bg-accent text-on-accent',
+        tone === 'tint' && 'bg-tint text-accent-text',
+        tone === 'plain' && 'border border-line bg-surface text-fg-2',
+        className,
+      )}
+    >
+      {children}
     </span>
   )
 }
@@ -141,7 +164,7 @@ export function Avatar({ name, src, size = 40, tone = 0, className }: { name: st
 
 export function Card({ children, className, qa }: { children: ReactNode; className?: string; qa?: string }) {
   return (
-    <section data-qa={qa} className={cx('border border-line bg-surface', className)}>
+    <section data-qa={qa} className={cx('rounded-card border border-line bg-surface shadow-card', className)}>
       {children}
     </section>
   )
@@ -207,8 +230,8 @@ export function Field({ label, hint, error, children }: FieldProps) {
 
 export const inputClass = (invalid?: boolean) =>
   cx(
-    'w-full border bg-surface px-3 text-body text-fg placeholder:text-fg-3 transition-colors duration-100',
-    'focus:border-accent focus-visible:outline-offset-0',
+    'w-full rounded-control border bg-surface px-3.5 text-body text-fg placeholder:text-fg-3 transition-[border-color,box-shadow] duration-100',
+    'focus:border-accent focus:shadow-[0_0_0_4px_var(--c-tint)] focus-visible:outline-offset-0',
     invalid ? 'border-danger' : 'border-line-strong',
   )
 
@@ -234,9 +257,9 @@ export function Segmented<T extends string>({
   return (
     <fieldset>
       <legend className="mb-2 text-label text-fg">{legend}</legend>
-      <div className="grid border border-line-strong" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
-        {options.map((option, index) => (
-          <label key={option.value} className={cx('relative block', index > 0 && 'border-s border-line-strong')}>
+      <div className="grid gap-1 rounded-pill bg-subtle p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+        {options.map((option) => (
+          <label key={option.value} className="relative block">
             <input
               type="radio"
               name={name}
@@ -249,8 +272,8 @@ export function Segmented<T extends string>({
               lang={option.lang}
               data-qa="segment"
               className={cx(
-                'flex h-11 cursor-pointer items-center justify-center px-2 text-label text-fg-2 transition-colors duration-100',
-                'hover:bg-subtle peer-checked:bg-accent peer-checked:text-on-accent',
+                'flex h-11 cursor-pointer items-center justify-center rounded-pill px-2 text-label text-fg-2 transition-colors duration-100',
+                'hover:text-fg peer-checked:bg-accent peer-checked:text-on-accent peer-checked:shadow-card',
                 'peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-4 peer-focus-visible:outline-on-accent',
               )}
             >
@@ -304,7 +327,7 @@ export function Tabs<T extends string>({
 
 export function EmptyState({ title, body, action }: { title: string; body?: string; action?: ReactNode }) {
   return (
-    <div data-qa="empty-state" className="flex flex-col items-center gap-3 border border-dashed border-line-strong px-6 py-12 text-center">
+    <div data-qa="empty-state" className="flex flex-col items-center gap-3 rounded-card border border-dashed border-line-strong px-6 py-12 text-center">
       <p className="text-title-sm text-fg">{title}</p>
       {body && <p className="max-w-[420px] text-label text-fg-2">{body}</p>}
       {action}
@@ -363,7 +386,7 @@ export function Toaster() {
     >
       {items.map((item) =>
         item.action ? (
-          <div key={item.id} data-qa="toast" className="pointer-events-auto flex animate-toast-in items-center gap-2 bg-fg py-1 pe-1 ps-4 text-label text-bg shadow-overlay">
+          <div key={item.id} data-qa="toast" className="pointer-events-auto flex animate-toast-in items-center gap-2 rounded-control bg-fg py-1 pe-1 ps-4 text-label text-bg shadow-overlay">
             <span className="py-2">{item.text}</span>
             <button
               type="button"
@@ -378,7 +401,7 @@ export function Toaster() {
             </button>
           </div>
         ) : (
-          <p key={item.id} data-qa="toast" className="animate-toast-in bg-fg px-4 py-3 text-label text-bg shadow-overlay">
+          <p key={item.id} data-qa="toast" className="animate-toast-in rounded-control bg-fg px-4 py-3 text-label text-bg shadow-overlay">
             {item.text}
           </p>
         ),

@@ -114,7 +114,7 @@ async function record(page, name, run) {
   writeFileSync(`${dir}/list.txt`, list)
   const mp4 = `${OUT}/${name}.mp4`
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', `${dir}/list.txt`,
-    '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'slow', '-crf', '22', '-profile:v', 'high',
+    '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-profile:v', 'high',
     '-movflags', '+faststart', '-an', mp4])
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', `${dir}/${frames[0].file}`, '-c:v', 'libwebp', '-quality', '82', `${OUT}/${name}.webp`])
   const duration = (end - frames[0].t).toFixed(1)
@@ -221,7 +221,12 @@ const CLIPS = {
       await pause(450)
       await page.locator('[data-qa=dm-text]').tap()
       await page.keyboard.type(text.dm, { delay: 40 })
-      await pause(1500)
+      await pause(800)
+      // End on the preview: the comment, the tagged reply and the private message the customer gets.
+      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+      const preview = await page.locator('[data-qa=reply-preview]').boundingBox()
+      await smoothScrollBy(page, Math.max(0, preview.y - 70), 1000)
+      await pause(2400)
     })
     await context.close()
   },
