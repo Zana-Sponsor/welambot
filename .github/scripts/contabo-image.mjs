@@ -1,0 +1,122 @@
+// Full images of the server (Contabo snapshots), through Contabo's API.
+//
+//   node contabo-image.mjs snapshot         take an image now; the oldest automatic one makes room
+//   node contabo-image.mjs list             list the images
+//   node contabo-image.mjs restore-latest   put the whole server back as it was in the newest image
+//
+// Settings (GitHub secrets): CONTABO_CLIENT_ID, CONTABO_CLIENT_SECRET, CONTABO_API_USER (the e-mail of the
+// Contabo account), CONTABO_API_PASSWORD, and VPS_HOST (to find this server among the account's).
+// Prints GitHub annotations; never prints a secret.
+
+import { randomUUID } from 'node:crypto'
+
+const AUTH_URL = process.env.CONTABO_AUTH_URL ?? 'https://auth.contabo.com/auth/realms/contabo/protocol/openid-connect/token'
+const API_URL = process.env.CONTABO_API_URL ?? 'https://api.contabo.com'
+/** How many images the plan keeps (Cloud VPS 6: 2). */
+const SLOTS = Number(process.env.CONTABO_SNAPSHOT_SLOTS ?? 2)
+const AUTO = 'auto-'
+
+const notice = (title, message) => console.log(`::notice title=${title}::${message}`)
+const fail = (message) => {
+  console.log(`::error title=Server image::${message}`)
+  process.exit(1)
+}
+
+const required = ['CONTABO_CLIENT_ID', 'CONTABO_CLIENT_SECRET', 'CONTABO_API_USER', 'CONTABO_API_PASSWORD', 'VPS_HOST']
+
+async function token() {
+  const body = new URLSearchParams({
+    client_id: process.env.CONTABO_CLIENT_ID,
+    client_secret: process.env.CONTABO_CLIENT_SECRET,
+    username: process.env.CONTABO_API_USER,
+    password: process.env.CONTABO_API_PASSWORD,
+    grant_type: 'password',
+  })
+  const response = await fetch(AUTH_URL, { method: 'POST', body, signal: AbortSignal.timeout(30_000) })
+  if (!response.ok) fail(`Contabo refused the API sign-in (${response.status}); check the four CONTABO_ secrets`)
+  const { access_token: accessToken } = await response.json()
+  if (!accessToken) fail('Contabo answered the API sign-in without a token')
+  return accessToken
+}
+
+function api(accessToken) {
+  return async (method, path, body) => {
+    const response = await fetch(`${API_URL}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${accessToken}`, 'x-request-id': randomUUID(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(60_000),
+    })
+    const text = await response.text()
+    if (!response.ok) {
+      let detail = ''
+      try {
+        detail = JSON.parse(text).message ?? ''
+      } catch {
+        // Not JSON.
+      }
+      throw new Error(`${method} ${path.replace(/\d{5,}/g, '…')}: ${response.status} ${String(detail).slice(0, 160)}`)
+    }
+    return text ? JSON.parse(text) : {}
+  }
+}
+
+/** This server among the account's servers, found by its address. */
+async function findInstance(call) {
+  const host = process.env.VPS_HOST.trim()
+  const { data = [] } = await call('GET', '/v1/compute/instances?size=100')
+  const instance = data.find((item) => item.ipConfig?.v4?.ip === host || item.ipConfig?.v6?.ip === host)
+  if (!instance) fail('No server with the VPS_HOST address in this Contabo account')
+  return instance.instanceId
+}
+
+async function listImages(call, instanceId) {
+  const { data = [] } = await call('GET', `/v1/compute/instances/${instanceId}/snapshots?size=50`)
+  return data.slice().sort((a, b) => Date.parse(a.createdDate) - Date.parse(b.createdDate))
+}
+
+const label = (image) => `${image.name} (${String(image.createdDate).slice(0, 16).replace('T', ' ')} UTC)`
+
+async function main() {
+  const command = process.argv[2] ?? ''
+  if (!['snapshot', 'list', 'restore-latest'].includes(command)) fail(`unknown command "${command}"`)
+  const missing = required.filter((name) => !process.env[name])
+  if (missing.length) {
+    // Not set up yet: nothing to do (a scheduled run should not fail every day for that).
+    notice('Server image not set up', `Add the GitHub secrets ${missing.join(', ')} to take images automatically.`)
+    return
+  }
+  const call = api(await token())
+  const instanceId = await findInstance(call)
+  const images = await listImages(call, instanceId)
+
+  if (command === 'list') {
+    notice('Server images', images.length ? images.map(label).join(' · ') : 'none yet')
+    return
+  }
+
+  if (command === 'restore-latest') {
+    const latest = images.at(-1)
+    if (!latest) fail('There is no image to go back to')
+    await call('POST', `/v1/compute/instances/${instanceId}/snapshots/${latest.snapshotId}/rollback`, {})
+    notice('Server restored', `The server is going back to ${label(latest)}; it restarts in a few minutes.`)
+    return
+  }
+
+  // snapshot: make room by removing the oldest automatic image, never one made by hand.
+  const auto = images.filter((image) => String(image.name).startsWith(AUTO))
+  let free = SLOTS - images.length
+  while (free < 1 && auto.length) {
+    const oldest = auto.shift()
+    await call('DELETE', `/v1/compute/instances/${instanceId}/snapshots/${oldest.snapshotId}`)
+    console.log(`removed ${label(oldest)}`)
+    free += 1
+  }
+  if (free < 1) fail('Both image slots hold images made by hand; delete one in the Contabo panel')
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-')
+  const name = `${AUTO}${stamp}`
+  await call('POST', `/v1/compute/instances/${instanceId}/snapshots`, { name, description: 'Welambot: full image of the server, taken automatically' })
+  notice('Server image taken', `${name}; Contabo keeps each image 30 days, and this keeps the newest ${SLOTS}.`)
+}
+
+main().catch((error) => fail(error instanceof Error ? error.message : String(error)))

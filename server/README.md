@@ -36,6 +36,8 @@ cannot be demoted or suspended.
 | `VPS_PASSWORD` | the server's root password |
 | `ADMIN_EMAIL` | the super admin's e-mail |
 | `ADMIN_PASSWORD` | the super admin's first password (at least 12 characters) |
+| `CONTABO_CLIENT_ID`, `CONTABO_CLIENT_SECRET` | Contabo Customer Control Panel, API |
+| `CONTABO_API_USER`, `CONTABO_API_PASSWORD` | the Contabo account's e-mail, and the API password set from that page |
 
 ## Deploys
 
@@ -61,8 +63,12 @@ GitHub, Actions, **Server operations**, Run workflow:
 
 - The database: every day at 03:30 (Erbil time), 14 kept; also before every deploy and every restore.
   Files: `/var/backups/welambot` on the server.
-- The whole server: Contabo's Auto Backup (daily image, 10 kept, restore with one click in the Contabo
-  panel) and snapshots before big changes.
+- The whole server, as images (**Server image**, `.github/workflows/server-image.yml`): every night at
+  04:45 a Contabo snapshot through Contabo's API; the two newest are kept (Contabo deletes any after
+  30 days). Buttons: `snapshot`, `list`, `restore-latest` (type `YES`: the whole server goes back to the
+  newest image). Also restorable in the Contabo panel (Snapshots, Rollback).
+- Off the server: Contabo's Auto Backup add-on (Customer Control Panel, Servers & Hosting, VPS Auto Backup):
+  a daily image stored on other machines, 10 days, restore with two clicks.
 
 ## Local development
 

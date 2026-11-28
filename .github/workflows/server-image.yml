@@ -1,0 +1,70 @@
+name: Server image
+
+# Full images of the whole server (Contabo snapshots), so the server can go back in one click:
+#   every night at 04:45 Erbil time, after the database backup: a new image (the two newest are kept,
+#   Contabo keeps each up to 30 days);
+#   buttons (Actions, Server image, Run workflow): snapshot now, list, restore-latest (type YES).
+# Needs the secrets CONTABO_CLIENT_ID, CONTABO_CLIENT_SECRET, CONTABO_API_USER, CONTABO_API_PASSWORD
+# (Contabo Customer Control Panel, API) and VPS_HOST. Until they are added, runs only say so.
+
+on:
+  schedule:
+    - cron: '45 1 * * *'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        required: true
+        default: list
+        options: [list, snapshot, restore-latest]
+      confirm:
+        description: 'restore-latest: type YES (the whole server goes back to the newest image)'
+        type: string
+        default: ''
+  repository_dispatch:
+    types: [server-image]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: ${{ github.event_name == 'schedule' && 'snapshot' || inputs.action || github.event.client_payload.action || 'list' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CONTABO_CLIENT_ID: ${{ secrets.CONTABO_CLIENT_ID }}
+      CONTABO_CLIENT_SECRET: ${{ secrets.CONTABO_CLIENT_SECRET }}
+      CONTABO_API_USER: ${{ secrets.CONTABO_API_USER }}
+      CONTABO_API_PASSWORD: ${{ secrets.CONTABO_API_PASSWORD }}
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      EVENT: ${{ github.event_name }}
+      INPUT_ACTION: ${{ inputs.action }}
+      CONFIRM: ${{ inputs.confirm }}
+      PAYLOAD_ACTION: ${{ github.event.client_payload.action }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Image
+        shell: bash
+        run: |
+          case $EVENT in
+            schedule) ACTION=snapshot ;;
+            workflow_dispatch) ACTION=$INPUT_ACTION ;;
+            # Dispatched from outside the GitHub page: only the safe actions.
+            *) ACTION=${PAYLOAD_ACTION:-list}; [[ $ACTION == snapshot || $ACTION == list ]] || { echo "::error::$ACTION only from the Run workflow button"; exit 1; } ;;
+          esac
+          if [[ $ACTION == restore-latest && $CONFIRM != YES ]]; then
+            echo "::error title=Not confirmed::Type YES in confirm to put the whole server back to its newest image."
+            exit 1
+          fi
+          node .github/scripts/contabo-image.mjs "$ACTION"

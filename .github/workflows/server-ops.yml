@@ -25,6 +25,9 @@ on:
         description: 'restore, rollback, reset-admin-password: type YES'
         type: string
         default: ''
+  # From outside the GitHub page (e.g. a script with repository access): status and backup only.
+  repository_dispatch:
+    types: [server-ops]
 
 permissions:
   contents: read
@@ -35,7 +38,7 @@ concurrency:
 
 jobs:
   run:
-    name: ${{ inputs.action }}
+    name: ${{ inputs.action || github.event.client_payload.action || 'status' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -44,14 +47,19 @@ jobs:
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
       SSHPASS: ${{ secrets.VPS_PASSWORD }}
-      ACTION: ${{ inputs.action }}
-      BACKUP: ${{ inputs.backup }}
+      EVENT: ${{ github.event_name }}
+      ACTION: ${{ inputs.action || github.event.client_payload.action || 'status' }}
+      BACKUP: ${{ inputs.backup || 'latest' }}
       CONFIRM: ${{ inputs.confirm }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Check the request
         run: |
+          if [[ $EVENT == repository_dispatch && $ACTION != status && $ACTION != backup ]]; then
+            echo "::error::$ACTION only from the Run workflow button."
+            exit 1
+          fi
           case $ACTION in
             restore | rollback | reset-admin-password)
               [[ $CONFIRM == YES ]] || { echo "::error title=Not confirmed::Type YES in confirm to $ACTION."; exit 1; } ;;
