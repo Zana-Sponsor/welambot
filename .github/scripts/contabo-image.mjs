@@ -4,6 +4,8 @@
 //   node contabo-image.mjs list             list the images
 //   node contabo-image.mjs restore-latest   put the whole server back as it was in the newest image
 //   node contabo-image.mjs drill            recovery drill: an image now, then the whole server back to it
+//   node contabo-image.mjs status           the server's state at Contabo (running, stopped, being restored…)
+//   node contabo-image.mjs start            starts the server if Contabo says it is stopped (nothing otherwise)
 //
 // Settings (GitHub secrets): CONTABO_CLIENT_ID, CONTABO_CLIENT_SECRET, CONTABO_API_USER (the e-mail of the
 // Contabo account), CONTABO_API_PASSWORD, and VPS_HOST (to find this server among the account's).
@@ -82,7 +84,7 @@ const label = (image) => `${image.name} (${erbil(new Date(image.createdDate), { 
 
 async function main() {
   const command = process.argv[2] ?? ''
-  if (!['snapshot', 'list', 'restore-latest', 'drill'].includes(command)) fail(`unknown command "${command}"`)
+  if (!['snapshot', 'list', 'restore-latest', 'drill', 'status', 'start'].includes(command)) fail(`unknown command "${command}"`)
   const missing = required.filter((name) => !process.env[name])
   if (missing.length) {
     // Not set up yet: nothing to do (a scheduled run should not fail every day for that).
@@ -95,6 +97,22 @@ async function main() {
 
   if (command === 'list') {
     notice('Server images', images.length ? images.map(label).join(' · ') : 'none yet')
+    return
+  }
+
+  if (command === 'status' || command === 'start') {
+    const { data: [instance] = [] } = await call('GET', `/v1/compute/instances/${instanceId}`)
+    const state = String(instance?.status ?? 'unknown')
+    const facts = [`status ${state}`, instance?.productName ?? instance?.productId, instance?.region, instance?.osType].filter(Boolean).join(' · ')
+    notice('Server at Contabo', `${facts}; images: ${images.length ? images.map(label).join(' · ') : 'none'}`)
+    if (command === 'start') {
+      if (state !== 'stopped') {
+        notice('Server start', `not started: Contabo says it is ${state}, not stopped`)
+        return
+      }
+      await call('POST', `/v1/compute/instances/${instanceId}/actions/start`, {})
+      notice('Server start', 'Contabo is starting the server; it answers again in a minute or two')
+    }
     return
   }
 
