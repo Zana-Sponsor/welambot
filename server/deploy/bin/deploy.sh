@@ -13,6 +13,7 @@ fi
 
 if RELEASE=$NEW compose up -d --wait --wait-timeout 240 --remove-orphans; then
   echo "$NEW" >/opt/welambot/release
+  export RELEASE=$NEW
   if [[ -n $PREV && $PREV != "$NEW" ]]; then echo "$PREV" >/opt/welambot/release.previous; fi
   echo "deploy: release $NEW is up"
 else
@@ -23,6 +24,12 @@ else
     RELEASE=$PREV compose up -d --wait --wait-timeout 240 && echo "::warning::went back to release $PREV"
   fi
   exit 1
+fi
+
+# Caddy waits longer and longer between tries for the HTTPS certificate. Until it has one, a restart makes
+# it try again at once (useful right after api.welambot.com is pointed at this server).
+if ! compose exec -T caddy sh -c 'ls /data/caddy/certificates/*/api.welambot.com/api.welambot.com.crt' >/dev/null 2>&1; then
+  compose restart caddy >/dev/null 2>&1 && echo "deploy: no HTTPS certificate yet; Caddy asked for one again"
 fi
 
 # Keep the images of the five newest releases (and never the running or previous one).

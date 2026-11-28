@@ -79,6 +79,8 @@ export async function addUser(store: MemoryStore, { email, password, role = 'use
 export interface Answer {
   status: number
   headers: Headers
+  // Answers are read loosely in tests (each test checks the fields it cares about).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   body: any
   cookies: string[]
 }
