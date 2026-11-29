@@ -43,6 +43,8 @@ export function PlansScreen({ tab }: { tab: 'packages' | 'history' }) {
       ) : (
         <History purchases={app.purchases} />
       )}
+      {/* The checkout lives with Plans (the only place that opens it), in the same download. */}
+      <CheckoutPanel />
     </div>
   )
 }

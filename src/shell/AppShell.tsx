@@ -14,7 +14,6 @@ import { qaParam } from '../lib/qa'
 import { HomeScreen } from '../screens/Home'
 import { LandingScreen } from '../screens/Landing'
 import { MediaScreen } from '../screens/MediaScreen'
-import { CheckoutPanel, PlansScreen } from '../screens/Plans'
 import { ConfirmPanel, ProfileScreen, TransferPanel } from '../screens/Profile'
 import { LoginScreen, NotFoundScreen, SelectPageScreen } from '../screens/Public'
 import { ScreenLoader } from '../components/Loader'
@@ -27,6 +26,8 @@ import { SidebarContent } from './Sidebar'
 // The legal texts and the price panel are separate downloads, loaded when opened.
 const LegalScreen = lazy(() => import('../screens/Legal').then((module) => ({ default: module.LegalScreen })))
 const AdminScreen = lazy(() => import('../screens/Admin').then((module) => ({ default: module.AdminScreen })))
+// Plans and its checkout are a download of their own too, fetched when Plans first opens.
+const PlansScreen = lazy(() => import('../screens/Plans').then((module) => ({ default: module.PlansScreen })))
 
 /** While a screen's code is still downloading: the page frame and the loading sign. */
 function PublicScreenLoader() {
@@ -39,6 +40,12 @@ function PublicScreenLoader() {
       </main>
     </div>
   )
+}
+
+/** Inside the app, while a screen's code is still downloading: the loading sign where the screen goes. */
+function AppScreenLoader() {
+  const { t } = useSettings()
+  return <ScreenLoader label={t.common.loading} />
 }
 
 function screenTitle(route: Route, t: Messages): string {
@@ -130,7 +137,11 @@ const ScreenHost = memo(function ScreenHost({ route }: { route: Route }) {
       screen = <TemplateEditScreen id={route.id} />
       break
     case 'plans':
-      screen = <PlansScreen tab={route.tab} />
+      screen = (
+        <Suspense fallback={<AppScreenLoader />}>
+          <PlansScreen tab={route.tab} />
+        </Suspense>
+      )
       break
     case 'profile':
       screen = <ProfileScreen />
@@ -238,7 +249,6 @@ function AppPanels({
       )}
 
       <ReplyPanel />
-      <CheckoutPanel />
       <TransferPanel />
       <ConfirmPanel />
     </>
