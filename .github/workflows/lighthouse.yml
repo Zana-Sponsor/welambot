@@ -38,12 +38,15 @@ jobs:
                 def a(k): (.audits[k].displayValue // "-");
                 "performance \(s("performance")), accessibility \(s("accessibility")), best practices \(s("best-practices")), SEO \(s("seo")) — LCP \(a("largest-contentful-paint")), CLS \(a("cumulative-layout-shift")), TBT \(a("total-blocking-time")), FCP \(a("first-contentful-paint")), Speed Index \(a("speed-index"))"
               ' lh.json)
-              echo "::notice title=Lighthouse $path · $device::$line"
               low=$(jq '[.categories[].score] | map(. * 100 | round) | min' lh.json)
               ((low < worst)) && worst=$low
-              # The audits that cost points, so they can be fixed.
-              failing=$(jq -r '[.audits[] | select(.score != null and .score < 0.9 and (.scoreDisplayMode == "binary" or .scoreDisplayMode == "numeric")) | .id] | .[0:8] | join(", ")' lh.json)
-              [[ -n $failing ]] && echo "::notice title=Lighthouse $path · $device · below 90::$failing"
+              # One annotation per page and device (GitHub shows ten per step); when a score is below 90, the
+              # audits that cost the points, so they can be fixed.
+              failing=''
+              if ((low < 90)); then
+                failing=$(jq -r '[.audits[] | select(.score != null and .score < 0.9 and (.scoreDisplayMode == "binary" or .scoreDisplayMode == "numeric")) | .id] | .[0:8] | join(", ")' lh.json)
+              fi
+              echo "::notice title=Lighthouse $path · $device::$line${failing:+ — below 90: $failing}"
             done
           done
           echo "::notice title=Lighthouse lowest score::$worst"
