@@ -178,10 +178,21 @@ export interface PlanInfo {
   used: number
 }
 
-export function daysUntil(iso: string): number {
+/** Erbil is UTC+3 all year (no daylight saving). */
+const ERBIL_OFFSET_MS = 3 * 60 * 60 * 1000
+
+/**
+ * Today's calendar day, YYYY-MM-DD. Live, Erbil's: the server counts a plan's days there and the dates it sends
+ * are Erbil days, so a customer whose device is set to another time zone (or a check running in UTC late in the
+ * evening) sees the same "days left". The demo counts in the device's own days, as its dates are.
+ */
+function todayIso(): string {
+  if (__LIVE__) return new Date(Date.now() + ERBIL_OFFSET_MS).toISOString().slice(0, 10)
   const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  return Math.round((parseDate(iso).getTime() - today.getTime()) / DAY_MS)
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+}
+export function daysUntil(iso: string): number {
+  return Math.round((parseDate(iso).getTime() - parseDate(todayIso()).getTime()) / DAY_MS)
 }
 
 /** Whether a page's posts are here yet (always, in the demo). */
