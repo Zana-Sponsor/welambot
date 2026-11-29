@@ -159,6 +159,22 @@ jobs:
             printf '%s' "$FB_APP_SECRET" | step 'Facebook app secret' remote 'bash /opt/welambot/bin/facebook-secret.sh'
           fi
 
+      - name: WhatsApp notices
+        env:
+          WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
+          WHATSAPP_PHONE_ID: ${{ secrets.WHATSAPP_PHONE_ID }}
+          WHATSAPP_TEMPLATE: ${{ secrets.WHATSAPP_TEMPLATE }}
+          WHATSAPP_LANG: ${{ vars.WHATSAPP_LANG }}
+        run: |
+          . .github/scripts/server-ssh.sh
+          if [[ -z $WHATSAPP_TOKEN || -z $WHATSAPP_PHONE_ID || -z $WHATSAPP_TEMPLATE ]]; then
+            echo "::notice title=WhatsApp is off::Notices go to the app only. To send them on WhatsApp too, add the WHATSAPP_TOKEN, WHATSAPP_PHONE_ID and WHATSAPP_TEMPLATE secrets (and optionally the WHATSAPP_LANG variable), then deploy again."
+          else
+            # On stdin, so they never appear in a command line or a log.
+            printf 'WHATSAPP_TOKEN=%s\nWHATSAPP_PHONE_ID=%s\nWHATSAPP_TEMPLATE=%s\nWHATSAPP_LANG=%s\n' "$WHATSAPP_TOKEN" "$WHATSAPP_PHONE_ID" "$WHATSAPP_TEMPLATE" "${WHATSAPP_LANG:-en}" \
+              | step 'WhatsApp settings' remote 'bash /opt/welambot/bin/whatsapp-settings.sh'
+          fi
+
       - name: Copy the image to the server
         run: |
           . .github/scripts/server-ssh.sh

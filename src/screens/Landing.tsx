@@ -4,7 +4,6 @@ import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
 import { DemoVideo } from '../components/DemoVideo'
 import { LogIn } from '../components/icons'
-import { Logo } from '../components/Logo'
 import { buttonClass, CARD_PRESS } from '../components/ui'
 import { CONTACT, TELEGRAM_URL, usePackages, type Package } from '../data/catalog'
 import { ScreenLoader } from '../components/Loader'
@@ -274,15 +273,16 @@ export function LandingScreen() {
         </Section>
       </main>
 
-      {/* About, like an app's About screen: the logo, the policies, social media and the address. Nothing more. */}
+      {/*
+        About: the policies, where to follow Welambot, and the address, in three even columns (two on phones,
+        the address under them). No logo or name here (the bar above carries them) and no extra icons; Telegram
+        and the phone are in Contact, so they are not repeated.
+      */}
       <footer id="about" aria-labelledby="about-title" className="scroll-mt-16 border-t border-line bg-subtle">
         <h2 id="about-title" className="sr-only">
           {t.landing.aboutTitle}
         </h2>
-        <div className="mx-auto grid max-w-[1200px] grid-cols-2 gap-x-6 gap-y-10 px-4 py-12 lg:grid-cols-4 lg:gap-x-8 lg:px-8 lg:py-16">
-          <div className="col-span-2 lg:col-span-1">
-            <Logo height={32} />
-          </div>
+        <div className="mx-auto grid max-w-[1200px] grid-cols-2 gap-x-6 gap-y-8 px-4 py-10 sm:grid-cols-3 lg:gap-x-8 lg:px-8 lg:py-14">
           <AboutGroup title={t.landing.policiesTitle}>
             <li>
               <Link to="/privacy" className={ABOUT_LINK}>
@@ -301,21 +301,13 @@ export function LandingScreen() {
             </li>
           </AboutGroup>
           <AboutGroup title={t.landing.socialTitle}>
-            {(
-              [
-                { brand: 'facebook', name: facebook, href: CONTACT.facebook },
-                { brand: 'telegram', name: t.landing.telegram, href: TELEGRAM_URL },
-              ] as const
-            ).map((item) => (
-              <li key={item.brand}>
-                <a href={item.href} target="_blank" rel="noopener noreferrer" data-qa="about-social" className={cx(ABOUT_LINK, 'gap-2.5')}>
-                  <BrandMark brand={item.brand} size={20} lazy />
-                  {item.name}
-                </a>
-              </li>
-            ))}
+            <li>
+              <a href={CONTACT.facebook} target="_blank" rel="noopener noreferrer" data-qa="about-social" className={ABOUT_LINK}>
+                {facebook}
+              </a>
+            </li>
           </AboutGroup>
-          <div className="col-span-2 lg:col-span-1">
+          <div className="col-span-2 sm:col-span-1">
             <h3 className="text-label text-fg">{t.landing.addressTitle}</h3>
             <address data-qa="about-address" className="mt-1.5 py-[11px] text-label not-italic text-fg-2">
               {t.landing.address}

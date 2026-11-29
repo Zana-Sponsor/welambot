@@ -457,7 +457,9 @@ export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 
   // empty states: one mark for what will fill the place (statistics, templates, posts, reels, a search)
   'chart-column', 'layout-template', 'clapperboard', 'search', 'receipt',
   // a plan's last days (the hourglass in the plan card's note)
-  'hourglass']
+  'hourglass',
+  // Profile: the kind of each signed-in device, and the WhatsApp number's handset
+  'smartphone', 'tablet', 'monitor', 'phone']
 
 // ---------------------------------------------------------------- in-page audit
 export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {

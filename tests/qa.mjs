@@ -423,6 +423,8 @@ async function landingFlows() {
       return {
         tag: el.tagName,
         logo: Boolean(el.querySelector('svg[aria-label=Welambot]')),
+        icons: el.querySelector('div.grid').querySelectorAll('svg, img').length,
+        columns: getComputedStyle(el.querySelector('div.grid')).gridTemplateColumns.split(' ').length,
         policies: [...el.querySelectorAll('a[href^="/privacy"], a[href^="/terms"]')].map((a) => a.getAttribute('href')),
         social: [...el.querySelectorAll('[data-qa=about-social]')].map((a) => ({ href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel') })),
         address: el.querySelector('[data-qa=about-address]')?.textContent.trim() ?? '',
@@ -430,15 +432,16 @@ async function landingFlows() {
       }
     })
     check(
-      'About, like an app’s About screen: logo, policies (privacy, terms, refunds), social media (Facebook and Telegram, new tab, safely) and the address; no other text',
+      'About: policies (privacy, terms, refunds), Facebook (new tab, safely) and the address; no logo or name (the bar has them), no icons, nothing repeated from Contact',
       about.tag === 'FOOTER' &&
-        about.logo &&
+        !about.logo &&
+        about.icons === 0 &&
         about.policies.join() === '/privacy,/terms,/terms#refunds' &&
-        about.social.length === 2 &&
+        about.social.length === 1 &&
         about.social.every((s) => /^https:\/\//.test(s.href) && s.target === '_blank' && /noopener/.test(s.rel ?? '')) &&
         about.address.length > 0 &&
         about.text === 1,
-      `${about.policies.join(' ')} · ${about.social.map((s) => s.href.replace('https://', '')).join(' ')} · ${about.address}`,
+      `${about.policies.join(' ')} · ${about.social.map((s) => s.href.replace('https://', '')).join(' ')} · ${about.address} · ${about.icons} icons · ${about.columns} columns`,
     )
     const packages = await count(page, '[data-qa=landing-package]')
     check('Package cards: the free month and three paid packages', packages === 4, `${packages}`)
@@ -570,7 +573,7 @@ async function landingFlows() {
     await page.evaluate(() => document.getElementById('about').scrollIntoView())
     await page.waitForTimeout(600)
     const marks = await page.evaluate(() => [...document.querySelectorAll('[data-qa=brand-mark]')].map((img) => ({ src: img.getAttribute('src'), ok: img.complete && img.naturalWidth > 0 })))
-    check('Facebook’s own logo shows (hero, header, About), every one loaded; Telegram’s slot stays empty until its file is added', marks.length >= 3 && marks.every((m) => m.ok && m.src.includes('facebook-logo')), JSON.stringify(marks.map((m) => `${m.src}:${m.ok}`)))
+    check('Facebook’s own logo shows where Facebook is the subject (hero, header), every one loaded; none in About', marks.length >= 2 && marks.every((m) => m.ok && m.src.includes('facebook-logo')) && (await count(page, '#about [data-qa=brand-mark]')) === 0, JSON.stringify(marks.map((m) => `${m.src}:${m.ok}`)))
     const instagram = await page.evaluate(() => document.body.innerText.includes('ئینستاگرام') || document.body.innerText.includes('Instagram'))
     check('Instagram is not mentioned (Welambot works with Facebook pages)', !instagram)
     await context.close()
@@ -2015,8 +2018,9 @@ async function speed() {
           const fcp = performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0
           const resources = performance.getEntriesByType('resource')
           const tbt = window.__perf.longTasks.reduce((n, t) => n + Math.max(0, t.duration - 50), 0)
-          const media = resources.filter((r) => /\/(media|brand)\//.test(r.name))
-          const app = resources.filter((r) => !/\/(media|brand)\//.test(r.name))
+          // Videos, brand files and the posts' own pictures (content, which load on their own) are not the app.
+          const media = resources.filter((r) => /\/(media|brand|qa-pictures)\//.test(r.name))
+          const app = resources.filter((r) => !/\/(media|brand|qa-pictures)\//.test(r.name))
           return {
             lcp: window.__perf.lcp,
             lcpElement: window.__perf.lcpElement,
@@ -2033,7 +2037,7 @@ async function speed() {
         timing(`${target.name} ${lang}: Largest Contentful Paint ≤ 4 s`, p.lcp <= 4000, `${round(p.lcp, 0)} ms`)
         check(`${target.name} ${lang}: layout shift (CLS) ≤ 0.02`, p.cls <= 0.02, round(p.cls, 4))
         timing(`${target.name} ${lang}: Total Blocking Time ≤ 300 ms`, p.tbt <= 300, `${round(p.tbt, 0)} ms`)
-        check(`${target.name} ${lang}: ≤ 8 requests, ≤ 200 KB for the app (videos load on their own)`, p.requests <= 8 && p.transferKB <= 200, `${p.requests} requests, ${round(p.transferKB)} KB + ${round(p.mediaKB)} KB video`)
+        check(`${target.name} ${lang}: ≤ 8 requests, ≤ 200 KB for the app (videos and pictures load on their own)`, p.requests <= 8 && p.transferKB <= 200, `${p.requests} requests, ${round(p.transferKB)} KB + ${round(p.mediaKB)} KB videos and pictures`)
         await context.close()
       })
     }
