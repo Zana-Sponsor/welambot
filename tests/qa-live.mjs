@@ -182,19 +182,27 @@ async function main() {
       // An ended plan: a package is ordered, and the order waits for its payment.
       await api.store.updatePage(pageId, { plan: { packageId: 'basic', postLimit: 10, startsAt: new Date(Date.now() - 40 * DAY), endsAt: new Date(Date.now() - DAY), orderId: null, source: 'admin' } }, new Date())
       await page.goto(`${ctx.BASE}/plans`)
-      await page.locator('[data-qa=plans-screen]').waitFor()
-      await page.locator('[data-qa=package-option]').first().waitFor()
+      // On a timeout, say where the page was and what it showed (CI has no screen to look at).
+      const where = async (what) => {
+        const state = await page.evaluate(() => ({ path: location.pathname, main: (document.querySelector('main') ?? document.body).innerText.replace(/\s+/g, ' ').slice(0, 300) })).catch(() => ({}))
+        return `${what} — at ${state.path}: ${state.main} | errors: ${[...log.errors, ...log.failed].slice(-3).join(' | ')}`
+      }
+      const until = (selector, what) => page.locator(selector).first().waitFor({ timeout: 15000 }).catch(async (error) => {
+        throw new Error(`${error.message.split('\n')[0]} waiting for ${await where(what)}`)
+      })
+      await until('[data-qa=plans-screen]', 'Plans')
+      await until('[data-qa=package-option]', 'the packages')
       await page.click('[data-qa=package-option][data-package=basic]')
       await page.click('[data-qa=buy]')
       await page.waitForURL('**/plans/checkout/basic')
-      await page.locator('[data-qa=checkout]').waitFor()
+      await until('[data-qa=checkout]', 'the order summary')
       const checkout = await page.evaluate(() => ({ text: document.querySelector('[data-qa=checkout]')?.innerText ?? '', pay: document.querySelector('[data-qa=pay]')?.innerText ?? '' }))
       check('Live, the checkout sends an order (no payment in the app yet), and says how it is paid', checkout.pay.includes('ناردنی داواکاری') && checkout.text.includes('پەیوەندیت پێوە دەکات'), checkout.pay)
       await page.click('[data-qa=pay]')
-      await page.locator('[data-qa=checkout-success]').waitFor()
+      await until('[data-qa=checkout-success]', 'the order sent')
       check('…the order is sent, and its summary opens at its own address, waiting for payment', (await page.innerText('[data-qa=checkout-success]')).includes('داواکارییەکە نێردرا') && /\/plans\/history\/[A-Za-z0-9_-]+$/.test(page.url()) && (await page.getAttribute('[data-qa=receipt] [data-qa=order-status]', 'data-status')) === 'pending')
       await page.goto(`${ctx.BASE}/plans`)
-      await page.locator('[data-qa=plans-pending]').waitFor()
+      await until('[data-qa=plans-pending]', 'the order waiting for payment')
       check('Plans now shows the order waiting for payment, with nothing else to buy', (await page.locator('[data-qa=package-option]').count()) === 0)
       await shot(page, 'plans-pending')
       const orders = await api.store.listOrders({ limit: 10, pageId })
