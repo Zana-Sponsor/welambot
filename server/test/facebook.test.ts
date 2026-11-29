@@ -58,6 +58,16 @@ class FakeGraph implements Graph {
     this.record('pages', token)
     return this.pageList
   }
+  async businesses(token: string) {
+    this.record('businesses', token)
+    return [{ id: 'biz_1', name: 'Shilan Trading' }]
+  }
+  /** What Facebook says about a comment (by default: written by psid_77, a private reply may go). */
+  commentInfo = new Map<string, { fromId: string | null; canReplyPrivately: boolean | null }>()
+  async comment(commentId: string, token: string) {
+    this.record('comment', commentId, token)
+    return this.commentInfo.get(commentId) ?? { fromId: 'psid_77', canReplyPrivately: true }
+  }
   async subscribePage(pageId: string, token: string) {
     this.record('subscribePage', pageId, token)
   }
@@ -259,6 +269,7 @@ describe('signing in with Facebook', () => {
     assert.deepEqual(graph.named('exchangeCode')[0]?.args, ['CODE-1', 'https://api.welambot.com/v1/auth/facebook/callback'])
     assert.deepEqual(graph.named('pages')[0]?.args, ['LONG-USER-TOKEN'])
     assert.deepEqual(graph.named('subscribePage')[0]?.args, [PAGE_FB, 'PAGE-TOKEN-1001'])
+    assert.deepEqual(graph.named('businesses')[0]?.args, ['LONG-USER-TOKEN'], 'the business portfolios are read at sign-in')
 
     const user = await app.store.findUserByFacebookId('fbu_1')
     assert.equal(user?.name, 'Shilan Ahmad')
@@ -430,6 +441,7 @@ describe('the webhook and the replies', () => {
     assert.deepEqual(graph.named('reply')[0]?.args, ['c_1', 'PAGE-TOKEN-1001', 'Thank you! Check your messages.'])
     assert.deepEqual(graph.named('like')[0]?.args, ['c_1', 'PAGE-TOKEN-1001'])
     assert.deepEqual(graph.named('privateReply')[0]?.args, [PAGE_FB, 'PAGE-TOKEN-1001', 'c_1', 'The price is 25,000 IQD.'])
+    assert.deepEqual(graph.named('comment')[0]?.args, ['c_1', 'PAGE-TOKEN-1001'], 'the comment is read before it is answered')
     const [job] = app.store.replyJobList()
     assert.equal(job?.status, 'done')
     assert.equal(job?.fromId, null, 'the commenter’s id is not kept')
@@ -488,6 +500,37 @@ describe('the webhook and the replies', () => {
       replies.map((entry) => entry.args[2]),
       ['@[psid_77] Thank you! Check your messages.', 'Thank you! Check your messages.'],
     )
+  })
+
+  test('Facebook says no private reply can go to this person: the public reply goes, the message is not tried', async () => {
+    await readyToReply()
+    graph.commentInfo.set('c_private', { fromId: 'psid_8', canReplyPrivately: false })
+    await notify(comment('c_private'))
+    await app.app.replier.idle()
+    assert.equal(graph.named('reply').length, 1)
+    assert.equal(graph.named('privateReply').length, 0)
+    const job = app.store.replyJobList().find((entry) => entry.id === 'c_private')
+    assert.equal(job?.status, 'done')
+    assert.equal(job?.error, 'dm_not_allowed')
+  })
+
+  test('a private reply the person’s settings block (10903) is not an error to retry; a deleted comment is left', async () => {
+    await readyToReply()
+    graph.failures.set('privateReply', [new GraphError(400, 10903, null, "This user can't reply to this activity")])
+    await notify(comment('c_blocked'))
+    await app.app.replier.idle()
+    const blocked = app.store.replyJobList().find((entry) => entry.id === 'c_blocked')
+    assert.equal(blocked?.status, 'done')
+    assert.equal(blocked?.error, 'dm_not_allowed')
+    assert.equal(graph.named('privateReply').length, 1, 'tried once')
+
+    graph.failures.set('comment', [new GraphError(400, 100, 33, 'Object does not exist')])
+    await notify(comment('c_deleted'))
+    await app.app.replier.idle()
+    const deleted = app.store.replyJobList().find((entry) => entry.id === 'c_deleted')
+    assert.equal(deleted?.status, 'failed')
+    assert.equal(deleted?.error, 'comment_gone')
+    assert.equal(graph.named('reply').filter((entry) => entry.args[0] === 'c_deleted').length, 0)
   })
 
   test('a token Facebook no longer accepts: the page is marked to connect again, and nothing is retried', async () => {

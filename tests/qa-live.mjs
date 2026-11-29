@@ -31,6 +31,13 @@ class FakeGraph {
   async pages() {
     return [{ id: PAGE_FB, name: 'شیلان شۆپ', username: 'shilanshop', link: 'https://www.facebook.com/shilanshop', accessToken: 'PAGE-TOKEN', tasks: ['MODERATE', 'MESSAGING', 'CREATE_CONTENT'] }]
   }
+  async businesses() {
+    return [{ id: 'biz_live', name: 'Shilan Trading' }]
+  }
+  async comment(commentId) {
+    this.calls.push(['comment', commentId])
+    return { fromId: 'psid_42', canReplyPrivately: true }
+  }
   async subscribePage(pageId) {
     this.calls.push(['subscribePage', pageId])
   }

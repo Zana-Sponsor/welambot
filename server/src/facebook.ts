@@ -86,10 +86,16 @@ export function facebookRoutes(kit: Kit): FacebookApi {
 
     let person: GraphPerson
     let pages: GraphPage[]
+    let businesses: { id: string; name: string }[]
     try {
       const shortToken = await graph.exchangeCode(code, callbackUrl(facebook))
       const userToken = await graph.longLived(shortToken).catch(() => shortToken)
-      ;[person, pages] = await Promise.all([graph.me(userToken), graph.pages(userToken)])
+      ;[person, pages, businesses] = await Promise.all([
+        graph.me(userToken),
+        graph.pages(userToken),
+        // The person's business portfolios, for Pages a business owns (business_management); not needed to go on.
+        graph.businesses(userToken).catch(() => []),
+      ])
     } catch (error) {
       const graphError = error instanceof GraphError ? error : null
       context.log.warn('facebook.signin_failed', { code: graphError?.code, subcode: graphError?.subcode, message: graphError?.message })
@@ -125,7 +131,7 @@ export function facebookRoutes(kit: Kit): FacebookApi {
     }
 
     const connected = await connectPages(context, user, person.id, pages)
-    event(context, 'activity', 'auth.login', { userId: user.id, details: { via: 'facebook', pages: connected.length } })
+    event(context, 'activity', 'auth.login', { userId: user.id, details: { via: 'facebook', pages: connected.length, businesses: businesses.length } })
     const cookie = await kit.startSession(context, user)
     return redirect(toSite(saved.next), [cookie, clearState])
   })

@@ -1,6 +1,6 @@
 import type { FacebookConfig } from './config.ts'
 import { openToken } from './fbkit.ts'
-import { GraphError, type Graph } from './graph.ts'
+import { GraphError, type Graph, type GraphComment } from './graph.ts'
 import { KeyedLock } from './kit.ts'
 import type { Logger } from './log.ts'
 import type { Store } from './store.ts'
@@ -246,9 +246,14 @@ export class Replier {
     const attempts = job.attempts + 1
     await store.updateReplyJob(job.id, { attempts }, now())
     const done = { replied: job.replied, liked: job.liked, messaged: job.messaged }
+    const wantsMessage = template.dm && Boolean(template.dmText.trim())
     try {
+      // The comment as Facebook has it now: still there, who wrote it, and whether a private reply can go.
+      const details = await this.details(graph, job, token)
+      if (details === 'gone') return this.finish(job, 'failed', 'comment_gone')
+      const author = job.fromId ?? details?.fromId ?? null
       if (!done.replied) {
-        await this.reply(graph, job, token, template)
+        await this.reply(graph, { ...job, fromId: author }, token, template)
         done.replied = true
         await store.updateReplyJob(job.id, { replied: true }, now())
       }
@@ -257,12 +262,16 @@ export class Replier {
         done.liked = true
         await store.updateReplyJob(job.id, { liked: true }, now())
       }
-      if (template.dm && template.dmText.trim() && !done.messaged) {
-        await this.message(graph, page, job, token, template)
-        done.messaged = true
-        await store.updateReplyJob(job.id, { messaged: true }, now())
+      let note: string | null = null
+      if (wantsMessage && !done.messaged) {
+        // Facebook says no private reply can go (the person's settings, or one already went): not tried.
+        if (details?.canReplyPrivately === false) note = 'dm_not_allowed'
+        else if ((await this.message(graph, page, job, token, template)) === 'sent') {
+          done.messaged = true
+          await store.updateReplyJob(job.id, { messaged: true }, now())
+        } else note = 'dm_not_allowed'
       }
-      await this.finish(job, 'done', null)
+      await this.finish(job, 'done', note)
     } catch (error) {
       if (!(error instanceof GraphError)) throw error
       if (error.tokenGone) {
@@ -295,12 +304,30 @@ export class Replier {
     await graph.reply(job.id, token, text)
   }
 
-  private async message(graph: Graph, page: Page, job: ReplyJob, token: string, template: Template): Promise<void> {
+  /** The comment's details, null when Facebook would not say (the reply still goes), 'gone' when deleted. */
+  private async details(graph: Graph, job: ReplyJob, token: string): Promise<GraphComment | null | 'gone'> {
+    try {
+      return await graph.comment(job.id, token)
+    } catch (error) {
+      if (!(error instanceof GraphError) || error.tokenGone || error.transient) throw error
+      // "Object does not exist": the comment was deleted (or hidden) before it could be answered.
+      if (error.code === 100 && error.subcode === 33) return 'gone'
+      return null
+    }
+  }
+
+  /** The one private reply. 'blocked' when Facebook will not deliver it to this person. */
+  private async message(graph: Graph, page: Page, job: ReplyJob, token: string, template: Template): Promise<'sent' | 'blocked'> {
     try {
       await graph.privateReply(page.externalId as string, token, job.id, template.dmText.trim())
+      return 'sent'
     } catch (error) {
-      // Facebook allows one private message per comment: "already sent" counts as sent.
-      if (error instanceof GraphError && error.code === 10 && /already/i.test(error.message)) return
+      if (!(error instanceof GraphError)) throw error
+      // One private reply per comment: "already replied" counts as sent.
+      if (error.code === 10900 || (error.code === 10 && /already/i.test(error.message))) return 'sent'
+      // The person's settings block private replies (10903), Messenger is off for them (551), or apps may not
+      // message them (230): nothing to retry; the public reply has gone.
+      if (error.code === 10903 || error.code === 551 || error.code === 230) return 'blocked'
       throw error
     }
   }

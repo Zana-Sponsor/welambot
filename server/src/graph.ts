@@ -63,6 +63,14 @@ export interface GraphPost {
   reel: boolean
 }
 
+/** A comment as Facebook has it now (pages_read_user_content). */
+export interface GraphComment {
+  /** Who wrote it (page-scoped id), when Facebook says. */
+  fromId: string | null
+  /** Whether the one private reply can still go (false: the person's settings block it, or one went already). */
+  canReplyPrivately: boolean | null
+}
+
 export interface Graph {
   /** The authorization code from the sign-in dialog, for a short-lived user token. */
   exchangeCode(code: string, redirectUri: string): Promise<string>
@@ -70,6 +78,10 @@ export interface Graph {
   longLived(userToken: string): Promise<string>
   me(userToken: string): Promise<GraphPerson>
   pages(userToken: string): Promise<GraphPage[]>
+  /** The business portfolios the person manages (business_management), for Pages a business owns. */
+  businesses(userToken: string): Promise<{ id: string; name: string }[]>
+  /** Reads a comment before it is answered: its writer, and whether a private reply is possible. */
+  comment(commentId: string, pageToken: string): Promise<GraphComment>
   /** Has the page send its comments to the app (the page side of the webhook). */
   subscribePage(pageId: string, pageToken: string): Promise<void>
   /** Points the app's page notifications at `callbackUrl` (the app side of the webhook). */
@@ -186,6 +198,22 @@ export function createGraph(settings: GraphSettings, doFetch: Fetch = fetch): Gr
         if (!after) break
       }
       return pages
+    },
+
+    async businesses(userToken) {
+      const data = await call<{ data?: { id?: string; name?: string }[] }>('GET', '/me/businesses', { token: userToken, query: { fields: 'id,name', limit: '25' } })
+      return (data.data ?? []).flatMap((business) => (typeof business.id === 'string' ? [{ id: business.id, name: typeof business.name === 'string' ? business.name : '' }] : []))
+    },
+
+    async comment(commentId, pageToken) {
+      const data = await call<{ from?: { id?: string }; can_reply_privately?: boolean }>('GET', `/${encodeURIComponent(commentId)}`, {
+        token: pageToken,
+        query: { fields: 'id,from,can_reply_privately' },
+      })
+      return {
+        fromId: typeof data.from?.id === 'string' ? data.from.id : null,
+        canReplyPrivately: typeof data.can_reply_privately === 'boolean' ? data.can_reply_privately : null,
+      }
     },
 
     async subscribePage(pageId, pageToken) {
