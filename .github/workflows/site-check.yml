@@ -1,0 +1,37 @@
+name: Site check
+
+# The published site (welambot.com) in a real browser, on a desktop and a phone: the landing page, then the
+# admin console signed in as the super admin: every section opens with its data (read only, nothing is
+# changed), then signs out. Actions, Site check, Run workflow (or repository_dispatch site-check).
+
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [site-check]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-check
+
+jobs:
+  site:
+    name: welambot.com in a browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install
+        run: npm install --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+
+      - name: Check
+        env:
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: node .github/scripts/site-check.mjs
