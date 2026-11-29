@@ -75,7 +75,12 @@ export function auditJson(entry: AuditEntry) {
 }
 
 export function appJson(settings: AppSettings) {
-  return { open: settings.open, message: settings.message, updatedAt: iso(settings.updatedAt), updatedBy: settings.updatedBy }
+  return { open: settings.open, message: settings.message, paused: settings.paused, updatedAt: iso(settings.updatedAt), updatedBy: settings.updatedBy }
+}
+
+/** What every visitor may know of the app's state: open or not (with the message), and the paused screens. */
+export function publicAppJson(settings: AppSettings) {
+  return { open: settings.open, message: settings.open ? '' : settings.message, paused: settings.paused }
 }
 
 export type PersonJson = { name: string; email: string | null; role: User['role']; status: User['status'] }

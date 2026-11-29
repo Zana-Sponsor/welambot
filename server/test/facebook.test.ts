@@ -325,7 +325,7 @@ describe('signing in with Facebook', () => {
     assert.equal((await visit(`/v1/auth/facebook/callback?error=access_denied&state=${state}`, stateCookie)).location, `${SITE}/login?error=facebook_cancelled`)
     assert.equal(graph.named('exchangeCode').length, 0)
 
-    await app.store.saveAppSettings({ open: false, message: 'Back soon', updatedAt: app.clock.now(), updatedBy: null })
+    await app.store.saveAppSettings({ open: false, message: 'Back soon', paused: [], updatedAt: app.clock.now(), updatedBy: null })
     await new Promise((resolve) => setTimeout(resolve, 5100))
     const closed = await signInWithFacebook()
     assert.equal(closed.back.location, `${SITE}/login?error=app_closed`)
@@ -623,6 +623,45 @@ describe('the webhook and the replies', () => {
     assert.equal(graph.named('reply').length, 0)
     assert.equal(graph.named('like').length, 1)
     assert.equal(graph.named('privateReply').length, 1)
+  })
+})
+
+describe('statistics', () => {
+  test('a page’s statistics: totals, every day of the period, the posts that answered most; the page’s own comments left out', async () => {
+    const { me, pageId } = await readyToReply()
+    // Three comments today on the post; one the page wrote itself (the notification did not say who wrote it).
+    await notify(comment('c_s1'))
+    graph.failures.set('privateReply', [new GraphError(400, 10903, null, "This user can't reply to this activity")])
+    await notify(comment('c_s2'))
+    graph.commentInfo.set('c_s_own', { fromId: PAGE_FB, canReplyPrivately: false })
+    await notify(comment('c_s_own', { from: null }))
+    await app.app.replier.idle()
+    // Two days ago (Erbil time): one more, answered.
+    await app.store.addReplyJob({ id: 'c_old', pageId, postId: POST, fromId: null, status: 'done', attempts: 1, replied: true, liked: false, messaged: false, error: null, createdAt: new Date(app.clock.time - 2 * 24 * 60 * 60 * 1000), updatedAt: app.clock.now() })
+    // 40 days ago: outside the period.
+    await app.store.addReplyJob({ id: 'c_older', pageId, postId: POST, fromId: null, status: 'done', attempts: 1, replied: true, liked: true, messaged: true, error: null, createdAt: new Date(app.clock.time - 40 * 24 * 60 * 60 * 1000), updatedAt: app.clock.now() })
+
+    const month = await me.get(`/v1/my/pages/${pageId}/stats`)
+    assert.equal(month.status, 200, JSON.stringify(month.body))
+    assert.equal(month.body.days, 30)
+    assert.equal(month.body.daily.length, 30)
+    assert.deepEqual(month.body.totals, { comments: 3, replied: 3, liked: 2, messaged: 1, notMessaged: 1 })
+    assert.equal(month.body.daily.at(-1).day, '2026-11-28', 'the last day is today (Erbil)')
+    assert.deepEqual(month.body.daily.at(-1), { day: '2026-11-28', comments: 2, replied: 2, liked: 2, messaged: 1, notMessaged: 1 })
+    assert.equal(month.body.daily.at(-3).comments, 1)
+    assert.equal(month.body.daily.at(0).day, '2026-10-30')
+    assert.deepEqual(month.body.posts, [{ postId: POST, comments: 3, replied: 3, liked: 2, messaged: 1, notMessaged: 1 }])
+    assert.equal(month.body.since, '2026-10-29T21:00:00.000Z', 'midnight in Erbil')
+
+    const week = await me.get(`/v1/my/pages/${pageId}/stats?days=7`)
+    assert.equal(week.body.daily.length, 7)
+    assert.equal(week.body.totals.comments, 3)
+
+    // Someone else's page answers as if there were none.
+    await addUser(app.store, { email: 'other@example.com', password: 'Other-pass-2026!', name: 'Other' })
+    const other = await signIn(app.base, 'other@example.com', 'Other-pass-2026!')
+    assert.equal((await as(other).get(`/v1/my/pages/${pageId}/stats`)).status, 404)
+    assert.equal((await call(app.base, 'GET', `/v1/my/pages/${pageId}/stats`)).status, 401)
   })
 })
 

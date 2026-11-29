@@ -144,12 +144,38 @@ export interface Notice {
   createdBy: string
 }
 
-/** Whether customers can use Welambot now; when closed, the message they see. */
+/** The customer app's screens an admin can pause on their own (while one is being worked on). */
+export const PAUSABLE_SCREENS = ['home', 'posts', 'reels', 'templates', 'plans', 'stats', 'profile'] as const
+export type PausableScreen = (typeof PAUSABLE_SCREENS)[number]
+
+/** A paused screen: customers see a maintenance page in its place, with the admin's message if there is one. */
+export interface PausedScreen {
+  screen: PausableScreen
+  message: string
+}
+
+/** Whether customers can use Welambot now; when closed, the message they see. Screens can be paused alone. */
 export interface AppSettings {
   open: boolean
   message: string
+  /** Screens paused while the rest of the app works (none by default). */
+  paused: PausedScreen[]
   updatedAt: Date
   updatedBy: string | null
+}
+
+/** A page's answered comments on one day (Erbil time) and one post, counted for its statistics. */
+export interface ReplyStatRow {
+  /** 2026-11-28 */
+  day: string
+  postId: string
+  /** Comments Welambot took on (the page's own are not counted). */
+  comments: number
+  replied: number
+  liked: number
+  messaged: number
+  /** The template had a private message, and Facebook did not deliver it (a Page, or the person's settings). */
+  notMessaged: number
 }
 
 export const EVENT_KINDS = ['error', 'activity', 'security'] as const

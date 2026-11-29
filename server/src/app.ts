@@ -14,7 +14,7 @@ import { Replier } from './replies.ts'
 import { BusyError, dummyHash, hashPassword, needsRehash, newId, newToken, normaliseEmail, PASSWORD_MAX, passwordProblem, tokenId, verifyPassword } from './security.ts'
 import type { Store, UserPatch } from './store.ts'
 import type { AppSettings, EventKind, Package, Role, Session, User } from './types.ts'
-import { selfJson } from './views.ts'
+import { publicAppJson, selfJson } from './views.ts'
 
 /*
  * The API. Every request goes through the same steps: security headers; CORS for the site only; for anything
@@ -241,8 +241,8 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
   // ------------------------------------------------------------------ packages (public)
   route('GET', '/v1/packages', 'public', async () => {
     const [packages, settings] = await Promise.all([kit.packages(), kit.appSettings()])
-    // Whether the app is open comes with the prices, so the site learns both in one request.
-    const app = { open: settings.open, message: settings.open ? '' : settings.message }
+    // Whether the app is open (and which screens are paused) comes with the prices: one request for both.
+    const app = publicAppJson(settings)
     return { status: 200, body: { packages: packages.map(packageJson), app }, headers: { 'Cache-Control': 'public, max-age=30' } }
   })
 

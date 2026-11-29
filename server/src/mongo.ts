@@ -4,7 +4,7 @@ import { DEFAULT_PACKAGES } from './packages.ts'
 import {
   ConflictError,
   defined,
-  OPEN_APP,
+  MESSAGE_NOT_SENT,
   type OrderPatch,
   type OrderQuery,
   type PagePatch,
@@ -14,6 +14,7 @@ import {
   type Store,
   type UserPatch,
   type UserQuery,
+  withDefaults,
 } from './store.ts'
 import type {
   AppSettings,
@@ -32,6 +33,7 @@ import type {
   Platform,
   PostSetting,
   ReplyJob,
+  ReplyStatRow,
   Role,
   Session,
   Template,
@@ -158,9 +160,16 @@ export class MongoStore implements Store {
     await this.replyJobs.createIndex({ createdAt: 1 }, { expireAfterSeconds: REPLY_JOBS_KEEP_SECONDS })
     await this.replyJobs.createIndex({ status: 1, createdAt: 1 })
     await this.replyJobs.createIndex({ pageId: 1, replied: 1, createdAt: -1 })
+    await this.replyJobs.createIndex({ pageId: 1, createdAt: -1 })
     for (const { id, ...pkg } of DEFAULT_PACKAGES) {
       await this.packages.updateOne({ _id: id }, { $setOnInsert: { ...pkg, updatedAt: now, updatedBy: null } }, { upsert: true })
     }
+  }
+
+  /** For the database tests only: removes the throwaway database they made. */
+  async dropDatabaseForTests(): Promise<void> {
+    if (!this.db.databaseName.startsWith('welambot_test_')) throw new Error('only a test database can be dropped')
+    await this.db.dropDatabase()
   }
 
   async ping(): Promise<boolean> {
@@ -363,10 +372,10 @@ export class MongoStore implements Store {
   // ---------------------------------------------------------------- app settings
   async getAppSettings(): Promise<AppSettings> {
     const doc = await this.settings.findOne({ _id: 'app' })
-    if (!doc) return { ...OPEN_APP }
+    if (!doc) return withDefaults({})
     const { _id, ...settings } = doc
     void _id
-    return settings
+    return withDefaults(settings)
   }
 
   async saveAppSettings(settings: AppSettings): Promise<void> {
@@ -522,6 +531,28 @@ export class MongoStore implements Store {
 
   async countReplies(pageId: string, since: Date): Promise<number> {
     return this.replyJobs.countDocuments({ pageId, replied: true, createdAt: { $gte: since } })
+  }
+
+  async replyStats(pageId: string, since: Date): Promise<ReplyStatRow[]> {
+    // Counted in the database, one row per day (Erbil time, UTC+3 all year) and post: the jobs themselves never
+    // leave it. At most 31 days × the page's posts; the cap is only a guard.
+    const rows = await this.replyJobs
+      .aggregate<{ _id: { day: string; postId: string }; comments: number; replied: number; liked: number; messaged: number; notMessaged: number }>([
+        { $match: { pageId, createdAt: { $gte: since }, error: { $ne: 'own_comment' } } },
+        {
+          $group: {
+            _id: { day: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: '+03:00' } }, postId: '$postId' },
+            comments: { $sum: 1 },
+            replied: { $sum: { $cond: ['$replied', 1, 0] } },
+            liked: { $sum: { $cond: ['$liked', 1, 0] } },
+            messaged: { $sum: { $cond: ['$messaged', 1, 0] } },
+            notMessaged: { $sum: { $cond: [{ $in: ['$error', [...MESSAGE_NOT_SENT]] }, 1, 0] } },
+          },
+        },
+        { $limit: 20_000 },
+      ])
+      .toArray()
+    return rows.map(({ _id, ...counts }) => ({ day: _id.day, postId: _id.postId, ...counts }))
   }
 }
 

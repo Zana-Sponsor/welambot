@@ -16,12 +16,14 @@ import type {
   Platform,
   PostSetting,
   ReplyJob,
+  ReplyStatRow,
   Role,
   Session,
   Template,
   User,
   UserStatus,
 } from './types.ts'
+import { erbilDay } from './time.ts'
 
 /*
  * Where the API keeps its data. The server uses MongoDB (mongo.ts); the tests use the in-memory store below,
@@ -189,6 +191,8 @@ export interface Store {
   updateReplyJob(id: string, patch: ReplyJobPatch, now: Date): Promise<void>
   /** Jobs still pending that were made at or after `since`, oldest first. */
   pendingReplyJobs(since: Date, limit: number): Promise<ReplyJob[]>
+  /** A page's comments since that day, counted per day (Erbil time) and post, for its statistics. */
+  replyStats(pageId: string, since: Date): Promise<ReplyStatRow[]>
   /** Comments answered on the page since then. */
   countReplies(pageId: string, since: Date): Promise<number>
 }
@@ -196,7 +200,13 @@ export interface Store {
 export class ConflictError extends Error {}
 
 /** The app as it starts: open. */
-export const OPEN_APP: AppSettings = { open: true, message: '', updatedAt: new Date(0), updatedBy: null }
+export const OPEN_APP: AppSettings = { open: true, message: '', paused: [], updatedAt: new Date(0), updatedBy: null }
+
+/** Settings saved before screens could be paused have no list: none is paused. */
+export const withDefaults = (settings: Partial<AppSettings>): AppSettings => ({ ...OPEN_APP, ...settings, paused: Array.isArray(settings.paused) ? settings.paused : [] })
+
+/** The reply notes that mean a private message was wanted and did not go. */
+export const MESSAGE_NOT_SENT = ['dm_blocked', 'dm_page', 'dm_failed'] as const
 
 const copy = <T>(value: T): T => structuredClone(value)
 
@@ -450,7 +460,7 @@ export class MemoryStore implements Store {
 
   // ---------------------------------------------------------------- app settings
   async getAppSettings(): Promise<AppSettings> {
-    return copy(this.settings)
+    return withDefaults(copy(this.settings))
   }
 
   async saveAppSettings(settings: AppSettings): Promise<void> {
@@ -620,6 +630,23 @@ export class MemoryStore implements Store {
 
   async countReplies(pageId: string, since: Date): Promise<number> {
     return [...this.replyJobs.values()].filter((job) => job.pageId === pageId && job.replied && job.createdAt >= since).length
+  }
+
+  async replyStats(pageId: string, since: Date): Promise<ReplyStatRow[]> {
+    const rows = new Map<string, ReplyStatRow>()
+    for (const job of this.replyJobs.values()) {
+      if (job.pageId !== pageId || job.createdAt < since || job.error === 'own_comment') continue
+      const day = erbilDay(job.createdAt)
+      const key = `${day}|${job.postId}`
+      const row = rows.get(key) ?? { day, postId: job.postId, comments: 0, replied: 0, liked: 0, messaged: 0, notMessaged: 0 }
+      row.comments += 1
+      if (job.replied) row.replied += 1
+      if (job.liked) row.liked += 1
+      if (job.messaged) row.messaged += 1
+      if ((MESSAGE_NOT_SENT as readonly (string | null)[]).includes(job.error)) row.notMessaged += 1
+      rows.set(key, row)
+    }
+    return [...rows.values()]
   }
 
   /** For tests: every reply job. */

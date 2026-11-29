@@ -440,7 +440,7 @@ describe('closing the app', () => {
     const closed = await as(admin).put('/v1/admin/app', { open: false, message: 'Back at 22:00' })
     assert.equal(closed.status, 200)
     assert.equal(closed.body.app.open, false)
-    assert.deepEqual((await call(app.base, 'GET', '/v1/status')).body, { open: false, message: 'Back at 22:00' })
+    assert.deepEqual((await call(app.base, 'GET', '/v1/status')).body, { open: false, message: 'Back at 22:00', paused: [] })
     const refused = await call(app.base, 'GET', '/v1/my/pages', { cookie: customer })
     assert.equal(refused.status, 503)
     assert.deepEqual(refused.body, { error: 'app_closed', message: 'Back at 22:00' })
@@ -450,15 +450,52 @@ describe('closing the app', () => {
     assert.equal((await as(admin).get('/v1/admin/overview')).body.app.open, false)
     const prices = await call(app.base, 'GET', '/v1/packages')
     assert.equal(prices.status, 200, 'prices stay readable')
-    assert.deepEqual(prices.body.app, { open: false, message: 'Back at 22:00' }, 'and say the app is closed, with the message')
+    assert.deepEqual(prices.body.app, { open: false, message: 'Back at 22:00', paused: [] }, 'and say the app is closed, with the message')
     assert.equal((await app.store.listAudit(5)).find((entry) => entry.action === 'app.closed')?.details.message, 'Back at 22:00')
 
     await as(admin).put('/v1/admin/app', { open: true })
-    assert.deepEqual((await call(app.base, 'GET', '/v1/status')).body, { open: true, message: '' })
-    assert.deepEqual((await call(app.base, 'GET', '/v1/packages')).body.app, { open: true, message: '' })
+    assert.deepEqual((await call(app.base, 'GET', '/v1/status')).body, { open: true, message: '', paused: [] })
+    assert.deepEqual((await call(app.base, 'GET', '/v1/packages')).body.app, { open: true, message: '', paused: [] })
     assert.equal((await call(app.base, 'GET', '/v1/my/pages', { cookie: customer })).status, 200)
     assert.equal((await as(admin).put('/v1/admin/app', { open: 'no' })).body.field, 'open')
     assert.equal((await as(admin).put('/v1/admin/app', { open: false, message: 'x'.repeat(501) })).body.field, 'message')
+  })
+})
+
+describe('pausing screens', () => {
+  test('an admin pauses screens with a message; everyone can read which; orders wait while Plans is paused', async () => {
+    const page = await newPage()
+    const customer = await signIn(app.base, CUSTOMER.email, CUSTOMER.password)
+    const paused = await as(admin).put('/v1/admin/app', { open: true, paused: [{ screen: 'plans', message: 'New prices tonight' }, { screen: 'stats' }] })
+    assert.equal(paused.status, 200, JSON.stringify(paused.body))
+    assert.deepEqual(paused.body.app.paused, [
+      { screen: 'plans', message: 'New prices tonight' },
+      { screen: 'stats', message: '' },
+    ])
+    assert.deepEqual((await call(app.base, 'GET', '/v1/packages')).body.app.paused.map((entry: { screen: string }) => entry.screen), ['plans', 'stats'])
+    assert.deepEqual((await call(app.base, 'GET', '/v1/status')).body.paused[0], { screen: 'plans', message: 'New prices tonight' })
+    const refused = await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId: 'pro', method: 'fib' } })
+    assert.equal(refused.status, 409)
+    assert.equal(refused.body.error, 'screen_paused')
+    // The rest of the app works.
+    assert.equal((await call(app.base, 'GET', '/v1/my/pages', { cookie: customer })).status, 200)
+    assert.equal((await app.store.listAudit(5)).find((entry) => entry.action === 'app.screens_changed')?.details.paused?.toString(), 'plans,stats')
+
+    // Closing and opening the app leaves the paused screens as they are.
+    await as(admin).put('/v1/admin/app', { open: false, message: 'Back soon' })
+    await as(admin).put('/v1/admin/app', { open: true })
+    assert.equal((await as(admin).get('/v1/admin/app')).body.app.paused.length, 2)
+
+    await as(admin).put('/v1/admin/app', { open: true, paused: [] })
+    const order = await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId: 'pro', method: 'fib' } })
+    assert.equal(order.status, 201)
+
+    for (const bad of [[{ screen: 'admin' }], [{ screen: 'plans' }, { screen: 'plans' }], [{ screen: 'home', message: 'x'.repeat(301) }], 'plans', [{ screen: 'home', message: 7 }]]) {
+      const answer = await as(admin).put('/v1/admin/app', { open: true, paused: bad })
+      assert.equal(answer.status, 400, JSON.stringify(bad))
+      assert.equal(answer.body.field, 'paused')
+    }
+    assert.equal((await as(customer).put('/v1/admin/app', { open: true, paused: [] })).status, 403)
   })
 })
 

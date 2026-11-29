@@ -23,6 +23,7 @@ import {
   EVENT_KINDS,
   ORDER_STATUSES,
   PAGE_STATUSES,
+  PAUSABLE_SCREENS,
   PAYMENT_METHODS,
   PLATFORMS,
   ROLES,
@@ -32,6 +33,7 @@ import {
   type OrderStatus,
   type Page,
   type PagePlan,
+  type PausedScreen,
   type PaymentMethod,
   type Platform,
   type User,
@@ -53,6 +55,21 @@ const NOTE_MAX = 500
 const TITLE_MAX = 120
 const NOTICE_MAX = 2000
 const APP_MESSAGE_MAX = 500
+const SCREEN_MESSAGE_MAX = 300
+
+/** The paused screens as sent: each a known screen once, with a message (may be empty). */
+function pausedField(value: unknown): PausedScreen[] {
+  if (!Array.isArray(value) || value.length > PAUSABLE_SCREENS.length) throw new HttpError(400, 'invalid', { field: 'paused' })
+  const seen = new Set<string>()
+  return value.map((item: unknown) => {
+    const entry = item && typeof item === 'object' ? (item as Record<string, unknown>) : {}
+    const screen = PAUSABLE_SCREENS.find((name) => name === entry.screen)
+    const message = entry.message === undefined ? '' : entry.message
+    if (!screen || seen.has(screen) || typeof message !== 'string' || message.trim().length > SCREEN_MESSAGE_MAX) throw new HttpError(400, 'invalid', { field: 'paused' })
+    seen.add(screen)
+    return { screen, message: message.trim() }
+  })
+}
 const QUANTITY_MAX = 12
 const PLAN_MONTHS_MAX = 36
 const AMOUNT_MAX = 999_999_999
@@ -693,18 +710,22 @@ export function adminRoutes(kit: Kit): void {
 
   route('PUT', '/v1/admin/app', 'super_admin', async (context) => {
     const { user: admin } = signedIn(context)
-    const input = await body(context, ['open', 'message'])
+    const input = await body(context, ['open', 'message', 'paused'])
     const open = booleanField(input, 'open')
     if (open === undefined) throw new HttpError(400, 'invalid', { field: 'open' })
     if (input.message !== undefined && typeof input.message !== 'string') throw new HttpError(400, 'invalid', { field: 'message' })
     const message = typeof input.message === 'string' ? input.message.trim() : ''
     if (message.length > APP_MESSAGE_MAX) throw new HttpError(400, 'invalid', { field: 'message' })
     const before = await store.getAppSettings()
-    const settings: AppSettings = { open, message, updatedAt: context.now, updatedBy: admin.id }
+    // Left out, the paused screens stay as they are (opening or closing the app does not touch them).
+    const paused = input.paused === undefined ? before.paused : pausedField(input.paused)
+    const settings: AppSettings = { open, message, paused, updatedAt: context.now, updatedBy: admin.id }
     await store.saveAppSettings(settings)
     kit.rememberAppSettings(settings)
-    const action = open === before.open ? 'app.message_changed' : open ? 'app.opened' : 'app.closed'
-    await audit(context, admin.id, action, 'app', { open, message })
+    const pausedNow = paused.map((entry) => entry.screen).sort().join(',')
+    const pausedBefore = before.paused.map((entry) => entry.screen).sort().join(',')
+    const action = open !== before.open ? (open ? 'app.opened' : 'app.closed') : pausedNow !== pausedBefore ? 'app.screens_changed' : 'app.message_changed'
+    await audit(context, admin.id, action, 'app', { open, message, paused: paused.map((entry) => entry.screen) })
     return { status: 200, body: { app: appJson(settings), people: await peopleFor(store, [admin.id]) } }
   })
 

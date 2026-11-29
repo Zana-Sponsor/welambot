@@ -4,7 +4,7 @@ import { isPackageId } from './packages.ts'
 import { currentPrice } from './plans.ts'
 import { newId } from './security.ts'
 import { PAYMENT_METHODS, type PaymentMethod } from './types.ts'
-import { appJson, customerNoticeJson, orderJson, pageJson } from './views.ts'
+import { customerNoticeJson, orderJson, pageJson, publicAppJson } from './views.ts'
 
 /*
  * What a customer can do with the API: see whether Welambot is open, read the notices sent to them, see
@@ -24,8 +24,7 @@ export function customerRoutes(kit: Kit): void {
 
   route('GET', '/v1/status', 'public', async () => {
     const settings = await kit.appSettings()
-    const { open, message } = appJson(settings)
-    return { status: 200, body: { open, message: open ? '' : message } }
+    return { status: 200, body: publicAppJson(settings) }
   })
 
   route('GET', '/v1/notifications', 'customer', async (context) => {
@@ -56,6 +55,8 @@ export function customerRoutes(kit: Kit): void {
     // Someone else's page answers the same as no page.
     if (!page || page.ownerId !== user.id) throw new HttpError(404, 'not_found', { field: 'pageId' })
     if (page.status !== 'active') throw new HttpError(409, 'page_blocked')
+    // Plans paused by an admin (being worked on): no orders until it is back.
+    if ((await kit.appSettings()).paused.some((entry) => entry.screen === 'plans')) throw new HttpError(409, 'screen_paused', { extra: { screen: 'plans' } })
     // A page whose plan is still running buys nothing until it ends: nothing is renewed or replaced early.
     if (page.plan && page.plan.endsAt > context.now) throw new HttpError(409, 'plan_running', { extra: { endsAt: iso(page.plan.endsAt) } })
     const packageId = typeof body.packageId === 'string' && isPackageId(body.packageId) ? body.packageId : null

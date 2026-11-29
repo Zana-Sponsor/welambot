@@ -7,7 +7,8 @@ import { HttpError, RateLimiter, readJson } from './http.ts'
 import { asObject, type Context, iso, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
 import { transferProblem } from './plans.ts'
 import { newId } from './security.ts'
-import type { Page, PageLink, PagePlan, PostSetting, Template, User } from './types.ts'
+import { erbilDay, startOfErbilDay } from './time.ts'
+import type { Page, PageLink, PagePlan, PostSetting, ReplyStatRow, Template, User } from './types.ts'
 import { customerNoticeJson, orderJson } from './views.ts'
 
 /*
@@ -26,6 +27,41 @@ const TEMPLATES_MAX = 50
 const REPLIES_MAX = 20
 const TEXT_MAX = 1000
 const NAME_MAX = 60
+const DAY_MS = 24 * 60 * 60 * 1000
+/** The posts listed under a page's statistics: the ones that answered most. */
+const STATS_POSTS = 5
+
+type Counts = Omit<ReplyStatRow, 'day' | 'postId'>
+const noCounts = (): Counts => ({ comments: 0, replied: 0, liked: 0, messaged: 0, notMessaged: 0 })
+function addCounts(into: Counts, from: Counts): void {
+  into.comments += from.comments
+  into.replied += from.replied
+  into.liked += from.liked
+  into.messaged += from.messaged
+  into.notMessaged += from.notMessaged
+}
+
+/** A page's statistics: the totals, every day of the period (days without comments as zeros), the top posts. */
+export function statsJson(rows: readonly ReplyStatRow[], since: Date, days: number) {
+  const daily = new Map<string, Counts>()
+  for (let index = 0; index < days; index++) daily.set(erbilDay(new Date(since.getTime() + index * DAY_MS)), noCounts())
+  const totals = noCounts()
+  const posts = new Map<string, Counts>()
+  for (const row of rows) {
+    const day = daily.get(row.day)
+    if (!day) continue
+    addCounts(day, row)
+    addCounts(totals, row)
+    const post = posts.get(row.postId) ?? noCounts()
+    addCounts(post, row)
+    posts.set(row.postId, post)
+  }
+  const top = [...posts.entries()]
+    .sort(([a, x], [b, y]) => y.replied - x.replied || y.comments - x.comments || a.localeCompare(b))
+    .slice(0, STATS_POSTS)
+    .map(([postId, counts]) => ({ postId, ...counts }))
+  return { days, since: since.toISOString(), totals, daily: [...daily.entries()].map(([day, counts]) => ({ day, ...counts })), posts: top }
+}
 
 export function contentRoutes(kit: Kit): void {
   const { store, config, route, event } = kit
@@ -139,6 +175,16 @@ export function contentRoutes(kit: Kit): void {
       throw error
     }
   }
+
+  // ------------------------------------------------------------------ statistics
+  // What Welambot did for the page: the last 7 or 30 days (Erbil days, today included), counted in the database.
+  route('GET', '/v1/my/pages/:id/stats', 'customer', async (context) => {
+    const page = await ownPage(context)
+    const days = context.url.searchParams.get('days') === '7' ? 7 : 30
+    const since = new Date(startOfErbilDay(context.now).getTime() - (days - 1) * DAY_MS)
+    const rows = await store.replyStats(page.id, since)
+    return { status: 200, body: statsJson(rows, since, days) }
+  })
 
   route('GET', '/v1/my/pages/:id/posts', 'customer', async (context) => {
     const page = await ownPage(context)
