@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+import { lazy, memo, Suspense, useDeferredValue, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { APP_ROUTES, useOverlay, usePanel, useRoute, useRouterActions, type Route } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ErrorBoundary } from '../components/ErrorBoundary'
@@ -26,8 +26,44 @@ import { SidebarContent } from './Sidebar'
 // The legal texts and the price panel are separate downloads, loaded when opened.
 const LegalScreen = lazy(() => import('../screens/Legal').then((module) => ({ default: module.LegalScreen })))
 const AdminScreen = lazy(() => import('../screens/Admin').then((module) => ({ default: module.AdminScreen })))
-// Plans and its checkout are a download of their own too, fetched when Plans first opens.
-const PlansScreen = lazy(() => import('../screens/Plans').then((module) => ({ default: module.PlansScreen })))
+// Plans and its checkout are a download of their own too, kept out of the first one. Inside the app it is
+// fetched ahead (see usePlansAhead); once it has arrived Plans renders straight away, with no loading step.
+type PlansModule = typeof import('../screens/Plans')
+let plansModule: PlansModule | null = null
+let plansDownload: Promise<{ default: PlansModule['PlansScreen'] }> | null = null
+const loadPlans = () =>
+  (plansDownload ??= import('../screens/Plans').then((module) => {
+    plansModule = module
+    return { default: module.PlansScreen }
+  }))
+const LazyPlans = lazy(loadPlans)
+function PlansScreen({ tab }: { tab: Parameters<PlansModule['PlansScreen']>[0]['tab'] }) {
+  const Ready = plansModule?.PlansScreen
+  return Ready ? <Ready tab={tab} /> : <LazyPlans tab={tab} />
+}
+/** Whether a screen's code is here, so it can show at once. */
+const screenReady = (route: Route) => route.name !== 'plans' || plansModule !== null
+
+/**
+ * Fetches Plans before it is needed: as soon as a link to it is pointed at, touched or focused, or a few
+ * seconds after the app has opened, once the browser is idle (well after the first load, so that stays small).
+ */
+function usePlansAhead() {
+  useEffect(() => {
+    const intent = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('a[href^="/plans"]')) void loadPlans()
+    }
+    // Safari has no requestIdleCallback: there it simply goes after the wait.
+    const idle = typeof window.requestIdleCallback === 'function' ? (work: () => void) => window.requestIdleCallback(work, { timeout: 2000 }) : (work: () => void) => work()
+    const timer = window.setTimeout(() => idle(() => void loadPlans()), 8000)
+    const options = { passive: true, capture: true }
+    for (const type of ['pointerover', 'touchstart', 'focusin']) document.addEventListener(type, intent, options)
+    return () => {
+      window.clearTimeout(timer)
+      for (const type of ['pointerover', 'touchstart', 'focusin']) document.removeEventListener(type, intent, options)
+    }
+  }, [])
+}
 
 /** While a screen's code is still downloading: the page frame and the loading sign. */
 function PublicScreenLoader() {
@@ -137,11 +173,7 @@ const ScreenHost = memo(function ScreenHost({ route }: { route: Route }) {
       screen = <TemplateEditScreen id={route.id} />
       break
     case 'plans':
-      screen = (
-        <Suspense fallback={<AppScreenLoader />}>
-          <PlansScreen tab={route.tab} />
-        </Suspense>
-      )
+      screen = <PlansScreen tab={route.tab} />
       break
     case 'profile':
       screen = <ProfileScreen />
@@ -261,6 +293,12 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
   const pageId = app.selectedPageId
   const switcherRef = useRef<HTMLButtonElement>(null)
   const bellRef = useRef<HTMLButtonElement>(null)
+  usePlansAhead()
+  // The screen shown is the route's, at once. Only when its code has not arrived yet (Plans, opened before
+  // it was fetched ahead) does the screen before it stay in view until it has: a deferred render, so there
+  // is no loading frame in between.
+  const later = { route: useDeferredValue(route), path: useDeferredValue(path), pageId: useDeferredValue(pageId) }
+  const shown = screenReady(route) ? { route, path, pageId } : later
 
   return (
     <div className="min-h-dvh bg-canvas lg:ps-[280px]">
@@ -274,8 +312,11 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1040px] px-4 pb-20 pt-2 outline-none lg:px-8">
         <ErrorBoundary resetKey={`${path}|${pageId}`} onReset={qaDisarmCrash}>
           {/* A new page or screen starts fresh: scroll and the entry animation. Changing a filter or tab
-              (its own address) keeps the screen, so a search typed there stays. */}
-          <ScreenHost key={`${screenKey(route, path)}|${pageId}`} route={route} />
+              (its own address) keeps the screen, so a search typed there stays. The loading boundary sits
+              outside the screen, so a screen still downloading can wait behind the one before it. */}
+          <Suspense fallback={<AppScreenLoader />}>
+            <ScreenHost key={`${screenKey(shown.route, shown.path)}|${shown.pageId}`} route={shown.route} />
+          </Suspense>
         </ErrorBoundary>
       </main>
       <AppPanels isDesktop={isDesktop} switcherRef={switcherRef} bellRef={bellRef} />

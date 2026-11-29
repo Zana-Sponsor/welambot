@@ -1111,6 +1111,8 @@ async function notificationFlows() {
       await page.click('[data-qa=notification] >> nth=0')
       await page.waitForURL('**/plans')
       await waitClosed(page, 'notifications')
+      // Plans is a download of its own: its card appears once that has arrived.
+      await page.locator('[data-qa=plan-card]').waitFor()
       const s = await overlayState(page)
       const name = await page.evaluate(() => document.querySelector('[data-qa=plan-card]').innerText)
       check(`${width}px: a plan notice opens that page’s plans and closes the panel`, clean(s) && name.includes('ڕووناک'), name.replace(/\s+/g, ' ').slice(0, 60))
