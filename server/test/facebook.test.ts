@@ -141,7 +141,7 @@ async function notify(body: unknown, signature?: string) {
   return { status: response.status, body: await response.json() }
 }
 
-const comment = (id: string, options: { post?: string; parent?: string; from?: string; page?: string } = {}) => ({
+const comment = (id: string, options: { post?: string; parent?: string; from?: string | null; page?: string } = {}) => ({
   object: 'page',
   entry: [
     {
@@ -156,7 +156,8 @@ const comment = (id: string, options: { post?: string; parent?: string; from?: s
             comment_id: id,
             post_id: options.post ?? POST,
             parent_id: options.parent ?? options.post ?? POST,
-            from: { id: options.from ?? 'psid_77', name: 'Sara' },
+            // null: the notification does not say who wrote it (Facebook may leave it out).
+            ...(options.from === null ? {} : { from: { id: options.from ?? 'psid_77', name: 'Sara' } }),
             message: 'How much is it?',
             created_time: 1764320000,
           },
@@ -165,6 +166,12 @@ const comment = (id: string, options: { post?: string; parent?: string; from?: s
     },
   ],
 })
+
+/** The console's activity log, once the events written in the background are in. */
+async function activity() {
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  return app.store.listEvents({ kind: 'activity', limit: 50 })
+}
 
 /** Signs in, makes a template and switches the first post on with it. */
 async function readyToReply(template: Record<string, unknown> = {}) {
@@ -502,27 +509,38 @@ describe('the webhook and the replies', () => {
     )
   })
 
-  test('Facebook says no private reply can go to this person: the public reply goes, the message is not tried', async () => {
+  test('Facebook’s can_reply_privately is not trusted to skip the message: the message is tried, and Facebook’s answer decides', async () => {
     await readyToReply()
     graph.commentInfo.set('c_private', { fromId: 'psid_8', canReplyPrivately: false })
-    await notify(comment('c_private'))
+    await notify(comment('c_private', { from: 'psid_8' }))
     await app.app.replier.idle()
     assert.equal(graph.named('reply').length, 1)
-    assert.equal(graph.named('privateReply').length, 0)
+    assert.equal(graph.named('privateReply').length, 1, 'tried')
     const job = app.store.replyJobList().find((entry) => entry.id === 'c_private')
     assert.equal(job?.status, 'done')
-    assert.equal(job?.error, 'dm_not_allowed')
+    assert.equal(job?.messaged, true)
+    assert.equal(job?.error, null)
+    const event = (await activity()).find((entry) => entry.action === 'facebook.reply')
+    assert.equal(event?.details.canReplyPrivately, false)
+    assert.equal(event?.details.dm, 'sent')
+    assert.equal(event?.details.author, 'other')
   })
 
-  test('a private reply the person’s settings block (10903) is not an error to retry; a deleted comment is left', async () => {
+  test('a private reply Facebook refuses (10903: a Page, or the person’s settings) is kept with its code, not retried; a deleted comment is left', async () => {
     await readyToReply()
     graph.failures.set('privateReply', [new GraphError(400, 10903, null, "This user can't reply to this activity")])
     await notify(comment('c_blocked'))
     await app.app.replier.idle()
     const blocked = app.store.replyJobList().find((entry) => entry.id === 'c_blocked')
     assert.equal(blocked?.status, 'done')
-    assert.equal(blocked?.error, 'dm_not_allowed')
+    assert.equal(blocked?.replied, true)
+    assert.equal(blocked?.messaged, false)
+    assert.equal(blocked?.error, 'dm_blocked')
     assert.equal(graph.named('privateReply').length, 1, 'tried once')
+    const event = (await activity()).find((entry) => entry.action === 'facebook.reply')
+    assert.equal(event?.details.dm, 'blocked')
+    assert.equal(event?.details.dmCode, 10903)
+    assert.equal(event?.details.messagingTask, true)
 
     graph.failures.set('comment', [new GraphError(400, 100, 33, 'Object does not exist')])
     await notify(comment('c_deleted'))
@@ -531,6 +549,57 @@ describe('the webhook and the replies', () => {
     assert.equal(deleted?.status, 'failed')
     assert.equal(deleted?.error, 'comment_gone')
     assert.equal(graph.named('reply').filter((entry) => entry.args[0] === 'c_deleted').length, 0)
+  })
+
+  test('a comment written as another page on Welambot gets the public reply and the like, and no message (Facebook never lets a Page message a Page)', async () => {
+    await readyToReply()
+    // The same person runs a second page, connected to Welambot too, and comments while switched into it.
+    const other = await app.store.findPageByExternalId('facebook', PAGE_FB)
+    assert.ok(other)
+    await app.store.createPage({ ...other, id: 'pg_second', externalId: '2002', name: 'Second page', plan: null })
+    await notify(comment('c_as_page', { from: '2002' }))
+    await app.app.replier.idle()
+    assert.equal(graph.named('reply').length, 1)
+    assert.equal(graph.named('like').length, 1)
+    assert.equal(graph.named('privateReply').length, 0, 'not tried')
+    const job = app.store.replyJobList().find((entry) => entry.id === 'c_as_page')
+    assert.equal(job?.status, 'done')
+    assert.equal(job?.error, 'dm_page')
+    const event = (await activity()).find((entry) => entry.action === 'facebook.reply')
+    assert.equal(event?.details.author, 'page')
+    assert.equal(event?.details.dm, 'page')
+    assert.equal(JSON.stringify(event).includes('2002'), false, 'no Facebook id in the event')
+  })
+
+  test('the page’s own comment, when the notification does not say who wrote it, is not answered at all', async () => {
+    await readyToReply()
+    graph.commentInfo.set('c_own', { fromId: PAGE_FB, canReplyPrivately: false })
+    await notify(comment('c_own', { from: null }))
+    await app.app.replier.idle()
+    assert.equal(graph.named('reply').length, 0)
+    assert.equal(graph.named('like').length, 0)
+    assert.equal(graph.named('privateReply').length, 0)
+    const job = app.store.replyJobList().find((entry) => entry.id === 'c_own')
+    assert.equal(job?.status, 'failed')
+    assert.equal(job?.error, 'own_comment')
+    const events = await activity()
+    assert.equal(events.find((entry) => entry.action === 'facebook.comment')?.details.fromKnown, false)
+    assert.equal(events.find((entry) => entry.action === 'facebook.reply')?.details.author, 'own')
+  })
+
+  test('another refusal of the message (before App Review: not a person with a role on the app) is kept with its code; the public reply stands', async () => {
+    await readyToReply()
+    graph.failures.set('privateReply', [new GraphError(400, 10, 2018108, 'Your app does not have the permission to message the user')])
+    await notify(comment('c_role'))
+    await app.app.replier.idle()
+    const job = app.store.replyJobList().find((entry) => entry.id === 'c_role')
+    assert.equal(job?.status, 'done')
+    assert.equal(job?.replied, true)
+    assert.equal(job?.error, 'dm_failed')
+    assert.equal(graph.named('privateReply').length, 1, 'not retried')
+    const event = (await activity()).find((entry) => entry.action === 'facebook.reply')
+    assert.equal(event?.details.dmCode, 10)
+    assert.equal(event?.details.dmSubcode, 2018108)
   })
 
   test('a token Facebook no longer accepts: the page is marked to connect again, and nothing is retried', async () => {

@@ -146,7 +146,9 @@ if [[ -n ${ADMIN_EMAIL:-} && -n ${ADMIN_PASSWORD:-} ]]; then
   # The latest comments that reached Welambot and what became of them (Welambot's page id and the outcome only:
   # these logs are public, so no Facebook ids, no text, no person).
   req GET '/v1/admin/logs?kind=activity' -H "Origin: $SITE" -b "$JAR" >/dev/null
-  recent=$(body | jq -r '[.events[] | select(.action | startswith("facebook."))][:15][] | "\(.at[5:19]) \(.action) \(.details.result // .details.status // "") \(.details.error // "") page=\(.details.pageId // "-")"' 2>/dev/null)
+  # For each reply: who wrote the comment (own page, another page on Welambot, someone else, unknown), what
+  # became of the private message and Facebook's code for it, and whether Facebook said a private reply could go.
+  recent=$(body | jq -r '[.events[] | select(.action | startswith("facebook."))][:15][] | .details as $d | "\(.at[5:19]) \(.action) \($d.result // $d.status // "") \($d.error // "") page=\($d.pageId // "-")\(if $d.fromKnown == null then "" else " from=\($d.fromKnown)" end)\(if $d.author then " author=\($d.author)" else "" end)\(if $d.dm then " dm=\($d.dm)" else "" end)\(if $d.dmCode then " code=\($d.dmCode)/\($d.dmSubcode // "-")" else "" end)\(if $d.canReplyPrivately == null then "" else " can_reply_privately=\($d.canReplyPrivately)" end)\(if $d.messagingTask == false then " no_messaging_task" else "" end)"' 2>/dev/null)
   if [[ -n $recent ]]; then
     echo "::notice title=Facebook activity::$(printf '%s' "$recent" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')"
   else

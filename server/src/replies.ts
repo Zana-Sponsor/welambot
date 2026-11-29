@@ -16,6 +16,13 @@ import type { Page, PageLink, PostSetting, ReplyJob, Template } from './types.ts
  * Each comment is a job kept in the database before Facebook hears back, so a restart loses nothing and a
  * notification sent twice is answered once. A job remembers which steps are done, so trying again never
  * repeats one. Facebook busy or "too many calls" → tried again a little later (3 tries in all).
+ *
+ * The private message follows Facebook's rules for private replies: one per comment, within 7 days, and only
+ * to a person: Facebook never lets a Page message another Page, so a comment written as a Page (a page owner
+ * switched into one of their Pages on Facebook, a common way to test) gets the public reply and the like, and
+ * no message. Before Meta approves pages_messaging, Facebook also delivers only to people with a role on the
+ * app. Each job's event says who wrote the comment (this page, another page on Welambot, someone else) and
+ * what Facebook answered to the message, with its error code, so a message that did not arrive can be explained.
  */
 
 export interface ReplierOptions {
@@ -39,6 +46,16 @@ export interface NewComment {
   postId: string
   parentId: string | null
   fromId: string | null
+}
+
+/** Who wrote a comment: the page itself, another page connected to Welambot, anyone else, or not known. */
+export type Author = 'own' | 'page' | 'other' | 'unknown'
+
+/** What became of the private message: none in the template, sent, not for a Page, refused by Facebook. */
+export interface MessageOutcome {
+  outcome: 'off' | 'sent' | 'page' | 'blocked' | 'failed'
+  code?: number
+  subcode?: number | null
 }
 
 /** Why a comment is not answered (counted, not stored). */
@@ -108,7 +125,8 @@ export class Replier {
       else skipped[result] = (skipped[result] ?? 0) + 1
       // The page's own replies come back as notifications too: not worth a line each.
       if (result !== 'own' && result !== 'duplicate') {
-        this.options.record?.('facebook.comment', page?.ownerId ?? null, { pageId: page?.id ?? null, facebookPage: comment.pageExternalId, postId: comment.postId, result })
+        // fromKnown: whether Facebook's notification said who wrote the comment (it may leave it out).
+        this.options.record?.('facebook.comment', page?.ownerId ?? null, { pageId: page?.id ?? null, facebookPage: comment.pageExternalId, postId: comment.postId, result, fromKnown: comment.fromId !== null })
       }
     }
     return { jobs, skipped }
@@ -247,13 +265,19 @@ export class Replier {
     await store.updateReplyJob(job.id, { attempts }, now())
     const done = { replied: job.replied, liked: job.liked, messaged: job.messaged }
     const wantsMessage = template.dm && Boolean(template.dmText.trim())
+    let author: Author = 'unknown'
+    let canReplyPrivately: boolean | null = null
     try {
       // The comment as Facebook has it now: still there, who wrote it, and whether a private reply can go.
       const details = await this.details(graph, job, token)
       if (details === 'gone') return this.finish(job, 'failed', 'comment_gone')
-      const author = job.fromId ?? details?.fromId ?? null
+      const fromId = job.fromId ?? details?.fromId ?? null
+      canReplyPrivately = details?.canReplyPrivately ?? null
+      author = await this.authorOf(fromId, page)
+      // The page's own comment, when the notification did not say who wrote it: never answered (no loops).
+      if (author === 'own') return this.finish(job, 'failed', 'own_comment', { author })
       if (!done.replied) {
-        await this.reply(graph, { ...job, fromId: author }, token, template)
+        await this.reply(graph, { ...job, fromId }, token, template)
         done.replied = true
         await store.updateReplyJob(job.id, { replied: true }, now())
       }
@@ -262,21 +286,31 @@ export class Replier {
         done.liked = true
         await store.updateReplyJob(job.id, { liked: true }, now())
       }
-      let note: string | null = null
+      let message: MessageOutcome = { outcome: wantsMessage ? 'sent' : 'off' }
       if (wantsMessage && !done.messaged) {
-        // Facebook says no private reply can go (the person's settings, or one already went): not tried.
-        if (details?.canReplyPrivately === false) note = 'dm_not_allowed'
-        else if ((await this.message(graph, page, job, token, template)) === 'sent') {
+        // Facebook never lets a Page message another Page: not tried. Anyone else: tried, and Facebook's answer
+        // decides (its can_reply_privately is kept in the event, but it is not trusted to skip the attempt).
+        message = author === 'page' ? { outcome: 'page' } : await this.message(graph, page, job, token, template)
+        if (message.outcome === 'sent') {
           done.messaged = true
           await store.updateReplyJob(job.id, { messaged: true }, now())
-        } else note = 'dm_not_allowed'
+        }
       }
-      await this.finish(job, 'done', note)
+      const note = message.outcome === 'page' ? 'dm_page' : message.outcome === 'blocked' ? 'dm_blocked' : message.outcome === 'failed' ? 'dm_failed' : null
+      await this.finish(job, 'done', note, {
+        author,
+        canReplyPrivately,
+        dm: message.outcome,
+        dmCode: message.code ?? null,
+        dmSubcode: message.subcode ?? null,
+        // Private messages need the MESSAGING task on the page for the person who connected it.
+        messagingTask: link.tasks.includes('MESSAGING') || link.tasks.includes('MANAGE'),
+      })
     } catch (error) {
       if (!(error instanceof GraphError)) throw error
       if (error.tokenGone) {
         await this.tokenGone(link)
-        return this.finish(job, done.replied ? 'done' : 'failed', 'token_gone')
+        return this.finish(job, done.replied ? 'done' : 'failed', 'token_gone', { author })
       }
       if (error.transient && attempts < MAX_ATTEMPTS) {
         log.warn('reply.retry', { job: job.id, page: page.id, code: error.code, attempts })
@@ -285,7 +319,7 @@ export class Replier {
       }
       log.warn('reply.failed', { job: job.id, page: page.id, code: error.code, subcode: error.subcode, message: error.message })
       // What was done stays done: a reply that went out is a success even if the like did not.
-      return this.finish(job, done.replied ? 'done' : 'failed', `graph_${error.code}`)
+      return this.finish(job, done.replied ? 'done' : 'failed', `graph_${error.code}`, { author, canReplyPrivately, code: error.code, subcode: error.subcode })
     }
   }
 
@@ -316,19 +350,33 @@ export class Replier {
     }
   }
 
-  /** The one private reply. 'blocked' when Facebook will not deliver it to this person. */
-  private async message(graph: Graph, page: Page, job: ReplyJob, token: string, template: Template): Promise<'sent' | 'blocked'> {
+  /** Who wrote the comment, as far as Welambot can tell (no Facebook call: the pages it knows). */
+  private async authorOf(fromId: string | null, page: Page): Promise<Author> {
+    if (!fromId) return 'unknown'
+    if (fromId === page.externalId) return 'own'
+    return (await this.options.store.findPageByExternalId('facebook', fromId)) ? 'page' : 'other'
+  }
+
+  /**
+   * The one private reply, and Facebook's answer to it. 'blocked': Facebook will not deliver it to this
+   * commenter (a Page, or a person whose settings or Messenger block it); 'failed': another refusal, kept with
+   * its code. Busy, "too many calls" and a token that no longer works are thrown, for the retry and the reconnect.
+   */
+  private async message(graph: Graph, page: Page, job: ReplyJob, token: string, template: Template): Promise<MessageOutcome> {
     try {
       await graph.privateReply(page.externalId as string, token, job.id, template.dmText.trim())
-      return 'sent'
+      return { outcome: 'sent' }
     } catch (error) {
-      if (!(error instanceof GraphError)) throw error
+      if (!(error instanceof GraphError) || error.tokenGone || error.transient) throw error
+      const codes = { code: error.code, subcode: error.subcode }
       // One private reply per comment: "already replied" counts as sent.
-      if (error.code === 10900 || (error.code === 10 && /already/i.test(error.message))) return 'sent'
-      // The person's settings block private replies (10903), Messenger is off for them (551), or apps may not
-      // message them (230): nothing to retry; the public reply has gone.
-      if (error.code === 10903 || error.code === 551 || error.code === 230) return 'blocked'
-      throw error
+      if (error.code === 10900 || (error.code === 10 && /already/i.test(error.message))) return { outcome: 'sent', ...codes }
+      // 10903: "this user can't reply to this activity" (a Page, or the person's privacy settings); 551: not
+      // available on Messenger; 230: the person turned apps off. Nothing to retry; the public reply has gone.
+      if (error.code === 10903 || error.code === 551 || error.code === 230) return { outcome: 'blocked', ...codes }
+      // Anything else (for example: before App Review, only people with a role on the app can be messaged).
+      this.options.log.warn('reply.message_failed', { job: job.id, page: page.id, code: error.code, subcode: error.subcode, message: error.message })
+      return { outcome: 'failed', ...codes }
     }
   }
 
@@ -337,7 +385,7 @@ export class Replier {
     this.options.log.warn('reply.token_gone', { page: link.pageId })
   }
 
-  private async finish(job: ReplyJob, status: 'done' | 'failed', error: string | null): Promise<void> {
+  private async finish(job: ReplyJob, status: 'done' | 'failed', error: string | null, extra: Record<string, unknown> = {}): Promise<void> {
     // The commenter's id was only needed for the mention.
     await this.options.store.updateReplyJob(job.id, { status, error, fromId: null }, this.options.now())
     const done = await this.options.store.findReplyJob(job.id)
@@ -349,6 +397,7 @@ export class Replier {
       replied: done?.replied ?? false,
       liked: done?.liked ?? false,
       messaged: done?.messaged ?? false,
+      ...extra,
     })
   }
 }
