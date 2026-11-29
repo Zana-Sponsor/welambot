@@ -216,8 +216,12 @@ export const QA_ADMIN = { email: 'admin@welambot.com', password: 'qa-only-passwo
 const API_FIELDS = { price: 'price', months: 'months', postLimit: 'post_limit', recommended: 'recommended', salePrice: 'sale_price', saleEndsAt: 'sale_ends_at' }
 const apiPackage = (row) => ({ id: row.id, price: row.price, months: row.months, postLimit: row.post_limit, recommended: row.recommended, salePrice: row.sale_price, saleEndsAt: row.sale_ends_at, sort: row.sort })
 
-export async function standInDatabase(context, { rows = DEFAULT_ROWS, delay = 0, offline = false, users = [QA_ADMIN, { email: 'helper@welambot.com', password: QA_ADMIN.password }], admins = [QA_ADMIN.email] } = {}) {
-  const db = { rows: rows.map((row) => ({ ...row })), log: [], signedIn: null }
+export async function standInDatabase(
+  context,
+  { rows = DEFAULT_ROWS, delay = 0, offline = false, users = [QA_ADMIN, { email: 'helper@welambot.com', password: QA_ADMIN.password }], admins = [QA_ADMIN.email], app = null } = {},
+) {
+  // `app`: the app's state as an admin set it (open, message, paused screens); left out, the answer has none.
+  const db = { rows: rows.map((row) => ({ ...row })), log: [], signedIn: null, app }
   const userOf = (email) => ({ id: `usr_${email.split('@')[0]}`, email, name: 'QA', role: admins.includes(email) ? 'super_admin' : 'user' })
   await context.route(`${API_URL}/**`, async (route) => {
     const request = route.request()
@@ -232,7 +236,7 @@ export async function standInDatabase(context, { rows = DEFAULT_ROWS, delay = 0,
       return route.fulfill({ status: 204, headers: { ...cors, 'access-control-allow-methods': 'GET, POST, PATCH, DELETE', 'access-control-allow-headers': 'Content-Type' } })
     }
     db.log.push(`${method} ${url.pathname}`)
-    if (url.pathname === '/v1/packages' && method === 'GET') return json(200, { packages: [...db.rows].sort((a, b) => a.sort - b.sort).map(apiPackage) })
+    if (url.pathname === '/v1/packages' && method === 'GET') return json(200, { packages: [...db.rows].sort((a, b) => a.sort - b.sort).map(apiPackage), ...(db.app ? { app: db.app } : {}) })
     if (url.pathname === '/v1/auth/login' && method === 'POST') {
       const body = JSON.parse(request.postData() ?? '{}')
       const user = users.find((u) => u.email === body.email && u.password === body.password)
@@ -412,8 +416,8 @@ export async function frames(page, action, ms = 900) {
 // ---------------------------------------------------------------- design tokens the audit allows
 // Every colour on screen must be one of these (from src/styles/index.css), in light or dark.
 export const PALETTE = {
-  light: ['#ffffff', '#f5f8fc', '#edf4ff', '#e3e8ef', '#cdd5df', '#101828', '#475467', '#626c80', '#0866ff', '#0757d9', '#3a8dff', '#b42318', '#fef3f2', '#b54708', '#fffaeb', '#8a94a6', '#d92d20', 'rgba(16,24,40,0.45)'],
-  dark: ['#0b111b', '#0f1724', '#131d2c', '#10284d', '#223044', '#34445c', '#e6ebf2', '#a6b0bf', '#8c97a8', '#0866ff', '#2d7dff', '#6aa6ff', '#ffffff', '#ff7a6e', '#33191a', '#f5b94f', '#2a2112', '#7b879a', '#d92d20', 'rgba(0,0,0,0.6)'],
+  light: ['#ffffff', '#f5f8fc', '#edf4ff', '#e3e8ef', '#cdd5df', '#101828', '#475467', '#626c80', '#0866ff', '#0757d9', '#3a8dff', '#b42318', '#fef3f2', '#b54708', '#fffaeb', '#8a94a6', '#d92d20', 'rgba(8,12,20,0.6)'],
+  dark: ['#0b111b', '#0f1724', '#131d2c', '#10284d', '#223044', '#34445c', '#e6ebf2', '#a6b0bf', '#8c97a8', '#0866ff', '#2d7dff', '#6aa6ff', '#ffffff', '#ff7a6e', '#33191a', '#f5b94f', '#2a2112', '#7b879a', '#d92d20', 'rgba(0,0,0,0.72)'],
   // Overlays drawn on top of artwork (reel play button, remove-image button).
   shared: ['rgba(16,24,40,0.6)', 'rgba(16,24,40,0.7)', '#ffffff'],
 }
@@ -428,7 +432,10 @@ export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 
   // one icon per landing feature, so each reads at a glance
   'shuffle', 'flag', 'arrow-left-right', 'languages',
   // each package's badge (solid: gift, star, crown, gem), and the posts-at-once line of its features
-  'gift', 'star', 'crown', 'gem', 'file-text']
+  'gift', 'star', 'crown', 'gem', 'file-text',
+  // statistics: one icon per figure, and the note on private messages; a paused screen's mark; the order
+  // summary's note; choosing a page (a row's way in)
+  'messages-square', 'info', 'wrench', 'chevron-right']
 
 // ---------------------------------------------------------------- in-page audit
 export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {

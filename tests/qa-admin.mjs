@@ -26,7 +26,9 @@ import { QA_ADMIN, QA_CUSTOMER, SEED, startRealApi } from './qa-api.mjs'
 const SECTIONS = ['overview', 'accounts', 'pages', 'orders', 'sales', 'packages', 'notices', 'app', 'logs', 'me']
 const pathOf = (section) => (section === 'overview' ? '/admin' : `/admin/${section}`)
 // The console's own icons in its content: status marks, the section actions, the log kinds.
-const ADMIN_ICONS = ['user-plus', 'search', 'circle-check', 'hourglass', 'ban', 'power', 'server', 'trash-2', 'external-link', 'bug', 'shield-alert', 'activity', 'user-round']
+const ADMIN_ICONS = ['user-plus', 'search', 'circle-check', 'hourglass', 'ban', 'power', 'server', 'trash-2', 'external-link', 'bug', 'shield-alert', 'activity', 'user-round',
+  // the customer app's screens, each with its menu icon, where they are paused and resumed
+  'house', 'clapperboard', 'layout-template', 'chart-column']
 const TYPE_SCALE = new Set(['11/14', '12/18', '14/22', '16/24', '18/28', '20/30', '24/34', '30/40', '40/52'])
 const DAY = 24 * 60 * 60 * 1000
 const ERBIL = 3 * 60 * 60 * 1000
@@ -401,6 +403,30 @@ export async function adminConsoleFlows() {
       await context.close()
     })
 
+    await step('Screens: pause one with a message; customers see a notice in its place; resume', async () => {
+      const { context, page } = await openConsole(api, { width: 1280, section: 'app' })
+      await page.locator('[data-qa=admin-screens]').waitFor()
+      const before = await page.evaluate(() => [...document.querySelectorAll('[data-qa=admin-screen]')].map((row) => `${row.dataset.screen}:${row.dataset.paused}`))
+      check('Every screen of the customer app is listed, all working', before.join() === 'home:false,posts:false,reels:false,templates:false,plans:false,stats:false,profile:false', before.join())
+      await page.click('[data-qa=admin-screen][data-screen=plans] [data-qa=admin-screen-switch]')
+      await page.fill('[data-qa=admin-screen][data-screen=plans] [data-qa=admin-screen-message]', 'New prices tonight.')
+      await page.click('[data-qa=admin-screens-save]')
+      await toastText(page)
+      const saved = (await api.store.getAppSettings()).paused
+      check('Pause Plans with a message: kept on the server', saved.length === 1 && saved[0].screen === 'plans' && saved[0].message === 'New prices tonight.', JSON.stringify(saved))
+      const customer = await openPage({ width: 390, route: '/plans', session: true, waitFor: '[data-qa=paused-screen]', api })
+      const notice = (await customer.page.locator('[data-qa=paused-screen]').innerText()).replace(/\s+/g, ' ')
+      check('The customer sees the notice in place of Plans, with the message', notice.includes('New prices tonight.'), notice.slice(0, 90))
+      await page.click('[data-qa=admin-screen][data-screen=plans] [data-qa=admin-screen-switch]')
+      await page.click('[data-qa=admin-screens-save]')
+      await toastText(page)
+      check('Resume: nothing paused any more', (await api.store.getAppSettings()).paused.length === 0)
+      const actions = (await api.store.listAudit(5)).map((entry) => entry.action)
+      check('Both changes are in the audit', actions.filter((action) => action === 'app.screens_changed').length >= 2, actions.join(', '))
+      await customer.context.close()
+      await context.close()
+    })
+
     await step('Logs: errors, security events, customer activity and admin actions', async () => {
       const { context, page } = await openConsole(api, { width: 1280, lang: 'en', section: 'logs' })
       await page.locator('[data-qa=admin-log] [data-qa=log-row]').first().waitFor()
@@ -518,6 +544,14 @@ export async function adminLayout() {
         note(name, 'language and direction', a.lang === lang && a.dir === (lang === 'en' ? 'ltr' : 'rtl'), label, `${a.lang} ${a.dir}`)
         const current = await page.evaluate(() => [...document.querySelectorAll('[data-qa=admin-nav-item][aria-current=page]')].map((link) => link.dataset.section))
         note(name, 'desktop: the sidebar marks this section; phones: the menu button opens it', mobile ? (await count(page, '[data-qa=admin-menu]')) === 1 && current.length === 0 : current.join() === name, label, current.join())
+        const frame = await page.evaluate(() => {
+          const root = document.querySelector('[data-qa=admin]')
+          const aside = root.querySelector('aside')
+          const bar = document.querySelector('[data-qa=admin-bar]')
+          return { bg: getComputedStyle(root).backgroundColor, aside: aside ? Math.round(aside.getBoundingClientRect().width) : 0, barBg: bar ? getComputedStyle(bar).backgroundColor : null }
+        })
+        const canvas = theme === 'light' ? 'rgb(245, 248, 252)' : 'rgb(11, 17, 27)'
+        note(name, 'the customer app’s frame: the pale page, the bar on top, the 280px sidebar on desktop', frame.bg === canvas && frame.barBg === canvas && frame.aside === (mobile ? 0 : 280), label, JSON.stringify(frame))
         if ((width === 390 || width === 1440) && (lang === 'ckb' || theme === 'dark' || name === 'overview')) await shot(page, `admin-${name}-${width}-${lang}-${theme}`)
       }
       const bad = unexpected(log, EXPECTED)

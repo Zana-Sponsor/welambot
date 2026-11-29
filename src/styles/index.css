@@ -59,7 +59,7 @@
   --radius-pill: 9999px;
 
   --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --animate-screen-in: screen-in 180ms var(--ease-soft) both;
+  --animate-screen-in: screen-in 160ms var(--ease-soft) both;
   --animate-pulse-soft: pulse-soft 1.4s ease-in-out infinite;
   --animate-toast-in: toast-in 200ms var(--ease-soft) both;
   /* A short pop when something turns on (a like, replies). */
@@ -141,7 +141,8 @@
   --c-warn: #b54708;
   --c-warn-tint: #fffaeb;
   --c-switch-off: #8a94a6;
-  --c-scrim: rgb(16 24 40 / 0.45);
+  /* Behind sheets, dialogs and the menu: dark enough that the panel stands clearly apart from the page. */
+  --c-scrim: rgb(8 12 20 / 0.6);
   --c-shadow-overlay: 0 12px 32px rgb(16 24 40 / 0.14), 0 2px 6px rgb(16 24 40 / 0.06);
   /* Cards rest a little above the page; the recommended package and the plan card lift a little more. */
   --c-shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 8px 24px -12px rgb(16 24 40 / 0.1);
@@ -172,7 +173,7 @@
   --c-warn: #f5b94f;
   --c-warn-tint: #2a2112;
   --c-switch-off: #7b879a;
-  --c-scrim: rgb(0 0 0 / 0.6);
+  --c-scrim: rgb(0 0 0 / 0.72);
   --c-shadow-overlay: 0 12px 32px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.3);
   --c-shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
   --c-shadow-raised: 0 16px 40px -16px rgb(8 102 255 / 0.45), 0 2px 6px rgb(0 0 0 / 0.3);

@@ -1,7 +1,6 @@
 import { useEffect } from 'react'
-import { Link } from '../app/router'
+import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { ArrowLeft } from '../components/icons'
 import { parseDate } from '../i18n'
 import { LEGAL, LEGAL_UPDATED } from '../i18n/legal'
 import { PublicHeader } from '../shell/PublicHeader'
@@ -13,6 +12,7 @@ import { PublicHeader } from '../shell/PublicHeader'
  */
 export function LegalScreen({ doc }: { doc: 'privacy' | 'terms' }) {
   const { t, lang } = useSettings()
+  const { back } = useRouterActions()
   const { intro, sections } = LEGAL[lang][doc]
   // A link to a section (e.g. /privacy#delete-data) opens at that section.
   useEffect(() => {
@@ -24,12 +24,9 @@ export function LegalScreen({ doc }: { doc: 'privacy' | 'terms' }) {
 
   return (
     <div data-qa="legal" className="flex min-h-dvh flex-col bg-bg">
-      <PublicHeader />
+      {/* Back to where the policy was opened from (sign-in, the landing page); the landing page if nowhere. */}
+      <PublicHeader back={{ label: t.common.back, onClick: () => back('/') }} />
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[760px] flex-1 px-4 py-8 outline-none lg:py-14">
-        <Link to="/" className="-ms-2 mb-6 inline-flex min-h-11 items-center gap-2 px-2 text-label text-accent-text hover:underline">
-          <ArrowLeft size={18} className="text-icon rtl:rotate-180" />
-          {t.legal.backHome}
-        </Link>
         <h1 id="screen-title" tabIndex={-1} className="text-display-sm text-fg outline-none lg:text-display">
           {title}
         </h1>

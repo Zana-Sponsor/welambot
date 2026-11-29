@@ -3,6 +3,7 @@ import { Link } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ChevronDown } from '../components/icons'
 import { Logo } from '../components/Logo'
+import { BackButton } from '../components/ui'
 import { useScrolled } from '../lib/hooks'
 import { cx } from '../lib/cx'
 import { LANG_NAMES, LANGS, type Lang } from '../i18n'
@@ -29,13 +30,28 @@ export function LanguageSelect({ className }: { className?: string }) {
   )
 }
 
-/** Logo, optional links, language and one action. Used before sign-in. */
-export function PublicHeader({ nav, action }: { nav?: ReactNode; action?: ReactNode }) {
+/**
+ * Logo, optional links, language and one action. Used before sign-in. `back`: a page opened from another one
+ * (sign-in, the policies, choosing a page again) starts with the way back.
+ */
+export function PublicHeader({
+  nav,
+  action,
+  back,
+  canvas = false,
+}: {
+  nav?: ReactNode
+  action?: ReactNode
+  back?: { label: string; onClick: () => void }
+  /** On a page with the app's pale background (sign-in, choosing a page), so the header matches it. */
+  canvas?: boolean
+}) {
   const { t } = useSettings()
   const scrolled = useScrolled()
   return (
-    <header className={cx('sticky top-0 z-30 bg-bg transition-[border-color] duration-150', scrolled ? 'border-b border-line' : 'border-b border-transparent')}>
-      <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-3 px-4 lg:px-8">
+    <header className={cx('sticky top-0 z-30 transition-[border-color] duration-150', canvas ? 'bg-canvas' : 'bg-bg', scrolled ? 'border-b border-line' : 'border-b border-transparent')}>
+      <div className={cx('mx-auto flex h-16 max-w-[1200px] items-center gap-3 lg:px-8', back ? 'pe-4 ps-1.5' : 'px-4')}>
+        {back && <BackButton label={back.label} onClick={back.onClick} className="-me-2" />}
         <Link to="/" aria-label={`Welambot, ${t.legal.backHome}`} className="flex h-11 min-w-11 shrink-0 items-center justify-center">
           {/* The mark alone on narrow phones, so language and sign-in still fit beside it. */}
           <Logo variant="mark" height={30} decorative className="min-[420px]:hidden" />

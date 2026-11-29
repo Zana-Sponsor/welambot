@@ -67,6 +67,7 @@ const SCREENS = [
   { name: 'template-new', route: '/templates/new', wait: '[data-qa=template-form]', session: true, app: true },
   { name: 'template-edit', route: '/templates/t1', wait: '[data-qa=template-form]', session: true, app: true },
   { name: 'plans', route: '/plans', wait: '[data-qa=plans-screen]', session: true, app: true },
+  { name: 'stats', route: '/stats', wait: '[data-qa=stats-screen]', session: true, app: true },
   { name: 'history', route: '/plans/history', wait: '[data-qa=history]', session: true, app: true },
   { name: 'profile', route: '/profile', wait: '[data-qa=profile-screen]', session: true, app: true },
 ]
@@ -109,6 +110,9 @@ async function main() {
     await run('pages', pageSwitching)
     await run('templates', templateFlows)
     await run('plans', planFlows)
+    await run('stats', statsFlows)
+    await run('paused', pausedFlows)
+    await run('back', backButtons)
     await run('profile', profileFlows)
     await run('notifications', notificationFlows)
     await run('menu', menuAndSidebar)
@@ -263,7 +267,7 @@ async function layoutMatrix() {
         }
         if (!mobile) {
           const sb = a.sidebar
-          const order = ['/home', '/posts', '/reels', '/templates', '/plans', '/profile']
+          const order = ['/home', '/posts', '/reels', '/templates', '/stats', '/plans', '/profile']
           const ok =
             sb &&
             sb.logo &&
@@ -275,9 +279,14 @@ async function layoutMatrix() {
             JSON.stringify(sb.nav.map((n) => n.href)) === JSON.stringify(order) &&
             sb.nav.every((n) => n.icon) &&
             sb.nav.filter((n) => n.current === 'page').length === 1
-          note(s, 'sidebar: logo, page switch, open page, six sections with icons, account', ok, label, JSON.stringify(sb).slice(0, 160))
+          note(s, 'sidebar: logo, page switch, open page, seven sections with icons, account', ok, label, JSON.stringify(sb).slice(0, 160))
         } else {
           note(s, 'phones: no sidebar until the menu opens', !a.sidebar, label, 'sidebar present')
+          // Only the app bar stays on top while the page scrolls: no bar or card pinned in the content.
+          const pinned = await page.evaluate(() =>
+            [...document.querySelectorAll('main *')].filter((el) => ['sticky', 'fixed'].includes(getComputedStyle(el).position)).map((el) => el.dataset.qa ?? el.tagName),
+          )
+          note(s, 'phones: nothing pinned in the content (everything scrolls together)', pinned.length === 0, label, pinned.join(', '))
         }
       }
       if (s === 'home') {
@@ -337,7 +346,7 @@ async function landingFlows() {
   await step('Landing: links, sections, videos', async () => {
     const { context, page, log } = await openPage({ width: 1440, route: '/', waitFor: '[data-qa=landing]' })
     const historyLength = await page.evaluate(() => history.length)
-    for (const id of ['how', 'features', 'packages', 'about', 'contact']) {
+    for (const id of ['how', 'packages', 'about', 'contact']) {
       await page.click(`header nav a[href="#${id}"]`)
       await page.waitForTimeout(900)
       const s = await page.evaluate((id) => {
@@ -371,7 +380,23 @@ async function landingFlows() {
     check('…and pauses once scrolled away (saves battery)', pausedAway)
     await page.evaluate(() => document.getElementById('how').scrollIntoView())
     await page.waitForFunction(() => [...document.querySelectorAll('#how [data-qa=demo-video]')].every((v) => !v.paused), null, { timeout: 4000 })
-    check('Step videos play when their section is on screen', true)
+    const how = await page.evaluate(() => ({
+      videos: document.querySelectorAll('#how [data-qa=demo-video]').length,
+      steps: [...document.querySelectorAll('[data-qa=how-step]')].map((b) => b.getAttribute('aria-current')),
+      src: document.querySelector('#how [data-qa=demo-video]').currentSrc,
+      features: Boolean(document.getElementById('features')),
+    }))
+    check('Three steps: one phone beside the numbered steps, playing the first one; no features section', how.videos === 1 && how.steps.join() === 'step,,' && /step-1-ckb\.mp4$/.test(how.src) && !how.features, JSON.stringify(how))
+    await page.click('[data-qa=how-step][data-step="2"]')
+    await page.waitForFunction(() => /step-2-ckb\.mp4$/.test(document.querySelector('#how [data-qa=demo-video]').currentSrc), null, { timeout: 4000 })
+    await page.waitForFunction(() => !document.querySelector('#how [data-qa=demo-video]').paused, null, { timeout: 4000 })
+    check('A tap on a step shows and plays its recording', (await page.getAttribute('[data-qa=how-step][data-step="2"]', 'aria-current')) === 'step')
+    await page.evaluate(() => {
+      const video = document.querySelector('#how [data-qa=demo-video]')
+      video.currentTime = Math.max(0, video.duration - 0.05)
+    })
+    await page.waitForFunction(() => document.querySelector('[data-qa=how-step][data-step="3"]').getAttribute('aria-current') === 'step', null, { timeout: 5000 })
+    check('When a step’s recording ends, the next step follows', /step-3-ckb\.mp4$/.test(await page.evaluate(() => document.querySelector('#how [data-qa=demo-video]').currentSrc)))
     const decoded = await page.evaluate(() => [...document.querySelectorAll('[data-qa=demo-video]')].map((v) => `${v.videoWidth}×${v.videoHeight}`))
     check('Recordings decode at 2× (sharp on phones and retina screens)', decoded.every((d) => d === '780×1520' || d === '780×1040'), decoded.join(', '))
 
@@ -453,9 +478,11 @@ async function landingFlows() {
     await page.waitForURL('**/terms')
     const terms = await page.evaluate(() => ({ sections: document.querySelectorAll('main section h2').length, refunds: document.getElementById('refunds')?.querySelectorAll('li').length ?? 0 }))
     check('Terms of use page: 14 sections with refunds in detail, linked from the privacy page', terms.sections === 14 && terms.refunds >= 4, JSON.stringify(terms))
-    await page.click('main a[href="/"] >> nth=0')
+    await page.click('header [data-qa=back]')
+    await page.waitForURL('**/privacy')
+    await page.click('header [data-qa=back]')
     await page.locator('[data-qa=landing]').waitFor()
-    check('“Back to home” returns to the landing page', true)
+    check('The way back (in the header) returns through the pages opened: terms, privacy, then the landing page', true)
     await page.click('#about a[href="/terms#refunds"]')
     await page.waitForURL('**/terms#refunds')
     await page.locator('[data-qa=legal]').waitFor()
@@ -473,7 +500,7 @@ async function landingFlows() {
     const { context, page } = await openPage({ width: 390, route: '/', reducedMotion: 'reduce', waitFor: '[data-qa=landing]' })
     await page.waitForTimeout(1200)
     const v = await page.evaluate(() => [...document.querySelectorAll('[data-qa=demo-video]')].map((x) => ({ paused: x.paused, preload: x.preload, poster: Boolean(x.poster) })))
-    check('With reduced motion the recordings stay still and show their poster', v.length === 4 && v.every((x) => x.paused && x.preload === 'none' && x.poster), JSON.stringify(v[0]))
+    check('With reduced motion the recordings stay still and show their poster', v.length === 2 && v.every((x) => x.paused && x.preload === 'none' && x.poster), JSON.stringify(v[0]))
     await context.close()
   })
 
@@ -950,8 +977,15 @@ async function planFlows() {
     check('Shared features are listed once under the cards', (await count(page, '[data-qa=plans-screen] li')) >= 4)
     await page.click('[data-qa=package-option][data-package=basic]')
     check('Choosing another package moves the ✓', (await page.getAttribute('[data-package=basic]', 'aria-checked')) === 'true' && (await count(page, '[data-package=basic] [data-qa=selected]')) === 1 && (await count(page, '[data-qa=plans-screen] [data-qa=selected]')) === 1)
-    const buy = await page.locator('[data-qa=buy]').boundingBox()
-    check('Phones: the buy button stays in reach at the bottom', buy && buy.y + buy.height <= 844 + 1, JSON.stringify(buy))
+    const buy = await page.evaluate(() => {
+      const button = document.querySelector('[data-qa=buy]')
+      const r = button.getBoundingClientRect()
+      const list = document.querySelector('[role=radiogroup][aria-labelledby=packages-title]').getBoundingClientRect()
+      let pinned = false
+      for (let el = button; el; el = el.parentElement) pinned ||= ['sticky', 'fixed'].includes(getComputedStyle(el).position)
+      return { bottom: Math.round(r.bottom), gap: Math.round(r.top - list.bottom), pinned }
+    })
+    check('Phones: the button sits right under the packages, in the flow (not pinned), in view without scrolling', !buy.pinned && buy.gap >= 8 && buy.gap <= 24 && buy.bottom <= 844, JSON.stringify(buy))
     await page.click('[data-qa=buy]')
     await waitOpen(page, 'checkout')
     const summary = await text(page, dialog('checkout'))
@@ -994,6 +1028,140 @@ async function planFlows() {
     const status = await page.evaluate(() => document.querySelector('[data-qa=plan-status]').innerText)
     check('The plan starts today and is active', status.includes('چالاک'), status)
     await context.close()
+  })
+}
+
+// ---------------------------------------------------------------- statistics
+async function statsFlows() {
+  group('Statistics')
+  const figures = (page) => page.evaluate(() => [...document.querySelectorAll('[data-qa=stats-figures] [data-qa=figure-value]')].map((v) => Number(v.innerText.replace(/[^\d]/g, ''))))
+  await step('Statistics: the figures, replies per day and the posts that answered most', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/home', session: true })
+    await page.click('[data-qa=menu-button]')
+    await waitOpen(page, 'menu')
+    await page.click(`${dialog('menu')} [data-qa=nav-item][href="/stats"]`)
+    await page.locator('[data-qa=stats-screen] [data-qa=stats-figures]').waitFor()
+    await waitClosed(page, 'menu')
+    const s = await page.evaluate(() => ({
+      bars: document.querySelectorAll('[data-qa=stats-chart] [data-qa=chart-bar]').length,
+      posts: document.querySelectorAll('[data-qa=stats-post]').length,
+      period: document.querySelector('[data-qa=stats-screen]').dataset.period,
+      current: document.querySelector('[aria-current=page]')?.getAttribute('href') ?? null,
+    }))
+    const month = await figures(page)
+    const [comments, replied, liked, messaged] = month
+    check('From the menu: comments, replies, likes and private messages for the page', month.length === 4 && comments >= replied && replied >= liked && liked >= messaged && messaged > 0, month.join(', '))
+    check('Replies per day: a column for each day of the 30', s.period === '30' && s.bars >= 25 && s.bars <= 30, `${s.bars} columns`)
+    check('The posts that answered most (five at most)', s.posts >= 1 && s.posts <= 5, `${s.posts} posts`)
+    const plot = page.locator('[data-qa=stats-chart] [data-qa=chart-plot]')
+    await plot.scrollIntoViewIfNeeded()
+    const box = await plot.boundingBox()
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    await page.waitForTimeout(150)
+    const tip = (await page.locator('[data-qa=chart-tooltip]').innerText().catch(() => '')).replace(/\s+/g, ' ')
+    check('A finger tap on a day shows its replies and comments, and they stay once the finger lifts', /\d/.test(tip) && tip.includes('کۆمێنتەکان'), tip)
+    await page.click('[data-qa=stats-chart] [data-qa=chart-table-toggle]')
+    check('…and every day is in a table too', (await count(page, '[data-qa=stats-chart] tbody tr')) === 30)
+    await page.click('[data-qa=stats-period] [data-value="7"]')
+    await page.waitForURL('**/stats/week')
+    await page.waitForFunction(() => document.querySelector('[data-qa=stats-screen]')?.dataset.period === '7')
+    const week = await figures(page)
+    check('The last 7 days have their own address (/stats/week), with the week’s figures', week[0] > 0 && week[0] < comments && (await count(page, '[data-qa=stats-chart] tbody tr')) === 7, `${week[0]} of ${comments}`)
+    await page.goBack()
+    await page.locator('[data-qa=home]').waitFor()
+    check('Periods do not pile up in history: back leaves Statistics', true)
+    const bad = unexpected(log)
+    check('Statistics: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
+
+  await step('Statistics for a page with nothing answering yet', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/stats', session: true, pageId: 'p3', waitFor: '[data-qa=stats-empty]' })
+    const link = await page.getAttribute('[data-qa=stats-empty] a', 'href')
+    check('No comments yet: it says so, with the way to turn a post on', link === '/posts' && (await count(page, '[data-qa=stats-figures]')) === 0, link)
+    await context.close()
+  })
+}
+
+// ---------------------------------------------------------------- paused screens, closed app
+async function pausedFlows() {
+  group('Paused screens and a closed app')
+  await step('A paused screen: a calm notice in its place; the rest of the app works', async () => {
+    const app = { open: true, message: '', paused: [{ screen: 'plans', message: 'New prices tonight at 9.' }, { screen: 'stats', message: '' }] }
+    const { context, page, log } = await openPage({ width: 390, route: '/plans', session: true, waitFor: '[data-qa=paused-screen]', db: { app } })
+    const notice = await page.evaluate(() => ({
+      text: document.querySelector('[data-qa=paused-screen]').innerText,
+      home: document.querySelector('[data-qa=paused-home]')?.getAttribute('href'),
+      support: document.querySelector('[data-qa=paused-support]')?.getAttribute('href'),
+      plans: Boolean(document.querySelector('[data-qa=plans-screen]')),
+      focus: document.getElementById('screen-title')?.tagName,
+    }))
+    check('Plans paused: the admin’s message, the way home and support; nothing of Plans', notice.text.includes('New prices tonight at 9.') && notice.home === '/home' && /t\.me/.test(notice.support ?? '') && !notice.plans && notice.focus === 'H1', JSON.stringify(notice).slice(0, 160))
+    await go(page, '/stats', '[data-qa=paused-screen]')
+    const stats = (await text(page, '[data-qa=paused-screen]')).replace(/\s+/g, ' ')
+    check('Statistics paused with no message: the standard words, naming the section', stats.includes('ئامارەکان'), stats.slice(0, 100))
+    await page.click('[data-qa=paused-home]')
+    await page.locator('[data-qa=home]').waitFor()
+    check('Home and the other screens work as usual', (await count(page, '[data-qa=post-card]')) > 0)
+    const bad = unexpected(log)
+    check('Paused screens: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
+
+  await step('A closed app: its own page for the app and sign-in; the landing page keeps a line on top', async () => {
+    const app = { open: false, message: 'Back at 22:00.', paused: [] }
+    const { context, page } = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]', db: { app } })
+    await page.locator('[data-qa=app-closed]').waitFor()
+    check('Landing: the line on top, with the message', (await text(page, '[data-qa=app-closed]')).includes('22:00'))
+    await go(page, '/login', '[data-qa=app-closed-screen]')
+    const closed = (await text(page, '[data-qa=app-closed-screen]')).replace(/\s+/g, ' ')
+    check('Sign-in: the closed page, with the message and support; no sign-in button', closed.includes('22:00') && (await count(page, '[data-qa=facebook-login]')) === 0 && (await count(page, '[data-qa=paused-support]')) === 1, closed.slice(0, 100))
+    await context.close()
+  })
+}
+
+// ---------------------------------------------------------------- back buttons
+async function backButtons() {
+  group('Back buttons')
+  await step('Back from the template editor, the policies and choosing a page again', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+    await page.click('[data-qa=template-new]')
+    await page.locator('[data-qa=template-form]').waitFor()
+    const side = await page.evaluate(() => {
+      const back = document.querySelector('main [data-qa=back]').getBoundingClientRect()
+      const title = document.getElementById('screen-title').getBoundingClientRect()
+      return { before: back.left > title.right - 1, icon: document.querySelector('main [data-qa=back] svg')?.dataset.icon }
+    })
+    check('Editor: the way back sits before the title (pointing back the way the text reads)', side.before && side.icon === 'arrow-left', JSON.stringify(side))
+    await page.click('main [data-qa=back]')
+    await page.locator('[data-qa=templates-screen]').waitFor()
+    check('…and goes back to Templates', page.url().endsWith('/templates'))
+    await page.click('[data-qa=template-new]')
+    await page.locator('[data-qa=template-form]').waitFor()
+    await page.fill('[data-qa=template-name]', 'From the top')
+    await page.fill('[data-qa=template-form] textarea >> nth=0', 'Thanks!')
+    await page.click('[data-qa=template-save-top]')
+    await page.locator('[data-qa=templates-screen]').waitFor()
+    check('Editor: the save button in the title row saves too', (await text(page, '[data-qa=templates-screen]')).includes('From the top'))
+
+    await go(page, '/home', '[data-qa=home]')
+    await go(page, '/select-page', '[data-qa=select-page]')
+    check('Choosing a page again (one is chosen): the way back', (await count(page, 'header [data-qa=back]')) === 1)
+    await page.click('header [data-qa=back]')
+    await page.locator('[data-qa=home]').waitFor()
+    check('…goes back into the app', page.url().endsWith('/home'))
+    await context.close()
+
+    const visitor = await openPage({ width: 390, route: '/login', waitFor: '[data-qa=login]' })
+    await visitor.page.click('[data-qa=login] a[href="/terms"]')
+    await visitor.page.locator('[data-qa=legal]').waitFor()
+    await visitor.page.click('header [data-qa=back]')
+    await visitor.page.locator('[data-qa=login]').waitFor()
+    check('Policies opened from sign-in: back returns to sign-in', visitor.page.url().endsWith('/login'))
+    await visitor.page.click('header [data-qa=back]')
+    await visitor.page.locator('[data-qa=landing]').waitFor()
+    check('Sign-in: back goes to the landing page', new URL(visitor.page.url()).pathname === '/')
+    await visitor.context.close()
   })
 }
 
@@ -1144,7 +1312,13 @@ async function menuAndSidebar() {
         }
       })
       const fromStart = lang === 'en' ? info.left === 0 : info.right === 0
-      check(`${lang}: the menu slides in from the start edge with the logo, page, sections and account`, fromStart && info.logo && info.items.length === 6 && info.current === '/home' && info.account.includes('ئاراس'), JSON.stringify(info).slice(0, 140))
+      check(`${lang}: the menu slides in from the start edge with the logo, page, sections and account`, fromStart && info.logo && info.items.length === 7 && info.current === '/home' && info.account.includes('ئاراس'), JSON.stringify(info).slice(0, 140))
+      const look = await page.evaluate(() => {
+        const panel = getComputedStyle(document.querySelector('[data-qa=menu]'))
+        const scrim = getComputedStyle(document.querySelector('[data-qa=backdrop]'))
+        return { corners: [panel.borderTopLeftRadius, panel.borderTopRightRadius, panel.borderBottomLeftRadius, panel.borderBottomRightRadius], scrim: scrim.backgroundColor, opacity: scrim.opacity }
+      })
+      check(`${lang}: the menu is one square sheet over a dark scrim (the page behind clearly dimmed)`, look.corners.every((c) => c === '0px') && look.scrim === 'rgba(8, 12, 20, 0.6)' && look.opacity === '1', JSON.stringify(look))
       check(`${lang}: the menu button reports it is open`, info.expanded === 'true')
       let inside = true
       for (let i = 0; i < 20; i++) {

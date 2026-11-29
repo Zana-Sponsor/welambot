@@ -1,6 +1,6 @@
 import { useId, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { cx } from '../lib/cx'
-import { Check, type IconComponent } from './icons'
+import { ArrowLeft, Check, type IconComponent } from './icons'
 
 /*
  * The building blocks. One brand colour; soft corners from one scale (index.css --radius-*); badges,
@@ -8,8 +8,18 @@ import { Check, type IconComponent } from './icons'
  * the finger (a 3% press), so taps feel answered at once.
  */
 
-/** The press: a slight shrink while held, eased back. No movement for people who ask for less motion. */
-export const PRESS = 'transition-[transform,background-color,color,border-color,box-shadow] duration-150 ease-soft active:scale-[0.97] motion-reduce:active:scale-100'
+/**
+ * The press, for buttons: a slight shrink that comes at once (75 ms) and eases back (150 ms). No movement for
+ * people who ask for less motion.
+ */
+export const PRESS =
+  'transition-[transform,background-color,color,border-color,box-shadow,opacity] duration-150 ease-soft active:scale-[0.97] active:duration-75 motion-reduce:active:scale-100'
+
+/**
+ * The press for large tappable cards (a package, a page in a list): the colour answers, nothing moves, so a
+ * finger that starts a scroll on a card does not make it jump.
+ */
+export const CARD_PRESS = 'transition-[background-color,border-color,box-shadow] duration-150 ease-soft active:duration-75'
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'destructive'
 
@@ -177,18 +187,30 @@ export function Card({ children, className, qa }: { children: ReactNode; classNa
   )
 }
 
-export function ScreenHeader({ title, action, sub }: { title: string; action?: ReactNode; sub?: ReactNode }) {
+/**
+ * A screen's title, with what goes under it and its action. `back`: a screen opened from another one (an
+ * editor, a detail) has the way back at the start of its title, pointing the way the text reads back.
+ */
+export function ScreenHeader({ title, action, sub, back }: { title: string; action?: ReactNode; sub?: ReactNode; back?: { label: string; onClick: () => void } }) {
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-      <div className="min-w-0">
-        <h1 id="screen-title" tabIndex={-1} className="text-balance text-display-sm text-fg outline-none">
-          {title}
-        </h1>
-        {sub && <div className="mt-1 text-label text-fg-2">{sub}</div>}
+      <div className="flex min-w-0 items-center gap-1.5">
+        {back && <BackButton label={back.label} onClick={back.onClick} className="-ms-2.5" />}
+        <div className="min-w-0">
+          <h1 id="screen-title" tabIndex={-1} className="text-balance text-display-sm text-fg outline-none">
+            {title}
+          </h1>
+          {sub && <div className="mt-1 text-label text-fg-2">{sub}</div>}
+        </div>
       </div>
       {action}
     </div>
   )
+}
+
+/** Back to where the person came from: an arrow that points the way the text reads back (right in Kurdish and Arabic). */
+export function BackButton({ label, onClick, className }: { label: string; onClick: () => void; className?: string }) {
+  return <IconButton label={label} icon={ArrowLeft} iconClassName="rtl:rotate-180" onClick={onClick} data-qa="back" className={className} />
 }
 
 export function SectionTitle({ children, action, id }: { children: ReactNode; action?: ReactNode; id?: string }) {

@@ -108,18 +108,37 @@ export async function apiCall<T>(path: string, options: { method?: string; body?
   return (await response.json()) as T
 }
 
+/** The customer app's screens an admin can pause on their own (the server's list). */
+export const PAUSABLE_SCREENS = ['home', 'posts', 'reels', 'templates', 'plans', 'stats', 'profile'] as const
+export type PausableScreen = (typeof PAUSABLE_SCREENS)[number]
+
 /** Whether customers can use Welambot now; when closed, the message an admin wrote for them. */
 export interface AppStatus {
   open: boolean
   message: string
+  /** Screens paused while they are worked on, each with the admin's message (may be empty). */
+  paused: { screen: PausableScreen; message: string }[]
+}
+
+/** The paused screens as the server sends them, keeping only screens this version knows. */
+export function readPaused(value: unknown): AppStatus['paused'] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((entry: unknown) => {
+    const item = entry && typeof entry === 'object' ? (entry as { screen?: unknown; message?: unknown }) : {}
+    const screen = PAUSABLE_SCREENS.find((name) => name === item.screen)
+    return screen ? [{ screen, message: typeof item.message === 'string' ? item.message : '' }] : []
+  })
 }
 
 /** Every package, in the order they are shown, and whether the app is open (one request). */
 export async function fetchCatalog(timeout?: number): Promise<{ rows: PackageRow[]; app: AppStatus }> {
   const response = await request('/v1/packages', { timeout })
   if (!response.ok) throw await failure(response)
-  const body = (await response.json()) as { packages: ApiPackage[]; app?: Partial<AppStatus> }
-  return { rows: body.packages.map(rowOf), app: { open: body.app?.open !== false, message: typeof body.app?.message === 'string' ? body.app.message : '' } }
+  const body = (await response.json()) as { packages: ApiPackage[]; app?: Partial<Record<keyof AppStatus, unknown>> }
+  return {
+    rows: body.packages.map(rowOf),
+    app: { open: body.app?.open !== false, message: typeof body.app?.message === 'string' ? body.app.message : '', paused: readPaused(body.app?.paused) },
+  }
 }
 
 /** Every package, in the order they are shown. */

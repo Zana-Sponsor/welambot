@@ -7,9 +7,26 @@ import { LoaderMark } from './Loader'
 
 /**
  * A short silent screen recording of the app that loops like a GIF, at a fraction of a GIF's
- * size. It plays only while on screen, and shows its first frame when motion is reduced.
+ * size. It plays only while on screen, and shows its first frame when motion is reduced. `loop={false}`
+ * with `onEnded`: plays once, then says so (the landing's steps move on to the next one).
  */
-export function DemoVideo({ name, label, width, height, className }: { name: string; label: string; width: number; height: number; className?: string }) {
+export function DemoVideo({
+  name,
+  label,
+  width,
+  height,
+  className,
+  loop = true,
+  onEnded,
+}: {
+  name: string
+  label: string
+  width: number
+  height: number
+  className?: string
+  loop?: boolean
+  onEnded?: () => void
+}) {
   const ref = useRef<HTMLVideoElement>(null)
   const reduced = useReducedMotion()
   const { t, lang } = useSettings()
@@ -77,7 +94,8 @@ export function DemoVideo({ name, label, width, height, className }: { name: str
         width={width}
         height={height}
         muted
-        loop
+        loop={loop}
+        onEnded={onEnded}
         playsInline
         preload={reduced ? 'none' : 'metadata'}
         poster={asset(`${file}.webp`)}

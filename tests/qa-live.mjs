@@ -153,6 +153,18 @@ async function main() {
       await notify('cmt_2', `${PAGE_FB}_9002`)
       check('A comment on a post that is off is left alone', !graph.calls.some(([name, id]) => name === 'reply' && id === 'cmt_2'))
 
+      // Statistics, counted by the server from what really happened: one comment, replied and messaged (the post
+      // does not like comments: new posts start with liking off).
+      await page.click('[data-qa=menu-button]')
+      await waitOpen(page, 'menu')
+      await page.click(`${dialog('menu')} [data-qa=nav-item][href="/stats"]`)
+      await page.locator('[data-qa=stats-figures]').waitFor({ timeout: 8000 })
+      const figures = await page.evaluate(() => [...document.querySelectorAll('[data-qa=stats-figures] [data-qa=figure-value]')].map((v) => v.innerText.trim()))
+      const bars = await page.locator('[data-qa=stats-chart] [data-qa=chart-bar]').count()
+      check('Statistics come from the server: 1 comment, 1 reply, no like, 1 private message; today’s column', figures.join() === '1,1,0,1' && bars === 1, `${figures.join()} · ${bars} column`)
+      await page.goto(`${ctx.BASE}/home`)
+      await page.locator('[data-qa=post-card]').first().waitFor()
+
       // The server refuses a change the app allowed (the plan ended meanwhile): undone, with the reason.
       await api.store.updatePage(pageId, { plan: null }, new Date())
       await page.click(`[data-post="${PAGE_FB}_9002"] [data-qa=post-switch]`)

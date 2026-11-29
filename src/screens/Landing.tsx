@@ -1,11 +1,11 @@
-import type { MouseEvent, ReactNode } from 'react'
+import { useState, type MouseEvent, type ReactNode } from 'react'
 import { Link } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
 import { DemoVideo } from '../components/DemoVideo'
-import { ArrowLeftRight, Check, Flag, Languages, LogIn, Send, Shuffle, ThumbsUp, type IconComponent } from '../components/icons'
+import { LogIn } from '../components/icons'
 import { Logo } from '../components/Logo'
-import { buttonClass, Pill } from '../components/ui'
+import { buttonClass, CARD_PRESS } from '../components/ui'
 import { CONTACT, TELEGRAM_URL, usePackages, type Package } from '../data/catalog'
 import { ScreenLoader } from '../components/Loader'
 import { useApp } from '../data/store'
@@ -13,10 +13,7 @@ import { cx } from '../lib/cx'
 import { LanguageSelect, PublicHeader } from '../shell/PublicHeader'
 import { cardLines, PackageCard } from './packages'
 
-const SECTIONS = ['how', 'features', 'packages', 'contact', 'about'] as const
-
-/** One icon per feature, in the order of the list in every language. */
-const FEATURE_ICONS: readonly IconComponent[] = [Shuffle, Send, ThumbsUp, Flag, ArrowLeftRight, Languages]
+const SECTIONS = ['how', 'packages', 'contact', 'about'] as const
 
 const ABOUT_LINK = 'inline-flex min-h-11 min-w-11 items-center text-label text-fg-2 transition-colors duration-100 hover:text-fg'
 
@@ -68,6 +65,81 @@ function Section({ id, title, intro, tinted, children }: { id: string; title: st
 
 function telHref(phone: string): string | undefined {
   return /^\+?[\d\s-]+$/.test(phone) ? `tel:${phone.replace(/[\s-]/g, '')}` : undefined
+}
+
+/**
+ * The three steps, each with its recording: the steps as a numbered list on one side, one phone on the other
+ * showing the chosen step. A step plays once, then the next one is chosen (only while the section is on
+ * screen: the recording pauses when scrolled away); a tap on a step shows it at once.
+ */
+function HowItWorks() {
+  const { t } = useSettings()
+  const [current, setCurrent] = useState(0)
+  const steps = t.landing.steps
+  const step = steps[current] ?? steps[0]
+  return (
+    <section id="how" aria-labelledby="how-title" className="scroll-mt-16 bg-subtle">
+      <div className="mx-auto grid max-w-[1200px] items-center gap-10 px-4 py-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] lg:gap-16 lg:px-8 lg:py-24">
+        <div>
+          <h2 id="how-title" className="text-balance text-display-sm text-fg outline-none lg:text-display">
+            {t.landing.howTitle}
+          </h2>
+          <p className="mt-3 max-w-[560px] text-title-sm text-fg-2">{t.landing.howBody}</p>
+          <ol data-qa="how-steps" className="mt-8 flex flex-col gap-3">
+            {steps.map((item, index) => {
+              const selected = index === current
+              return (
+                <li key={item.title}>
+                  <button
+                    type="button"
+                    onClick={() => setCurrent(index)}
+                    aria-current={selected ? 'step' : undefined}
+                    aria-controls="how-video"
+                    data-qa="how-step"
+                    data-step={index + 1}
+                    className={cx(
+                      'flex w-full items-start gap-4 rounded-card border bg-surface p-4 text-start sm:p-5',
+                      CARD_PRESS,
+                      selected ? 'border-accent shadow-card ring-1 ring-inset ring-accent' : 'border-line hover:border-line-strong',
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      data-round=""
+                      className={cx(
+                        'flex size-10 shrink-0 items-center justify-center rounded-pill text-body tabular-nums',
+                        selected ? 'bg-accent text-on-accent' : 'bg-tint text-accent-text',
+                      )}
+                    >
+                      {index + 1}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="sr-only">{t.landing.stepLabel(index + 1)}: </span>
+                      <span className="block text-title-sm text-fg">{item.title}</span>
+                      <span className="mt-1 block text-body text-fg-2">{item.body}</span>
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+        <div className="relative mx-auto w-full max-w-[280px] sm:max-w-[320px]">
+          <div aria-hidden="true" className="absolute -inset-x-3 -bottom-3 top-10 rounded-panel bg-tint sm:-inset-x-5 sm:-bottom-5 lg:-inset-x-8 lg:-bottom-8 lg:top-12" />
+          <div id="how-video" className="relative overflow-hidden rounded-panel border border-line bg-surface shadow-overlay">
+            <DemoVideo
+              name={`step-${current + 1}`}
+              label={step?.title ?? ''}
+              width={390}
+              height={520}
+              loop={false}
+              onEnded={() => setCurrent((index) => (index + 1) % steps.length)}
+            />
+          </div>
+        </div>
+      </div>
+    </section>
+  )
 }
 
 /** The public page before sign-in: what Welambot does, shown with real recordings of the app. */
@@ -141,43 +213,7 @@ export function LandingScreen() {
           </div>
         </section>
 
-        <Section id="how" title={t.landing.howTitle} tinted>
-          <ol className="grid gap-5 md:grid-cols-3">
-            {t.landing.steps.map((step, index) => (
-              <li key={step.title} className="flex flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card">
-                <div className="bg-tint px-6 pt-6">
-                  <div className="mx-auto max-w-[280px] overflow-hidden rounded-t-card border-x border-t border-line bg-surface">
-                    <DemoVideo name={`step-${index + 1}`} label={step.title} width={390} height={520} />
-                  </div>
-                </div>
-                <div className="flex-1 p-5 lg:p-6">
-                  <Pill tone="tint" className="tabular-nums">
-                    {String(index + 1).padStart(2, '0')}
-                  </Pill>
-                  <h3 className="mt-3 text-title text-fg">{step.title}</h3>
-                  <p className="mt-2 text-body text-fg-2">{step.body}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </Section>
-
-        <Section id="features" title={t.landing.featuresTitle}>
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {t.landing.features.map((feature, index) => {
-              const Icon = FEATURE_ICONS[index] ?? Check
-              return (
-                <li key={feature.title} className="rounded-card bg-subtle p-5 lg:p-6">
-                  <h3 className="flex items-start gap-3 text-title-sm text-fg">
-                    <Icon size={24} className="mt-0.5 shrink-0 text-accent dark:text-icon" />
-                    {feature.title}
-                  </h3>
-                  <p className="mt-2 text-body text-fg-2">{feature.body}</p>
-                </li>
-              )
-            })}
-          </ul>
-        </Section>
+        <HowItWorks />
 
         <Section id="packages" title={t.landing.packagesTitle} intro={t.landing.packagesBody} tinted>
           {/* Prices and offers come from the database; a first visit shows the loading sign meanwhile. */}

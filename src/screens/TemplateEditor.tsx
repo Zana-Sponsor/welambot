@@ -165,6 +165,9 @@ function ReplyPreview({
   )
 }
 
+/** The full-screen editor's form, so a save button outside it (in the title row) can send it. */
+export const TEMPLATE_FORM_ID = 'template-form'
+
 interface EditorProps {
   initial?: Template
   onSaved: (template: Template) => void
@@ -256,7 +259,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
   const firstReply = replies.find((r) => r.trim()) ?? ''
 
   return (
-    <form ref={formRef} onSubmit={submit} noValidate data-qa="template-form" className={cx('flex flex-col', embedded && 'min-h-0 flex-1')}>
+    <form ref={formRef} id={embedded ? undefined : TEMPLATE_FORM_ID} onSubmit={submit} noValidate data-qa="template-form" className={cx('flex flex-col', embedded && 'min-h-0 flex-1')}>
       <div className={cx(embedded ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-4' : 'pb-6')}>
         <div className={cx('flex flex-col gap-6', !embedded && 'xl:grid xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start xl:gap-10')}>
           <div className="min-w-0">
@@ -440,7 +443,9 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
         </div>
       </div>
 
-      <div className={cx('flex gap-3 border-t border-line bg-surface p-4', !embedded && 'sticky bottom-0 -mx-4 lg:-mx-8 lg:px-8')}>
+      {/* In the reply panel: its footer. On its own screen: the end of the form, in the flow (nothing pinned while
+          the form scrolls; the title row has a save button too). */}
+      <div className={cx('flex gap-3 border-t border-line', embedded ? 'bg-surface p-4 pb-[max(16px,env(safe-area-inset-bottom))]' : 'pt-5')}>
         <button type="submit" data-qa="template-save" className={buttonClass('primary', 'flex-1 sm:flex-none sm:min-w-40')}>
           {t.common.save}
         </button>

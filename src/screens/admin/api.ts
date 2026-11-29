@@ -1,4 +1,4 @@
-import { apiCall } from '../../data/api'
+import { apiCall, type PausableScreen } from '../../data/api'
 
 /*
  * The admin console's calls to Welambot's server. Every one of them needs a super admin's sign-in; the
@@ -109,6 +109,8 @@ export interface AuditEntry {
 export interface AppState {
   open: boolean
   message: string
+  /** Screens of the customer app paused while they are worked on, each with an optional message. */
+  paused: { screen: PausableScreen; message: string }[]
   updatedAt: string | null
   updatedBy: string | null
 }
@@ -210,7 +212,8 @@ export const admin = {
   deleteNotice: (noticeId: string) => apiCall<null>(`/v1/admin/notifications/${id(noticeId)}`, { method: 'DELETE' }),
 
   app: () => apiCall<{ app: AppState; people: People }>('/v1/admin/app'),
-  setApp: (open: boolean, message: string) => apiCall<{ app: AppState; people: People }>('/v1/admin/app', { method: 'PUT', body: { open, message } }),
+  setApp: (open: boolean, message: string, paused?: AppState['paused']) =>
+    apiCall<{ app: AppState; people: People }>('/v1/admin/app', { method: 'PUT', body: paused === undefined ? { open, message } : { open, message, paused } }),
 
   logs: (kind: EventKind, before?: string | null) => apiCall<{ events: LogEvent[]; people: People } & Paged>(`/v1/admin/logs${query({ kind, before })}`),
   audit: (before?: string | null) => apiCall<{ entries: AuditEntry[]; people: People } & Paged>(`/v1/admin/audit${query({ before })}`),

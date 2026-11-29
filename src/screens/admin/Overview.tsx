@@ -124,6 +124,11 @@ export function OverviewSection() {
                         <bdi>{data.app.message}</bdi>
                       </p>
                     )}
+                    {(data.app.paused?.length ?? 0) > 0 && (
+                      <div data-qa="admin-paused-count" className="mt-2">
+                        <StatusPill tone="warn">{a.app.pausedCount(data.app.paused.length)}</StatusPill>
+                      </div>
+                    )}
                   </div>
                   <Link to={adminPath('app')} className={buttonClass('secondary', 'shrink-0')}>
                     {a.overview.manage}

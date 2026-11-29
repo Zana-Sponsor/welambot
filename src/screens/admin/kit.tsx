@@ -223,7 +223,7 @@ export function StatusPill({ tone, children, icon, qa }: { tone: Tone; children:
 // ------------------------------------------------------------------ layout pieces
 export function SectionHeader({ title, intro, action }: { title: string; intro?: string; action?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
       <div className="min-w-0">
         <h1 id="screen-title" tabIndex={-1} className="text-balance text-display-sm text-fg outline-none">
           {title}
@@ -288,7 +288,7 @@ export function ListState({ loading, error, empty, emptyText, onRetry, children 
   if (loading) return <ScreenLoader label={a.common.loading} />
   if (error) {
     return (
-      <div role="alert" data-qa="admin-load-failed" className="flex flex-wrap items-center gap-3 bg-danger-tint px-4 py-3 text-label text-danger">
+      <div role="alert" data-qa="admin-load-failed" className="flex flex-wrap items-center gap-3 rounded-card bg-danger-tint px-4 py-3 text-label text-danger">
         <span className="min-w-0 flex-1">{error}</span>
         <button type="button" onClick={onRetry} className={buttonClass('secondary', 'text-fg')}>
           {a.common.retry}
@@ -555,7 +555,7 @@ export function Confirm({
 export function FormError({ text }: { text: string | null }) {
   if (!text) return null
   return (
-    <p role="alert" data-qa="admin-form-error" className="mt-4 bg-danger-tint px-3 py-2.5 text-label text-danger">
+    <p role="alert" data-qa="admin-form-error" className="mt-4 rounded-control bg-danger-tint px-3 py-2.5 text-label text-danger">
       {text}
     </p>
   )

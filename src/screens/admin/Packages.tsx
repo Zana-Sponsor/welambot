@@ -127,7 +127,7 @@ function PriceEditor({ onDenied }: { onDenied: () => void }) {
 
   if (failed) {
     return (
-      <p role="alert" className="mt-6 bg-danger-tint px-4 py-3 text-label text-danger">
+      <p role="alert" className="mt-6 rounded-card bg-danger-tint px-4 py-3 text-label text-danger">
         {t.admin.offline}
       </p>
     )

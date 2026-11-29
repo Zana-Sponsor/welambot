@@ -282,7 +282,9 @@ export function Drawer({ open, onClose, labelledBy, children, initialFocus, qa }
         ref={panelRef}
         {...panelProps(open, visible, labelledBy, qa, SHEET_MS)}
         className={cx(
-          'absolute inset-y-0 start-0 flex w-[min(320px,86vw)] flex-col overflow-y-auto overscroll-contain rounded-e-panel bg-surface shadow-overlay outline-none',
+          // Edge to edge, square: the panel reads as one clean sheet beside the darkened page (the line keeps the
+          // edge sharp in dark mode).
+          'absolute inset-y-0 start-0 flex w-[min(320px,86vw)] flex-col overflow-y-auto overscroll-contain border-e border-line bg-surface shadow-overlay outline-none',
           'pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] transition-transform ease-soft will-change-transform',
           visible ? 'translate-x-0' : 'ltr:-translate-x-full rtl:translate-x-full',
         )}

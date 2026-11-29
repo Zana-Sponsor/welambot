@@ -1,14 +1,19 @@
 import { useEffect, useState } from 'react'
+import { useSettings } from '../../app/settings'
 import { Power } from '../../components/icons'
-import { Field, inputClass, toast } from '../../components/ui'
+import { Field, inputClass, Switch, toast } from '../../components/ui'
+import { PAUSABLE_SCREENS, type PausableScreen } from '../../data/api'
 import { cx } from '../../lib/cx'
-import { admin } from './api'
+import { NAV_ITEMS } from '../../shell/nav'
+import { admin, type AppState } from './api'
 import { BusyButton, Confirm, ListState, Panel, personName, SectionHeader, StatusPill, useDates, useLoad, useProblem } from './kit'
 import { useAdminText } from './text'
 
 /*
  * Opening and closing the app. Closed, customers cannot sign in or use anything and see the message;
  * super admins carry on (this console keeps working). The change is asked about first, and applies at once.
+ * Below it, each screen of the customer app can be paused on its own while it is worked on: customers see a
+ * calm notice in its place (with a message if one is written), and the rest of the app works as usual.
  */
 
 const MESSAGE_MAX = 500
@@ -110,6 +115,7 @@ export function AppSection() {
           </div>
         )}
       </ListState>
+      {app && <ScreensPanel app={app} onSaved={(result) => state.setData(() => result)} />}
       <Confirm open={ask === 'close'} title={a.app.closeTitle} body={a.app.closeBody} confirm={a.app.close} variant="destructive" onClose={() => setAsk(null)} onConfirm={() => save(false, a.app.closedNow)}>
         {message.trim() && (
           <p className="mt-3 border-s-2 border-line-strong ps-3 text-label text-fg">
@@ -119,5 +125,86 @@ export function AppSection() {
       </Confirm>
       <Confirm open={ask === 'open'} title={a.app.openTitleConfirm} body={a.app.openBody} confirm={a.app.open} onClose={() => setAsk(null)} onConfirm={() => save(true, a.app.openedNow)} />
     </>
+  )
+}
+
+const SCREEN_MESSAGE_MAX = 300
+
+/** Each screen of the customer app with its switch (on: it works), and a message while it is paused. */
+function ScreensPanel({ app, onSaved }: { app: AppState; onSaved: (result: Awaited<ReturnType<typeof admin.setApp>>) => void }) {
+  const a = useAdminText()
+  const { t } = useSettings()
+  const problem = useProblem()
+  const [draft, setDraft] = useState<AppState['paused']>(app.paused)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => setDraft(app.paused), [app.paused])
+  const changed = JSON.stringify(draft) !== JSON.stringify(app.paused)
+  const pauseOf = (screen: PausableScreen) => draft.find((entry) => entry.screen === screen)
+  const toggle = (screen: PausableScreen) =>
+    setDraft((list) => (list.some((entry) => entry.screen === screen) ? list.filter((entry) => entry.screen !== screen) : [...list, { screen, message: '' }]))
+  const write = (screen: PausableScreen, message: string) => setDraft((list) => list.map((entry) => (entry.screen === screen ? { ...entry, message } : entry)))
+
+  const save = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      // In the order of the app's menu, messages trimmed.
+      const paused = PAUSABLE_SCREENS.flatMap((screen) => {
+        const entry = draft.find((item) => item.screen === screen)
+        return entry ? [{ screen, message: entry.message.trim() }] : []
+      })
+      onSaved(await admin.setApp(app.open, app.message, paused))
+      toast(a.app.screensSaved)
+    } catch (error) {
+      toast(problem(error))
+    }
+    setBusy(false)
+  }
+
+  return (
+    <div className="mt-4 max-w-[760px]">
+      <Panel title={a.app.screensTitle} qa="admin-screens" action={draft.length > 0 ? <StatusPill tone="warn">{a.app.pausedCount(draft.length)}</StatusPill> : undefined}>
+        <p className="px-4 pt-4 text-label text-fg-2 sm:px-5">{a.app.screensIntro}</p>
+        <ul className="mt-2 divide-y divide-line">
+          {PAUSABLE_SCREENS.map((screen) => {
+            const item = NAV_ITEMS.find((nav) => nav.key === screen)
+            const Icon = item?.icon
+            const pause = pauseOf(screen)
+            return (
+              <li key={screen} data-qa="admin-screen" data-screen={screen} data-paused={pause ? 'true' : 'false'} className="px-4 py-2.5 sm:px-5">
+                <div className="flex min-h-11 items-center gap-3">
+                  {Icon && <Icon size={20} className="shrink-0 text-icon" />}
+                  <span className="min-w-0 flex-1 break-words text-body text-fg">{t.nav[screen]}</span>
+                  <StatusPill tone={pause ? 'warn' : 'good'}>{pause ? a.app.paused : a.app.working}</StatusPill>
+                  <Switch checked={!pause} onChange={() => toggle(screen)} label={a.app.screenOn(t.nav[screen])} qa="admin-screen-switch" />
+                </div>
+                {pause && (
+                  <div className="pb-2 pt-1">
+                    <Field label={a.app.screenMessage} hint={a.app.screenMessageHint}>
+                      {({ id, describedBy }) => (
+                        <input
+                          id={id}
+                          value={pause.message}
+                          maxLength={SCREEN_MESSAGE_MAX}
+                          aria-describedby={describedBy}
+                          onChange={(e) => write(screen, e.target.value)}
+                          data-qa="admin-screen-message"
+                          className={cx(inputClass(), 'h-11')}
+                        />
+                      )}
+                    </Field>
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+        <div className="flex justify-end border-t border-line px-4 py-3 sm:px-5">
+          <BusyButton busy={busy} type="button" onClick={save} disabled={!changed} qa="admin-screens-save">
+            {a.app.saveScreens}
+          </BusyButton>
+        </div>
+      </Panel>
+    </div>
   )
 }

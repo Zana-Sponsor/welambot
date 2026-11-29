@@ -291,6 +291,18 @@ export interface AdminText {
     lastChange: (who: string, when: string) => string
     saveMessage: string
     messageSaved: string
+    /** Pausing one screen of the customer app at a time. */
+    screensTitle: string
+    screensIntro: string
+    /** The switch: on while the screen works. */
+    screenOn: (name: string) => string
+    working: string
+    paused: string
+    screenMessage: string
+    screenMessageHint: string
+    saveScreens: string
+    screensSaved: string
+    pausedCount: (count: number) => string
   }
   logs: {
     tabs: Record<LogTab, string>
@@ -621,6 +633,16 @@ const ckb: AdminText = {
     lastChange: (who, when) => `دوایین گۆڕانکاری: ${who}، ${when}`,
     saveMessage: 'پاشەکەوتکردنی پەیام',
     messageSaved: 'پەیامەکە پاشەکەوت کرا.',
+    screensTitle: 'بەشەکانی ئەپ',
+    screensIntro: 'کاتێک کار لەسەر بەشێک دەکرێت، بیوەستێنە: کڕیاران لە جیاتی ئەو بەشە پەیامێکی ئارام دەبینن و بەشەکانی تر وەک هەمیشە کار دەکەن.',
+    screenOn: (name) => `${name} کار دەکات`,
+    working: 'کار دەکات',
+    paused: 'وەستێنراوە',
+    screenMessage: 'پەیام بۆ کڕیاران (ئارەزوومەندانە)',
+    screenMessageHint: 'ئەگەر بەتاڵ بێت، دەقێکی ئامادەکراو پیشان دەدرێت.',
+    saveScreens: 'پاشەکەوتکردنی بەشەکان',
+    screensSaved: 'بەشەکان نوێ کرانەوە.',
+    pausedCount: (count) => `${count} بەش وەستێنراوە`,
   },
   logs: {
     tabs: { error: 'هەڵەکان', security: 'ئاسایش', activity: 'جووڵەی کڕیاران', admin: 'کارەکانی ئادمین' },
@@ -1062,6 +1084,16 @@ const ar: AdminText = {
     lastChange: (who, when) => `آخر تغيير: ${who}، ${when}`,
     saveMessage: 'حفظ الرسالة',
     messageSaved: 'تم حفظ الرسالة.',
+    screensTitle: 'أقسام التطبيق',
+    screensIntro: 'أوقِف أي قسم أثناء العمل عليه: يرى العملاء بدلًا منه رسالة هادئة، وتعمل بقية الأقسام كالمعتاد.',
+    screenOn: (name) => `${name} يعمل`,
+    working: 'يعمل',
+    paused: 'متوقف',
+    screenMessage: 'رسالة للعملاء (اختيارية)',
+    screenMessageHint: 'إذا تُركت فارغة تظهر رسالة جاهزة.',
+    saveScreens: 'حفظ الأقسام',
+    screensSaved: 'تم تحديث الأقسام.',
+    pausedCount: (count) => (count === 1 ? 'قسم واحد متوقف' : `أقسام متوقفة: ${count}`),
   },
   logs: {
     tabs: { error: 'الأخطاء', security: 'الأمان', activity: 'نشاط العملاء', admin: 'أعمال الإدارة' },
@@ -1490,6 +1522,16 @@ const en: AdminText = {
     lastChange: (who, when) => `Last change: ${who}, ${when}`,
     saveMessage: 'Save message',
     messageSaved: 'Message saved.',
+    screensTitle: 'Screens of the app',
+    screensIntro: 'Pause a screen while it is being worked on: customers see a calm notice in its place, and the rest of the app works as usual.',
+    screenOn: (name) => `${name} works`,
+    working: 'Working',
+    paused: 'Paused',
+    screenMessage: 'Message for customers (optional)',
+    screenMessageHint: 'Left empty, a standard message shows.',
+    saveScreens: 'Save screens',
+    screensSaved: 'Screens updated.',
+    pausedCount: (count) => (count === 1 ? '1 screen paused' : `${count} screens paused`),
   },
   logs: {
     tabs: { error: 'Errors', security: 'Security', activity: 'Customer activity', admin: 'Admin actions' },

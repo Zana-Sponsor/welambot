@@ -27,7 +27,7 @@ export interface Messages {
     months: N
     sample: string
   }
-  nav: { home: string; posts: string; reels: string; templates: string; plans: string; profile: string }
+  nav: { home: string; posts: string; reels: string; templates: string; stats: string; plans: string; profile: string }
   menu: {
     open: string
     close: string
@@ -189,7 +189,8 @@ export interface Messages {
     historyTab: string
     current: (page: string) => string
     choose: string
-    buyFor: (page: string) => string
+    /** The button under the package list that opens the order summary. */
+    next: string
     /** While a plan runs nothing can be bought: the note in place of the packages. */
     runningTitle: string
     runningBody: (date: string) => string
@@ -204,6 +205,7 @@ export interface Messages {
     page: string
     duration: string
     limit: string
+    /** The last row of the summary: what is paid. */
     price: string
     note: string
     pay: string
@@ -285,18 +287,57 @@ export interface Messages {
     adminNote: string
     agreePrefix: string
     and: string
+    /** Three short, true reassurances under the button. */
+    points: [string, string, string]
+  }
+  /** What Welambot did for the page (the Statistics screen). */
+  stats: {
+    title: string
+    period30: string
+    period7: string
+    comments: string
+    commentsFoot: string
+    replied: string
+    /** Under the replies: the share of comments answered. */
+    replyRate: (percent: string) => string
+    liked: string
+    messaged: string
+    /** Under the private messages: how many Facebook did not deliver. */
+    notSent: (count: string) => string
+    chartTitle: string
+    day: string
+    showTable: string
+    showChart: string
+    topPosts: string
+    replies: (count: string) => string
+    post: string
+    emptyTitle: string
+    emptyBody: string
+    emptyAction: string
+    messageNote: string
+    failed: string
+    retry: string
+  }
+  /** A screen an admin paused while it is worked on. */
+  paused: {
+    title: string
+    body: (section: string) => string
+    home: string
+    support: string
   }
   landing: {
-    nav: { how: string; features: string; packages: string; about: string; contact: string }
+    nav: { how: string; packages: string; about: string; contact: string }
     login: string
     openApp: string
     heroTitle: string
     heroBody: string
     heroSecondary: string
     howTitle: string
+    /** One formal sentence under the steps' title. */
+    howBody: string
     steps: { title: string; body: string }[]
-    featuresTitle: string
-    features: { title: string; body: string }[]
+    /** Read before a step's number, for screen readers ("Step 2"). */
+    stepLabel: (n: number) => string
     packagesTitle: string
     packagesBody: string
     start: string

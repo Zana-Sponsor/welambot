@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { adminPath, Link, type AdminSection } from '../app/router'
+import { adminPath, Link, useRouterActions, type AdminSection } from '../app/router'
 import { useSettings } from '../app/settings'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
 import { Drawer } from '../components/Overlay'
@@ -20,10 +20,10 @@ import {
   type IconComponent,
 } from '../components/icons'
 import { Logo } from '../components/Logo'
-import { buttonClass, Field, inputClass } from '../components/ui'
+import { Avatar, buttonClass, Field, IconButton, inputClass } from '../components/ui'
 import { ApiError, currentUser, signIn, signOut, type SignedInUser } from '../data/api'
 import { cx } from '../lib/cx'
-import { useIsDesktop } from '../lib/hooks'
+import { useIsDesktop, useScrolled } from '../lib/hooks'
 import { LanguageSelect, PublicHeader } from '../shell/PublicHeader'
 import { AccountsSection } from './admin/Accounts'
 import { AppSection } from './admin/AppStatus'
@@ -96,33 +96,43 @@ export function AdminScreen({ section }: { section: AdminSection }) {
   )
 }
 
-/** Before the console: checking, the sign-in form, or "this account is not an admin". */
+/**
+ * Before the console: checking, the sign-in form, or "this account is not an admin". Laid out like the
+ * customer app's sign-in: the pale page, one card in the middle with the mark on top.
+ */
 function Gate({ access, user, onSignedIn, onSignOut }: { access: Access; user: SignedInUser | null; onSignedIn: (user: SignedInUser) => void; onSignOut: () => void }) {
   const { t } = useSettings()
+  const { back } = useRouterActions()
   return (
-    <div data-qa="admin" data-section="gate" className="flex min-h-dvh flex-col bg-bg">
-      <PublicHeader />
-      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-8 outline-none lg:px-8 lg:py-12">
-        <h1 id="screen-title" tabIndex={-1} className="text-display-sm text-fg outline-none">
-          {t.admin.title}
-        </h1>
-        {access === 'checking' && <ScreenLoader label={t.common.loading} />}
-        {access === 'signed-out' && <SignInForm onSignedIn={onSignedIn} />}
-        {access === 'denied' && user && (
-          <>
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-y border-line py-3">
-              <p className="text-label text-fg-2">
-                <bdi>{t.admin.signedInAs(user.email)}</bdi>
+    <div data-qa="admin" data-section="gate" className="flex min-h-dvh flex-col bg-canvas">
+      <PublicHeader canvas back={{ label: t.common.back, onClick: () => back('/') }} />
+      <main id="main" tabIndex={-1} className="flex flex-1 items-center justify-center px-4 pb-16 pt-6 outline-none sm:py-12">
+        <div className="w-full max-w-[440px] rounded-panel border border-line bg-surface p-6 shadow-card sm:p-8">
+          <div className="flex flex-col items-center text-center">
+            <Logo variant="mark" height={48} decorative />
+            <h1 id="screen-title" tabIndex={-1} className="mt-5 text-display-sm text-fg outline-none">
+              {t.admin.title}
+            </h1>
+            {access !== 'denied' && <p className="mt-2 text-body text-fg-2">{t.admin.intro}</p>}
+          </div>
+          {access === 'checking' && <ScreenLoader label={t.common.loading} className="py-10" />}
+          {access === 'signed-out' && <SignInForm onSignedIn={onSignedIn} />}
+          {access === 'denied' && user && (
+            <>
+              <p role="alert" data-qa="admin-denied" className="mt-6 rounded-control bg-danger-tint px-4 py-3 text-label text-danger">
+                <bdi>{t.admin.notAdmin(user.email)}</bdi>
               </p>
-              <button type="button" onClick={onSignOut} data-qa="admin-sign-out" className={buttonClass('secondary')}>
-                {t.admin.signOut}
-              </button>
-            </div>
-            <p role="alert" data-qa="admin-denied" className="mt-6 bg-danger-tint px-4 py-3 text-label text-danger">
-              <bdi>{t.admin.notAdmin(user.email)}</bdi>
-            </p>
-          </>
-        )}
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
+                <p className="min-w-0 break-words text-label text-fg-2">
+                  <bdi>{t.admin.signedInAs(user.email)}</bdi>
+                </p>
+                <button type="button" onClick={onSignOut} data-qa="admin-sign-out" className={buttonClass('secondary')}>
+                  {t.admin.signOut}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </main>
     </div>
   )
@@ -150,33 +160,27 @@ function SignInForm({ onSignedIn }: { onSignedIn: (user: SignedInUser) => void }
   }
 
   return (
-    <form onSubmit={submit} data-qa="admin-sign-in" className="mt-8 w-full max-w-[440px] border border-line bg-surface p-6 shadow-card sm:p-8">
-      <h2 className="text-title text-fg">{t.admin.signInTitle}</h2>
-      <p className="mt-1 text-label text-fg-2">{t.admin.intro}</p>
-      <div className="mt-5 flex flex-col gap-4">
-        <Field label={t.admin.email}>
-          {({ id }) => (
-            <input id={id} type="email" dir="ltr" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} className={cx(inputClass(), 'h-12')} />
-          )}
-        </Field>
-        <Field label={t.admin.password} error={error ?? undefined}>
-          {({ id, describedBy, invalid }) => (
-            <input
-              id={id}
-              type="password"
-              dir="ltr"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              className={cx(inputClass(invalid), 'h-12')}
-            />
-          )}
-        </Field>
-      </div>
-      <button type="submit" aria-busy={busy} data-qa="admin-sign-in-button" className={buttonClass('primary', 'mt-6 h-12 w-full text-body')}>
+    <form onSubmit={submit} data-qa="admin-sign-in" aria-label={t.admin.signInTitle} className="mt-6 flex flex-col gap-4">
+      <Field label={t.admin.email}>
+        {({ id }) => <input id={id} type="email" dir="ltr" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} className={cx(inputClass(), 'h-12')} />}
+      </Field>
+      <Field label={t.admin.password} error={error ?? undefined}>
+        {({ id, describedBy, invalid }) => (
+          <input
+            id={id}
+            type="password"
+            dir="ltr"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            aria-describedby={describedBy}
+            aria-invalid={invalid || undefined}
+            className={cx(inputClass(invalid), 'h-12')}
+          />
+        )}
+      </Field>
+      <button type="submit" aria-busy={busy} data-qa="admin-sign-in-button" className={buttonClass('primary', 'mt-2 h-12 w-full text-body')}>
         {busy && <LoaderMark size={22} inverse />}
         {busy ? t.admin.signingIn : t.admin.signIn}
       </button>
@@ -228,24 +232,18 @@ function Console({ section, user, onSignOut, onSignedOut }: { section: AdminSect
   // The section changed (a link in the menu): the menu closes.
   useEffect(() => setMenuOpen(false), [section])
 
-  const nav = (onClose?: () => void) => <ConsoleNav section={section} email={user.email} onSignOut={onSignOut} onClose={onClose} titleId={onClose ? menuTitle : undefined} />
+  const nav = (onClose?: () => void) => <ConsoleNav section={section} user={user} onSignOut={onSignOut} onClose={onClose} titleId={onClose ? menuTitle : undefined} />
 
+  // The same frame as the customer app: the pale page, the sidebar (a drawer on phones), the bar on top.
   return (
     <ConsoleContext.Provider value={value}>
-      <div data-qa="admin" data-section={section} className="min-h-dvh bg-bg lg:flex">
-        {desktop ? (
-          <aside className="sticky top-0 h-dvh w-64 shrink-0 overflow-y-auto border-e border-line bg-surface">{nav()}</aside>
-        ) : (
-          <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-bg pe-3 ps-1.5">
-            <button type="button" aria-label={a.common.menu} aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} data-qa="admin-menu" className="inline-flex size-11 items-center justify-center rounded-control hover:bg-subtle">
-              <Menu size={22} className="text-icon" />
-            </button>
-            <span className="min-w-0 flex-1 break-words text-title-sm text-fg">{a.console}</span>
-            <Logo variant="mark" height={26} decorative />
-          </header>
+      <div data-qa="admin" data-section={section} className="min-h-dvh bg-canvas lg:ps-[280px]">
+        {desktop && (
+          <aside className="fixed inset-y-0 start-0 z-30 w-[280px] overflow-y-auto overscroll-contain border-e border-line bg-surface">{nav()}</aside>
         )}
-        <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 pb-16 pt-6 outline-none sm:px-6 lg:px-10 lg:pt-10">
-          <div key={section} className="mx-auto max-w-[1200px] animate-screen-in">
+        <ConsoleBar desktop={desktop} user={user} menuOpen={menuOpen} onMenu={() => setMenuOpen(true)} />
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1200px] px-4 pb-20 pt-2 outline-none lg:px-8">
+          <div key={section} className="animate-screen-in">
             <SectionContent section={section} />
           </div>
         </main>
@@ -254,8 +252,32 @@ function Console({ section, user, onSignOut, onSignedOut }: { section: AdminSect
             {nav(() => setMenuOpen(false))}
           </Drawer>
         )}
+        <span className="sr-only">{a.console}</span>
       </div>
     </ConsoleContext.Provider>
+  )
+}
+
+/** The bar on top, as in the customer app: the menu button on phones, and the admin's own account. */
+function ConsoleBar({ desktop, user, menuOpen, onMenu }: { desktop: boolean; user: SignedInUser; menuOpen: boolean; onMenu: () => void }) {
+  const a = useAdminText()
+  const scrolled = useScrolled()
+  return (
+    <header
+      data-qa="admin-bar"
+      className={cx('sticky top-0 z-20 bg-canvas pt-[env(safe-area-inset-top)] transition-[border-color] duration-150', scrolled ? 'border-b border-line' : 'border-b border-transparent')}
+    >
+      <div className="mx-auto flex h-14 w-full max-w-[1200px] items-center justify-between px-1.5 lg:h-16 lg:px-5">
+        {desktop ? (
+          <span />
+        ) : (
+          <IconButton label={a.common.menu} icon={Menu} onClick={onMenu} aria-haspopup="dialog" aria-expanded={menuOpen} data-qa="admin-menu" />
+        )}
+        <Link to={adminPath('me')} aria-label={a.sections.me} data-qa="admin-me" className="inline-flex size-11 items-center justify-center rounded-pill hover:bg-subtle">
+          <Avatar name={user.name ?? user.email} size={34} tone={1} />
+        </Link>
+      </div>
+    </header>
   )
 }
 
@@ -284,27 +306,27 @@ function SectionContent({ section }: { section: AdminSection }): ReactNode {
   }
 }
 
-function ConsoleNav({ section, email, onSignOut, onClose, titleId }: { section: AdminSection; email: string; onSignOut: () => void; onClose?: () => void; titleId?: string }) {
+function ConsoleNav({ section, user, onSignOut, onClose, titleId }: { section: AdminSection; user: SignedInUser; onSignOut: () => void; onClose?: () => void; titleId?: string }) {
   const a = useAdminText()
   return (
     <div className="flex min-h-full flex-col">
-      <header className="flex h-16 shrink-0 items-center gap-2 pe-1.5 ps-5">
+      <div className="flex h-16 shrink-0 items-center justify-between gap-2 pe-1.5 ps-5">
         <Link to="/admin" aria-label={`Welambot, ${a.sections.overview}`} className="flex h-11 items-center">
-          <Logo height={24} decorative />
+          <Logo height={26} decorative />
         </Link>
-        <span id={titleId} className="min-w-0 flex-1 break-words text-caption text-fg-3">
+        <h2 id={titleId} className="sr-only">
           {a.console}
-        </span>
+        </h2>
         {onClose && (
           <button type="button" aria-label={a.common.close} onClick={onClose} data-qa="admin-menu-close" className="inline-flex size-11 items-center justify-center rounded-control hover:bg-subtle">
             <X size={22} className="text-icon" />
           </button>
         )}
-      </header>
+      </div>
       <nav aria-label={a.common.menu} data-qa="admin-nav" className="flex-1 px-3 pb-4">
         {NAV.map(({ group, items }) => (
-          <div key={group ?? 'top'} className="mt-3 first:mt-1">
-            {group && <p className="px-3 pb-1 pt-2 text-caption text-fg-3">{a.groups[group]}</p>}
+          <div key={group ?? 'top'} className="mt-4 first:mt-1">
+            {group && <p className="px-3 pb-1.5 text-caption text-fg-3">{a.groups[group]}</p>}
             <ul className="flex flex-col gap-0.5">
               {items.map((item) => {
                 const Icon = item.icon
@@ -317,7 +339,7 @@ function ConsoleNav({ section, email, onSignOut, onClose, titleId }: { section: 
                       data-qa="admin-nav-item"
                       data-section={item.section}
                       className={cx(
-                        'flex h-11 items-center gap-3 rounded-control px-3 text-label transition-colors duration-100',
+                        'flex h-12 items-center gap-3 rounded-control px-3 text-body transition-colors duration-100',
                         active ? 'bg-tint text-accent-text' : 'text-fg hover:bg-subtle',
                       )}
                     >
@@ -331,11 +353,20 @@ function ConsoleNav({ section, email, onSignOut, onClose, titleId }: { section: 
           </div>
         ))}
       </nav>
-      <div className="border-t border-line p-3">
-        <p className="break-words px-1 text-caption text-fg-3">
-          <bdi>{a.common.signedInAs(email)}</bdi>
-        </p>
-        <div className="mt-2 flex items-center gap-2">
+      {/* The admin's account, as the customer app shows the Facebook account: name, then language and sign-out. */}
+      <div className="m-3 mt-2 rounded-control border border-line p-3">
+        <div className="flex items-center gap-3">
+          <Avatar name={user.name ?? user.email} size={36} tone={1} />
+          <span className="min-w-0">
+            <span className="block break-words text-label text-fg">
+              <bdi>{user.name ?? user.email}</bdi>
+            </span>
+            <span className="block break-words text-caption text-fg-3">
+              <bdi>{a.common.signedInAs(user.email)}</bdi>
+            </span>
+          </span>
+        </div>
+        <div className="mt-3 flex items-center gap-2">
           <LanguageSelect className="min-w-0 flex-1 [&>select]:w-full" />
           <button type="button" onClick={onSignOut} data-qa="admin-sign-out" className={buttonClass('secondary', 'px-3')}>
             <LogOut size={18} className="text-icon rtl:-scale-x-100" />

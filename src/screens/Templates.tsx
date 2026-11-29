@@ -2,7 +2,7 @@ import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { buttonClass, EmptyState, ScreenHeader, toast } from '../components/ui'
 import { useApp } from '../data/store'
-import { TemplateEditor, templateSummary } from './TemplateEditor'
+import { TEMPLATE_FORM_ID, TemplateEditor, templateSummary } from './TemplateEditor'
 
 /** Create, edit and delete templates. They belong to the account and work on every page. */
 export function TemplatesScreen() {
@@ -61,7 +61,7 @@ export function TemplateEditScreen({ id }: { id?: string }) {
   if (id && !template) {
     return (
       <div>
-        <ScreenHeader title={t.editor.editTitle} />
+        <ScreenHeader title={t.editor.editTitle} back={{ label: t.common.back, onClick: () => back('/templates') }} />
         <EmptyState
           title={t.editor.notFound}
           action={
@@ -76,7 +76,15 @@ export function TemplateEditScreen({ id }: { id?: string }) {
 
   return (
     <div data-qa="template-edit-screen" className="max-w-[720px] xl:max-w-none">
-      <ScreenHeader title={template ? t.editor.editTitle : t.editor.newTitle} />
+      <ScreenHeader
+        title={template ? t.editor.editTitle : t.editor.newTitle}
+        back={{ label: t.common.back, onClick: () => back('/templates') }}
+        action={
+          <button type="submit" form={TEMPLATE_FORM_ID} data-qa="template-save-top" className={buttonClass('primary', 'min-w-24')}>
+            {t.common.save}
+          </button>
+        }
+      />
       <TemplateEditor
         key={id ?? 'new'}
         initial={template}

@@ -78,7 +78,7 @@ interface CatalogState {
 }
 
 const cached = typeof window === 'undefined' ? null : readCache()
-let state: CatalogState = { packages: cached ?? DEFAULT_PACKAGES, status: cached ? 'ready' : 'loading', app: { open: true, message: '' } }
+let state: CatalogState = { packages: cached ?? DEFAULT_PACKAGES, status: cached ? 'ready' : 'loading', app: { open: true, message: '', paused: [] } }
 const listeners = new Set<() => void>()
 
 function setState(next: CatalogState) {
@@ -97,18 +97,40 @@ export function setPackages(packages: readonly Package[]) {
 }
 
 let loading: Promise<void> | null = null
+/** When the last request went out (so a refresh never repeats one that is still on its way). */
+let askedAt = 0
+const sameApp = (a: AppStatus, b: AppStatus) => a.open === b.open && a.message === b.message && JSON.stringify(a.paused) === JSON.stringify(b.paused)
 
-/** Fetches the packages once per visit. Failing (offline, slow line), the prices already shown stay. */
-export function loadPackages(): Promise<void> {
-  loading ??= fetchCatalog(8000)
+function fetchNow(): Promise<void> {
+  askedAt = Date.now()
+  return fetchCatalog(8000)
     .then(({ rows, app }) => {
-      if (app.open !== state.app.open || app.message !== state.app.message) setState({ ...state, app })
+      if (!sameApp(app, state.app)) setState({ ...state, app })
       const packages = fromRows(rows)
       if (packages) setPackages(packages)
       else setState({ ...state, status: 'ready' })
     })
     .catch(() => setState({ ...state, status: 'ready' }))
+}
+
+/** Fetches the packages and the app's state once per visit. Failing (offline, slow line), what shows stays. */
+export function loadPackages(): Promise<void> {
+  loading ??= fetchNow()
   return loading
+}
+
+/**
+ * Asks again when the person comes back to the app or moves to another screen, at most once a minute, so a
+ * screen an admin paused (or the app closed) shows as such soon after, without a reload.
+ */
+export function refreshCatalog(): void {
+  if (!loading || Date.now() - askedAt < 60_000) return
+  loading = fetchNow()
+}
+
+/** The admin's pause on a screen, or null when it works. */
+export function pausedScreen(app: AppStatus, screen: string): AppStatus['paused'][number] | null {
+  return app.paused.find((entry) => entry.screen === screen) ?? null
 }
 
 function subscribe(listener: () => void) {

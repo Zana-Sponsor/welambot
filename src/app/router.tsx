@@ -49,6 +49,8 @@ export type Route =
   | { name: 'templateNew' }
   | { name: 'templateEdit'; id: string }
   | { name: 'plans'; tab: 'packages' | 'history' }
+  /** What Welambot did for the page: the last 30 days, or the last 7 (/stats/week). */
+  | { name: 'stats'; period: 30 | 7 }
   | { name: 'profile' }
   /** The admin console (super admins only): /admin and /admin/<section>. */
   | { name: 'admin'; section: AdminSection }
@@ -69,6 +71,7 @@ export const APP_ROUTES: ReadonlySet<Route['name']> = new Set([
   'templateNew',
   'templateEdit',
   'plans',
+  'stats',
   'profile',
 ])
 
@@ -103,6 +106,10 @@ export function matchRoute(path: string): Route {
       return { name: 'plans', tab: 'packages' }
     case '/plans/history':
       return { name: 'plans', tab: 'history' }
+    case '/stats':
+      return { name: 'stats', period: 30 }
+    case '/stats/week':
+      return { name: 'stats', period: 7 }
     case '/profile':
       return { name: 'profile' }
     case '/admin':

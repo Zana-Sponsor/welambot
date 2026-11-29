@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
-import { LogIn } from '../components/icons'
-import { Avatar, buttonClass, CheckBadge, PRESS } from '../components/ui'
+import { ChevronRight, LogIn } from '../components/icons'
+import { Logo } from '../components/Logo'
+import { Avatar, buttonClass, CARD_PRESS, CheckBadge, PRESS } from '../components/ui'
 import { cx } from '../lib/cx'
 import { planInfo, selectPage, startSignIn, useApp } from '../data/store'
 import { liveText } from '../i18n/live'
@@ -32,7 +33,7 @@ function LoginError() {
 export function LoginScreen() {
   const { t, lang } = useSettings()
   const app = useApp()
-  const { navigate } = useRouterActions()
+  const { navigate, back } = useRouterActions()
   const hasPage = app.pages.some((p) => p.id === app.selectedPageId)
   // Live, the button opens Facebook: it says so until the page changes.
   const [leaving, setLeaving] = useState(false)
@@ -48,14 +49,17 @@ export function LoginScreen() {
   }
 
   return (
-    <div data-qa="login" className="flex min-h-dvh flex-col bg-bg">
-      <PublicHeader />
-      <main id="main" tabIndex={-1} className="flex flex-1 items-start justify-center px-4 py-10 outline-none sm:items-center sm:py-16">
+    <div data-qa="login" className="flex min-h-dvh flex-col bg-canvas">
+      <PublicHeader canvas back={{ label: t.common.back, onClick: () => back('/') }} />
+      <main id="main" tabIndex={-1} className="flex flex-1 items-center justify-center px-4 pb-16 pt-6 outline-none sm:py-12">
         <div className="w-full max-w-[440px] rounded-panel border border-line bg-surface p-6 shadow-card sm:p-8">
-          <h1 id="screen-title" tabIndex={-1} className="text-display-sm text-fg outline-none">
-            {t.login.title}
-          </h1>
-          <p className="mt-2 text-body text-fg-2">{t.login.body}</p>
+          <div className="flex flex-col items-center text-center">
+            <Logo variant="mark" height={48} decorative />
+            <h1 id="screen-title" tabIndex={-1} className="mt-5 text-display-sm text-fg outline-none">
+              {t.login.title}
+            </h1>
+            <p className="mt-2 text-body text-fg-2">{t.login.body}</p>
+          </div>
           {__LIVE__ && <LoginError />}
           <button
             type="button"
@@ -69,8 +73,16 @@ export function LoginScreen() {
             <BrandMark brand="facebook" size={24} fallback={<LogIn size={20} className="shrink-0 text-icon rtl:-scale-x-100" />} />
             {__LIVE__ && leaving ? liveText[lang].opening : t.login.facebook}
           </button>
-          <p className="mt-3 text-caption text-fg-3">{t.login.adminNote}</p>
-          <p className="mt-6 border-t border-line pt-4 text-caption text-fg-2">
+          <p className="mt-3 text-center text-caption text-fg-3">{t.login.adminNote}</p>
+          <ul data-qa="login-points" className="mt-6 flex flex-col gap-3 border-t border-line pt-6">
+            {t.login.points.map((point) => (
+              <li key={point} className="flex items-start gap-3 text-label text-fg-2">
+                <CheckBadge size={18} className="mt-0.5" />
+                <span>{point}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-6 text-center text-caption text-fg-3">
             {t.login.agreePrefix}{' '}
             <Link to="/terms" className="text-accent-text underline underline-offset-2">
               {t.legal.terms}
@@ -90,46 +102,53 @@ export function LoginScreen() {
 export function SelectPageScreen() {
   const { t } = useSettings()
   const app = useApp()
-  const { navigate } = useRouterActions()
+  const { navigate, back } = useRouterActions()
+  // Choosing again from inside the app: the way back to it.
+  const switching = app.pages.some((p) => p.id === app.selectedPageId)
 
   return (
-    <div data-qa="select-page" className="flex min-h-dvh flex-col bg-bg">
-      <PublicHeader />
-      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[520px] px-4 py-10 outline-none sm:py-16">
-        <h1 id="screen-title" tabIndex={-1} className="text-display-sm text-fg outline-none">
-          {t.selectPage.title}
-        </h1>
-        <p className="mt-2 text-body text-fg-2">{t.selectPage.body}</p>
-        {__LIVE__ && app.pages.length === 0 && <NoPages />}
-        <ul className="mt-6 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card empty:hidden">
-          {app.pages.map((page) => {
-            const current = page.id === app.selectedPageId
-            return (
-              <li key={page.id}>
-                <button
-                  type="button"
-                  data-qa="select-page-option"
-                  data-page={page.id}
-                  aria-current={current || undefined}
-                  onClick={() => {
-                    selectPage(page.id)
-                    navigate(safeNext() ?? '/home', { replace: true })
-                  }}
-                  className="flex min-h-[72px] w-full items-center gap-3 px-4 py-3 text-start transition-colors duration-100 hover:bg-subtle"
-                >
-                  <Avatar name={page.name} src={page.picture} size={44} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body text-fg">
-                      <bdi>{page.name}</bdi>
+    <div data-qa="select-page" className="flex min-h-dvh flex-col bg-canvas">
+      <PublicHeader canvas back={switching ? { label: t.common.back, onClick: () => back('/home') } : undefined} />
+      <main id="main" tabIndex={-1} className="flex flex-1 items-center justify-center px-4 pb-16 pt-6 outline-none sm:py-12">
+        <div className="w-full max-w-[480px]">
+          <div className="flex flex-col items-center text-center">
+            <Logo variant="mark" height={48} decorative />
+            <h1 id="screen-title" tabIndex={-1} className="mt-5 text-display-sm text-fg outline-none">
+              {t.selectPage.title}
+            </h1>
+            <p className="mt-2 text-body text-fg-2">{t.selectPage.body}</p>
+          </div>
+          {__LIVE__ && app.pages.length === 0 && <NoPages />}
+          <ul className="mt-7 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card empty:hidden">
+            {app.pages.map((page) => {
+              const current = page.id === app.selectedPageId
+              return (
+                <li key={page.id}>
+                  <button
+                    type="button"
+                    data-qa="select-page-option"
+                    data-page={page.id}
+                    aria-current={current || undefined}
+                    onClick={() => {
+                      selectPage(page.id)
+                      navigate(safeNext() ?? '/home', { replace: true })
+                    }}
+                    className={cx('flex min-h-[72px] w-full items-center gap-3 px-4 py-3 text-start hover:bg-subtle active:bg-tint', CARD_PRESS)}
+                  >
+                    <Avatar name={page.name} src={page.picture} size={44} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words text-body text-fg">
+                        <bdi>{page.name}</bdi>
+                      </span>
+                      <span className="block text-caption text-fg-2">{planLine(planInfo(app, page), t)}</span>
                     </span>
-                    <span className="block truncate text-caption text-fg-2">{planLine(planInfo(app, page), t)}</span>
-                  </span>
-                  {current && <CheckBadge qa="selected" />}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
+                    {current ? <CheckBadge qa="selected" size={22} /> : <ChevronRight size={20} className="shrink-0 text-icon rtl:rotate-180" />}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
       </main>
     </div>
   )
