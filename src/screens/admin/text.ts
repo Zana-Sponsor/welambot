@@ -300,6 +300,8 @@ export interface AdminText {
     paused: string
     screenMessage: string
     screenMessageHint: string
+    screenUntil: string
+    screenUntilHint: string
     saveScreens: string
     screensSaved: string
     pausedCount: (count: number) => string
@@ -640,6 +642,8 @@ const ckb: AdminText = {
     paused: 'وەستێنراوە',
     screenMessage: 'پەیام بۆ کڕیاران (ئارەزوومەندانە)',
     screenMessageHint: 'ئەگەر بەتاڵ بێت، دەقێکی ئامادەکراو پیشان دەدرێت.',
+    screenUntil: 'کاتی گەڕانەوە',
+    screenUntilHint: 'ئارەزوومەندانە؛ تا 30 ڕۆژ. بۆ کڕیار پیشان دەدرێت.',
     saveScreens: 'پاشەکەوتکردنی بەشەکان',
     screensSaved: 'بەشەکان نوێ کرانەوە.',
     pausedCount: (count) => `${count} بەش وەستێنراوە`,
@@ -1091,6 +1095,8 @@ const ar: AdminText = {
     paused: 'متوقف',
     screenMessage: 'رسالة للعملاء (اختيارية)',
     screenMessageHint: 'إذا تُركت فارغة تظهر رسالة جاهزة.',
+    screenUntil: 'وقت العودة',
+    screenUntilHint: 'اختياري؛ حتى 30 يومًا. يظهر للعملاء.',
     saveScreens: 'حفظ الأقسام',
     screensSaved: 'تم تحديث الأقسام.',
     pausedCount: (count) => (count === 1 ? 'قسم واحد متوقف' : `أقسام متوقفة: ${count}`),
@@ -1529,6 +1535,8 @@ const en: AdminText = {
     paused: 'Paused',
     screenMessage: 'Message for customers (optional)',
     screenMessageHint: 'Left empty, a standard message shows.',
+    screenUntil: 'Return time',
+    screenUntilHint: 'Optional; up to 30 days. Shown to customers.',
     saveScreens: 'Save screens',
     screensSaved: 'Screens updated.',
     pausedCount: (count) => (count === 1 ? '1 screen paused' : `${count} screens paused`),

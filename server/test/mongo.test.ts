@@ -82,8 +82,12 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       const old = await store.getAppSettings()
       assert.equal(old.open, false)
       assert.deepEqual(old.paused, [])
-      await store.saveAppSettings({ ...old, open: true, paused: [{ screen: 'plans', message: 'New prices' }] })
-      assert.deepEqual((await store.getAppSettings()).paused, [{ screen: 'plans', message: 'New prices' }])
+      // A pause saved before return times existed reads with none; a return time comes back as a date.
+      await store.saveAppSettings({ ...old, open: true, paused: [{ screen: 'plans', message: 'New prices' }] as never })
+      assert.deepEqual((await store.getAppSettings()).paused, [{ screen: 'plans', message: 'New prices', until: null }])
+      const until = new Date('2026-12-01T14:00:00Z')
+      await store.saveAppSettings({ ...old, open: true, paused: [{ screen: 'stats', message: '', until }] })
+      assert.deepEqual((await store.getAppSettings()).paused, [{ screen: 'stats', message: '', until }])
     } finally {
       await store.dropDatabaseForTests()
       await store.close()

@@ -221,6 +221,8 @@ export interface Messages {
     body: (section: string) => string
     home: string
     support: string
+    /** Before the admin's return time: "Back by" 30 November, 14:00. */
+    until: string
   }
   landing: {
     nav: { how: string; packages: string; about: string; contact: string }

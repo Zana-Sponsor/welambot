@@ -1,7 +1,7 @@
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { DayChart } from '../components/DayChart'
-import { Info, MessageCircle, MessagesSquare, Send, ThumbsUp, type IconComponent } from '../components/icons'
+import { ChartColumn, Info, MessageCircle, MessagesSquare, Send, ThumbsUp, type IconComponent } from '../components/icons'
 import { ScreenLoader } from '../components/Loader'
 import { MediaArt } from '../components/MediaArt'
 import { buttonClass, EmptyState, ScreenHeader, Tabs } from '../components/ui'
@@ -146,10 +146,11 @@ export function StatsScreen({ period }: { period: StatsPeriod }) {
     body = (
       <div data-qa="stats-empty" className="mt-5">
         <EmptyState
+          icon={ChartColumn}
           title={w.emptyTitle}
           body={w.emptyBody}
           action={
-            <Link to="/posts" className={buttonClass('primary')}>
+            <Link to="/posts" className={buttonClass('secondary')}>
               {w.emptyAction}
             </Link>
           }

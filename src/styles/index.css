@@ -26,6 +26,54 @@
     U+2012-206F, U+20AC, U+2122, U+2190-2199, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+/*
+ * Rabar draws Arabic-script letters low in their line: a Sorani label measured 1.8px below the centre of a
+ * 44px button (centroid of its ink; English 0.1px). The same two files under a second name, with an ascent and
+ * descent that lift the baseline (sum unchanged, so line heights stay), centre Kurdish (0.12em) and Arabic
+ * (0.06em) text in buttons, chips, fields and rows. The tallest letters (أ, ڵ: 0.91em) stay inside the ascent.
+ */
+@font-face {
+  font-family: "Rabar Sorani";
+  src: url("/fonts/rabar-arabic-v2.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  ascent-override: 95%;
+  descent-override: 65%;
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-2011;
+}
+
+@font-face {
+  font-family: "Rabar Sorani";
+  src: url("/fonts/rabar-latin-v2.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  ascent-override: 95%;
+  descent-override: 65%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-200B,
+    U+2012-206F, U+20AC, U+2122, U+2190-2199, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Rabar Arabic";
+  src: url("/fonts/rabar-arabic-v2.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  ascent-override: 101%;
+  descent-override: 59%;
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-2011;
+}
+
+@font-face {
+  font-family: "Rabar Arabic";
+  src: url("/fonts/rabar-latin-v2.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  ascent-override: 101%;
+  descent-override: 59%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-200B,
+    U+2012-206F, U+20AC, U+2122, U+2190-2199, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @theme {
   --font-sans: "Rabar", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
 
@@ -102,6 +150,16 @@
     }
   }
 
+  /* The maintenance notice's gears (screens/Paused.tsx), each from its own start angle and at its own speed. */
+  @keyframes gear-turn {
+    from {
+      transform: rotate(var(--gear-from));
+    }
+    to {
+      transform: rotate(var(--gear-to));
+    }
+  }
+
   @keyframes toast-in {
     from {
       opacity: 0;
@@ -129,9 +187,14 @@
   --c-line-strong: #cdd5df;
   --c-fg: #101828;
   --c-fg-2: #475467;
-  --c-fg-3: #626c80;
-  --c-accent: #0866ff;
-  --c-accent-hover: #0757d9;
+  --c-fg-3: #5d677a;
+  /*
+   * The action blue: the logo blue 0.04 darker in OKLCH (same hue), so white labels on it reach 5.68:1
+   * (APCA Lc 82.6) instead of 4.82:1. Hover and press step down by 0.04 each (6.79:1, 8.02:1).
+   */
+  --c-accent: #005aee;
+  --c-accent-hover: #004ddc;
+  --c-accent-press: #0041cb;
   --c-accent-text: #0757d9;
   --c-on-accent: #ffffff;
   /* Water blue for icons: lighter than the logo blue, still 3:1 on white. */
@@ -146,7 +209,14 @@
   --c-shadow-overlay: 0 12px 32px rgb(16 24 40 / 0.14), 0 2px 6px rgb(16 24 40 / 0.06);
   /* Cards rest a little above the page; the recommended package and the plan card lift a little more. */
   --c-shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 8px 24px -12px rgb(16 24 40 / 0.1);
-  --c-shadow-raised: 0 16px 40px -16px rgb(8 102 255 / 0.35), 0 2px 6px rgb(16 24 40 / 0.05);
+  --c-shadow-raised: 0 1px 2px rgb(16 24 40 / 0.05), 0 12px 32px -12px rgb(16 24 40 / 0.18);
+  /*
+   * Buttons: a 1px contact shadow that ends 3px below the edge, no coloured glow. Solid buttons add a hairline
+   * light on top and a darker one at the bottom, so they read as raised without blur; pressed ones sink in.
+   */
+  --c-shadow-button: 0 1px 2px rgb(16 24 40 / 0.06);
+  --c-shadow-button-solid: inset 0 1px 0 rgb(255 255 255 / 0.14), inset 0 -1px 0 rgb(16 24 40 / 0.18), 0 1px 2px rgb(16 24 40 / 0.14);
+  --c-shadow-pressed: inset 0 1px 2px rgb(16 24 40 / 0.22);
   --c-badge: #d92d20;
   /* The logo: Meta blue on light surfaces, white on dark ones, as in the logo kit. */
   --c-logo: #0866ff;
@@ -161,11 +231,14 @@
   --c-line: #223044;
   --c-line-strong: #34445c;
   --c-fg: #e6ebf2;
-  --c-fg-2: #a6b0bf;
-  --c-fg-3: #8c97a8;
-  --c-accent: #0866ff;
-  --c-accent-hover: #2d7dff;
-  --c-accent-text: #6aa6ff;
+  /* Secondary text lifted to APCA Lc 65 and 52 on the surface (from 58 and 45). */
+  --c-fg-2: #b4bdca;
+  --c-fg-3: #9aa4b3;
+  --c-accent: #005aee;
+  /* Darker on hover in both themes: the lighter blue it used to be left white labels at 3.83:1. */
+  --c-accent-hover: #004ddc;
+  --c-accent-press: #0041cb;
+  --c-accent-text: #7db1ff;
   --c-on-accent: #ffffff;
   --c-icon: #6aa6ff;
   --c-danger: #ff7a6e;
@@ -176,7 +249,10 @@
   --c-scrim: rgb(0 0 0 / 0.72);
   --c-shadow-overlay: 0 12px 32px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.3);
   --c-shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
-  --c-shadow-raised: 0 16px 40px -16px rgb(8 102 255 / 0.45), 0 2px 6px rgb(0 0 0 / 0.3);
+  --c-shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -12px rgb(0 0 0 / 0.6);
+  --c-shadow-button: 0 1px 2px rgb(0 0 0 / 0.3);
+  --c-shadow-button-solid: inset 0 1px 0 rgb(255 255 255 / 0.12), inset 0 -1px 0 rgb(0 0 0 / 0.2), 0 1px 2px rgb(0 0 0 / 0.4);
+  --c-shadow-pressed: inset 0 1px 2px rgb(0 0 0 / 0.4);
   --c-badge: #d92d20;
   --c-logo: #ffffff;
 }
@@ -194,6 +270,7 @@
   --color-fg-3: var(--c-fg-3);
   --color-accent: var(--c-accent);
   --color-accent-hover: var(--c-accent-hover);
+  --color-accent-press: var(--c-accent-press);
   --color-accent-text: var(--c-accent-text);
   --color-on-accent: var(--c-on-accent);
   --color-icon: var(--c-icon);
@@ -208,6 +285,9 @@
   --shadow-overlay: var(--c-shadow-overlay);
   --shadow-card: var(--c-shadow-card);
   --shadow-raised: var(--c-shadow-raised);
+  --shadow-button: var(--c-shadow-button);
+  --shadow-button-solid: var(--c-shadow-button-solid);
+  --shadow-pressed: var(--c-shadow-pressed);
 }
 
 @layer base {
@@ -221,6 +301,19 @@
     overflow: hidden;
   }
 
+  [data-gear] {
+    transform-box: fill-box;
+    transform-origin: center;
+    transform: rotate(var(--gear-from));
+    animation: gear-turn var(--gear-time) linear infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-gear] {
+      animation: none;
+    }
+  }
+
   /* A paper plane flies the way the text reads. */
   [dir='rtl'] svg[data-icon='send'] {
     transform: scaleX(-1);
@@ -231,6 +324,15 @@
   .no-transitions *::before,
   .no-transitions *::after {
     transition: none !important;
+  }
+
+  /* Kurdish and Arabic pages use Rabar with the lifted baseline (the faces above); English keeps the original. */
+  :root:lang(ckb) {
+    --font-sans: "Rabar Sorani", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+  }
+
+  :root:lang(ar) {
+    --font-sans: "Rabar Arabic", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
   }
 
   body {

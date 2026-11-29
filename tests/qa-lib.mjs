@@ -416,13 +416,16 @@ export async function frames(page, action, ms = 900) {
 // ---------------------------------------------------------------- design tokens the audit allows
 // Every colour on screen must be one of these (from src/styles/index.css), in light or dark.
 export const PALETTE = {
-  light: ['#ffffff', '#f5f8fc', '#edf4ff', '#e3e8ef', '#cdd5df', '#101828', '#475467', '#626c80', '#0866ff', '#0757d9', '#3a8dff', '#b42318', '#fef3f2', '#b54708', '#fffaeb', '#8a94a6', '#d92d20', 'rgba(8,12,20,0.6)'],
-  dark: ['#0b111b', '#0f1724', '#131d2c', '#10284d', '#223044', '#34445c', '#e6ebf2', '#a6b0bf', '#8c97a8', '#0866ff', '#2d7dff', '#6aa6ff', '#ffffff', '#ff7a6e', '#33191a', '#f5b94f', '#2a2112', '#7b879a', '#d92d20', 'rgba(0,0,0,0.72)'],
+  light: ['#ffffff', '#f5f8fc', '#edf4ff', '#e3e8ef', '#cdd5df', '#101828', '#475467', '#5d677a', '#0866ff', '#005aee', '#004ddc', '#0041cb', '#0757d9', '#3a8dff', '#b42318', '#fef3f2', '#b54708', '#fffaeb', '#8a94a6', '#d92d20', 'rgba(8,12,20,0.6)'],
+  dark: ['#0b111b', '#0f1724', '#131d2c', '#10284d', '#223044', '#34445c', '#e6ebf2', '#b4bdca', '#9aa4b3', '#0866ff', '#005aee', '#004ddc', '#0041cb', '#7db1ff', '#6aa6ff', '#ffffff', '#ff7a6e', '#33191a', '#f5b94f', '#2a2112', '#7b879a', '#d92d20', 'rgba(0,0,0,0.72)'],
   // Overlays drawn on top of artwork (reel play button, remove-image button).
   shared: ['rgba(16,24,40,0.6)', 'rgba(16,24,40,0.7)', '#ffffff'],
 }
 // Icons: the water blue, the logo blue when a nav item is current, white on blue or on artwork.
-export const ICON_COLORS = { light: ['#3a8dff', '#0866ff', '#ffffff'], dark: ['#6aa6ff', '#0866ff', '#ffffff'] }
+export const ICON_COLORS = { light: ['#3a8dff', '#0866ff', '#005aee', '#0757d9', '#ffffff'], dark: ['#6aa6ff', '#7db1ff', '#0866ff', '#005aee', '#ffffff'] }
+// The font family per language: the same Rabar files; Kurdish and Arabic under names whose metrics lift the
+// baseline so their letters centre (index.css).
+export const RABAR = { ckb: 'Rabar Sorani', ar: 'Rabar Arabic', en: 'Rabar' }
 // Icons allowed inside the content area: ticks, remove, add, add image, back, play, retry,
 // the three reply extras (tag, private message, images) in the reply editor,
 // and a post's two actions (like comments, reply): outline when off, solid blue when on.
@@ -435,7 +438,9 @@ export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 
   'gift', 'star', 'crown', 'gem', 'file-text',
   // statistics: one icon per figure, and the note on private messages; a paused screen's mark; the order
   // summary's note; choosing a page (a row's way in)
-  'messages-square', 'info', 'wrench', 'chevron-right']
+  'messages-square', 'info', 'wrench', 'chevron-right',
+  // empty states: one mark for what will fill the place (statistics, templates, posts, reels, a search)
+  'chart-column', 'layout-template', 'clapperboard', 'search']
 
 // ---------------------------------------------------------------- in-page audit
 export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {

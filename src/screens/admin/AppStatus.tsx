@@ -131,6 +131,14 @@ export function AppSection() {
 const SCREEN_MESSAGE_MAX = 300
 
 /** Each screen of the customer app with its switch (on: it works), and a message while it is paused. */
+/** An ISO time as a datetime-local field shows it: the admin's own clock, to the minute. */
+function localInputValue(value: string | null): string {
+  if (!value) return ''
+  const date = new Date(value)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 function ScreensPanel({ app, onSaved }: { app: AppState; onSaved: (result: Awaited<ReturnType<typeof admin.setApp>>) => void }) {
   const a = useAdminText()
   const { t } = useSettings()
@@ -141,8 +149,9 @@ function ScreensPanel({ app, onSaved }: { app: AppState; onSaved: (result: Await
   const changed = JSON.stringify(draft) !== JSON.stringify(app.paused)
   const pauseOf = (screen: PausableScreen) => draft.find((entry) => entry.screen === screen)
   const toggle = (screen: PausableScreen) =>
-    setDraft((list) => (list.some((entry) => entry.screen === screen) ? list.filter((entry) => entry.screen !== screen) : [...list, { screen, message: '' }]))
-  const write = (screen: PausableScreen, message: string) => setDraft((list) => list.map((entry) => (entry.screen === screen ? { ...entry, message } : entry)))
+    setDraft((list) => (list.some((entry) => entry.screen === screen) ? list.filter((entry) => entry.screen !== screen) : [...list, { screen, message: '', until: null }]))
+  const write = (screen: PausableScreen, change: Partial<AppState['paused'][number]>) =>
+    setDraft((list) => list.map((entry) => (entry.screen === screen ? { ...entry, ...change } : entry)))
 
   const save = async () => {
     if (busy) return
@@ -151,7 +160,7 @@ function ScreensPanel({ app, onSaved }: { app: AppState; onSaved: (result: Await
       // In the order of the app's menu, messages trimmed.
       const paused = PAUSABLE_SCREENS.flatMap((screen) => {
         const entry = draft.find((item) => item.screen === screen)
-        return entry ? [{ screen, message: entry.message.trim() }] : []
+        return entry ? [{ screen, message: entry.message.trim(), until: entry.until }] : []
       })
       onSaved(await admin.setApp(app.open, app.message, paused))
       toast(a.app.screensSaved)
@@ -187,12 +196,29 @@ function ScreensPanel({ app, onSaved }: { app: AppState; onSaved: (result: Await
                           value={pause.message}
                           maxLength={SCREEN_MESSAGE_MAX}
                           aria-describedby={describedBy}
-                          onChange={(e) => write(screen, e.target.value)}
+                          onChange={(e) => write(screen, { message: e.target.value })}
                           data-qa="admin-screen-message"
                           className={cx(inputClass(), 'h-11')}
                         />
                       )}
                     </Field>
+                    <div className="mt-3">
+                    <Field label={a.app.screenUntil} hint={a.app.screenUntilHint}>
+                      {({ id, describedBy }) => (
+                        <input
+                          id={id}
+                          type="datetime-local"
+                          dir="ltr"
+                          value={localInputValue(pause.until)}
+                          min={localInputValue(new Date().toISOString())}
+                          aria-describedby={describedBy}
+                          onChange={(e) => write(screen, { until: e.target.value ? new Date(e.target.value).toISOString() : null })}
+                          data-qa="admin-screen-until"
+                          className={cx(inputClass(), 'h-11 sm:max-w-[280px]')}
+                        />
+                      )}
+                    </Field>
+                    </div>
                   </div>
                 )}
               </li>

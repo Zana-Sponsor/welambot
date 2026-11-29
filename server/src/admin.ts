@@ -58,7 +58,10 @@ const APP_MESSAGE_MAX = 500
 const SCREEN_MESSAGE_MAX = 300
 
 /** The paused screens as sent: each a known screen once, with a message (may be empty). */
-function pausedField(value: unknown): PausedScreen[] {
+/** A return time may be set up to 30 days ahead; one already past is refused (it would show nothing). */
+const PAUSE_UNTIL_MAX_MS = 30 * 24 * 60 * 60 * 1000
+
+function pausedField(value: unknown, now: Date): PausedScreen[] {
   if (!Array.isArray(value) || value.length > PAUSABLE_SCREENS.length) throw new HttpError(400, 'invalid', { field: 'paused' })
   const seen = new Set<string>()
   return value.map((item: unknown) => {
@@ -66,10 +69,17 @@ function pausedField(value: unknown): PausedScreen[] {
     const screen = PAUSABLE_SCREENS.find((name) => name === entry.screen)
     const message = entry.message === undefined ? '' : entry.message
     if (!screen || seen.has(screen) || typeof message !== 'string' || message.trim().length > SCREEN_MESSAGE_MAX) throw new HttpError(400, 'invalid', { field: 'paused' })
+    let until: Date | null = null
+    if (entry.until !== undefined && entry.until !== null && entry.until !== '') {
+      until = typeof entry.until === 'string' && ISO_TIME.test(entry.until) ? new Date(entry.until) : null
+      const ahead = until ? until.getTime() - now.getTime() : NaN
+      if (!until || !(ahead > 0 && ahead <= PAUSE_UNTIL_MAX_MS)) throw new HttpError(400, 'invalid', { field: 'paused.until' })
+    }
     seen.add(screen)
-    return { screen, message: message.trim() }
+    return { screen, message: message.trim(), until }
   })
 }
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/
 const QUANTITY_MAX = 12
 const PLAN_MONTHS_MAX = 36
 const AMOUNT_MAX = 999_999_999
@@ -718,12 +728,13 @@ export function adminRoutes(kit: Kit): void {
     if (message.length > APP_MESSAGE_MAX) throw new HttpError(400, 'invalid', { field: 'message' })
     const before = await store.getAppSettings()
     // Left out, the paused screens stay as they are (opening or closing the app does not touch them).
-    const paused = input.paused === undefined ? before.paused : pausedField(input.paused)
+    const paused = input.paused === undefined ? before.paused : pausedField(input.paused, context.now)
     const settings: AppSettings = { open, message, paused, updatedAt: context.now, updatedBy: admin.id }
     await store.saveAppSettings(settings)
     kit.rememberAppSettings(settings)
-    const pausedNow = paused.map((entry) => entry.screen).sort().join(',')
-    const pausedBefore = before.paused.map((entry) => entry.screen).sort().join(',')
+    const signature = (list: readonly PausedScreen[]) => list.map((entry) => `${entry.screen}@${entry.until ? entry.until.getTime() : ''}`).sort().join(',')
+    const pausedNow = signature(paused)
+    const pausedBefore = signature(before.paused)
     const action = open !== before.open ? (open ? 'app.opened' : 'app.closed') : pausedNow !== pausedBefore ? 'app.screens_changed' : 'app.message_changed'
     await audit(context, admin.id, action, 'app', { open, message, paused: paused.map((entry) => entry.screen) })
     return { status: 200, body: { app: appJson(settings), people: await peopleFor(store, [admin.id]) } }

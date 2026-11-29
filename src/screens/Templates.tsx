@@ -1,5 +1,6 @@
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
+import { LayoutTemplate } from '../components/icons'
 import { buttonClass, EmptyState, ScreenHeader, toast } from '../components/ui'
 import { useApp } from '../data/store'
 import { TEMPLATE_FORM_ID, TemplateEditor, templateSummary } from './TemplateEditor'
@@ -21,7 +22,7 @@ export function TemplatesScreen() {
         }
       />
       {app.templates.length === 0 ? (
-        <EmptyState title={t.templates.empty} body={t.templates.emptyHint} />
+        <EmptyState icon={LayoutTemplate} title={t.templates.empty} body={t.templates.emptyHint} />
       ) : (
         <ul className="divide-y divide-line border border-line bg-surface shadow-card">
           {app.templates.map((template) => {

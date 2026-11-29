@@ -17,7 +17,6 @@ import { LandingScreen } from '../screens/Landing'
 import { MediaScreen } from '../screens/MediaScreen'
 import { LoginScreen, NotFoundScreen, SelectPageScreen } from '../screens/Public'
 import { ScreenLoader } from '../components/Loader'
-import { ClosedScreen, PausedNotice } from '../screens/Paused'
 import { PublicHeader } from './PublicHeader'
 import { pausableOf } from './nav'
 import { ReplyPanel } from '../screens/ReplyPanel'
@@ -53,6 +52,9 @@ function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
 const plans = lazyScreen(() => import('../screens/Plans').then((module) => module.PlansScreen))
 const stats = lazyScreen(() => import('../screens/Stats').then((module) => module.StatsScreen))
 const profile = lazyScreen(() => import('../screens/Profile').then((module) => module.ProfileScreen))
+// The maintenance notice, fetched only when an admin has paused a screen or closed the app.
+const pausedNotice = lazyScreen(() => import('../screens/Paused').then((module) => module.PausedNotice))
+const closedScreen = lazyScreen(() => import('../screens/Paused').then((module) => module.ClosedScreen))
 const LAZY: readonly { prefix: string; name: Route['name']; screen: { fetch: () => Promise<unknown>; ready: () => boolean } }[] = [
   { prefix: '/plans', name: 'plans', screen: plans },
   { prefix: '/stats', name: 'stats', screen: stats },
@@ -349,7 +351,7 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
           <Suspense fallback={<AppScreenLoader />}>
             {paused && pausedName ? (
               <div key={`paused-${pausedName}`} className="animate-screen-in">
-                <PausedNotice title={t.paused.title} body={paused.message || t.paused.body(t.nav[pausedName])} home={pausedName !== 'home'} />
+                <pausedNotice.Screen title={t.paused.title} body={paused.message || t.paused.body(t.nav[pausedName])} home={pausedName !== 'home'} until={paused.until} />
               </div>
             ) : (
               <ScreenHost key={`${screenKey(shown.route, shown.path)}|${shown.pageId}`} route={shown.route} />
@@ -424,7 +426,9 @@ export function AppShell() {
   if (!catalog.app.open && (isApp || route.name === 'selectPage' || route.name === 'login')) {
     return (
       <>
-        <ClosedScreen message={catalog.app.message} />
+        <Suspense fallback={<PublicScreenLoader />}>
+          <closedScreen.Screen message={catalog.app.message} />
+        </Suspense>
         <Toaster />
       </>
     )

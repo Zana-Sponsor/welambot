@@ -13,6 +13,7 @@ import {
   FONT_FILES,
   FONTS_PRESENT,
   ICON_COLORS,
+  RABAR,
   LANGS,
   OUT,
   PALETTE,
@@ -242,7 +243,7 @@ async function layoutMatrix() {
       note(s, 'text contrast meets WCAG AA', a.contrastFails.length === 0, label, a.contrastFails.slice(0, 2).map((c) => `${c.el} ${c.ratio}:1`).join('; '))
       const offScale = Object.keys(a.typeScale).filter((k) => !TYPE_SCALE.has(k))
       note(s, 'sizes only from the type scale', offScale.length === 0, label, offScale.map((k) => `${k} ${a.typeScale[k].sample[0]}`).join('; '))
-      note(s, 'one font family (Rabar)', a.families.length === 1 && a.families[0] === 'Rabar', label, a.families.join(', '))
+      note(s, 'one font family (Rabar; for Kurdish and Arabic with its baseline lifted to centre)', a.families.length === 1 && a.families[0] === RABAR[lang], label, a.families.join(', '))
       note(s, 'corners from the radius scale (6, 12, 16, 24 px or pill)', a.rounded.length === 0, label, a.rounded.slice(0, 2).join('; '))
       note(s, 'colours only from the palette (one blue)', a.offPalette.length === 0, label, a.offPalette.slice(0, 2).join('; '))
       note(

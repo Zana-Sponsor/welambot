@@ -116,17 +116,18 @@ export type PausableScreen = (typeof PAUSABLE_SCREENS)[number]
 export interface AppStatus {
   open: boolean
   message: string
-  /** Screens paused while they are worked on, each with the admin's message (may be empty). */
-  paused: { screen: PausableScreen; message: string }[]
+  /** Screens paused while they are worked on, each with the admin's message (may be empty) and return time. */
+  paused: { screen: PausableScreen; message: string; until: string | null }[]
 }
 
 /** The paused screens as the server sends them, keeping only screens this version knows. */
 export function readPaused(value: unknown): AppStatus['paused'] {
   if (!Array.isArray(value)) return []
   return value.flatMap((entry: unknown) => {
-    const item = entry && typeof entry === 'object' ? (entry as { screen?: unknown; message?: unknown }) : {}
+    const item = entry && typeof entry === 'object' ? (entry as { screen?: unknown; message?: unknown; until?: unknown }) : {}
     const screen = PAUSABLE_SCREENS.find((name) => name === item.screen)
-    return screen ? [{ screen, message: typeof item.message === 'string' ? item.message : '' }] : []
+    const until = typeof item.until === 'string' && !Number.isNaN(Date.parse(item.until)) ? item.until : null
+    return screen ? [{ screen, message: typeof item.message === 'string' ? item.message : '', until }] : []
   })
 }
 

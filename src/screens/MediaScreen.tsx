@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { mediaPath, useRouterActions, type MediaFilter } from '../app/router'
 import { useSettings } from '../app/settings'
+import { Clapperboard, FileText, Search } from '../components/icons'
 import { buttonClass, EmptyState, inputClass, ScreenHeader, Tabs } from '../components/ui'
 import { planInfo, postsState, selectedPage, useApp, type MediaType, type Post } from '../data/store'
 import { formatNumber } from '../i18n'
@@ -71,9 +72,9 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
         {__LIVE__ && loading !== 'ready' ? (
           <PostsWaiting state={loading} pageId={page.id} />
         ) : all.length === 0 ? (
-          <EmptyState title={type === 'post' ? t.media.emptyPosts : t.media.emptyReels} />
+          <EmptyState icon={type === 'post' ? FileText : Clapperboard} title={type === 'post' ? t.media.emptyPosts : t.media.emptyReels} />
         ) : items.length === 0 ? (
-          <EmptyState title={t.media.noResults} />
+          <EmptyState icon={Search} title={t.media.noResults} />
         ) : (
           <div className={cx('grid gap-4', 'md:grid-cols-2 xl:grid-cols-3')}>
             {items.slice(0, shown).map((post) => (

@@ -203,7 +203,12 @@ export class ConflictError extends Error {}
 export const OPEN_APP: AppSettings = { open: true, message: '', paused: [], updatedAt: new Date(0), updatedBy: null }
 
 /** Settings saved before screens could be paused have no list: none is paused. */
-export const withDefaults = (settings: Partial<AppSettings>): AppSettings => ({ ...OPEN_APP, ...settings, paused: Array.isArray(settings.paused) ? settings.paused : [] })
+export const withDefaults = (settings: Partial<AppSettings>): AppSettings => ({
+  ...OPEN_APP,
+  ...settings,
+  // Pauses saved before a return time could be set have none.
+  paused: Array.isArray(settings.paused) ? settings.paused.map((entry) => ({ ...entry, until: entry.until instanceof Date ? entry.until : null })) : [],
+})
 
 /** The reply notes that mean a private message was wanted and did not go. */
 export const MESSAGE_NOT_SENT = ['dm_blocked', 'dm_page', 'dm_failed'] as const

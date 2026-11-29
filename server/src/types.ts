@@ -152,6 +152,8 @@ export type PausableScreen = (typeof PAUSABLE_SCREENS)[number]
 export interface PausedScreen {
   screen: PausableScreen
   message: string
+  /** When the admin expects the screen back (shown to customers while it is still ahead); null when not set. */
+  until: Date | null
 }
 
 /** Whether customers can use Welambot now; when closed, the message they see. Screens can be paused alone. */

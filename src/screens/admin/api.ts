@@ -110,7 +110,7 @@ export interface AppState {
   open: boolean
   message: string
   /** Screens of the customer app paused while they are worked on, each with an optional message. */
-  paused: { screen: PausableScreen; message: string }[]
+  paused: { screen: PausableScreen; message: string; until: string | null }[]
   updatedAt: string | null
   updatedBy: string | null
 }

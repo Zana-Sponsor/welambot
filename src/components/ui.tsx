@@ -23,13 +23,17 @@ export const CARD_PRESS = 'transition-[background-color,border-color,box-shadow]
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'destructive'
 
+/*
+ * Shadows are crisp (index.css --shadow-button*): a 1px contact shadow, hairline light and shade on solid
+ * buttons, an inset when pressed. No coloured glow, so a button's edge stays sharp on every background.
+ */
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary: 'bg-accent text-on-accent shadow-[0_8px_20px_-10px_rgb(8_102_255_/_0.7)] hover:bg-accent-hover active:bg-accent-hover',
-  secondary: 'border border-line-strong bg-surface text-fg hover:bg-subtle active:bg-tint',
+  primary: 'bg-accent text-on-accent shadow-button-solid hover:bg-accent-hover active:bg-accent-press active:shadow-pressed',
+  secondary: 'border border-line-strong bg-surface text-fg shadow-button hover:bg-subtle active:bg-tint active:shadow-pressed',
   ghost: 'text-accent-text hover:bg-tint active:bg-tint',
-  danger: 'border border-line-strong bg-surface text-danger hover:bg-danger-tint active:bg-danger-tint',
+  danger: 'border border-line-strong bg-surface text-danger shadow-button hover:bg-danger-tint active:bg-danger-tint active:shadow-pressed',
   /* The confirm button of a destructive dialog. */
-  destructive: 'bg-danger text-bg hover:opacity-90 active:opacity-90',
+  destructive: 'bg-danger text-bg shadow-button-solid hover:opacity-90 active:opacity-90 active:shadow-pressed',
 }
 
 /** Class names for anything that looks like a button, links included. */
@@ -361,12 +365,21 @@ export function Tabs<T extends string>({
   )
 }
 
-export function EmptyState({ title, body, action }: { title: string; body?: string; action?: ReactNode }) {
+/**
+ * Nothing to show yet: an icon in a soft circle, a short title, one line on what fills this place, and at most
+ * one quiet (outlined) action. 48px circle, then 16 / 4 / 20px steps; the text column stops at 36 characters.
+ */
+export function EmptyState({ title, body, action, icon: Icon }: { title: string; body?: string; action?: ReactNode; icon?: IconComponent }) {
   return (
-    <div data-qa="empty-state" className="flex flex-col items-center gap-3 rounded-card border border-dashed border-line-strong bg-surface px-6 py-12 text-center">
-      <p className="text-title-sm text-fg">{title}</p>
-      {body && <p className="max-w-[420px] text-label text-fg-2">{body}</p>}
-      {action}
+    <div data-qa="empty-state" className="flex flex-col items-center rounded-card border border-line bg-surface px-6 py-10 text-center shadow-card sm:py-12">
+      {Icon && (
+        <span aria-hidden="true" data-round="" className="mb-4 flex size-12 items-center justify-center rounded-pill bg-tint">
+          <Icon size={24} className="text-icon" />
+        </span>
+      )}
+      <p className="text-body text-fg">{title}</p>
+      {body && <p className="mt-1 max-w-[40ch] text-balance text-label text-fg-2">{body}</p>}
+      {action && <div className="mt-5">{action}</div>}
     </div>
   )
 }

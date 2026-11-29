@@ -469,11 +469,11 @@ describe('pausing screens', () => {
     const paused = await as(admin).put('/v1/admin/app', { open: true, paused: [{ screen: 'plans', message: 'New prices tonight' }, { screen: 'stats' }] })
     assert.equal(paused.status, 200, JSON.stringify(paused.body))
     assert.deepEqual(paused.body.app.paused, [
-      { screen: 'plans', message: 'New prices tonight' },
-      { screen: 'stats', message: '' },
+      { screen: 'plans', message: 'New prices tonight', until: null },
+      { screen: 'stats', message: '', until: null },
     ])
     assert.deepEqual((await call(app.base, 'GET', '/v1/packages')).body.app.paused.map((entry: { screen: string }) => entry.screen), ['plans', 'stats'])
-    assert.deepEqual((await call(app.base, 'GET', '/v1/status')).body.paused[0], { screen: 'plans', message: 'New prices tonight' })
+    assert.deepEqual((await call(app.base, 'GET', '/v1/status')).body.paused[0], { screen: 'plans', message: 'New prices tonight', until: null })
     const refused = await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId: 'pro', method: 'fib' } })
     assert.equal(refused.status, 409)
     assert.equal(refused.body.error, 'screen_paused')
@@ -495,6 +495,23 @@ describe('pausing screens', () => {
       assert.equal(answer.status, 400, JSON.stringify(bad))
       assert.equal(answer.body.field, 'paused')
     }
+
+    // A return time: kept and shown to everyone while it is ahead; one in the past, too far, or not a time is refused.
+    const now = app.clock.now().getTime()
+    const back = new Date(now + 3 * 60 * 60 * 1000)
+    const timed = await as(admin).put('/v1/admin/app', { open: true, paused: [{ screen: 'stats', message: '', until: back.toISOString() }] })
+    assert.equal(timed.status, 200, JSON.stringify(timed.body))
+    assert.equal((await call(app.base, 'GET', '/v1/status')).body.paused[0].until, back.toISOString())
+    assert.equal((await app.store.listAudit(5))[0]?.action, 'app.screens_changed')
+    const day = 24 * 60 * 60 * 1000
+    for (const until of [new Date(now - 60_000).toISOString(), new Date(now + 31 * day).toISOString(), 'tomorrow', 1767225600000]) {
+      const answer = await as(admin).put('/v1/admin/app', { open: true, paused: [{ screen: 'stats', until }] })
+      assert.equal(answer.status, 400, String(until))
+      assert.equal(answer.body.field, 'paused.until')
+    }
+    // Clearing the time leaves the screen paused.
+    const cleared = await as(admin).put('/v1/admin/app', { open: true, paused: [{ screen: 'stats', until: null }] })
+    assert.deepEqual(cleared.body.app.paused, [{ screen: 'stats', message: '', until: null }])
     assert.equal((await as(customer).put('/v1/admin/app', { open: true, paused: [] })).status, 403)
   })
 })
