@@ -9,6 +9,7 @@ import { findPackage, paidPackages, priceOf, saleOf, usePackages, type Package, 
 import { canBuyFor, pendingOrder, placeOrder, planInfo, selectedPage, useApp, type Page, type PlanInfo, type Purchase } from '../data/store'
 import { formatNumber, parseDate } from '../i18n'
 import { liveText } from '../i18n/live'
+import { plansText } from '../i18n/plans'
 import { PendingOrder } from './LiveBits'
 import { cx } from '../lib/cx'
 import { PlanCard } from './Home'
@@ -21,7 +22,8 @@ import { PackageIcon, PackageIncludes, PackageTag, perPeriod, WasPrice } from '.
  * scrolls: everything moves together, in one flow.
  */
 export function PlansScreen({ tab }: { tab: 'packages' | 'history' }) {
-  const { t } = useSettings()
+  const { lang } = useSettings()
+  const w = plansText[lang]
   const app = useApp()
   const { navigate } = useRouterActions()
   const page = selectedPage(app)
@@ -32,15 +34,15 @@ export function PlansScreen({ tab }: { tab: 'packages' | 'history' }) {
 
   return (
     <div data-qa="plans-screen">
-      <ScreenHeader title={t.plans.title} />
+      <ScreenHeader title={w.plans.title} />
       <Tabs
         value={tab}
         onChange={(value) => navigate(value === 'packages' ? '/plans' : '/plans/history', { replace: true })}
-        label={t.plans.title}
+        label={w.plans.title}
         qa="plans-tabs"
         options={[
-          { value: 'packages', label: t.plans.packagesTab },
-          { value: 'history', label: t.plans.historyTab },
+          { value: 'packages', label: w.plans.packagesTab },
+          { value: 'history', label: w.plans.historyTab },
         ]}
       />
       {tab === 'packages' ? (
@@ -64,10 +66,11 @@ export function PlansScreen({ tab }: { tab: 'packages' | 'history' }) {
 
 /** The plan runs: show it, and say when a new package can be chosen. */
 function PlanRunning({ page, info }: { page: Page; info: PlanInfo }) {
-  const { t } = useSettings()
+  const { t, lang } = useSettings()
+  const w = plansText[lang]
   return (
     <div className="mt-5 flex flex-col gap-3">
-      <section aria-label={t.plans.current(page.name)}>
+      <section aria-label={w.plans.current(page.name)}>
         <PlanCard page={page} info={info} showAction={false} />
       </section>
       <div data-qa="plans-running" role="note" className="flex items-start gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
@@ -75,8 +78,8 @@ function PlanRunning({ page, info }: { page: Page; info: PlanInfo }) {
           <Clock size={20} className="text-icon" />
         </span>
         <div className="min-w-0">
-          <p className="text-body text-fg">{t.plans.runningTitle}</p>
-          <p className="mt-0.5 text-label text-fg-2">{info.endsAt ? t.plans.runningBody(t.formatDate(parseDate(info.endsAt))) : ''}</p>
+          <p className="text-body text-fg">{w.plans.runningTitle}</p>
+          <p className="mt-0.5 text-label text-fg-2">{info.endsAt ? w.plans.runningBody(t.formatDate(parseDate(info.endsAt))) : ''}</p>
         </div>
       </div>
     </div>
@@ -127,7 +130,8 @@ function PackageOption({ pkg, selected, onSelect }: { pkg: Package; selected: bo
  * every package includes.
  */
 function ChoosePackage({ page, info }: { page: Page; info: PlanInfo }) {
-  const { t } = useSettings()
+  const { t, lang } = useSettings()
+  const w = plansText[lang]
   const { openOverlay } = useRouterActions()
   const { packages, status } = usePackages()
   const paid = paidPackages(packages)
@@ -141,12 +145,12 @@ function ChoosePackage({ page, info }: { page: Page; info: PlanInfo }) {
 
   return (
     <div className="mt-5 flex flex-col gap-6">
-      <section aria-label={t.plans.current(page.name)}>
+      <section aria-label={w.plans.current(page.name)}>
         <PlanCard page={page} info={info} showAction={false} />
       </section>
       <section aria-labelledby="packages-title">
         <h2 id="packages-title" className="mb-3 text-title-sm text-fg">
-          {t.plans.choose}
+          {w.plans.choose}
         </h2>
         {/* A first visit waits for the prices. */}
         {status === 'loading' && <ScreenLoader label={t.common.loading} className="rounded-card border border-line bg-surface py-10" />}
@@ -163,7 +167,7 @@ function ChoosePackage({ page, info }: { page: Page; info: PlanInfo }) {
           data-qa="buy"
           className={buttonClass('primary', 'mt-4 h-12 w-full text-body sm:w-auto sm:min-w-72')}
         >
-          {t.plans.next}
+          {w.plans.next}
           {chosen && (
             <span className="tabular-nums">
               · <bdi>{t.common.price(formatNumber(priceOf(chosen)))}</bdi>
@@ -180,10 +184,11 @@ function ChoosePackage({ page, info }: { page: Page; info: PlanInfo }) {
 }
 
 function History({ purchases }: { purchases: Purchase[] }) {
-  const { t } = useSettings()
+  const { t, lang } = useSettings()
+  const w = plansText[lang]
   const app = useApp()
   if (purchases.length === 0) {
-    return <p className="mt-5 rounded-card border border-dashed border-line-strong bg-surface px-4 py-10 text-center text-label text-fg-2">{t.plans.historyEmpty}</p>
+    return <p className="mt-5 rounded-card border border-dashed border-line-strong bg-surface px-4 py-10 text-center text-label text-fg-2">{w.plans.historyEmpty}</p>
   }
   return (
     <ul data-qa="history" className="mt-5 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
@@ -206,7 +211,7 @@ function History({ purchases }: { purchases: Purchase[] }) {
               ) : (
                 <p className="inline-flex items-center gap-1 text-caption text-accent-text">
                   <CheckBadge size={12} />
-                  {t.plans.paid}
+                  {w.plans.paid}
                 </p>
               )}
             </div>
@@ -233,6 +238,7 @@ const CHECKOUT_TITLE = 'checkout-title'
 
 function CheckoutContent({ pkg, pageId, onDone }: { pkg: Package; pageId: string; onDone: () => void }) {
   const { t, lang } = useSettings()
+  const w = plansText[lang]
   const app = useApp()
   const page = app.pages.find((p) => p.id === pageId)
   const [done, setDone] = useState(false)
@@ -246,11 +252,11 @@ function CheckoutContent({ pkg, pageId, onDone }: { pkg: Package; pageId: string
         return { note: l.checkoutNote, pay: l.order, paying: l.ordering, success: l.ordered, body: l.orderedBody(page.name) }
       })()
     : {
-        note: t.checkout.note,
-        pay: t.checkout.pay,
-        paying: t.checkout.paying,
-        success: t.checkout.success,
-        body: info.endsAt ? t.checkout.successBody(page.name, t.formatDate(parseDate(info.endsAt))) : '',
+        note: w.checkout.note,
+        pay: w.checkout.pay,
+        paying: w.checkout.paying,
+        success: w.checkout.success,
+        body: info.endsAt ? w.checkout.successBody(page.name, t.formatDate(parseDate(info.endsAt))) : '',
       }
 
   const pay = async () => {
@@ -260,14 +266,14 @@ function CheckoutContent({ pkg, pageId, onDone }: { pkg: Package; pageId: string
     setPaying(false)
   }
   const rows: [string, string][] = [
-    [t.checkout.page, page.name],
-    [t.checkout.duration, t.common.months(pkg.months)],
-    [t.checkout.limit, formatNumber(pkg.postLimit)],
+    [w.checkout.page, page.name],
+    [w.checkout.duration, t.common.months(pkg.months)],
+    [w.checkout.limit, formatNumber(pkg.postLimit)],
   ]
 
   return (
     <>
-      <PanelHeader id={CHECKOUT_TITLE} title={done ? words.success : t.checkout.title} onClose={onDone} closeLabel={t.common.close} />
+      <PanelHeader id={CHECKOUT_TITLE} title={done ? words.success : w.checkout.title} onClose={onDone} closeLabel={t.common.close} />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5">
         {done ? (
           <div data-qa="checkout-success" role="status" className="flex flex-col items-center gap-3 py-8 text-center">
@@ -281,7 +287,7 @@ function CheckoutContent({ pkg, pageId, onDone }: { pkg: Package; pageId: string
             <div className="flex items-center gap-3">
               <PackageIcon pkg={pkg} size={48} />
               <p className="min-w-0 flex-1 text-title-sm text-fg">
-                <span className="sr-only">{t.checkout.package}: </span>
+                <span className="sr-only">{w.checkout.package}: </span>
                 {t.packages[pkg.id]}
               </p>
               <PackageTag pkg={pkg} t={t} />
@@ -296,7 +302,7 @@ function CheckoutContent({ pkg, pageId, onDone }: { pkg: Package; pageId: string
                 </div>
               ))}
               <div data-qa="checkout-total" className="flex items-center justify-between gap-3 bg-subtle px-4 py-3.5">
-                <dt className="text-body text-fg">{t.checkout.price}</dt>
+                <dt className="text-body text-fg">{w.checkout.price}</dt>
                 <dd className="text-end">
                   <span className="block text-title text-fg tabular-nums">
                     <bdi>{t.common.price(formatNumber(priceOf(pkg)))}</bdi>

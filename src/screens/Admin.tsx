@@ -36,6 +36,7 @@ import { OverviewSection } from './admin/Overview'
 import { PackagesSection } from './admin/Packages'
 import { PagesSection } from './admin/Pages'
 import { SalesSection } from './admin/Sales'
+import { useAdminCore } from './admin/core-text'
 import { useAdminText, type AdminText } from './admin/text'
 
 /*
@@ -102,6 +103,7 @@ export function AdminScreen({ section }: { section: AdminSection }) {
  */
 function Gate({ access, user, onSignedIn, onSignOut }: { access: Access; user: SignedInUser | null; onSignedIn: (user: SignedInUser) => void; onSignOut: () => void }) {
   const { t } = useSettings()
+  const core = useAdminCore()
   const { back } = useRouterActions()
   return (
     <div data-qa="admin" data-section="gate" className="flex min-h-dvh flex-col bg-canvas">
@@ -113,21 +115,21 @@ function Gate({ access, user, onSignedIn, onSignOut }: { access: Access; user: S
             <h1 id="screen-title" tabIndex={-1} className="mt-5 text-display-sm text-fg outline-none">
               {t.admin.title}
             </h1>
-            {access !== 'denied' && <p className="mt-2 text-body text-fg-2">{t.admin.intro}</p>}
+            {access !== 'denied' && <p className="mt-2 text-body text-fg-2">{core.intro}</p>}
           </div>
           {access === 'checking' && <ScreenLoader label={t.common.loading} className="py-10" />}
           {access === 'signed-out' && <SignInForm onSignedIn={onSignedIn} />}
           {access === 'denied' && user && (
             <>
               <p role="alert" data-qa="admin-denied" className="mt-6 rounded-control bg-danger-tint px-4 py-3 text-label text-danger">
-                <bdi>{t.admin.notAdmin(user.email)}</bdi>
+                <bdi>{core.notAdmin(user.email)}</bdi>
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
                 <p className="min-w-0 break-words text-label text-fg-2">
-                  <bdi>{t.admin.signedInAs(user.email)}</bdi>
+                  <bdi>{core.signedInAs(user.email)}</bdi>
                 </p>
                 <button type="button" onClick={onSignOut} data-qa="admin-sign-out" className={buttonClass('secondary')}>
-                  {t.admin.signOut}
+                  {core.signOut}
                 </button>
               </div>
             </>
@@ -139,7 +141,7 @@ function Gate({ access, user, onSignedIn, onSignOut }: { access: Access; user: S
 }
 
 function SignInForm({ onSignedIn }: { onSignedIn: (user: SignedInUser) => void }) {
-  const { t } = useSettings()
+  const core = useAdminCore()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -154,17 +156,17 @@ function SignInForm({ onSignedIn }: { onSignedIn: (user: SignedInUser) => void }
       onSignedIn(await signIn(email.trim(), password))
     } catch (problem) {
       const status = problem instanceof ApiError ? problem.status : 0
-      setError(status === 400 || status === 401 ? t.admin.wrong : status === 429 ? t.admin.tooMany : status === 403 ? t.admin.blocked : t.admin.offline)
+      setError(status === 400 || status === 401 ? core.wrong : status === 429 ? core.tooMany : status === 403 ? core.blocked : core.offline)
       setBusy(false)
     }
   }
 
   return (
-    <form onSubmit={submit} data-qa="admin-sign-in" aria-label={t.admin.signInTitle} className="mt-6 flex flex-col gap-4">
-      <Field label={t.admin.email}>
+    <form onSubmit={submit} data-qa="admin-sign-in" aria-label={core.signInTitle} className="mt-6 flex flex-col gap-4">
+      <Field label={core.email}>
         {({ id }) => <input id={id} type="email" dir="ltr" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} className={cx(inputClass(), 'h-12')} />}
       </Field>
-      <Field label={t.admin.password} error={error ?? undefined}>
+      <Field label={core.password} error={error ?? undefined}>
         {({ id, describedBy, invalid }) => (
           <input
             id={id}
@@ -182,7 +184,7 @@ function SignInForm({ onSignedIn }: { onSignedIn: (user: SignedInUser) => void }
       </Field>
       <button type="submit" aria-busy={busy} data-qa="admin-sign-in-button" className={buttonClass('primary', 'mt-2 h-12 w-full text-body')}>
         {busy && <LoaderMark size={22} inverse />}
-        {busy ? t.admin.signingIn : t.admin.signIn}
+        {busy ? core.signingIn : core.signIn}
       </button>
     </form>
   )

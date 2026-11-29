@@ -4,10 +4,10 @@ import { LoaderMark, ScreenLoader } from '../../components/Loader'
 import { buttonClass, Field, inputClass, RadioMark, Switch, toast } from '../../components/ui'
 import { packageFromRow, setPackages, type Package, type PackageId } from '../../data/catalog'
 import { fetchPackageRows, savePackage, type PackagePatch, type PackageRow } from '../../data/api'
-import type { Messages } from '../../i18n'
 import { cx } from '../../lib/cx'
 import { cardLines, PackageCard, PackageIcon } from '../packages'
 import { SectionHeader, useConsole } from './kit'
+import { useAdminCore, type AdminCore } from './core-text'
 import { useAdminText } from './text'
 
 /*
@@ -17,12 +17,12 @@ import { useAdminText } from './text'
  */
 
 export function PackagesSection() {
-  const { t } = useSettings()
+  const core = useAdminCore()
   const a = useAdminText()
   const { signedOut } = useConsole()
   return (
     <>
-      <SectionHeader title={a.sections.packages} intro={t.admin.intro} />
+      <SectionHeader title={a.sections.packages} intro={core.intro} />
       <PriceEditor onDenied={signedOut} />
     </>
   )
@@ -61,16 +61,16 @@ function draftOf(row: PackageRow): Draft {
 const whole = (text: string) => (/^\d{1,9}$/.test(text.trim()) ? Number(text.trim()) : NaN)
 
 /** The changes to save for one package, or the first problem with what was typed. */
-function patchOf(row: PackageRow, draft: Draft, t: Messages): { patch: PackagePatch; error: string | null } {
+function patchOf(row: PackageRow, draft: Draft, core: AdminCore): { patch: PackagePatch; error: string | null } {
   const free = row.id === 'free'
   const price = free ? 0 : whole(draft.price)
   const postLimit = whole(draft.postLimit)
   const months = whole(draft.months)
   const salePrice = draft.offer && !free ? whole(draft.salePrice) : null
-  if (Number.isNaN(price) || (!free && price < 1)) return { patch: {}, error: t.admin.invalid(t.admin.price) }
-  if (Number.isNaN(postLimit) || postLimit < 1) return { patch: {}, error: t.admin.invalid(t.admin.postLimit) }
-  if (Number.isNaN(months) || months < 1 || months > 24) return { patch: {}, error: t.admin.invalid(t.admin.months) }
-  if (salePrice !== null && (Number.isNaN(salePrice) || salePrice >= price)) return { patch: {}, error: t.admin.saleTooHigh }
+  if (Number.isNaN(price) || (!free && price < 1)) return { patch: {}, error: core.invalid(core.price) }
+  if (Number.isNaN(postLimit) || postLimit < 1) return { patch: {}, error: core.invalid(core.postLimit) }
+  if (Number.isNaN(months) || months < 1 || months > 24) return { patch: {}, error: core.invalid(core.months) }
+  if (salePrice !== null && (Number.isNaN(salePrice) || salePrice >= price)) return { patch: {}, error: core.saleTooHigh }
   const patch: PackagePatch = {}
   if (price !== row.price) patch.price = price
   if (postLimit !== row.post_limit) patch.post_limit = postLimit
@@ -104,6 +104,7 @@ function previewOf(row: PackageRow, draft: Draft): Package {
 
 function PriceEditor({ onDenied }: { onDenied: () => void }) {
   const { t } = useSettings()
+  const core = useAdminCore()
   const [rows, setRows] = useState<PackageRow[] | null>(null)
   const [drafts, setDrafts] = useState<Partial<Record<string, Draft>>>({})
   const [failed, setFailed] = useState(false)
@@ -128,7 +129,7 @@ function PriceEditor({ onDenied }: { onDenied: () => void }) {
   if (failed) {
     return (
       <p role="alert" className="mt-6 rounded-card bg-danger-tint px-4 py-3 text-label text-danger">
-        {t.admin.offline}
+        {core.offline}
       </p>
     )
   }
@@ -139,7 +140,7 @@ function PriceEditor({ onDenied }: { onDenied: () => void }) {
   const recommend = (id: string) =>
     setDrafts((all) => Object.fromEntries(Object.entries(all).map(([key, draft]) => [key, { ...(draft as Draft), recommended: key === id ? !(draft as Draft).recommended : false }])))
 
-  const checks = rows.map((row) => ({ row, ...patchOf(row, drafts[row.id] as Draft, t) }))
+  const checks = rows.map((row) => ({ row, ...patchOf(row, drafts[row.id] as Draft, core) }))
   const problems = checks.filter((check) => check.error)
   const changes = checks.filter((check) => !check.error && Object.keys(check.patch).length > 0)
   const preview = rows.map((row) => previewOf(row, drafts[row.id] as Draft))
@@ -148,7 +149,7 @@ function PriceEditor({ onDenied }: { onDenied: () => void }) {
     if (busy) return
     if (problems.length > 0) return
     if (changes.length === 0) {
-      toast(t.admin.noChanges)
+      toast(core.noChanges)
       return
     }
     setBusy(true)
@@ -168,9 +169,9 @@ function PriceEditor({ onDenied }: { onDenied: () => void }) {
       setRows(next)
       setDrafts(Object.fromEntries(next.map((row) => [row.id, draftOf(row)])))
       setPackages(next.map(packageFromRow).filter((p): p is Package => p !== null))
-      toast(t.admin.saved)
+      toast(core.saved)
     } catch {
-      toast(t.admin.failed)
+      toast(core.failed)
     } finally {
       setBusy(false)
     }
@@ -193,12 +194,12 @@ function PriceEditor({ onDenied }: { onDenied: () => void }) {
       <div className="sticky bottom-0 z-10 -mx-4 mt-4 flex flex-wrap items-center gap-3 border-t border-line bg-bg px-4 py-3 pb-[max(12px,env(safe-area-inset-bottom))] lg:-mx-8 lg:px-8">
         <button type="button" onClick={save} aria-busy={busy} disabled={problems.length > 0} data-qa="admin-save" className={buttonClass('primary', 'min-w-48')}>
           {busy && <LoaderMark size={22} inverse />}
-          {busy ? t.admin.saving : t.common.save}
+          {busy ? core.saving : t.common.save}
         </button>
       </div>
       <section aria-labelledby="preview-title" className="mt-10">
         <h2 id="preview-title" className="text-title text-fg">
-          {t.admin.preview}
+          {core.preview}
         </h2>
         <ul className="mt-5 grid gap-x-4 gap-y-6 sm:grid-cols-2 lg:grid-cols-4 lg:gap-x-5">
           {preview.map((pkg) => (
@@ -235,6 +236,7 @@ function PackageEditor({
   onRecommend: () => void
 }) {
   const { t } = useSettings()
+  const core = useAdminCore()
   const free = row.id === 'free'
   const pkg = packageFromRow(row) as Package
   const number = (label: string, value: string, key: 'price' | 'postLimit' | 'months' | 'salePrice', qa: string) => (
@@ -261,25 +263,25 @@ function PackageEditor({
         {!free && (
           <button type="button" role="checkbox" aria-checked={draft.recommended} onClick={onRecommend} data-qa="admin-recommended" className="-me-2 inline-flex min-h-11 items-center gap-2 px-2 text-label text-fg">
             <RadioMark selected={draft.recommended} />
-            {t.admin.recommended}
+            {core.recommended}
           </button>
         )}
       </div>
       <div className={cx('mt-4 grid gap-4', free ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3')}>
-        {!free && number(t.admin.price, draft.price, 'price', 'admin-price')}
-        {number(t.admin.postLimit, draft.postLimit, 'postLimit', 'admin-limit')}
-        {number(t.admin.months, draft.months, 'months', 'admin-months')}
+        {!free && number(core.price, draft.price, 'price', 'admin-price')}
+        {number(core.postLimit, draft.postLimit, 'postLimit', 'admin-limit')}
+        {number(core.months, draft.months, 'months', 'admin-months')}
       </div>
       {!free && (
         <div className="mt-4 border-t border-line pt-3">
           <div className="flex items-center gap-3">
-            <p className="min-w-0 flex-1 text-body text-fg">{t.admin.offer}</p>
-            <Switch checked={draft.offer} onChange={() => onChange({ offer: !draft.offer })} label={`${t.admin.offer}: ${t.packages[row.id as PackageId]}`} qa="admin-offer" />
+            <p className="min-w-0 flex-1 text-body text-fg">{core.offer}</p>
+            <Switch checked={draft.offer} onChange={() => onChange({ offer: !draft.offer })} label={`${core.offer}: ${t.packages[row.id as PackageId]}`} qa="admin-offer" />
           </div>
           {draft.offer && (
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
-              {number(t.admin.salePrice, draft.salePrice, 'salePrice', 'admin-sale-price')}
-              <Field label={t.admin.saleEnds}>
+              {number(core.salePrice, draft.salePrice, 'salePrice', 'admin-sale-price')}
+              <Field label={core.saleEnds}>
                 {({ id }) => (
                   <input
                     id={id}

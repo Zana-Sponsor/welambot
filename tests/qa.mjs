@@ -397,6 +397,8 @@ async function landingFlows() {
     })
     await page.waitForFunction(() => document.querySelector('[data-qa=how-step][data-step="3"]').getAttribute('aria-current') === 'step', null, { timeout: 5000 })
     check('When a step’s recording ends, the next step follows', /step-3-ckb\.mp4$/.test(await page.evaluate(() => document.querySelector('#how [data-qa=demo-video]').currentSrc)))
+    // The step's recording was just swapped for the next one: its size is known once its first data has come.
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-qa=demo-video]')].every((v) => v.readyState >= 1), null, { timeout: 5000 })
     const decoded = await page.evaluate(() => [...document.querySelectorAll('[data-qa=demo-video]')].map((v) => `${v.videoWidth}×${v.videoHeight}`))
     check('Recordings decode at 2× (sharp on phones and retina screens)', decoded.every((d) => d === '780×1520' || d === '780×1040'), decoded.join(', '))
 

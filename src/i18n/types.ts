@@ -183,95 +183,20 @@ export interface Messages {
     previewEmpty: string
     previewDm: (name: string) => string
   }
+  /** Only what the landing page's prices need; the rest of the Plans screen's words load with it (i18n/plans.ts). */
   plans: {
-    title: string
-    packagesTab: string
-    historyTab: string
-    current: (page: string) => string
-    choose: string
-    /** The button under the package list that opens the order summary. */
-    next: string
-    /** While a plan runs nothing can be bought: the note in place of the packages. */
-    runningTitle: string
-    runningBody: (date: string) => string
     /** The period after a price, as in "15,000 IQD/month": the word for one month. */
     month: string
-    historyEmpty: string
-    paid: string
-  }
-  checkout: {
-    title: string
-    package: string
-    page: string
-    duration: string
-    limit: string
-    /** The last row of the summary: what is paid. */
-    price: string
-    note: string
-    pay: string
-    /** On the pay button while the payment goes through. */
-    paying: string
-    success: string
-    successBody: (page: string, date: string) => string
   }
   /** The admin console at /admin (its own words are in screens/admin/text.ts); the sign-in and the price editor. */
+  /** The admin console's name (the page title); its other words load with the console (screens/admin/core-text.ts). */
   admin: {
     title: string
-    intro: string
-    signInTitle: string
-    email: string
-    password: string
-    signIn: string
-    signingIn: string
-    wrong: string
-    tooMany: string
-    offline: string
-    /** The account is blocked. */
-    blocked: string
-    notAdmin: (email: string) => string
-    signOut: string
-    signedInAs: (email: string) => string
-    price: string
-    postLimit: string
-    months: string
-    recommended: string
-    offer: string
-    salePrice: string
-    saleEnds: string
-    saleTooHigh: string
-    /** A field that does not hold a usable number. */
-    invalid: (field: string) => string
-    saving: string
-    saved: string
-    failed: string
-    preview: string
-    noChanges: string
   }
+  /** What the first download needs (the language picker, signing out); the rest loads with Profile (i18n/profile.ts). */
   profile: {
-    title: string
-    reconnect: string
-    settings: string
     language: string
-    theme: string
-    themes: { light: string; dark: string; system: string }
-    transferTitle: string
-    transferBody: string
-    transferButton: string
-    freeNotTransferable: string
-    noPaidPlan: string
-    deactivateTitle: string
-    deactivateBody: (count: number, page: string) => string
-    deactivateButton: string
     logout: string
-  }
-  transfer: {
-    title: string
-    from: string
-    choose: string
-    hasPlan: string
-    summary: (days: number, page: string) => string
-    warning: (page: string) => string
-    confirm: string
   }
   confirm: {
     deleteTemplateTitle: string
@@ -289,34 +214,6 @@ export interface Messages {
     and: string
     /** Three short, true reassurances under the button. */
     points: [string, string, string]
-  }
-  /** What Welambot did for the page (the Statistics screen). */
-  stats: {
-    title: string
-    period30: string
-    period7: string
-    comments: string
-    commentsFoot: string
-    replied: string
-    /** Under the replies: the share of comments answered. */
-    replyRate: (percent: string) => string
-    liked: string
-    messaged: string
-    /** Under the private messages: how many Facebook did not deliver. */
-    notSent: (count: string) => string
-    chartTitle: string
-    day: string
-    showTable: string
-    showChart: string
-    topPosts: string
-    replies: (count: string) => string
-    post: string
-    emptyTitle: string
-    emptyBody: string
-    emptyAction: string
-    messageNote: string
-    failed: string
-    retry: string
   }
   /** A screen an admin paused while it is worked on. */
   paused: {

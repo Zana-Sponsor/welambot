@@ -15,7 +15,6 @@ import { qaParam } from '../lib/qa'
 import { HomeScreen } from '../screens/Home'
 import { LandingScreen } from '../screens/Landing'
 import { MediaScreen } from '../screens/MediaScreen'
-import { ConfirmPanel, ProfileScreen, TransferPanel } from '../screens/Profile'
 import { LoginScreen, NotFoundScreen, SelectPageScreen } from '../screens/Public'
 import { ScreenLoader } from '../components/Loader'
 import { ClosedScreen, PausedNotice } from '../screens/Paused'
@@ -23,6 +22,7 @@ import { PublicHeader } from './PublicHeader'
 import { pausableOf } from './nav'
 import { ReplyPanel } from '../screens/ReplyPanel'
 import { TemplateEditScreen, TemplatesScreen } from '../screens/Templates'
+import { ConfirmPanel } from './ConfirmPanel'
 import { NOTIFICATIONS_TITLE_ID, NotificationsList, PAGES_TITLE_ID, PagesList } from './Panels'
 import { SidebarContent } from './Sidebar'
 
@@ -49,16 +49,18 @@ function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
   return { Screen, fetch, ready: () => loaded !== null }
 }
 
-// Plans (with its checkout) and Statistics (with its chart).
+// Plans (with its checkout), Statistics (with its chart) and Profile (with moving a plan).
 const plans = lazyScreen(() => import('../screens/Plans').then((module) => module.PlansScreen))
 const stats = lazyScreen(() => import('../screens/Stats').then((module) => module.StatsScreen))
-const LAZY: readonly { prefix: string; screen: { fetch: () => Promise<unknown> } }[] = [
-  { prefix: '/plans', screen: plans },
-  { prefix: '/stats', screen: stats },
+const profile = lazyScreen(() => import('../screens/Profile').then((module) => module.ProfileScreen))
+const LAZY: readonly { prefix: string; name: Route['name']; screen: { fetch: () => Promise<unknown>; ready: () => boolean } }[] = [
+  { prefix: '/plans', name: 'plans', screen: plans },
+  { prefix: '/stats', name: 'stats', screen: stats },
+  { prefix: '/profile', name: 'profile', screen: profile },
 ]
 
 /** Whether a screen's code is here, so it can show at once. */
-const screenReady = (route: Route) => (route.name === 'plans' ? plans.ready() : route.name === 'stats' ? stats.ready() : true)
+const screenReady = (route: Route) => LAZY.find((entry) => entry.name === route.name)?.screen.ready() ?? true
 
 /**
  * Fetches the screens that are downloads of their own before they are needed: as soon as a link to one is
@@ -126,11 +128,11 @@ function screenTitle(route: Route, t: Messages): string {
     case 'templateEdit':
       return t.editor.editTitle
     case 'plans':
-      return t.plans.title
+      return t.nav.plans
     case 'stats':
-      return t.stats.title
+      return t.nav.stats
     case 'profile':
-      return t.profile.title
+      return t.nav.profile
     case 'admin':
       return t.admin.title
     case 'notFound':
@@ -200,7 +202,7 @@ const ScreenHost = memo(function ScreenHost({ route }: { route: Route }) {
       screen = <stats.Screen period={route.period} />
       break
     case 'profile':
-      screen = <ProfileScreen />
+      screen = <profile.Screen />
       break
     default:
       screen = null
@@ -305,7 +307,6 @@ function AppPanels({
       )}
 
       <ReplyPanel />
-      <TransferPanel />
       <ConfirmPanel />
     </>
   )
