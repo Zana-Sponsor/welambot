@@ -313,6 +313,9 @@ export function facebookRoutes(kit: Kit): FacebookApi {
           deauthorize: `${facebook.apiUrl}/v1/facebook/deauthorize`,
           dataDeletion: `${facebook.apiUrl}/v1/facebook/data-deletion`,
         },
+        // For setting the webhook up by hand in Meta's dashboard, should the automatic one fail. It only lets
+        // Facebook confirm the address; notifications are still checked against the app secret.
+        verifyToken: facebookReady(facebook) ? verifyToken(facebook) : null,
         webhook: appSubscription ? { ok: appSubscription.ok, at: iso(appSubscription.at), error: appSubscription.error } : null,
         pages: { connected: links.filter((link) => link.token).length, total: pages.length, problems },
       },

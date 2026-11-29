@@ -201,6 +201,8 @@ function FacebookCard() {
     [a.facebook.redirect, data.addresses.redirect],
     [a.facebook.deauthorize, data.addresses.deauthorize],
     [a.facebook.deletion, data.addresses.dataDeletion],
+    [a.facebook.webhook, data.addresses.webhook],
+    ...(data.verifyToken ? ([[a.facebook.verifyToken, data.verifyToken]] as [string, string][]) : []),
   ]
   return (
     <Panel qa="admin-facebook-card">

@@ -157,6 +157,7 @@ export interface FacebookStatus {
   graphVersion: string
   secrets: { appSecret: boolean; tokenKey: boolean }
   addresses: { redirect: string; webhook: string; deauthorize: string; dataDeletion: string }
+  verifyToken: string | null
   webhook: { ok: boolean; at: string; error: string | null } | null
   pages: { connected: number; total: number; problems: Record<string, number> }
 }

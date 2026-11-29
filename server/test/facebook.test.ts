@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, test } from 'node:test'
 import { dialogUrl, openToken, parseSignedRequest, safeNext, sealToken, validSignature, verifyToken } from '../src/fbkit.ts'
 import { GraphError, type Graph, type GraphPage, type GraphPost } from '../src/graph.ts'
 import { commentsIn, pickReply } from '../src/replies.ts'
-import { addUser, call, FACEBOOK_OFF, type Running, SITE, startApp } from './helpers.ts'
+import { addUser, call, FACEBOOK_OFF, type Running, signIn, SITE, startApp } from './helpers.ts'
 
 /*
  * Facebook sign-in, the pages it connects, the webhook and the replies, with a fake Facebook that records
@@ -493,6 +493,27 @@ describe('the webhook and the replies', () => {
     assert.equal(graph.named('reply').length, 0)
     assert.equal(graph.named('like').length, 1)
     assert.equal(graph.named('privateReply').length, 1)
+  })
+})
+
+describe('the admin console', () => {
+  test('a super admin sees whether Facebook works, the pages connected and the addresses for Meta; customers do not', async () => {
+    await readyToReply()
+    await addUser(app.store, { email: 'admin@welambot.com', password: 'Strong-admin-pass-2026', role: 'super_admin', name: 'Admin' })
+    const admin = await signIn(app.base, 'admin@welambot.com', 'Strong-admin-pass-2026')
+    const status = await as(admin).get('/v1/admin/facebook')
+    assert.equal(status.status, 200)
+    assert.equal(status.body.ready, true)
+    assert.equal(status.body.configId, '998877665544')
+    assert.equal(status.body.addresses.redirect, 'https://api.welambot.com/v1/auth/facebook/callback')
+    assert.equal(status.body.verifyToken, verifyToken({ ...FACEBOOK_OFF, ...FACEBOOK_ON }))
+    assert.deepEqual(status.body.pages, { connected: 1, total: 1, problems: {} })
+    assert.equal(JSON.stringify(status.body).includes(SECRET), false, 'never the app secret itself')
+    const { session } = await signInWithFacebook()
+    assert.equal((await as(session).get('/v1/admin/facebook')).status, 403)
+    const subscribed = await as(admin).post('/v1/admin/facebook/subscribe')
+    assert.equal(subscribed.status, 200)
+    assert.deepEqual(graph.named('subscribeApp')[0]?.args, ['https://api.welambot.com/v1/facebook/webhook', verifyToken({ ...FACEBOOK_OFF, ...FACEBOOK_ON })])
   })
 })
 

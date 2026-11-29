@@ -106,6 +106,8 @@ export interface AdminText {
     redirect: string
     deauthorize: string
     deletion: string
+    webhook: string
+    verifyToken: string
   }
   accounts: {
     add: string
@@ -434,6 +436,8 @@ const ckb: AdminText = {
     redirect: 'Valid OAuth Redirect URI',
     deauthorize: 'Deauthorize callback URL',
     deletion: 'Data Deletion Request URL',
+    webhook: 'Webhook: Callback URL',
+    verifyToken: 'Webhook: Verify token',
   },
   accounts: {
     add: 'هەژماری نوێ',
@@ -873,6 +877,8 @@ const ar: AdminText = {
     redirect: 'Valid OAuth Redirect URI',
     deauthorize: 'Deauthorize callback URL',
     deletion: 'Data Deletion Request URL',
+    webhook: 'Webhook: Callback URL',
+    verifyToken: 'Webhook: Verify token',
   },
   accounts: {
     add: 'حساب جديد',
@@ -1299,6 +1305,8 @@ const en: AdminText = {
     redirect: 'Valid OAuth Redirect URI',
     deauthorize: 'Deauthorize callback URL',
     deletion: 'Data Deletion Request URL',
+    webhook: 'Webhook: Callback URL',
+    verifyToken: 'Webhook: Verify token',
   },
   accounts: {
     add: 'New account',
