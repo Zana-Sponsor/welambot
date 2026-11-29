@@ -72,6 +72,8 @@ export interface Messages {
     buy: string
     noneText: string
     endingText: string
+    /** A plan's last days: the day auto-reply stops (null: today). */
+    endsOn: (date: string | null) => string
     expiredText: string
   }
   packages: Record<'free' | 'basic' | 'pro' | 'pro3', string> & {

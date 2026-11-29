@@ -39,6 +39,8 @@ interface ApiOrder {
   packageId: string
   amount: number
   status: 'pending' | 'paid' | 'cancelled' | 'refunded'
+  months?: number
+  method?: string
   createdAt: string
   paidAt: string | null
 }
@@ -108,7 +110,20 @@ const toTemplate = (template: ApiTemplate): Template => ({ ...template, sendImag
 function toPurchases(orders: ApiOrder[]): Purchase[] {
   return orders.flatMap((order) => {
     if (order.status === 'cancelled' || !isPackageId(order.packageId)) return []
-    return [{ id: order.id, date: erbilDay(order.paidAt ?? order.createdAt), packageId: order.packageId, pageId: order.pageId, amount: order.amount, status: order.status }]
+    return [
+      {
+        id: order.id,
+        date: erbilDay(order.paidAt ?? order.createdAt),
+        packageId: order.packageId,
+        pageId: order.pageId,
+        amount: order.amount,
+        status: order.status,
+        createdAt: order.createdAt,
+        paidAt: order.paidAt,
+        months: order.months,
+        method: order.method,
+      },
+    ]
   })
 }
 

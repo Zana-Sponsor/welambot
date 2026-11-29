@@ -1,15 +1,14 @@
-import { useEffect, useState } from 'react'
-import { usePanel, useRouterActions } from '../app/router'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { Clock, Info } from '../components/icons'
+import { ChevronRight, Clock, Info, Receipt, Send } from '../components/icons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
-import { Modal, PanelHeader } from '../components/Overlay'
-import { buttonClass, CARD_PRESS, CheckBadge, RadioMark, ScreenHeader, Tabs } from '../components/ui'
-import { findPackage, paidPackages, priceOf, saleOf, usePackages, type Package, type PackageId } from '../data/catalog'
+import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, RadioMark, ScreenHeader, Tabs } from '../components/ui'
+import { findPackage, paidPackages, priceOf, saleOf, TELEGRAM_URL, usePackages, type Package, type PackageId } from '../data/catalog'
 import { canBuyFor, pendingOrder, placeOrder, planInfo, selectedPage, useApp, type Page, type PlanInfo, type Purchase } from '../data/store'
 import { formatNumber, parseDate } from '../i18n'
 import { liveText } from '../i18n/live'
-import { plansText } from '../i18n/plans'
+import { plansText, type PurchaseStatus } from '../i18n/plans'
 import { PendingOrder } from './LiveBits'
 import { cx } from '../lib/cx'
 import { PlanCard } from './Home'
@@ -18,16 +17,18 @@ import { PackageIcon, PackageIncludes, PackageTag, perPeriod, WasPrice } from '.
 /**
  * Plans for the selected page. While its plan runs: the plan and a short note, nothing to buy (a new
  * package is chosen once it ends). Without a running plan: the packages as a list to choose from, and right
- * under it the one button that opens the order summary. Nothing on this screen stays pinned while the page
- * scrolls: everything moves together, in one flow.
+ * under it the one button to the order summary (/plans/checkout/<package>). History: this page's purchases,
+ * each opening its own summary (/plans/history/<order>). Nothing stays pinned while the page scrolls.
  */
-export function PlansScreen({ tab }: { tab: 'packages' | 'history' }) {
+export function PlansScreen({ tab, checkout, receipt }: { tab: 'packages' | 'history'; checkout?: string; receipt?: string }) {
   const { lang } = useSettings()
   const w = plansText[lang]
   const app = useApp()
   const { navigate } = useRouterActions()
   const page = selectedPage(app)
   if (!page) return null
+  if (checkout) return <CheckoutScreen page={page} packageId={checkout} />
+  if (receipt) return <ReceiptScreen id={receipt} />
   const info = planInfo(app, page)
   // Live: an order waiting for its payment holds the page, like a running plan.
   const waiting = __LIVE__ ? pendingOrder(app, page.id) : undefined
@@ -56,10 +57,8 @@ export function PlansScreen({ tab }: { tab: 'packages' | 'history' }) {
           <PlanRunning page={page} info={info} />
         )
       ) : (
-        <History purchases={app.purchases} />
+        <History purchases={app.purchases.filter((purchase) => purchase.pageId === page.id)} />
       )}
-      {/* The checkout lives with Plans (the only place that opens it), in the same download. */}
-      <CheckoutPanel />
     </div>
   )
 }
@@ -88,7 +87,8 @@ function PlanRunning({ page, info }: { page: Page; info: PlanInfo }) {
 
 /** A package as one choice in the list: the radio, its badge, name and limits, and its price. */
 function PackageOption({ pkg, selected, onSelect }: { pkg: Package; selected: boolean; onSelect: () => void }) {
-  const { t } = useSettings()
+  const { t, lang } = useSettings()
+  const w = plansText[lang]
   return (
     <button
       type="button"
@@ -114,6 +114,11 @@ function PackageOption({ pkg, selected, onSelect }: { pkg: Package; selected: bo
         <span className="mt-0.5 block text-caption text-fg-3">
           {t.packages.postLimit(pkg.postLimit)} · {t.common.months(pkg.months)}
         </span>
+        {pkg.months > 1 && (
+          <span data-qa="per-month" className="mt-0.5 block text-caption text-accent-text tabular-nums">
+            {w.plans.perMonth(t.common.price(formatNumber(Math.round(priceOf(pkg) / pkg.months))))}
+          </span>
+        )}
       </span>
       {/* The price over its period. During an offer: the offer price, the old one crossed out below. */}
       <span className="shrink-0 text-end">
@@ -132,7 +137,7 @@ function PackageOption({ pkg, selected, onSelect }: { pkg: Package; selected: bo
 function ChoosePackage({ page, info }: { page: Page; info: PlanInfo }) {
   const { t, lang } = useSettings()
   const w = plansText[lang]
-  const { openOverlay } = useRouterActions()
+  const { navigate } = useRouterActions()
   const { packages, status } = usePackages()
   const paid = paidPackages(packages)
   // The package chosen on the landing page (?package=pro) comes first; then the recommended one.
@@ -163,7 +168,7 @@ function ChoosePackage({ page, info }: { page: Page; info: PlanInfo }) {
         <button
           type="button"
           hidden={status === 'loading'}
-          onClick={() => openOverlay('checkout', choice)}
+          onClick={() => navigate(`/plans/checkout/${choice}`)}
           data-qa="buy"
           className={buttonClass('primary', 'mt-4 h-12 w-full text-body sm:w-auto sm:min-w-72')}
         >
@@ -183,185 +188,277 @@ function ChoosePackage({ page, info }: { page: Page; info: PlanInfo }) {
   )
 }
 
+
+const STATUS_TONE: Record<PurchaseStatus, string> = {
+  paid: 'bg-tint text-accent-text',
+  pending: 'bg-warn-tint text-warn',
+  refunded: 'bg-subtle text-fg-2',
+}
+
+/** Paid (✓), awaiting payment (clock) or refunded, as a small pill. */
+function StatusPill({ status }: { status: PurchaseStatus }) {
+  const { lang } = useSettings()
+  const w = plansText[lang]
+  return (
+    <span data-qa="order-status" data-status={status} className={cx('inline-flex h-6 items-center gap-1 rounded-pill px-2 text-caption', STATUS_TONE[status])}>
+      {status === 'paid' ? <CheckBadge size={12} /> : status === 'pending' ? <Clock size={12} /> : null}
+      {w.history.status[status]}
+    </span>
+  )
+}
+
+const statusOf = (purchase: Purchase): PurchaseStatus => purchase.status ?? 'paid'
+
+/**
+ * This page's purchases (each page keeps its own history): how many and what was paid in all, then one row
+ * per purchase, newest first, each opening its summary.
+ */
 function History({ purchases }: { purchases: Purchase[] }) {
   const { t, lang } = useSettings()
   const w = plansText[lang]
-  const app = useApp()
   if (purchases.length === 0) {
-    return <p className="mt-5 rounded-card border border-dashed border-line-strong bg-surface px-4 py-10 text-center text-label text-fg-2">{w.plans.historyEmpty}</p>
+    return (
+      <div className="mt-5">
+        <EmptyState icon={Receipt} title={w.history.empty} body={w.history.emptyBody} />
+      </div>
+    )
   }
+  const paid = purchases.filter((purchase) => statusOf(purchase) === 'paid')
   return (
-    <ul data-qa="history" className="mt-5 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
-      {purchases.map((purchase) => {
-        const page = app.pages.find((p) => p.id === purchase.pageId)
-        const pkg = findPackage(purchase.packageId)
-        return (
-          <li key={purchase.id} data-qa="history-row" className="flex items-center gap-3 p-4">
-            {pkg && <PackageIcon pkg={pkg} size={40} />}
-            <div className="min-w-0 flex-1">
-              <p className="break-words text-body text-fg">
-                {t.packages[purchase.packageId]} · <bdi>{page?.name ?? ''}</bdi>
-              </p>
-              <p className="text-caption text-fg-3">{t.formatDate(parseDate(purchase.date))}</p>
-            </div>
-            <div className="text-end">
-              <p className="text-label text-fg tabular-nums">{t.common.price(formatNumber(purchase.amount))}</p>
-              {__LIVE__ && purchase.status && purchase.status !== 'paid' ? (
-                <LiveStatus status={purchase.status} />
-              ) : (
-                <p className="inline-flex items-center gap-1 text-caption text-accent-text">
-                  <CheckBadge size={12} />
-                  {w.plans.paid}
-                </p>
-              )}
-            </div>
-          </li>
-        )
-      })}
-    </ul>
+    <div className="mt-5 flex flex-col gap-4">
+      <dl data-qa="history-summary" className="grid grid-cols-2 rounded-card border border-line bg-surface shadow-card">
+        <div className="p-4">
+          <dt className="text-caption text-fg-3">{w.history.count}</dt>
+          <dd className="mt-1 text-title text-fg tabular-nums">{formatNumber(purchases.length)}</dd>
+        </div>
+        <div className="border-s border-line p-4">
+          <dt className="text-caption text-fg-3">{w.history.total}</dt>
+          <dd className="mt-1 text-title text-fg tabular-nums">
+            <bdi>{t.common.price(formatNumber(paid.reduce((sum, purchase) => sum + purchase.amount, 0)))}</bdi>
+          </dd>
+        </div>
+      </dl>
+      <ul data-qa="history" className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
+        {purchases.map((purchase) => {
+          const pkg = findPackage(purchase.packageId)
+          const name = t.packages[purchase.packageId]
+          return (
+            <li key={purchase.id}>
+              <Link
+                to={`/plans/history/${purchase.id}`}
+                data-qa="history-row"
+                aria-label={w.history.open(name)}
+                className={cx('flex min-h-[72px] items-center gap-3 px-4 py-3 hover:bg-subtle active:bg-tint', CARD_PRESS)}
+              >
+                {pkg && <PackageIcon pkg={pkg} size={40} />}
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-body text-fg">{name}</span>
+                  <span className="block text-caption text-fg-3">{t.formatDate(parseDate(purchase.date))}</span>
+                </span>
+                <span className="flex flex-col items-end gap-1">
+                  <span className="text-label text-fg tabular-nums">
+                    <bdi>{t.common.price(formatNumber(purchase.amount))}</bdi>
+                  </span>
+                  <StatusPill status={statusOf(purchase)} />
+                </span>
+                <ChevronRight size={18} className="shrink-0 text-icon rtl:rotate-180" />
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }
 
-/** Live: an order still waiting for its payment, or paid back. */
-function LiveStatus({ status }: { status: 'pending' | 'refunded' }) {
-  const { lang } = useSettings()
-  const l = liveText[lang]
-  return (
-    <p data-qa="order-status" className={cx('inline-flex items-center gap-1 text-caption', status === 'pending' ? 'text-warn' : 'text-fg-3')}>
-      {status === 'pending' && <Clock size={12} />}
-      {status === 'pending' ? l.pending : l.refunded}
-    </p>
-  )
-}
-
-const CHECKOUT_TITLE = 'checkout-title'
-
-function CheckoutContent({ pkg, pageId, onDone }: { pkg: Package; pageId: string; onDone: () => void }) {
-  const { t, lang } = useSettings()
-  const w = plansText[lang]
-  const app = useApp()
-  const page = app.pages.find((p) => p.id === pageId)
-  const [done, setDone] = useState(false)
-  const [paying, setPaying] = useState(false)
-  if (!page) return null
-  const info = planInfo(app, page)
-  // Live, this sends an order that Welambot activates once paid; the demo pays at once.
-  const words = __LIVE__
-    ? (() => {
-        const l = liveText[lang]
-        return { note: l.checkoutNote, pay: l.order, paying: l.ordering, success: l.ordered, body: l.orderedBody(page.name) }
-      })()
-    : {
-        note: w.checkout.note,
-        pay: w.checkout.pay,
-        paying: w.checkout.paying,
-        success: w.checkout.success,
-        body: info.endsAt ? w.checkout.successBody(page.name, t.formatDate(parseDate(info.endsAt))) : '',
-      }
-
-  const pay = async () => {
-    if (paying) return
-    setPaying(true)
-    if (await placeOrder(pkg.id, page.id)) setDone(true)
-    setPaying(false)
-  }
-  const rows: [string, string][] = [
-    [w.checkout.page, page.name],
-    [w.checkout.duration, t.common.months(pkg.months)],
-    [w.checkout.limit, formatNumber(pkg.postLimit)],
-  ]
-
+/** Label and value rows of a summary card. */
+function Rows({ rows }: { rows: [string, string][] }) {
   return (
     <>
-      <PanelHeader id={CHECKOUT_TITLE} title={done ? words.success : w.checkout.title} onClose={onDone} closeLabel={t.common.close} />
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5">
-        {done ? (
-          <div data-qa="checkout-success" role="status" className="flex flex-col items-center gap-3 py-8 text-center">
-            <CheckBadge size={56} className="animate-pop" />
-            <p className="text-title text-fg">{words.success}</p>
-            {words.body && <p className="max-w-[360px] text-label text-fg-2">{words.body}</p>}
-          </div>
-        ) : (
-          <>
-            {/* What is ordered: the package; its details and the total below. */}
-            <div className="flex items-center gap-3">
-              <PackageIcon pkg={pkg} size={48} />
-              <p className="min-w-0 flex-1 text-title-sm text-fg">
-                <span className="sr-only">{w.checkout.package}: </span>
-                {t.packages[pkg.id]}
-              </p>
-              <PackageTag pkg={pkg} t={t} />
-            </div>
-            <dl className="mt-4 overflow-hidden rounded-card border border-line">
-              {rows.map(([label, value]) => (
-                <div key={label} className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 text-label">
-                  <dt className="text-fg-2">{label}</dt>
-                  <dd className="min-w-0 break-words text-end text-fg tabular-nums">
-                    <bdi>{value}</bdi>
-                  </dd>
-                </div>
-              ))}
-              <div data-qa="checkout-total" className="flex items-center justify-between gap-3 bg-subtle px-4 py-3.5">
-                <dt className="text-body text-fg">{w.checkout.price}</dt>
-                <dd className="text-end">
-                  <span className="block text-title text-fg tabular-nums">
-                    <bdi>{t.common.price(formatNumber(priceOf(pkg)))}</bdi>
-                  </span>
-                  <WasPrice pkg={pkg} t={t} className="block text-caption" />
-                </dd>
-              </div>
-            </dl>
-            <p className="mt-3 flex items-start gap-2.5 text-caption text-fg-2">
-              <Info size={16} className="mt-px shrink-0 text-icon" />
-              <span>{words.note}</span>
-            </p>
-          </>
-        )}
-      </div>
-      <div className="flex gap-3 border-t border-line p-4 pb-[max(16px,env(safe-area-inset-bottom))] sm:px-5">
-        {done ? (
-          <button type="button" onClick={onDone} data-qa="checkout-done" className={buttonClass('primary', 'h-12 flex-1 text-body')}>
-            {t.common.done}
-          </button>
-        ) : (
-          <>
-            <button type="button" onClick={pay} data-qa="pay" aria-busy={paying} className={buttonClass('primary', 'h-12 flex-1 text-body')}>
-              {paying && <LoaderMark size={22} inverse />}
-              {paying ? words.paying : words.pay}
-            </button>
-            <button type="button" onClick={onDone} disabled={paying} data-qa="checkout-cancel" className={buttonClass('secondary', 'h-12 min-w-24')}>
-              {t.common.cancel}
-            </button>
-          </>
-        )}
-      </div>
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 text-label last:border-b-0">
+          <dt className="text-fg-2">{label}</dt>
+          <dd className="min-w-0 break-words text-end text-fg tabular-nums">
+            <bdi>{value}</bdi>
+          </dd>
+        </div>
+      ))}
     </>
   )
 }
 
-/** Order summary and (for now) a demo payment for the chosen package; only for a page without a running plan. */
-export function CheckoutPanel() {
-  const { open, param, id } = usePanel('checkout')
-  const { closeOverlay } = useRouterActions()
+/** The purchase just made: its summary greets it once with the result. */
+let justPlaced: string | null = null
+
+/**
+ * The order summary for one package (/plans/checkout/<package>), with its own address so back and reload
+ * work: what is bought, for which page, for how long, the total, and the button that pays (demo) or sends the
+ * order (live). Done, it goes on to the purchase's summary. A page that cannot buy now goes back to Plans.
+ */
+function CheckoutScreen({ page, packageId }: { page: Page; packageId: string }) {
+  const { t, lang } = useSettings()
+  const w = plansText[lang]
   const app = useApp()
-  const page = selectedPage(app)
-  const pkg = findPackage(param)
-  // Once open, the panel stays for the success screen even though the page now has a running plan.
-  const [startedFor, setStartedFor] = useState<string | null>(null)
-  const allowed = Boolean(page && ((canBuyFor(page) && !(__LIVE__ && pendingOrder(app, page.id))) || startedFor === id))
-  const valid = Boolean(pkg && !pkg.free && page && allowed)
+  const { navigate, back } = useRouterActions()
+  const [paying, setPaying] = useState(false)
+  const placed = useRef(false)
+  const pkg = findPackage(packageId)
+  const allowed = Boolean(pkg && !pkg.free && canBuyFor(page) && !(__LIVE__ && pendingOrder(app, page.id)))
 
   useEffect(() => {
-    if (open && valid && startedFor !== id) setStartedFor(id)
-  }, [open, valid, startedFor, id])
+    if (!allowed && !placed.current) navigate('/plans', { replace: true })
+  }, [allowed, navigate])
+  if (!pkg || !allowed) return null
 
-  useEffect(() => {
-    if (open && !valid) closeOverlay()
-  }, [open, valid, closeOverlay])
+  // Live, this sends an order that Welambot activates once paid; the demo pays at once.
+  const words = __LIVE__
+    ? (() => {
+        const l = liveText[lang]
+        return { note: l.checkoutNote, pay: l.order, paying: l.ordering }
+      })()
+    : { note: w.checkout.note, pay: w.checkout.pay, paying: w.checkout.paying }
+
+  const pay = async () => {
+    if (paying) return
+    setPaying(true)
+    const purchase = await placeOrder(pkg.id, page.id)
+    setPaying(false)
+    if (purchase) {
+      placed.current = true
+      justPlaced = purchase.id
+      navigate(`/plans/history/${purchase.id}`, { replace: true })
+    }
+  }
 
   return (
-    <Modal open={open && valid} onClose={closeOverlay} labelledBy={CHECKOUT_TITLE} qa="checkout">
-      {pkg && page && <CheckoutContent key={id} pkg={pkg} pageId={page.id} onDone={closeOverlay} />}
-    </Modal>
+    <div data-qa="checkout" className="max-w-[560px]">
+      <ScreenHeader title={w.checkout.title} back={{ label: t.common.back, onClick: () => back('/plans') }} />
+      <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
+        {/* What is ordered: the package; its details and the total below. */}
+        <div className="flex items-center gap-3 p-4">
+          <PackageIcon pkg={pkg} size={48} />
+          <p className="min-w-0 flex-1 text-title-sm text-fg">
+            <span className="sr-only">{w.checkout.package}: </span>
+            {t.packages[pkg.id]}
+          </p>
+          <PackageTag pkg={pkg} t={t} />
+        </div>
+        <dl className="border-t border-line">
+          <Rows
+            rows={[
+              [w.checkout.page, page.name],
+              [w.checkout.duration, t.common.months(pkg.months)],
+              [w.checkout.limit, formatNumber(pkg.postLimit)],
+            ]}
+          />
+          <div data-qa="checkout-total" className="flex items-center justify-between gap-3 border-t border-line bg-subtle px-4 py-3.5">
+            <dt className="text-body text-fg">{w.checkout.price}</dt>
+            <dd className="text-end">
+              <span className="block text-title text-fg tabular-nums">
+                <bdi>{t.common.price(formatNumber(priceOf(pkg)))}</bdi>
+              </span>
+              <WasPrice pkg={pkg} t={t} className="block text-caption" />
+            </dd>
+          </div>
+        </dl>
+      </section>
+      <p className="mt-3 flex items-start gap-2.5 text-caption text-fg-2">
+        <Info size={16} className="mt-px shrink-0 text-icon" />
+        <span>{words.note}</span>
+      </p>
+      <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+        <button type="button" onClick={pay} data-qa="pay" aria-busy={paying} className={buttonClass('primary', 'sm:min-w-56')}>
+          {paying && <LoaderMark size={20} inverse />}
+          {paying ? words.paying : words.pay}
+        </button>
+        <button type="button" onClick={() => back('/plans')} disabled={paying} data-qa="checkout-cancel" className={buttonClass('secondary', 'sm:min-w-32')}>
+          {t.common.cancel}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * One purchase's summary (/plans/history/<order>): its status and amount, then the order's details. Right
+ * after buying it opens with the result on top. Awaiting payment: the way to support.
+ */
+function ReceiptScreen({ id }: { id: string }) {
+  const { t, lang } = useSettings()
+  const w = plansText[lang]
+  const app = useApp()
+  const { back } = useRouterActions()
+  // Shown once, for the purchase just made.
+  const [fresh] = useState(() => justPlaced === id)
+  useEffect(() => {
+    if (justPlaced === id) justPlaced = null
+  }, [id])
+  const purchase = app.purchases.find((item) => item.id === id)
+  const header = <ScreenHeader title={w.receipt.title} back={{ label: t.common.back, onClick: () => back('/plans/history') }} />
+  if (!purchase) {
+    return (
+      <div data-qa="receipt" className="max-w-[560px]">
+        {header}
+        <EmptyState
+          icon={Receipt}
+          title={w.receipt.notFound}
+          action={
+            <Link to="/plans/history" className={buttonClass('secondary')}>
+              {w.plans.historyTab}
+            </Link>
+          }
+        />
+      </div>
+    )
+  }
+  const pkg = findPackage(purchase.packageId)
+  const page = app.pages.find((item) => item.id === purchase.pageId)
+  const status = statusOf(purchase)
+  const when = (value: string) => t.formatDayTime(new Date(value))
+  const info = page ? planInfo(app, page) : null
+  const rows: [string, string][] = [
+    [w.receipt.number, purchase.id],
+    [w.receipt.date, purchase.createdAt ? when(purchase.createdAt) : t.formatDate(parseDate(purchase.date))],
+    ...(purchase.paidAt && status !== 'pending' ? ([[w.receipt.paidAt, when(purchase.paidAt)]] as [string, string][]) : []),
+    [w.checkout.page, page?.name ?? '—'],
+    [w.checkout.package, t.packages[purchase.packageId]],
+    [w.checkout.duration, t.common.months(purchase.months ?? pkg?.months ?? 1)],
+    ...(pkg ? ([[w.checkout.limit, formatNumber(pkg.postLimit)]] as [string, string][]) : []),
+    ...(purchase.method ? ([[w.receipt.method, w.receipt.methods[purchase.method] ?? purchase.method]] as [string, string][]) : []),
+  ]
+
+  return (
+    <div data-qa="receipt" className="max-w-[560px]">
+      {header}
+      {fresh && (
+        <div data-qa="checkout-success" role="status" className="mb-4 flex items-center gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
+          <CheckBadge size={32} className="animate-pop" />
+          <div className="min-w-0">
+            <p className="text-body text-fg">{__LIVE__ ? liveText[lang].ordered : w.checkout.success}</p>
+            <p className="text-label text-fg-2">
+              {__LIVE__ ? liveText[lang].orderedBody(page?.name ?? '') : page && info?.endsAt ? w.checkout.successBody(page.name, t.formatDate(parseDate(info.endsAt))) : ''}
+            </p>
+          </div>
+        </div>
+      )}
+      <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
+        <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
+          {pkg && <PackageIcon pkg={pkg} size={48} />}
+          <p data-qa="receipt-amount" className="mt-1 text-display-sm text-fg tabular-nums">
+            <bdi>{t.common.price(formatNumber(purchase.amount))}</bdi>
+          </p>
+          <StatusPill status={status} />
+        </div>
+        <dl className="border-t border-line">
+          <Rows rows={rows} />
+        </dl>
+      </section>
+      {status === 'pending' && (
+        <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" data-qa="receipt-support" className={buttonClass('secondary', 'mt-6 w-full sm:w-auto sm:min-w-40')}>
+          <Send size={18} className="text-icon" />
+          {w.receipt.support}
+        </a>
+      )}
+    </div>
   )
 }

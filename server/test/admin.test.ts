@@ -390,7 +390,10 @@ describe('customers order, admins activate', () => {
     await as(admin).post(`/v1/admin/orders/${order.body.order.id}/status`, { status: 'paid' })
     const after = await call(app.base, 'GET', '/v1/my/pages', { cookie: customer })
     assert.equal(after.body.pages[0].plan.packageId, 'pro')
-    assert.equal((await call(app.base, 'GET', '/v1/my/orders', { cookie: customer })).body.orders[0].status, 'paid')
+    const ownOrders = (await call(app.base, 'GET', '/v1/my/orders', { cookie: customer })).body.orders
+    assert.equal(ownOrders[0].status, 'paid')
+    // The customer's own view of an order: what was bought and when, no admin's note or staff and account ids.
+    assert.deepEqual(Object.keys(ownOrders[0]).sort(), ['amount', 'createdAt', 'id', 'method', 'months', 'packageId', 'pageId', 'paidAt', 'status'])
   })
 
   test('while the page has a running plan, nothing more can be ordered for it until it ends', async () => {

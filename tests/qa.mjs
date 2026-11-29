@@ -978,6 +978,7 @@ async function planFlows() {
     const { context, page } = await openPage({ width: 390, route: '/plans', session: true, pageId: 'p3', waitFor: '[data-qa=plans-screen]' })
     const radios = await page.evaluate(() => [...document.querySelectorAll('[data-qa=package-option]')].map((b) => ({ id: b.dataset.package, checked: b.getAttribute('aria-checked') })))
     check('Three paid packages as cards; the recommended one (Pro) is chosen', radios.length === 3 && radios.find((r) => r.checked === 'true')?.id === 'pro', JSON.stringify(radios))
+    check('A longer package shows what one month comes to', (await text(page, '[data-package=pro3] [data-qa=per-month]')).includes('26,667'))
     check('Shared features are listed once under the cards', (await count(page, '[data-qa=plans-screen] li')) >= 4)
     await page.click('[data-qa=package-option][data-package=basic]')
     check('Choosing another package moves the ✓', (await page.getAttribute('[data-package=basic]', 'aria-checked')) === 'true' && (await count(page, '[data-package=basic] [data-qa=selected]')) === 1 && (await count(page, '[data-qa=plans-screen] [data-qa=selected]')) === 1)
@@ -990,10 +991,23 @@ async function planFlows() {
       return { bottom: Math.round(r.bottom), gap: Math.round(r.top - list.bottom), pinned }
     })
     check('Phones: the button sits right under the packages, in the flow (not pinned), in view without scrolling', !buy.pinned && buy.gap >= 8 && buy.gap <= 24 && buy.bottom <= 844, JSON.stringify(buy))
+    check('This page has no purchases yet: its history is empty (each page keeps its own)', await (async () => {
+      await page.click('[data-qa=plans-tabs] [data-value=history]')
+      await page.waitForURL('**/plans/history')
+      const empty = await count(page, '[data-qa=empty-state]')
+      await page.click('[data-qa=plans-tabs] [data-value=packages]')
+      await page.waitForURL(/\/plans$/)
+      await page.click('[data-qa=package-option][data-package=basic]')
+      return empty === 1
+    })())
     await page.click('[data-qa=buy]')
-    await waitOpen(page, 'checkout')
-    const summary = await text(page, dialog('checkout'))
-    check('Checkout summary: package, page, months, limit and price', summary.includes('پلەس') && summary.includes('جوانکاری لانا') && summary.includes('50') && summary.includes('15,000'), summary.replace(/\s+/g, ' ').slice(0, 90))
+    await page.waitForURL('**/plans/checkout/basic')
+    await page.locator('[data-qa=checkout]').waitFor()
+    const summary = await text(page, '[data-qa=checkout]')
+    check('Order summary at its own address (/plans/checkout/basic): package, page, months, limit and price', summary.includes('پلەس') && summary.includes('جوانکاری لانا') && summary.includes('50') && summary.includes('15,000'), summary.replace(/\s+/g, ' ').slice(0, 90))
+    await page.reload()
+    await page.locator('[data-qa=checkout]').waitFor()
+    check('The order summary survives a reload', (await text(page, '[data-qa=checkout-total]')).includes('15,000'))
     await page.click('[data-qa=pay]')
     const paying = await page.evaluate(() => {
       const button = document.querySelector('[data-qa=pay]')
@@ -1001,36 +1015,42 @@ async function planFlows() {
     })
     check('Paying: the button shows the loading sign and says it is paying until the payment goes through', paying.busy === 'true' && paying.mark && paying.text === 'پارەدان…', JSON.stringify(paying))
     await page.locator('[data-qa=checkout-success]').waitFor()
-    await page.click('[data-qa=checkout-done]')
-    await waitClosed(page, 'checkout')
+    const receipt = await page.evaluate(() => ({ path: location.pathname, text: document.querySelector('[data-qa=receipt]')?.innerText.replace(/\s+/g, ' ') ?? '', status: document.querySelector('[data-qa=order-status]')?.dataset.status }))
+    check('Paid: the purchase summary opens at its own address with the result, amount, status and details', /^\/plans\/history\/o[a-z0-9]+$/.test(receipt.path) && receipt.text.includes('15,000') && receipt.text.includes('جوانکاری لانا') && receipt.status === 'paid', `${receipt.path} ${receipt.text.slice(0, 120)}`)
+    // Back goes where the person came from (Plans); the history tab lists the purchase.
+    await page.click('[data-qa=back]')
+    await page.waitForURL(/\/plans$/)
+    await page.click('[data-qa=plans-tabs] [data-value=history]')
+    await page.waitForURL('**/plans/history')
+    const rows = await page.evaluate(() => [...document.querySelectorAll('[data-qa=history-row]')].map((r) => r.innerText.replace(/\s+/g, ' ')))
+    const total = (await text(page, '[data-qa=history-summary]')).replace(/\s+/g, ' ')
+    check('This page’s history: one purchase, with the summary (count and total paid)', rows.length === 1 && rows[0].includes('پلەس') && rows[0].includes('15,000') && total.includes('15,000'), `${rows.join(' | ')} — ${total}`)
+    await page.click('[data-qa=history-row]')
+    await page.waitForURL(/\/plans\/history\/o[a-z0-9]+$/)
+    check('A row opens that purchase’s summary; the result shows only right after buying', (await count(page, '[data-qa=receipt]')) === 1 && (await count(page, '[data-qa=checkout-success]')) === 0)
+    await page.goBack()
+    await page.waitForURL('**/plans/history')
+    await page.click('[data-qa=plans-tabs] [data-value=packages]')
+    await page.waitForURL(/\/plans$/)
     const after = await page.evaluate(() => ({
       plan: document.querySelector('[data-qa=plan-card]')?.innerText ?? '',
       running: Boolean(document.querySelector('[data-qa=plans-running]')),
       buy: document.querySelectorAll('[data-qa=buy]').length,
     }))
     check('After paying: Plus runs, and the screen now says a new plan waits for this one to end', after.plan.includes('پلەس') && after.running && after.buy === 0, after.plan.replace(/\s+/g, ' ').slice(0, 80))
-    await page.click('[data-qa=plans-tabs] [data-value=history]')
-    await page.waitForURL('**/plans/history')
-    const rows = await page.evaluate(() => [...document.querySelectorAll('[data-qa=history-row]')].map((r) => r.innerText.replace(/\s+/g, ' ')))
-    check('History lists the new purchase first, with ✓ paid', rows.length === 3 && rows[0].includes('پلەس') && rows[0].includes('15,000'), rows[0])
-    await page.click('[data-qa=plans-tabs] [data-value=packages]')
-    await page.waitForURL(/\/plans$/)
-    await page.goBack()
-    await page.locator('[data-qa=home]').waitFor()
-    check('Tabs do not pile up in history: back leaves the plans screen', true)
+    await go(page, '/plans/checkout/pro', '[data-qa=plans-screen]')
+    check('A page whose plan runs cannot open an order summary: back to Plans', new URL(page.url()).pathname === '/plans')
     await context.close()
   })
 
-  await step('Buying for a page with no plan (desktop dialog)', async () => {
-    const { context, page } = await openPage({ width: 1440, route: '/plans', session: true, pageId: 'p3', waitFor: '[data-qa=plans-screen]' })
-    await page.click('[data-qa=buy]')
-    await waitOpen(page, 'checkout')
-    await page.click('[data-qa=pay]')
-    await page.locator('[data-qa=checkout-success]').waitFor()
-    await page.keyboard.press('Escape')
-    await waitClosed(page, 'checkout')
-    const status = await page.evaluate(() => document.querySelector('[data-qa=plan-status]').innerText)
-    check('The plan starts today and is active', status.includes('چالاک'), status)
+  await step('Each page keeps its own purchase history; a purchase of another page does not show', async () => {
+    const { context, page } = await openPage({ width: 1440, route: '/plans/history', session: true, pageId: 'p1', waitFor: '[data-qa=history]' })
+    const rows = await count(page, '[data-qa=history-row]')
+    await go(page, '/plans/history/o1', '[data-qa=receipt]')
+    const receipt = (await text(page, '[data-qa=receipt]')).replace(/\s+/g, ' ')
+    check('The first page: its two purchases, each with its summary (order number, dates, method)', rows === 2 && receipt.includes('o1') && receipt.includes('FastPay'), `${rows} ${receipt.slice(0, 100)}`)
+    await go(page, '/plans/history/nope', '[data-qa=receipt]')
+    check('An unknown purchase: a clear note and the way back to history', (await count(page, '[data-qa=receipt] [data-qa=empty-state]')) === 1)
     await context.close()
   })
 }
@@ -1468,7 +1488,6 @@ async function panelBehaviour() {
     { qa: 'pages', route: '/home', open: (p) => p.click('[data-qa=home-page-switch]'), trigger: 'home-page-switch' },
     { qa: 'notifications', route: '/home', open: (p) => p.click('[data-qa=bell]'), trigger: 'bell' },
     { qa: 'reply', route: '/home', open: (p) => p.click('[data-qa=reply-button] >> nth=0'), trigger: 'reply-button' },
-    { qa: 'checkout', route: '/plans', pageId: 'p3', open: (p) => p.click('[data-qa=buy]'), trigger: 'buy' },
     { qa: 'transfer', route: '/profile', open: (p) => p.click('[data-qa=transfer-open]'), trigger: 'transfer-open' },
     { qa: 'confirm', route: '/profile', open: (p) => p.click('[data-qa=logout]'), trigger: 'logout' },
   ]
@@ -1589,12 +1608,12 @@ async function databaseFlows() {
     const buy = await text(page, '[data-qa=buy]')
     check('Plans: the offer price with the old one crossed out; the buy button asks the offer price', row.includes('12,000') && row.includes('15,000') && buy.includes('12,000'), `${row} | ${buy}`)
     await page.click('[data-qa=buy]')
-    await waitOpen(page, 'checkout')
-    const summary = (await text(page, dialog('checkout'))).replace(/\s+/g, ' ')
+    await page.locator('[data-qa=checkout]').waitFor()
+    const summary = (await text(page, '[data-qa=checkout]')).replace(/\s+/g, ' ')
     await page.click('[data-qa=pay]')
     await page.locator('[data-qa=checkout-success]').waitFor()
-    await page.click('[data-qa=checkout-done]')
-    await waitClosed(page, 'checkout')
+    await page.click('[data-qa=back]')
+    await page.waitForURL(/\/plans$/)
     await page.click('[data-qa=plans-tabs] [data-value=history]')
     await page.waitForURL('**/plans/history')
     const first = (await text(page, '[data-qa=history-row]')).replace(/\s+/g, ' ')

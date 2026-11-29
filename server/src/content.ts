@@ -9,7 +9,7 @@ import { transferProblem } from './plans.ts'
 import { newId } from './security.ts'
 import { erbilDay, startOfErbilDay } from './time.ts'
 import type { Page, PageLink, PagePlan, PostSetting, ReplyStatRow, Template, User } from './types.ts'
-import { customerNoticeJson, orderJson } from './views.ts'
+import { customerNoticeJson, customerOrderJson } from './views.ts'
 
 /*
  * What the customer app works with: everything for the first screen in one request (account, pages and
@@ -147,7 +147,7 @@ export function contentRoutes(kit: Kit): void {
         facebook: { ready: facebookReady(facebook) },
         pages: pages.map((page) => myPageJson(page, links.get(page.id) ?? null, context.now)),
         templates: templates.map(templateJson),
-        orders: orders.map(orderJson),
+        orders: orders.map(customerOrderJson),
         notices: notices.map(customerNoticeJson),
       },
     }

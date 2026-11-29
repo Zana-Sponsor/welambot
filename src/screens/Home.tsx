@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { ChevronDown, Clock, Crown } from '../components/icons'
+import { ChevronDown, Clock, Crown, Hourglass } from '../components/icons'
 import { Avatar, buttonClass, CheckBadge, PRESS, ScreenHeader, SectionTitle, Tabs } from '../components/ui'
 import { planInfo, postsState, selectedPage, useApp, type MediaType, type Page, type PlanInfo } from '../data/store'
 import { formatNumber, parseDate } from '../i18n'
@@ -104,10 +104,17 @@ export function PlanCard({ page, info, showAction = true }: { page: Page; info: 
             className="border-s border-line"
           />
         </dl>
+        {/* The last days: when it ends and what then stops, with the hourglass; calm, not an alarm. */}
         {ending && (
-          <p data-qa="plan-note" data-tone="warn" className="mt-3 flex items-start gap-2 rounded-control bg-warn-tint px-3.5 py-2.5 text-label text-warn">
-            {t.plan.endingText}
-          </p>
+          <div data-qa="plan-note" data-tone="warn" className="mt-3 flex items-center gap-3 rounded-control border border-line bg-subtle p-3">
+            <span aria-hidden="true" data-round="" className="flex size-10 shrink-0 items-center justify-center rounded-pill bg-warn-tint">
+              <Hourglass size={20} className="text-warn" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-label text-fg">{t.plan.endsOn(info.daysLeft === 0 ? null : t.formatDay(parseDate(info.endsAt)))}</p>
+              <p className="text-caption text-fg-2">{t.plan.endingText}</p>
+            </div>
+          </div>
         )}
       </section>
     )

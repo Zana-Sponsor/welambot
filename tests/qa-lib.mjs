@@ -455,7 +455,9 @@ export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 
   // summary's note; choosing a page (a row's way in)
   'messages-square', 'info', 'wrench', 'chevron-right',
   // empty states: one mark for what will fill the place (statistics, templates, posts, reels, a search)
-  'chart-column', 'layout-template', 'clapperboard', 'search']
+  'chart-column', 'layout-template', 'clapperboard', 'search', 'receipt',
+  // a plan's last days (the hourglass in the plan card's note)
+  'hourglass']
 
 // ---------------------------------------------------------------- in-page audit
 export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {

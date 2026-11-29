@@ -396,7 +396,8 @@ export function buyPackage(packageId: PackageId, pageId: string): Purchase | nul
   // Only a page without a running plan buys, so the new plan starts today.
   const endsAt = isoInDays(pkg.months * 30)
   // The price paid: the offer price while an offer runs.
-  const purchase: Purchase = { id: `o${Date.now().toString(36)}`, date: isoInDays(0), packageId, pageId, amount: priceOf(pkg) }
+  const now = new Date().toISOString()
+  const purchase: Purchase = { id: `o${Date.now().toString(36)}`, date: isoInDays(0), packageId, pageId, amount: priceOf(pkg), months: pkg.months, method: 'card', createdAt: now, paidAt: now }
   update({
     pages: state.pages.map((p) => (p.id === pageId ? { ...p, plan: { packageId, endsAt } } : p)),
     purchases: [purchase, ...state.purchases],

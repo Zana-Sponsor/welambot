@@ -4,7 +4,7 @@ import { isPackageId } from './packages.ts'
 import { currentPrice } from './plans.ts'
 import { newId } from './security.ts'
 import { PAYMENT_METHODS, type PaymentMethod } from './types.ts'
-import { customerNoticeJson, orderJson, pageJson, publicAppJson } from './views.ts'
+import { customerNoticeJson, customerOrderJson, pageJson, publicAppJson } from './views.ts'
 
 /*
  * What a customer can do with the API: see whether Welambot is open, read the notices sent to them, see
@@ -42,7 +42,7 @@ export function customerRoutes(kit: Kit): void {
   route('GET', '/v1/my/orders', 'customer', async (context) => {
     const { user } = signedIn(context)
     const orders = await store.listOrders({ limit: 100, userId: user.id })
-    return { status: 200, body: { orders: orders.map(orderJson) } }
+    return { status: 200, body: { orders: orders.map(customerOrderJson) } }
   })
 
   route('POST', '/v1/my/orders', 'customer', async (context) => {
@@ -84,6 +84,6 @@ export function customerRoutes(kit: Kit): void {
     }
     await store.createOrder(order)
     event(context, 'activity', 'order.created', { details: { orderId: order.id, pageId: page.id, packageId: pkg.id, amount: order.amount } })
-    return { status: 201, body: { order: orderJson(order) } }
+    return { status: 201, body: { order: customerOrderJson(order) } }
   })
 }

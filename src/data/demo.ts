@@ -67,6 +67,11 @@ export interface Purchase {
   amount: number
   /** Live: an order waits until its payment is confirmed (no status: paid). */
   status?: 'pending' | 'paid' | 'refunded'
+  /** When it was ordered and paid (ISO), its months, and how it was paid, when known. */
+  createdAt?: string
+  paidAt?: string | null
+  months?: number
+  method?: string
 }
 
 export type NoticeKind = 'planEnding' | 'replies' | 'device' | 'message'
@@ -216,8 +221,8 @@ export function seedTemplates(): Template[] {
 
 export function seedPurchases(): Purchase[] {
   return [
-    { id: 'o2', date: isoInDays(-7), packageId: 'basic', pageId: 'p1', amount: 15000 },
-    { id: 'o1', date: isoInDays(-37), packageId: 'basic', pageId: 'p1', amount: 15000 },
+    { id: 'o2', date: isoInDays(-7), packageId: 'basic', pageId: 'p1', amount: 15000, months: 1, method: 'fib', createdAt: `${isoInDays(-7)}T10:24:00`, paidAt: `${isoInDays(-7)}T10:31:00` },
+    { id: 'o1', date: isoInDays(-37), packageId: 'basic', pageId: 'p1', amount: 15000, months: 1, method: 'fastpay', createdAt: `${isoInDays(-37)}T18:02:00`, paidAt: `${isoInDays(-37)}T18:05:00` },
   ]
 }
 

@@ -198,7 +198,7 @@ const ScreenHost = memo(function ScreenHost({ route }: { route: Route }) {
       screen = <TemplateEditScreen id={route.id} />
       break
     case 'plans':
-      screen = <plans.Screen tab={route.tab} />
+      screen = <plans.Screen key={route.checkout ? 'checkout' : route.receipt ? 'receipt' : 'plans'} tab={route.tab} checkout={route.checkout} receipt={route.receipt} />
       break
     case 'stats':
       screen = <stats.Screen period={route.period} />

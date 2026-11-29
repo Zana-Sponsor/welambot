@@ -17,7 +17,7 @@ import {
  * phone's back button closes an open panel before it leaves the screen, as in native apps.
  */
 
-export type OverlayName = 'menu' | 'notifications' | 'pages' | 'reply' | 'confirm' | 'checkout' | 'transfer'
+export type OverlayName = 'menu' | 'notifications' | 'pages' | 'reply' | 'confirm' | 'transfer'
 
 export interface Overlay {
   name: OverlayName
@@ -48,7 +48,11 @@ export type Route =
   | { name: 'templates' }
   | { name: 'templateNew' }
   | { name: 'templateEdit'; id: string }
-  | { name: 'plans'; tab: 'packages' | 'history' }
+  /**
+   * Plans: the packages (/plans), the order summary for one (/plans/checkout/<package>), the page's purchase
+   * history (/plans/history) and one purchase's summary (/plans/history/<order>).
+   */
+  | { name: 'plans'; tab: 'packages' | 'history'; checkout?: string; receipt?: string }
   /** What Welambot did for the page: the last 30 days, or the last 7 (/stats/week). */
   | { name: 'stats'; period: 30 | 7 }
   | { name: 'profile' }
@@ -121,6 +125,10 @@ export function matchRoute(path: string): Route {
   const media = /^\/(posts|reels)\/filter\/([a-z]+)$/.exec(clean)
   const filter = MEDIA_FILTERS.find((f) => f === media?.[2])
   if (media && filter) return { name: media[1] === 'posts' ? 'posts' : 'reels', filter }
+  const checkout = /^\/plans\/checkout\/([a-z0-9]{1,32})$/.exec(clean)
+  if (checkout?.[1]) return { name: 'plans', tab: 'packages', checkout: checkout[1] }
+  const receipt = /^\/plans\/history\/([A-Za-z0-9_-]{1,64})$/.exec(clean)
+  if (receipt?.[1]) return { name: 'plans', tab: 'history', receipt: receipt[1] }
   const template = /^\/templates\/([A-Za-z0-9_-]{1,64})$/.exec(clean)
   if (template?.[1]) return { name: 'templateEdit', id: template[1] }
   return { name: 'notFound' }

@@ -71,7 +71,8 @@ export const en: Messages = {
     viewPlans: 'Plans',
     buy: 'Buy a plan',
     noneText: 'A plan is required to turn on auto-reply.',
-    endingText: 'Auto-reply stops when the plan ends.',
+    endingText: 'A new package can be bought once the plan ends.',
+    endsOn: (date) => (date ? `Auto-reply stops on ${date}` : 'Auto-reply stops today'),
     expiredText: 'Auto-reply is paused.',
   },
   packages: {

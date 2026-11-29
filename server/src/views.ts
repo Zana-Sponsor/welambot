@@ -57,6 +57,21 @@ export function orderJson(order: Order) {
   return { ...order, createdAt: iso(order.createdAt), updatedAt: iso(order.updatedAt), paidAt: iso(order.paidAt) }
 }
 
+/** An order as its customer sees it: no admin's note, no account or staff ids. */
+export function customerOrderJson(order: Order) {
+  return {
+    id: order.id,
+    pageId: order.pageId,
+    packageId: order.packageId,
+    months: order.months,
+    amount: order.amount,
+    status: order.status,
+    method: order.method,
+    createdAt: iso(order.createdAt),
+    paidAt: iso(order.paidAt),
+  }
+}
+
 export function noticeJson(notice: Notice) {
   return { ...notice, createdAt: iso(notice.createdAt) }
 }

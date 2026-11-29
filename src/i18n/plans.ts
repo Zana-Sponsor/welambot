@@ -1,9 +1,12 @@
 import type { Lang } from './types'
 
 /*
- * The Plans screen's and the order summary's words, in their own module: they load with Plans (a download of
- * its own). The word for one month, which the landing page's prices use too, stays in the main texts.
+ * The Plans screen's words: packages, the order summary (/plans/checkout/<package>), the page's purchase
+ * history (/plans/history) and each purchase's summary (/plans/history/<order>). They load with Plans (a
+ * download of its own). The word for one month, which the landing page's prices use too, stays in the main texts.
  */
+
+export type PurchaseStatus = 'paid' | 'pending' | 'refunded'
 
 export interface PlansMessages {
   plans: {
@@ -17,8 +20,17 @@ export interface PlansMessages {
     /** While a plan runs nothing can be bought: the note in place of the packages. */
     runningTitle: string
     runningBody: (date: string) => string
-    historyEmpty: string
-    paid: string
+    /** A multi-month package: what one month comes to. */
+    perMonth: (price: string) => string
+  }
+  history: {
+    empty: string
+    emptyBody: string
+    /** The summary over the page's purchases. */
+    count: string
+    total: string
+    open: (name: string) => string
+    status: Record<PurchaseStatus, string>
   }
   checkout: {
     title: string
@@ -35,6 +47,16 @@ export interface PlansMessages {
     success: string
     successBody: (page: string, date: string) => string
   }
+  receipt: {
+    title: string
+    number: string
+    date: string
+    paidAt: string
+    method: string
+    methods: Record<string, string>
+    notFound: string
+    support: string
+  }
 }
 
 const ckb: PlansMessages = {
@@ -43,12 +65,19 @@ const ckb: PlansMessages = {
     packagesTab: 'پاکێجەکان',
     historyTab: 'مێژووی کڕین',
     current: (page) => `پلانی ئێستای ${page}`,
-    choose: 'پاکێجێک هەڵبژێرە',
+    choose: 'هەڵبژاردنی پاکێج',
     next: 'بەردەوامبوون',
-    runningTitle: 'پلانەکەت چالاکە',
-    runningBody: (date) => `پلانێکی نوێ تەنها دوای کۆتاییهاتنی ئەم پلانە دەکڕدرێت، لە ${date}.`,
-    historyEmpty: 'هێشتا هیچ کڕینێکت نەکردووە',
-    paid: 'پارەدراو',
+    runningTitle: 'پلانی چالاک',
+    runningBody: (date) => `کڕینی پلانی نوێ لە ${date} بەردەست دەبێت.`,
+    perMonth: (price) => `${price} بۆ هەر مانگێک`,
+  },
+  history: {
+    empty: 'هیچ کڕینێک نییە',
+    emptyBody: 'کڕینەکانی ئەم پەیجە لێرە تۆمار دەکرێن.',
+    count: 'کڕینەکان',
+    total: 'کۆی پارەدراو',
+    open: (name) => `پوختەی کڕینی ${name}`,
+    status: { paid: 'پارەدراو', pending: 'چاوەڕێی پارەدان', refunded: 'گەڕێندرایەوە' },
   },
   checkout: {
     title: 'پوختەی داواکاری',
@@ -57,11 +86,21 @@ const ckb: PlansMessages = {
     duration: 'ماوە',
     limit: 'پۆستی چالاک',
     price: 'کۆی گشتی',
-    note: 'دەروازەی پارەدان لە قۆناغی داهاتوودا دەبەسترێت. لەم وەشانەدا کڕین ڕاستەوخۆ تۆمار دەکرێت.',
+    note: 'پلان دوای پارەدان دەست پێدەکات.',
     pay: 'پارەدان و چالاککردن',
     paying: 'پارەدان…',
-    success: 'کڕینەکە سەرکەوتوو بوو',
+    success: 'کڕین سەرکەوتوو بوو',
     successBody: (page, date) => `پلانی ${page} تا ${date} چالاکە.`,
+  },
+  receipt: {
+    title: 'پوختەی کڕین',
+    number: 'ژمارەی داواکاری',
+    date: 'بەرواری داواکاری',
+    paidAt: 'بەرواری پارەدان',
+    method: 'شێوازی پارەدان',
+    methods: { cash: 'نەختینە', transfer: 'گواستنەوەی بانکی', fib: 'FIB', fastpay: 'FastPay', zaincash: 'ZainCash', card: 'کارتی بانکی', gift: 'دیاری' },
+    notFound: 'ئەم کڕینە نەدۆزرایەوە.',
+    support: 'پشتگیری',
   },
 }
 
@@ -71,12 +110,19 @@ const ar: PlansMessages = {
     packagesTab: 'الباقات',
     historyTab: 'سجل المشتريات',
     current: (page) => `الخطة الحالية لـ ${page}`,
-    choose: 'اختر باقة',
+    choose: 'اختيار الباقة',
     next: 'متابعة',
-    runningTitle: 'خطتك فعّالة',
-    runningBody: (date) => `يمكن شراء خطة جديدة بعد انتهاء هذه الخطة فقط، في ${date}.`,
-    historyEmpty: 'لم تشترِ أي باقة بعد',
-    paid: 'مدفوع',
+    runningTitle: 'خطة فعّالة',
+    runningBody: (date) => `يتاح شراء خطة جديدة في ${date}.`,
+    perMonth: (price) => `${price} لكل شهر`,
+  },
+  history: {
+    empty: 'لا توجد مشتريات',
+    emptyBody: 'تُسجَّل مشتريات هذه الصفحة هنا.',
+    count: 'المشتريات',
+    total: 'إجمالي المدفوع',
+    open: (name) => `ملخص شراء ${name}`,
+    status: { paid: 'مدفوع', pending: 'بانتظار الدفع', refunded: 'مسترد' },
   },
   checkout: {
     title: 'ملخص الطلب',
@@ -84,12 +130,22 @@ const ar: PlansMessages = {
     page: 'الصفحة',
     duration: 'المدة',
     limit: 'المنشورات الفعّالة',
-    price: 'المجموع',
-    note: 'تُربط بوابة الدفع في المرحلة القادمة. في هذه النسخة يُسجَّل الشراء مباشرة.',
+    price: 'الإجمالي',
+    note: 'تبدأ الخطة بعد الدفع.',
     pay: 'الدفع والتفعيل',
     paying: 'جارٍ الدفع…',
-    success: 'تمت عملية الشراء',
+    success: 'تم الشراء بنجاح',
     successBody: (page, date) => `خطة ${page} فعّالة حتى ${date}.`,
+  },
+  receipt: {
+    title: 'ملخص الشراء',
+    number: 'رقم الطلب',
+    date: 'تاريخ الطلب',
+    paidAt: 'تاريخ الدفع',
+    method: 'طريقة الدفع',
+    methods: { cash: 'نقدًا', transfer: 'تحويل بنكي', fib: 'FIB', fastpay: 'FastPay', zaincash: 'ZainCash', card: 'بطاقة مصرفية', gift: 'هدية' },
+    notFound: 'لم يُعثر على هذا الشراء.',
+    support: 'الدعم',
   },
 }
 
@@ -98,13 +154,20 @@ const en: PlansMessages = {
     title: 'Plans',
     packagesTab: 'Packages',
     historyTab: 'Purchase history',
-    current: (page) => `${page}: current plan`,
+    current: (page) => `${page}’s current plan`,
     choose: 'Choose a package',
     next: 'Continue',
-    runningTitle: 'Your plan is active',
-    runningBody: (date) => `A new plan can be bought only after this one ends, on ${date}.`,
-    historyEmpty: 'No purchases yet',
-    paid: 'Paid',
+    runningTitle: 'Active plan',
+    runningBody: (date) => `A new plan can be bought on ${date}.`,
+    perMonth: (price) => `${price} per month`,
+  },
+  history: {
+    empty: 'No purchases',
+    emptyBody: 'Purchases for this page are recorded here.',
+    count: 'Purchases',
+    total: 'Total paid',
+    open: (name) => `Purchase summary: ${name}`,
+    status: { paid: 'Paid', pending: 'Awaiting payment', refunded: 'Refunded' },
   },
   checkout: {
     title: 'Order summary',
@@ -113,11 +176,21 @@ const en: PlansMessages = {
     duration: 'Duration',
     limit: 'Active posts',
     price: 'Total',
-    note: 'The payment gateway connects in the next phase. In this version the purchase is recorded directly.',
+    note: 'The plan starts once paid.',
     pay: 'Pay and activate',
     paying: 'Paying…',
     success: 'Purchase complete',
-    successBody: (page, date) => `${page}'s plan is active until ${date}.`,
+    successBody: (page, date) => `${page}’s plan is active until ${date}.`,
+  },
+  receipt: {
+    title: 'Purchase summary',
+    number: 'Order number',
+    date: 'Order date',
+    paidAt: 'Payment date',
+    method: 'Payment method',
+    methods: { cash: 'Cash', transfer: 'Bank transfer', fib: 'FIB', fastpay: 'FastPay', zaincash: 'ZainCash', card: 'Bank card', gift: 'Gift' },
+    notFound: 'This purchase was not found.',
+    support: 'Support',
   },
 }
 
