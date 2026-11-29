@@ -1,3 +1,4 @@
+import type { WhatsAppSender } from '../src/whatsapp.ts'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { type App, createApp } from '../src/app.ts'
@@ -48,6 +49,7 @@ export interface StartOptions {
   facebook?: Partial<FacebookConfig>
   graph?: Graph | null
   random?: () => number
+  whatsapp?: WhatsAppSender | null
 }
 
 export async function startApp(options: StartOptions = {}): Promise<Running> {
@@ -63,7 +65,7 @@ export async function startApp(options: StartOptions = {}): Promise<Running> {
     passwordCost: COST,
     facebook: { ...FACEBOOK_OFF, ...options.facebook },
   }
-  const app = createApp({ store, config, log: silentLogger, now: clock.now, graph: options.graph ?? null, random: options.random })
+  const app = createApp({ store, config, log: silentLogger, now: clock.now, graph: options.graph ?? null, random: options.random, whatsapp: options.whatsapp ?? null })
   const server = createServer(app.handle)
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address() as AddressInfo

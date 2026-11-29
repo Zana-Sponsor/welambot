@@ -151,6 +151,7 @@ export class MongoStore implements Store {
     await this.notices.createIndex({ userId: 1 })
     await this.events.createIndex({ at: 1 }, { expireAfterSeconds: EVENTS_KEEP_SECONDS })
     await this.events.createIndex({ kind: 1, at: -1 })
+    await this.events.createIndex({ userId: 1, kind: 1, at: -1 })
     await this.audit.createIndex({ at: 1 }, { expireAfterSeconds: AUDIT_KEEP_SECONDS })
     // Not unique: pages made by hand before Facebook sign-in may share an id; the API looks up before adding.
     await this.pages.createIndex({ platform: 1, externalId: 1 })
@@ -216,6 +217,11 @@ export class MongoStore implements Store {
     return doc ? toUser(doc) : null
   }
 
+  async listUsersWithPhone(limit: number): Promise<User[]> {
+    const docs = await this.users.find({ role: 'user', status: 'active', phone: { $type: 'string' } }).limit(limit).toArray()
+    return docs.map(toUser)
+  }
+
   async listUsers({ limit, before, q, role, status }: UserQuery): Promise<User[]> {
     const filter: Record<string, unknown> = {}
     if (before) filter.createdAt = { $lt: before }
@@ -250,6 +256,11 @@ export class MongoStore implements Store {
 
   async deleteSession(id: string): Promise<void> {
     await this.sessions.deleteOne({ _id: id })
+  }
+
+  async listUserSessions(userId: string): Promise<Session[]> {
+    const docs = await this.sessions.find({ userId }).sort({ lastSeenAt: -1 }).limit(50).toArray()
+    return docs.map((doc) => fromDoc<Session>(doc))
   }
 
   async deleteUserSessions(userId: string, exceptId?: string): Promise<number> {
@@ -387,8 +398,8 @@ export class MongoStore implements Store {
     await this.events.insertOne(toDoc(event))
   }
 
-  async listEvents({ limit, before, kind }: { limit: number; before?: Date; kind?: EventKind }): Promise<LogEvent[]> {
-    const filter: Record<string, unknown> = defined({ kind })
+  async listEvents({ limit, before, kind, userId }: { limit: number; before?: Date; kind?: EventKind; userId?: string }): Promise<LogEvent[]> {
+    const filter: Record<string, unknown> = defined({ kind, userId })
     if (before) filter.at = { $lt: before }
     const docs = await this.events.find(where<EventDoc>(filter)).sort({ at: -1 }).limit(limit).toArray()
     return docs.map((doc) => fromDoc<LogEvent>(doc))

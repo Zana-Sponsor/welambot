@@ -1,3 +1,4 @@
+import type { WhatsAppSender } from './whatsapp.ts'
 import type { IncomingMessage } from 'node:http'
 import type { Config } from './config.ts'
 import type { Graph } from './graph.ts'
@@ -50,6 +51,8 @@ export interface Kit {
   graph: Graph | null
   /** Answers comments in the background (see replies.ts). */
   replier: Replier
+  /** Sends admins' notices to customers' WhatsApp numbers; null while it is not set up. */
+  whatsapp: WhatsAppSender | null
   route(method: string, path: string, access: Access, handler: (context: Context) => Promise<Reply>): void
   /** An admin's change, kept in the audit record (400 days). */
   audit(context: Context, actorId: string | null, action: string, target: string | null, details?: Record<string, unknown>): Promise<void>

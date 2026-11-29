@@ -20,6 +20,7 @@ import { LANG_NAMES, LANGS, type Lang } from '../i18n'
 import { cx } from '../lib/cx'
 import { planLine } from '../lib/plan'
 import { profileText } from '../i18n/profile'
+import { CacheCard, DevicesCard, WhatsAppCard } from './ProfileAccount'
 
 function CardTitle({ title, body }: { title: string; body?: string }) {
   return (
@@ -45,85 +46,93 @@ export function ProfileScreen() {
   const transferNote = transferable ? null : pkg?.free && daysUntil(page.plan?.endsAt ?? '1970-01-01') >= 0 ? w.profile.freeNotTransferable : w.profile.noPaidPlan
 
   return (
-    <div data-qa="profile-screen" className="flex max-w-[720px] flex-col gap-4">
+    <div data-qa="profile-screen" className="max-w-[720px]">
       <ScreenHeader title={w.profile.title} />
-
-      <Card qa="account-card" className="p-4">
-        <div className="flex items-center gap-4">
-          <Avatar name={app.session.fullName} src={app.session.picture} size={56} tone={1} />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-title-sm text-fg">
-              <bdi>{app.session.fullName}</bdi>
-            </p>
-            <p className="text-label text-fg-3">{t.menu.facebookAccount}</p>
+      {/* Cards 16px apart; the title above keeps its own 20px (no gap added to it). */}
+      <div className="flex flex-col gap-4">
+        <Card qa="account-card" className="p-4">
+          <div className="flex items-center gap-4">
+            <Avatar name={app.session.fullName} src={app.session.picture} size={56} tone={1} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-title-sm text-fg">
+                <bdi>{app.session.fullName}</bdi>
+              </p>
+              <p className="text-label text-fg-3">{t.menu.facebookAccount}</p>
+            </div>
           </div>
-        </div>
-        <div className="mt-4 flex flex-wrap gap-3 border-t border-line pt-4">
-          <button type="button" onClick={() => toast(t.toast.reconnected)} data-qa="reconnect" className={buttonClass('secondary', 'flex-1')}>
-            {w.profile.reconnect}
-          </button>
-          <button type="button" onClick={() => openOverlay('confirm', 'logout')} data-qa="logout" className={buttonClass('danger', 'flex-1')}>
-            {t.profile.logout}
-          </button>
-        </div>
-      </Card>
+          <div className="mt-4 flex flex-wrap gap-3 border-t border-line pt-4">
+            <button type="button" onClick={() => toast(t.toast.reconnected)} data-qa="reconnect" className={buttonClass('secondary', 'flex-1')}>
+              {w.profile.reconnect}
+            </button>
+            <button type="button" onClick={() => openOverlay('confirm', 'logout')} data-qa="logout" className={buttonClass('danger', 'flex-1')}>
+              {t.profile.logout}
+            </button>
+          </div>
+        </Card>
 
-      <Card qa="settings-card" className="flex flex-col gap-5 p-4">
-        <CardTitle title={w.profile.settings} />
-        <Segmented<Lang>
-          name="language"
-          legend={t.profile.language}
-          value={lang}
-          onChange={setLang}
-          options={LANGS.map((code) => ({ value: code, label: LANG_NAMES[code], lang: code }))}
-        />
-        <Segmented<ThemePref>
-          name="theme"
-          legend={w.profile.theme}
-          value={theme}
-          onChange={setTheme}
-          options={[
-            { value: 'light', label: w.profile.themes.light },
-            { value: 'dark', label: w.profile.themes.dark },
-            { value: 'system', label: w.profile.themes.system },
-          ]}
-        />
-      </Card>
+        <WhatsAppCard />
 
-      <Card qa="transfer-card" className="flex flex-col gap-4 p-4">
-        <CardTitle title={w.profile.transferTitle} body={w.profile.transferBody} />
-        <p className="text-label text-fg">
-          <bdi>{page.name}</bdi> · <span className="text-fg-2">{planLine(planInfo(app, page), t)}</span>
-        </p>
-        {transferNote && <p className="rounded-control bg-subtle px-3.5 py-2.5 text-label text-fg-2">{transferNote}</p>}
-        <div>
-          <button type="button" disabled={!transferable} onClick={() => openOverlay('transfer')} data-qa="transfer-open" className={buttonClass('secondary')}>
-            {w.profile.transferButton}
-          </button>
-        </div>
-      </Card>
+        <Card qa="settings-card" className="flex flex-col gap-5 p-4">
+          <CardTitle title={w.profile.settings} />
+          <Segmented<Lang>
+            name="language"
+            legend={t.profile.language}
+            value={lang}
+            onChange={setLang}
+            options={LANGS.map((code) => ({ value: code, label: LANG_NAMES[code], lang: code }))}
+          />
+          <Segmented<ThemePref>
+            name="theme"
+            legend={w.profile.theme}
+            value={theme}
+            onChange={setTheme}
+            options={[
+              { value: 'light', label: w.profile.themes.light },
+              { value: 'dark', label: w.profile.themes.dark },
+              { value: 'system', label: w.profile.themes.system },
+            ]}
+          />
+        </Card>
 
-      <Card qa="deactivate-card" className="flex flex-col gap-4 p-4">
-        <CardTitle title={w.profile.deactivateTitle} body={w.profile.deactivateBody(active, page.name)} />
-        <div>
-          <button
-            type="button"
-            disabled={active === 0}
-            onClick={() => {
-              // One click, as asked; Undo in the message covers a slip.
-              const ids = deactivateAll(page.id)
-              toast(t.toast.allDeactivated(ids.length), {
-                label: t.common.undo,
-                run: () => toast(t.toast.restored(restoreActive(ids))),
-              })
-            }}
-            data-qa="deactivate-all"
-            className={buttonClass('danger')}
-          >
-            {w.profile.deactivateButton}
-          </button>
-        </div>
-      </Card>
+        <DevicesCard />
+
+        <Card qa="transfer-card" className="flex flex-col gap-4 p-4">
+          <CardTitle title={w.profile.transferTitle} body={w.profile.transferBody} />
+          <p className="text-label text-fg">
+            <bdi>{page.name}</bdi> · <span className="text-fg-2">{planLine(planInfo(app, page), t)}</span>
+          </p>
+          {transferNote && <p className="rounded-control bg-subtle px-3.5 py-2.5 text-label text-fg-2">{transferNote}</p>}
+          <div>
+            <button type="button" disabled={!transferable} onClick={() => openOverlay('transfer')} data-qa="transfer-open" className={buttonClass('secondary')}>
+              {w.profile.transferButton}
+            </button>
+          </div>
+        </Card>
+
+        <Card qa="deactivate-card" className="flex flex-col gap-4 p-4">
+          <CardTitle title={w.profile.deactivateTitle} body={w.profile.deactivateBody(active, page.name)} />
+          <div>
+            <button
+              type="button"
+              disabled={active === 0}
+              onClick={() => {
+                // One click, as asked; Undo in the message covers a slip.
+                const ids = deactivateAll(page.id)
+                toast(t.toast.allDeactivated(ids.length), {
+                  label: t.common.undo,
+                  run: () => toast(t.toast.restored(restoreActive(ids))),
+                })
+              }}
+              data-qa="deactivate-all"
+              className={buttonClass('danger')}
+            >
+              {w.profile.deactivateButton}
+            </button>
+          </div>
+        </Card>
+
+        <CacheCard />
+      </div>
       {/* Moving a plan lives with Profile (the only place that opens it), in the same download. */}
       <TransferPanel />
     </div>

@@ -1,3 +1,4 @@
+import { sendToAll } from './whatsapp.ts'
 import { HttpError, readJson } from './http.ts'
 import {
   asObject,
@@ -142,7 +143,7 @@ function booleanField(body: Record<string, unknown>, field: string): boolean | u
 }
 
 export function adminRoutes(kit: Kit): void {
-  const { store, config, route, audit } = kit
+  const { store, config, route, audit, event } = kit
   /** Changes to one page (its plan, its orders) happen one at a time. */
   const pageLock = new KeyedLock()
 
@@ -701,6 +702,17 @@ export function adminRoutes(kit: Kit): void {
     const notice = { id: newId('ntc'), audience, userId, title, body: text, createdAt: context.now, createdBy: admin.id }
     await store.createNotice(notice)
     await audit(context, admin.id, 'notice.sent', notice.id, { audience, userId, title })
+    // Also on WhatsApp, to the numbers customers saved (when it is set up); in the background.
+    const sender = kit.whatsapp
+    if (sender) {
+      const people = userId ? [await store.findUserById(userId)] : await store.listUsersWithPhone(5000)
+      const numbers = people.flatMap((person) => (person?.phone ? [person.phone] : []))
+      if (numbers.length > 0) {
+        void sendToAll(sender, numbers, title, text)
+          .then((result) => event(context, 'activity', 'whatsapp.sent', { userId: admin.id, details: { notice: notice.id, ...result } }))
+          .catch((error: unknown) => context.log.error('whatsapp.failed', { error }))
+      }
+    }
     return { status: 201, body: { notice: noticeJson(notice) } }
   })
 

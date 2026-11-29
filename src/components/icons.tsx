@@ -11,7 +11,7 @@ export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'children' | 'r
 
 export type IconComponent = (props: IconProps) => ReactElement
 
-function createIcon(name: string, node: IconNode): IconComponent {
+export function createIcon(name: string, node: IconNode): IconComponent {
   function Icon({ size = 20, strokeWidth = 2, ...rest }: IconProps) {
     return (
       <svg

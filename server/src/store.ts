@@ -101,6 +101,8 @@ export interface Store {
   updateUser(id: string, patch: UserPatch, now: Date): Promise<User | null>
   /** Newest first. */
   listUsers(query: UserQuery): Promise<User[]>
+  /** Active customers who saved a WhatsApp number (for notices). */
+  listUsersWithPhone(limit: number): Promise<User[]>
   countUsers(filter: { role?: Role; status?: UserStatus }): Promise<number>
   countActiveSuperAdmins(): Promise<number>
 
@@ -110,6 +112,8 @@ export interface Store {
   deleteSession(id: string): Promise<void>
   /** Signs the user out everywhere (except the session `exceptId`). Returns how many sessions ended. */
   deleteUserSessions(userId: string, exceptId?: string): Promise<number>
+  /** An account's signed-in devices, most recently seen first. */
+  listUserSessions(userId: string): Promise<Session[]>
 
   /** Ordered by `sort`. */
   listPackages(): Promise<Package[]>
@@ -149,7 +153,7 @@ export interface Store {
 
   addEvent(event: LogEvent): Promise<void>
   /** Newest first. */
-  listEvents(query: { limit: number; before?: Date; kind?: EventKind }): Promise<LogEvent[]>
+  listEvents(query: { limit: number; before?: Date; kind?: EventKind; userId?: string }): Promise<LogEvent[]>
   countEvents(kind: EventKind, since: Date): Promise<number>
 
   addAudit(entry: AuditEntry): Promise<void>
@@ -293,6 +297,10 @@ export class MemoryStore implements Store {
     return copy(user)
   }
 
+  async listUsersWithPhone(limit: number): Promise<User[]> {
+    return [...this.users.values()].filter((user) => user.role === 'user' && user.status === 'active' && user.phone).slice(0, limit).map(copy)
+  }
+
   async listUsers({ limit, before, q, role, status }: UserQuery): Promise<User[]> {
     const matching = [...this.users.values()].filter(
       (user) =>
@@ -328,6 +336,13 @@ export class MemoryStore implements Store {
 
   async deleteSession(id: string): Promise<void> {
     this.sessions.delete(id)
+  }
+
+  async listUserSessions(userId: string): Promise<Session[]> {
+    return [...this.sessions.values()]
+      .filter((session) => session.userId === userId)
+      .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime())
+      .map(copy)
   }
 
   async deleteUserSessions(userId: string, exceptId?: string): Promise<number> {
@@ -477,9 +492,9 @@ export class MemoryStore implements Store {
     this.events.push(copy(event))
   }
 
-  async listEvents({ limit, before, kind }: { limit: number; before?: Date; kind?: EventKind }): Promise<LogEvent[]> {
+  async listEvents({ limit, before, kind, userId }: { limit: number; before?: Date; kind?: EventKind; userId?: string }): Promise<LogEvent[]> {
     return newest(
-      this.events.filter((event) => !kind || event.kind === kind),
+      this.events.filter((event) => (!kind || event.kind === kind) && (!userId || event.userId === userId)),
       (event) => event.at,
       limit,
       before,

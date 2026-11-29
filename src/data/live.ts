@@ -62,7 +62,7 @@ interface ApiPost {
   templateId: string | null
 }
 interface ApiState {
-  user: { id: string; name: string } | null
+  user: { id: string; name: string; phone?: string | null } | null
   pages: ApiPage[]
   templates: ApiTemplate[]
   orders: ApiOrder[]
@@ -196,7 +196,7 @@ export function createLive(host: LiveHost) {
     const name = data.user.name.trim()
     host.set({
       status: 'ready',
-      session: { firstName: name.split(/\s+/)[0] || name, fullName: name },
+      session: { firstName: name.split(/\s+/)[0] || name, fullName: name, phone: data.user.phone ?? null },
       pages,
       selectedPageId,
       templates: data.templates.map(toTemplate),

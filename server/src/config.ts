@@ -1,3 +1,4 @@
+import { whatsappConfig, type WhatsAppConfig } from './whatsapp.ts'
 import { DEFAULT_PASSWORD_COST } from './security.ts'
 
 /** Settings, from the environment (the server's .env, written once at setup and never in the repository). */
@@ -32,6 +33,8 @@ export interface Config {
   /** scrypt cost (log2 N) for new password hashes. */
   passwordCost: number
   facebook: FacebookConfig
+  /** WhatsApp notices (whatsapp.ts); null while the business number is not set up. */
+  whatsapp?: WhatsAppConfig | null
 }
 
 /** Whether Facebook sign-in and replies can work (the secrets are there). */
@@ -90,5 +93,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       apiUrl,
       tokenKey: rawKey ? Buffer.from(rawKey, 'hex') : null,
     },
+    whatsapp: whatsappConfig(env, graphVersion),
   }
 }

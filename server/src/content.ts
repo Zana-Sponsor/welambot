@@ -143,7 +143,7 @@ export function contentRoutes(kit: Kit): void {
     return {
       status: 200,
       body: {
-        user: { id: user.id, name: user.name },
+        user: { id: user.id, name: user.name, phone: user.phone },
         facebook: { ready: facebookReady(facebook) },
         pages: pages.map((page) => myPageJson(page, links.get(page.id) ?? null, context.now)),
         templates: templates.map(templateJson),

@@ -31,6 +31,8 @@ export interface Session {
   fullName: string
   /** Facebook profile photo URL. */
   picture?: string
+  /** The one WhatsApp number for notices (E.164), when saved. */
+  phone?: string | null
 }
 
 export interface AppState {
@@ -379,6 +381,11 @@ export function paymentProvider(): Promise<void> {
  * Buying a package for a page. Live: an order Welambot activates once paid (it waits as "pending"); the
  * demo pays at once (after the stand-in payment's moment) and starts the plan.
  */
+/** Changes the signed-in person's own details (their WhatsApp number) in the app's state. */
+export function patchSession(patch: Partial<Session>): void {
+  if (state.session) update({ session: { ...state.session, ...patch } })
+}
+
 export async function placeOrder(packageId: PackageId, pageId: string): Promise<Purchase | null> {
   if (live) {
     const page = state.pages.find((p) => p.id === pageId)

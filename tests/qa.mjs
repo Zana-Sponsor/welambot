@@ -1284,6 +1284,82 @@ async function backButtons() {
 // ---------------------------------------------------------------- profile
 async function profileFlows() {
   group('Profile')
+  await step('Profile: the title keeps its 20px; cards 16px apart', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=account-card]' })
+    const gaps = await page.evaluate(() => {
+      const title = document.getElementById('screen-title').closest('div.mb-5').getBoundingClientRect()
+      const cards = [...document.querySelectorAll('[data-qa=profile-screen] section[data-qa$=-card]')].map((card) => card.getBoundingClientRect())
+      return { title: Math.round(cards[0].top - title.bottom), between: cards.slice(1).map((card, i) => Math.round(card.top - cards[i].bottom)) }
+    })
+    check('Spacing: 20px under the title, 16px between cards', gaps.title === 20 && gaps.between.every((gap) => gap === 16), JSON.stringify(gaps))
+    await context.close()
+  })
+
+  await step('WhatsApp number: one per account; checked, saved, changed and removed', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=whatsapp-card]' })
+    await page.fill('[data-qa=whatsapp-input]', '0750 123')
+    await page.click('[data-qa=whatsapp-save]')
+    check('A wrong number: the field says so; nothing is saved', (await page.getAttribute('[data-qa=whatsapp-input]', 'aria-invalid')) === 'true' && (await count(page, '[data-qa=whatsapp-number]')) === 0)
+    await page.fill('[data-qa=whatsapp-input]', '0750 123 4567')
+    await page.click('[data-qa=whatsapp-save]')
+    await page.locator('[data-qa=whatsapp-number]').waitFor()
+    check('Saved in full international form (+964 750 123 4567), with change and remove', (await text(page, '[data-qa=whatsapp-number]')) === '+964 750 123 4567' && (await count(page, '[data-qa=whatsapp-input]')) === 0)
+    await page.click('[data-qa=whatsapp-change]')
+    await page.fill('[data-qa=whatsapp-input]', '07701234567')
+    await page.click('[data-qa=whatsapp-save]')
+    await page.locator('[data-qa=whatsapp-number]').waitFor()
+    check('A new number replaces the old one: never two', (await text(page, '[data-qa=whatsapp-number]')) === '+964 770 123 4567' && (await count(page, '[data-qa=whatsapp-number]')) === 1)
+    await page.reload()
+    await page.locator('[data-qa=whatsapp-number]').waitFor()
+    check('It is kept after a reload', (await text(page, '[data-qa=whatsapp-number]')) === '+964 770 123 4567')
+    await page.click('[data-qa=whatsapp-remove]')
+    await page.locator('[data-qa=whatsapp-input]').waitFor()
+    check('Removed: the field to add one again', (await count(page, '[data-qa=whatsapp-number]')) === 0)
+    const bad = unexpected(log)
+    check('WhatsApp number: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
+
+  await step('Devices: this one marked; one or all others signed out; the history of each', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=device]' })
+    const devices = await page.evaluate(() => [...document.querySelectorAll('[data-qa=device]')].map((row) => ({ current: row.dataset.current, text: row.innerText.replace(/\s+/g, ' ') })))
+    check('Every signed-in device with its name, kind, last activity and hidden address; this one marked', devices.length === 3 && devices.filter((d) => d.current === 'true').length === 1 && devices[0].current === 'true' && devices.every((d) => /•/.test(d.text)), JSON.stringify(devices).slice(0, 200))
+    await page.selectOption('[data-qa=activity-device]', 'd2')
+    const filtered = await page.evaluate(() => [...document.querySelectorAll('[data-qa=activity-item]')].map((item) => item.innerText.replace(/\s+/g, ' ')))
+    check('The history of one device: only what was done on it', filtered.length === 1 && filtered[0].includes('Safari'), filtered.join(' | '))
+    await page.selectOption('[data-qa=activity-device]', 'all')
+    await page.click('[data-qa=device-sign-out] >> nth=0')
+    await page.waitForFunction(() => document.querySelectorAll('[data-qa=device]').length === 2)
+    check('One other device signed out', (await count(page, '[data-qa=device]')) === 2)
+    await page.click('[data-qa=devices-sign-out-others]')
+    check('All others: asked once more, in place', (await count(page, '[data-qa=devices-confirm]')) === 1)
+    await page.click('[data-qa=devices-confirm-yes]')
+    await page.waitForFunction(() => document.querySelectorAll('[data-qa=device]').length === 1)
+    const after = await page.evaluate(() => ({ current: document.querySelector('[data-qa=device]')?.dataset.current, button: Boolean(document.querySelector('[data-qa=devices-sign-out-others]')), latest: document.querySelector('[data-qa=activity-item]')?.dataset.action }))
+    check('Only this device stays; the history records it', after.current === 'true' && !after.button && after.latest === 'devices.signed_out_others', JSON.stringify(after))
+    const bad = unexpected(log)
+    check('Devices: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
+
+  await step('Clearing the cache keeps the sign-in, settings and data; only cached copies go', async () => {
+    const { context, page, log } = await openPage({ width: 390, theme: 'dark', route: '/profile', session: true, waitFor: '[data-qa=cache-card]' })
+    const before = await page.evaluate(() => ({ packages: localStorage.getItem('welambot.packages.v1') !== null, demo: localStorage.getItem('welambot.demo.v3') !== null, settings: localStorage.getItem('welambot.settings') }))
+    const reset = page.waitForResponse((response) => response.url().endsWith('/cache-reset.txt'))
+    const reloaded = page.waitForEvent('load')
+    await page.click('[data-qa=clear-cache]')
+    const answer = await reset
+    await reloaded
+    await page.locator('[data-qa=profile-screen]').waitFor()
+    const after = await page.evaluate(() => ({ packages: localStorage.getItem('welambot.packages.v1') !== null, demo: localStorage.getItem('welambot.demo.v3') !== null, settings: localStorage.getItem('welambot.settings'), dark: document.documentElement.classList.contains('dark'), signedIn: Boolean(document.querySelector('[data-qa=account-card]')) }))
+    const headers = await answer.allHeaders()
+    check('The site is asked to drop its cache (Clear-Site-Data: "cache")', headers['clear-site-data'] === '"cache"', headers['clear-site-data'])
+    check('After the reload: still signed in, same settings (dark), the data kept', after.signedIn && after.dark && after.demo && after.settings === before.settings && before.demo, JSON.stringify({ before, after }))
+    const bad = unexpected(log)
+    check('Clearing the cache: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
+
   await step('Language and theme', async () => {
     const { context, page } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=profile-screen]' })
     await page.click('[data-qa=reconnect]')

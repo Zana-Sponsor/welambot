@@ -131,8 +131,9 @@ export function facebookRoutes(kit: Kit): FacebookApi {
     }
 
     const connected = await connectPages(context, user, person.id, pages)
-    event(context, 'activity', 'auth.login', { userId: user.id, details: { via: 'facebook', pages: connected.length, businesses: businesses.length } })
+    // The session first, so the sign-in is recorded against the device it made.
     const cookie = await kit.startSession(context, user)
+    event(context, 'activity', 'auth.login', { userId: user.id, details: { via: 'facebook', pages: connected.length, businesses: businesses.length } })
     return redirect(toSite(saved.next), [cookie, clearState])
   })
 

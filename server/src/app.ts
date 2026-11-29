@@ -11,6 +11,8 @@ import { type Access, asObject, type Context, DAY, type EventFields, header, HOU
 import type { Logger } from './log.ts'
 import { packageJson } from './packages.ts'
 import { Replier } from './replies.ts'
+import { publicDeviceId } from './devices.ts'
+import { createWhatsApp, type WhatsAppSender } from './whatsapp.ts'
 import { BusyError, dummyHash, hashPassword, needsRehash, newId, newToken, normaliseEmail, PASSWORD_MAX, passwordProblem, tokenId, verifyPassword } from './security.ts'
 import type { Store, UserPatch } from './store.ts'
 import type { AppSettings, EventKind, Package, Role, Session, User } from './types.ts'
@@ -65,6 +67,8 @@ export interface AppOptions {
   graph?: Graph | null
   /** Picks among reply texts (the tests fix it). */
   random?: () => number
+  /** WhatsApp notices; by default the real sender once it is set up (the tests pass a fake). */
+  whatsapp?: WhatsAppSender | null
 }
 
 export interface App {
@@ -87,7 +91,8 @@ function errorSummary(error: unknown): { message: string; details: Record<string
   return { message: String(error).slice(0, 500), details: {} }
 }
 
-export function createApp({ store, config, log, now = () => new Date(), graph: givenGraph, random }: AppOptions): App {
+export function createApp({ store, config, log, now = () => new Date(), graph: givenGraph, random, whatsapp: givenWhatsApp }: AppOptions): App {
+  const whatsapp = givenWhatsApp !== undefined ? givenWhatsApp : config.whatsapp ? createWhatsApp(config.whatsapp) : null
   const graph =
     givenGraph !== undefined
       ? givenGraph
@@ -143,6 +148,7 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
     config,
     graph,
     replier,
+    whatsapp,
     route(method, path, access, handler) {
       accessOf.set(`${method} ${path}`, access)
       router.add(method, path, handler)
@@ -173,7 +179,8 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
           status: fields.status ?? null,
           message: fields.message ? fields.message.slice(0, 500) : null,
           requestId: context.requestId,
-          details: fields.details ?? {},
+          // A customer's action carries the device it came from (its public id), for Profile's device history.
+          details: kind === 'activity' && context.session ? { device: publicDeviceId(context.session.id), ...(fields.details ?? {}) } : (fields.details ?? {}),
         })
         .catch((error: unknown) => context.log.error('event.failed', { action, error }))
     },
@@ -200,7 +207,7 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
       if (context.session) await store.deleteSession(context.session.id)
       const token = newToken()
       const rules = SESSION_RULES[user.role]
-      await store.createSession({
+      const session: Session = {
         id: tokenId(token),
         userId: user.id,
         createdAt: context.now,
@@ -208,7 +215,10 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
         lastSeenAt: context.now,
         ip: context.ip,
         userAgent: (header(context.request, 'user-agent') ?? '').slice(0, 200),
-      })
+      }
+      await store.createSession(session)
+      // What follows in this request (the sign-in's own event) belongs to the new device.
+      context.session = session
       return sessionCookie(cookieName, token, rules.maxAgeMs / 1000, config.cookieSecure)
     },
   }
