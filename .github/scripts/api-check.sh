@@ -137,6 +137,12 @@ if [[ -n ${ADMIN_EMAIL:-} && -n ${ADMIN_PASSWORD:-} ]]; then
   for path in '/v1/admin/sales?days=30' '/v1/admin/pages' '/v1/admin/orders?status=pending' '/v1/admin/logs?kind=security' '/v1/admin/logs?kind=error' '/v1/admin/audit' '/v1/admin/notifications' '/v1/admin/app'; do
     expect "the console: $path" "$(req GET "$path" -H "Origin: $SITE" -b "$JAR")" 200
   done
+  # Facebook, as the console's card shows it (the verify token is left out: these logs are public).
+  status=$(req GET /v1/admin/facebook -H "Origin: $SITE" -b "$JAR")
+  expect "the console: Facebook's status" "$status" 200
+  facebook=$(body | jq -r '"ready: \(.ready); webhook: \(if .webhook == null then "not tried yet" elif .webhook.ok then "subscribed" else "NOT subscribed (\(.webhook.error // ""))" end); pages connected: \(.pages.connected) of \(.pages.total); configuration: \(.configId // "none")"' 2>/dev/null)
+  echo "::notice title=Facebook::${facebook:-no answer}"
+  if [[ $facebook == *"NOT subscribed"* ]]; then echo "::warning title=Facebook webhook::the app is not subscribed to page comments; see the console's Facebook card"; fi
   expect "a price that is an operator: 400" "$(req PATCH /v1/admin/packages/basic -H "Origin: $SITE" -H 'Content-Type: application/json' -b "$JAR" --data '{"price":{"$gt":0}}')" 400
   expect "a search that is a pattern finds nothing it should not" "$(req GET '/v1/admin/users?q=.%2A' -H "Origin: $SITE" -b "$JAR")" 200
   lacks "…the pattern is searched as text" "$(body)" '"role":"super_admin"'
