@@ -168,6 +168,8 @@ export function attachLog(page) {
     const error = request.failure()?.errorText ?? ''
     // The demo's picture that never comes, on purpose (startServer), and pictures dropped when leaving a screen.
     if (/^\/qa-pictures\//.test(new URL(request.url()).pathname)) return
+    // Some Chromium builds drop the (unused) body of the answer that clears the cache, once its header has done its work.
+    if (new URL(request.url()).pathname === '/cache-reset.txt') return
     // A video request the browser cancels itself (it paused or left the screen) is not a failure.
     if (/ERR_ABORTED/.test(error) && /\.(mp4|webp)$/.test(new URL(request.url()).pathname)) return
     log.failed.push(`failed ${new URL(request.url()).pathname}: ${error}`)
