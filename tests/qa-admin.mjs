@@ -256,7 +256,12 @@ export async function adminConsoleFlows() {
       const to = await api.store.findPage('pag_qa_baghdad')
       check('Move a plan to another page: the same end date, gone from the first', from.plan === null && to.plan?.packageId === 'pro' && to.plan.source === 'transfer' && to.plan.endsAt.getTime() === zin.plan.endsAt.getTime())
       await page.locator(`${dialog('admin-page')} [data-qa=page-remove-plan]`).waitFor()
-      check('…and the moved-to page opens, with the plan', (await page.locator(dialog('admin-page')).innerText()).includes('بغداد'))
+      // Both pages have a plan at some point, so the button alone does not say which page shows: wait for its name.
+      const moved = await page
+        .waitForFunction((selector) => document.querySelector(selector)?.innerText.includes('بغداد'), dialog('admin-page'), { timeout: 4000 })
+        .then(() => true)
+        .catch(() => false)
+      check('…and the moved-to page opens, with the plan', moved)
       await page.click(`${dialog('admin-page')} [data-qa=page-remove-plan]`)
       await confirm(page)
       await toastText(page)
