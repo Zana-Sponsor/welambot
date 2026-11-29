@@ -371,6 +371,9 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                   </Field>
                 </OptionRow>
 
+                {/* Live, Facebook allows one private message per comment, and that one is the text: images
+                    come in a later version. */}
+                {!__LIVE__ && (
                 <OptionRow
                   icon={ImageIcon}
                   title={t.editor.images}
@@ -420,6 +423,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                     </p>
                   )}
                 </OptionRow>
+                )}
               </ul>
             </FormSection>
           </div>

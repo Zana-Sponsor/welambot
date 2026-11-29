@@ -4,10 +4,11 @@ import { useSettings } from '../app/settings'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { Bell, Menu } from '../components/icons'
 import { Drawer, Modal, Popover } from '../components/Overlay'
-import { IconButton, Toaster } from '../components/ui'
+import { IconButton, toast, Toaster } from '../components/ui'
 import { usePackages } from '../data/catalog'
-import { selectedPage, useApp } from '../data/store'
+import { clearSyncError, selectedPage, useApp } from '../data/store'
 import type { Messages } from '../i18n'
+import { liveText } from '../i18n/live'
 import { useIsDesktop, useScrolled } from '../lib/hooks'
 import { cx } from '../lib/cx'
 import { qaParam } from '../lib/qa'
@@ -349,8 +350,11 @@ export function AppShell() {
   const hasPage = Boolean(selectedPage(app))
   const isApp = APP_ROUTES.has(route.name)
 
+  // Live, nothing is decided before the server has said who is signed in.
+  const waiting = __LIVE__ && app.status === 'loading' && (isApp || route.name === 'selectPage' || route.name === 'login')
   let redirect: string | null = null
-  if ((isApp || route.name === 'selectPage') && !app.session) redirect = isApp ? `/login?next=${encodeURIComponent(path)}` : '/login'
+  if (waiting) redirect = null
+  else if ((isApp || route.name === 'selectPage') && !app.session) redirect = isApp ? `/login?next=${encodeURIComponent(path)}` : '/login'
   else if (isApp && !hasPage) redirect = '/select-page'
   else if (route.name === 'login' && app.session) redirect = hasPage ? '/home' : '/select-page'
 
@@ -377,6 +381,7 @@ export function AppShell() {
   }, [path])
 
   if (redirect) return <Toaster />
+  if (waiting) return <PublicScreenLoader />
 
   let content
   switch (route.name) {
@@ -415,6 +420,20 @@ export function AppShell() {
       {route.name !== 'admin' && <ClosedNotice />}
       {content}
       <Toaster />
+      {__LIVE__ && <SyncMessages />}
     </>
   )
+}
+
+/** Live: a change the server refused (or could not get) was undone; this says why, once. */
+function SyncMessages() {
+  const { lang } = useSettings()
+  const { syncError } = useApp()
+  useEffect(() => {
+    if (!syncError) return
+    const { sync } = liveText[lang]
+    toast(sync.codes[syncError.code] ?? sync.failed)
+    clearSyncError()
+  }, [syncError, lang])
+  return null
 }

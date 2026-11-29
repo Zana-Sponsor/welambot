@@ -10,6 +10,8 @@ import { fetchCatalog, type AppStatus, type PackageRow } from './api'
 
 export type PackageId = 'free' | 'basic' | 'pro' | 'pro3'
 
+export const isPackageId = (value: unknown): value is PackageId => value === 'free' || value === 'basic' || value === 'pro' || value === 'pro3'
+
 export interface Package {
   id: PackageId
   /** Months of service the package adds. */

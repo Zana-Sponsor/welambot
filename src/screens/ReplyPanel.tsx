@@ -68,7 +68,7 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
         <div className="flex items-center gap-3 bg-subtle p-2.5 pe-4">
           <div aria-hidden="true" className="w-12 shrink-0 overflow-hidden">
-            <MediaArt seed={post.art} type={post.type} label={post.caption} thumb />
+            <MediaArt seed={post.art} type={post.type} label={post.caption} thumb src={post.image} />
           </div>
           <p dir="auto" className="line-clamp-2 min-w-0 flex-1 text-start text-label text-fg-2">
             {post.caption}

@@ -53,3 +53,6 @@ jobs:
 
       - name: Production build (test hooks off)
         run: bash .github/scripts/annotate.sh 'Production build' npm run build
+
+      - name: Live app QA (the production build, the server's code, Facebook stood in for)
+        run: bash .github/scripts/annotate.sh 'Live QA' npm run qa:live

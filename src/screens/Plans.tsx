@@ -6,8 +6,10 @@ import { LoaderMark, ScreenLoader } from '../components/Loader'
 import { Modal, PanelHeader } from '../components/Overlay'
 import { buttonClass, CheckBadge, PRESS, ScreenHeader, Tabs } from '../components/ui'
 import { findPackage, paidPackages, priceOf, saleOf, usePackages, type Package, type PackageId } from '../data/catalog'
-import { buyPackage, canBuyFor, paymentProvider, planInfo, selectedPage, useApp, type Page, type PlanInfo, type Purchase } from '../data/store'
+import { canBuyFor, pendingOrder, placeOrder, planInfo, selectedPage, useApp, type Page, type PlanInfo, type Purchase } from '../data/store'
 import { formatNumber, parseDate } from '../i18n'
+import { liveText } from '../i18n/live'
+import { PendingOrder } from './LiveBits'
 import { cx } from '../lib/cx'
 import { PlanCard } from './Home'
 import { PackageIcon, PackageIncludes, PackageTag, perPeriod, WasPrice } from './packages'
@@ -24,6 +26,8 @@ export function PlansScreen({ tab }: { tab: 'packages' | 'history' }) {
   const page = selectedPage(app)
   if (!page) return null
   const info = planInfo(app, page)
+  // Live: an order waiting for its payment holds the page, like a running plan.
+  const waiting = __LIVE__ ? pendingOrder(app, page.id) : undefined
 
   return (
     <div data-qa="plans-screen">
@@ -39,7 +43,15 @@ export function PlansScreen({ tab }: { tab: 'packages' | 'history' }) {
         ]}
       />
       {tab === 'packages' ? (
-        canBuyFor(page) ? <ChoosePackage page={page} info={info} /> : <PlanRunning page={page} info={info} />
+        __LIVE__ && waiting ? (
+          <div className="mt-5">
+            <PendingOrder order={waiting} />
+          </div>
+        ) : canBuyFor(page) ? (
+          <ChoosePackage page={page} info={info} />
+        ) : (
+          <PlanRunning page={page} info={info} />
+        )
       ) : (
         <History purchases={app.purchases} />
       )}
@@ -176,10 +188,14 @@ function History({ purchases }: { purchases: Purchase[] }) {
             </div>
             <div className="text-end">
               <p className="text-label text-fg tabular-nums">{t.common.price(formatNumber(purchase.amount))}</p>
-              <p className="inline-flex items-center gap-1 text-caption text-accent-text">
-                <CheckBadge size={12} />
-                {t.plans.paid}
-              </p>
+              {__LIVE__ && purchase.status && purchase.status !== 'paid' ? (
+                <LiveStatus status={purchase.status} />
+              ) : (
+                <p className="inline-flex items-center gap-1 text-caption text-accent-text">
+                  <CheckBadge size={12} />
+                  {t.plans.paid}
+                </p>
+              )}
             </div>
           </li>
         )
@@ -188,22 +204,46 @@ function History({ purchases }: { purchases: Purchase[] }) {
   )
 }
 
+/** Live: an order still waiting for its payment, or paid back. */
+function LiveStatus({ status }: { status: 'pending' | 'refunded' }) {
+  const { lang } = useSettings()
+  const l = liveText[lang]
+  return (
+    <p data-qa="order-status" className={cx('inline-flex items-center gap-1 text-caption', status === 'pending' ? 'text-warn' : 'text-fg-3')}>
+      {status === 'pending' && <Clock size={12} />}
+      {status === 'pending' ? l.pending : l.refunded}
+    </p>
+  )
+}
+
 const CHECKOUT_TITLE = 'checkout-title'
 
 function CheckoutContent({ pkg, pageId, onDone }: { pkg: Package; pageId: string; onDone: () => void }) {
-  const { t } = useSettings()
+  const { t, lang } = useSettings()
   const app = useApp()
   const page = app.pages.find((p) => p.id === pageId)
   const [done, setDone] = useState(false)
   const [paying, setPaying] = useState(false)
   if (!page) return null
   const info = planInfo(app, page)
+  // Live, this sends an order that Welambot activates once paid; the demo pays at once.
+  const words = __LIVE__
+    ? (() => {
+        const l = liveText[lang]
+        return { note: l.checkoutNote, pay: l.order, paying: l.ordering, success: l.ordered, body: l.orderedBody(page.name) }
+      })()
+    : {
+        note: t.checkout.note,
+        pay: t.checkout.pay,
+        paying: t.checkout.paying,
+        success: t.checkout.success,
+        body: info.endsAt ? t.checkout.successBody(page.name, t.formatDate(parseDate(info.endsAt))) : '',
+      }
 
   const pay = async () => {
     if (paying) return
     setPaying(true)
-    await paymentProvider()
-    if (buyPackage(pkg.id, page.id)) setDone(true)
+    if (await placeOrder(pkg.id, page.id)) setDone(true)
     setPaying(false)
   }
   const rows: [string, string][] = [
@@ -214,13 +254,13 @@ function CheckoutContent({ pkg, pageId, onDone }: { pkg: Package; pageId: string
 
   return (
     <>
-      <PanelHeader id={CHECKOUT_TITLE} title={done ? t.checkout.success : t.checkout.title} onClose={onDone} closeLabel={t.common.close} />
+      <PanelHeader id={CHECKOUT_TITLE} title={done ? words.success : t.checkout.title} onClose={onDone} closeLabel={t.common.close} />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
         {done ? (
           <div data-qa="checkout-success" role="status" className="flex flex-col items-center gap-3 py-8 text-center">
             <CheckBadge size={56} className="animate-pop" />
-            <p className="text-title text-fg">{t.checkout.success}</p>
-            {info.endsAt && <p className="max-w-[360px] text-label text-fg-2">{t.checkout.successBody(page.name, t.formatDate(parseDate(info.endsAt)))}</p>}
+            <p className="text-title text-fg">{words.success}</p>
+            {words.body && <p className="max-w-[360px] text-label text-fg-2">{words.body}</p>}
           </div>
         ) : (
           <>
@@ -246,7 +286,7 @@ function CheckoutContent({ pkg, pageId, onDone }: { pkg: Package; pageId: string
                 </div>
               ))}
             </dl>
-            <p className="mt-3 rounded-control bg-subtle px-4 py-3 text-caption text-fg-2">{t.checkout.note}</p>
+            <p className="mt-3 rounded-control bg-subtle px-4 py-3 text-caption text-fg-2">{words.note}</p>
           </>
         )}
       </div>
@@ -259,7 +299,7 @@ function CheckoutContent({ pkg, pageId, onDone }: { pkg: Package; pageId: string
           <>
             <button type="button" onClick={pay} data-qa="pay" aria-busy={paying} className={buttonClass('primary', 'h-12 flex-1 text-body')}>
               {paying && <LoaderMark size={22} inverse />}
-              {paying ? t.checkout.paying : t.checkout.pay}
+              {paying ? words.paying : words.pay}
             </button>
             <button type="button" onClick={onDone} disabled={paying} className={buttonClass('secondary', 'h-12')}>
               {t.common.cancel}
@@ -280,7 +320,7 @@ export function CheckoutPanel() {
   const pkg = findPackage(param)
   // Once open, the panel stays for the success screen even though the page now has a running plan.
   const [startedFor, setStartedFor] = useState<string | null>(null)
-  const allowed = Boolean(page && (canBuyFor(page) || startedFor === id))
+  const allowed = Boolean(page && ((canBuyFor(page) && !(__LIVE__ && pendingOrder(app, page.id))) || startedFor === id))
   const valid = Boolean(pkg && !pkg.free && page && allowed)
 
   useEffect(() => {

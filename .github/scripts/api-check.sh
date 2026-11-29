@@ -73,6 +73,27 @@ expect "sign-in with broken JSON: 400" "$(req POST /v1/auth/login -H "Origin: $S
 code=$(req GET '/v1/admin/users/..%2F..%2Fetc%2Fpasswd' -H "Origin: $SITE")
 if [[ $code == 401 || $code == 404 ]]; then pass "path traversal in an id: refused ($code)"; else fail "path traversal in an id (got $code)"; fi
 
+# Facebook: sign-in starts at Facebook's dialog (once the app secret is set), with a short state cookie;
+# the webhook refuses a notification without the app's signature and an address check with a wrong token.
+status=$(req GET '/v1/auth/facebook/start?next=%2Fhome')
+expect "Facebook sign-in starts with a redirect" "$status" 302
+location=$(header location)
+if [[ $location == https://www.facebook.com/v*/dialog/oauth* ]]; then
+  pass "…to Facebook's dialog"
+  contains "…with this API as the way back" "$location" 'redirect_uri=https%3A%2F%2Fapi.welambot.com%2Fv1%2Fauth%2Ffacebook%2Fcallback'
+  contains "…and a state cookie for the callback only" "$(header set-cookie)" 'Path=/v1/auth/facebook'
+  if [[ $location == *config_id=* ]]; then pass "…using the Login for Business configuration"; else echo "::warning title=Facebook::sign-in uses the classic permissions list; set FB_CONFIG_ID in server/deploy/docker-compose.yml once the Login for Business configuration exists"; fi
+  expect "webhook without a signature: 401" "$(req POST /v1/facebook/webhook -H 'Content-Type: application/json' --data '{"object":"page","entry":[]}')" 401
+  expect "webhook address check with a wrong token: 403" "$(req GET '/v1/facebook/webhook?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=1')" 403
+elif [[ $location == "$SITE/login?error=facebook_unavailable" ]]; then
+  echo "::warning title=Facebook is off::sign-in with Facebook waits for the FB_APP_SECRET secret (and the token key made at setup)"
+else
+  fail "Facebook sign-in goes somewhere unexpected (got: ${location:0:120})"
+fi
+status=$(req GET /v1/my/state -H "Origin: $SITE")
+expect "the app's first request, signed out: 200" "$status" 200
+contains "…with nobody signed in" "$(body)" '"user":null'
+
 status=$(req GET /v1/auth/me -H "Origin: $SITE")
 expect "who am I, signed out: 401" "$status" 401
 status=$(req GET /v1/auth/session -H "Origin: $SITE")

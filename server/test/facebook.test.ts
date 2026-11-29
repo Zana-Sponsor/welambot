@@ -160,8 +160,7 @@ const comment = (id: string, options: { post?: string; parent?: string; from?: s
 async function readyToReply(template: Record<string, unknown> = {}) {
   const { session } = await signInWithFacebook()
   const me = as(session)
-  const state = await me.get('/v1/my/state')
-  const pageId = state.body.pages[0].id
+  const pageId = (await app.store.findPageByExternalId('facebook', PAGE_FB))?.id ?? ''
   const made = await me.post('/v1/my/templates', { name: 'Welcome', replies: ['Thank you! Check your messages.', 'Hello, we sent you the price.'], tag: false, dm: true, dmText: 'The price is 25,000 IQD.', ...template })
   assert.equal(made.status, 201, JSON.stringify(made.body))
   const on = await me.put(`/v1/my/pages/${pageId}/posts/${POST}`, { active: true, autoLike: true, templateId: made.body.template.id })
@@ -220,6 +219,13 @@ describe('the small pieces', () => {
 })
 
 describe('signing in with Facebook', () => {
+  test('signed out, the first-screen request answers “nobody” rather than refusing', async () => {
+    const answer = await call(app.base, 'GET', '/v1/my/state')
+    assert.equal(answer.status, 200)
+    assert.equal(answer.body.user, null)
+    assert.equal(answer.body.facebook.ready, true)
+  })
+
   test('until the secrets are set, sign-in goes back to the site and says so', async () => {
     await app.close()
     app = await startApp({ graph: null })
@@ -377,6 +383,23 @@ describe('posts and templates', () => {
     assert.equal(post.templateId, null)
   })
 
+  test('a paid plan moves to another of the customer’s pages; the free month does not', async () => {
+    graph.pageList = [...graph.pageList, { id: '1002', name: 'Second Shop', username: null, link: null, accessToken: 'PAGE-TOKEN-1002', tasks: ['MODERATE'] }]
+    const { me, pageId } = await readyToReply()
+    const second = (await app.store.findPageByExternalId('facebook', '1002'))?.id ?? ''
+    assert.equal((await me.post(`/v1/my/pages/${pageId}/transfer`, { toPageId: second })).body.error, 'free_not_transferable')
+    const pkg = await app.store.findPackage('pro')
+    const now = app.clock.now()
+    await app.store.updatePage(pageId, { plan: { packageId: 'pro', postLimit: pkg?.postLimit ?? 30, startsAt: now, endsAt: new Date(now.getTime() + 20 * 86_400_000), orderId: null, source: 'admin' } }, now)
+    await app.store.updatePage(second, { plan: null }, now)
+    const moved = await me.post(`/v1/my/pages/${pageId}/transfer`, { toPageId: second })
+    assert.equal(moved.status, 200, JSON.stringify(moved.body))
+    assert.equal((await app.store.findPage(second))?.plan?.packageId, 'pro')
+    assert.equal((await app.store.findPage(pageId))?.plan, null)
+    assert.equal(await app.store.countActivePosts(pageId), 0, 'the page it left stops answering')
+    assert.equal((await me.post(`/v1/my/pages/${pageId}/transfer`, { toPageId: 'pg_nope' })).status, 404)
+  })
+
   test('“all off” switches every post of the page off and says which, so it can be undone', async () => {
     const { me, pageId } = await readyToReply()
     const off = await me.post(`/v1/my/pages/${pageId}/posts/off`)
@@ -486,7 +509,7 @@ describe('Facebook’s callbacks', () => {
     const answer = await post('/v1/facebook/deauthorize', signedRequest({ user_id: 'fbu_1' }))
     assert.equal(answer.status, 200)
     assert.equal((await app.store.findPageLink(pageId))?.token, null)
-    assert.equal((await as(session).get('/v1/my/state')).status, 401)
+    assert.equal((await as(session).get('/v1/my/state')).body.user, null, 'signed out')
     assert.equal((await post('/v1/facebook/deauthorize', 'bad.request')).status, 400)
   })
 

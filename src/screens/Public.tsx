@@ -1,10 +1,12 @@
+import { useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
 import { LogIn } from '../components/icons'
 import { Avatar, buttonClass, CheckBadge, PRESS } from '../components/ui'
 import { cx } from '../lib/cx'
-import { login, planInfo, selectPage, useApp } from '../data/store'
+import { planInfo, selectPage, startSignIn, useApp } from '../data/store'
+import { liveText } from '../i18n/live'
 import { planLine } from '../lib/plan'
 import { PublicHeader } from '../shell/PublicHeader'
 
@@ -14,15 +16,33 @@ function safeNext(): string | null {
   return next && next.startsWith('/') && !next.startsWith('//') ? next : null
 }
 
+/** Live: why the last sign-in came back without signing in (the API's ?error=). */
+function LoginError() {
+  const { lang } = useSettings()
+  const code = new URLSearchParams(window.location.search).get('error')
+  if (!code) return null
+  const { loginErrors, sync } = liveText[lang]
+  return (
+    <p role="alert" data-qa="login-error" className="mt-5 rounded-control bg-danger-tint px-4 py-3 text-label text-danger">
+      {loginErrors[code] ?? sync.failed}
+    </p>
+  )
+}
+
 export function LoginScreen() {
-  const { t } = useSettings()
+  const { t, lang } = useSettings()
   const app = useApp()
   const { navigate } = useRouterActions()
   const hasPage = app.pages.some((p) => p.id === app.selectedPageId)
+  // Live, the button opens Facebook: it says so until the page changes.
+  const [leaving, setLeaving] = useState(false)
 
   const onLogin = () => {
-    login()
     const next = safeNext()
+    if (!startSignIn(next ?? '/home')) {
+      setLeaving(true)
+      return
+    }
     if (hasPage) navigate(next ?? '/home', { replace: true })
     else navigate(next ? `/select-page?next=${encodeURIComponent(next)}` : '/select-page', { replace: true })
   }
@@ -36,15 +56,18 @@ export function LoginScreen() {
             {t.login.title}
           </h1>
           <p className="mt-2 text-body text-fg-2">{t.login.body}</p>
+          {__LIVE__ && <LoginError />}
           <button
             type="button"
             onClick={onLogin}
             data-qa="facebook-login"
+            aria-busy={leaving || undefined}
+            disabled={leaving}
             // Facebook's own mark on a white button, as Meta's brand rules show it.
-            className={cx('mt-6 flex h-13 w-full items-center justify-center gap-3 rounded-control border border-line-strong bg-surface px-4 text-body text-fg shadow-card hover:bg-subtle', PRESS)}
+            className={cx('mt-6 flex h-13 w-full items-center justify-center gap-3 rounded-control border border-line-strong bg-surface px-4 text-body text-fg shadow-card hover:bg-subtle disabled:opacity-70', PRESS)}
           >
             <BrandMark brand="facebook" size={24} fallback={<LogIn size={20} className="shrink-0 text-icon rtl:-scale-x-100" />} />
-            {t.login.facebook}
+            {__LIVE__ && leaving ? liveText[lang].opening : t.login.facebook}
           </button>
           <p className="mt-3 text-caption text-fg-3">{t.login.adminNote}</p>
           <p className="mt-6 border-t border-line pt-4 text-caption text-fg-2">
@@ -77,7 +100,8 @@ export function SelectPageScreen() {
           {t.selectPage.title}
         </h1>
         <p className="mt-2 text-body text-fg-2">{t.selectPage.body}</p>
-        <ul className="mt-6 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
+        {__LIVE__ && app.pages.length === 0 && <NoPages />}
+        <ul className="mt-6 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card empty:hidden">
           {app.pages.map((page) => {
             const current = page.id === app.selectedPageId
             return (
@@ -107,6 +131,21 @@ export function SelectPageScreen() {
           })}
         </ul>
       </main>
+    </div>
+  )
+}
+
+/** Live: Facebook's sign-in brought no page (none chosen in its window): sign in again to choose them. */
+function NoPages() {
+  const { lang } = useSettings()
+  const l = liveText[lang]
+  return (
+    <div data-qa="no-pages" className="mt-6 rounded-card border border-line bg-surface p-5 shadow-card">
+      <p className="text-body text-fg">{l.noPages}</p>
+      <p className="mt-1 text-label text-fg-2">{l.noPagesBody}</p>
+      <button type="button" onClick={() => startSignIn('/home')} className={buttonClass('primary', 'mt-4')}>
+        {l.connectPages}
+      </button>
     </div>
   )
 }

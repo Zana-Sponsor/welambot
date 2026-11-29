@@ -1,0 +1,328 @@
+import { ApiError, apiCall, API_URL } from './api'
+import { isPackageId, type PackageId } from './catalog'
+import type { Notice, Page, Post, Purchase, Template } from './demo'
+import type { AppState } from './store'
+
+/*
+ * The app on Welambot's server (the production build; QA builds keep the demo in the browser). Sign-in is
+ * Facebook's, through the API; then one request brings the account, pages, templates, purchases and
+ * notices, and each page's posts come when the page is opened. Changes show at once and are saved in the
+ * background; if the server refuses one, it is undone and the reason shows (store.ts: syncError).
+ */
+
+export interface LiveHost {
+  get(): AppState
+  set(next: Partial<AppState>): void
+}
+
+interface ApiPage {
+  id: string
+  name: string
+  handle: string
+  url: string | null
+  picture: string | null
+  status: 'active' | 'blocked'
+  plan: { packageId: string; postLimit: number; endsAt: string; running: boolean } | null
+  connected: boolean
+}
+interface ApiTemplate {
+  id: string
+  name: string
+  replies: string[]
+  tag: boolean
+  dm: boolean
+  dmText: string
+}
+interface ApiOrder {
+  id: string
+  pageId: string
+  packageId: string
+  amount: number
+  status: 'pending' | 'paid' | 'cancelled' | 'refunded'
+  createdAt: string
+  paidAt: string | null
+}
+interface ApiNotice {
+  id: string
+  title: string
+  body: string
+  createdAt: string
+}
+interface ApiPost {
+  id: string
+  type: 'post' | 'reel'
+  caption: string
+  date: string | null
+  image: string | null
+  link: string | null
+  active: boolean
+  autoLike: boolean
+  templateId: string | null
+}
+interface ApiState {
+  user: { id: string; name: string } | null
+  pages: ApiPage[]
+  templates: ApiTemplate[]
+  orders: ApiOrder[]
+  notices: ApiNotice[]
+}
+
+const PAGE_KEY = 'welambot.live.page'
+const READ_KEY = 'welambot.live.read'
+const ERBIL_MS = 3 * 60 * 60 * 1000
+
+/** The calendar day in Erbil (where Welambot's customers count their plan's days), YYYY-MM-DD. */
+const erbilDay = (iso: string | null) => (iso ? new Date(Date.parse(iso) + ERBIL_MS).toISOString().slice(0, 10) : '')
+
+const stored = (key: string) => {
+  try {
+    return window.localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+const keep = (key: string, value: string) => {
+  try {
+    window.localStorage.setItem(key, value)
+  } catch {
+    // Private mode: it is only a convenience.
+  }
+}
+
+/** A steady picture for each post without a Facebook image. */
+const artOf = (id: string) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7)
+
+function toPage(page: ApiPage): Page {
+  const packageId = page.plan && isPackageId(page.plan.packageId) ? page.plan.packageId : null
+  return {
+    id: page.id,
+    name: page.name,
+    handle: page.handle,
+    picture: page.picture ?? undefined,
+    plan: page.plan && packageId ? { packageId, endsAt: erbilDay(page.plan.endsAt), postLimit: page.plan.postLimit } : null,
+    connected: page.connected && page.status === 'active',
+  }
+}
+
+const toTemplate = (template: ApiTemplate): Template => ({ ...template, sendImages: false, images: [] })
+
+function toPurchases(orders: ApiOrder[]): Purchase[] {
+  return orders.flatMap((order) => {
+    if (order.status === 'cancelled' || !isPackageId(order.packageId)) return []
+    return [{ id: order.id, date: erbilDay(order.paidAt ?? order.createdAt), packageId: order.packageId, pageId: order.pageId, amount: order.amount, status: order.status }]
+  })
+}
+
+function toPost(pageId: string, post: ApiPost): Post {
+  return {
+    id: post.id,
+    pageId,
+    type: post.type,
+    caption: post.caption,
+    date: erbilDay(post.date),
+    art: artOf(post.id),
+    active: post.active,
+    autoLike: post.autoLike,
+    templateId: post.templateId,
+    image: post.image,
+    link: post.link,
+  }
+}
+
+function readIds(): Set<string> {
+  try {
+    const list = JSON.parse(stored(READ_KEY) ?? '[]') as unknown
+    return new Set(Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function toNotices(notices: ApiNotice[], read: Set<string>): Notice[] {
+  return notices.map((notice) => ({
+    id: notice.id,
+    kind: 'message',
+    title: notice.title,
+    body: notice.body,
+    minutesAgo: Math.max(0, Math.round((Date.now() - Date.parse(notice.createdAt)) / 60_000)),
+    read: read.has(notice.id),
+  }))
+}
+
+/** The server's refusal as the code the app shows a message for. */
+function codeOf(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 0) return 'offline'
+    if (error.status === 401) return 'signed_out'
+    return error.code
+  }
+  return 'failed'
+}
+
+export function createLive(host: LiveHost) {
+  /** New templates get a stand-in id until the server answers with theirs. */
+  const realIds = new Map<string, Promise<string>>()
+  /** Stand-in ids whose real id has come back (a panel may still hold the stand-in). */
+  const aliases = new Map<string, string>()
+  const resolveId = async (id: string | null) => (id && realIds.has(id) ? await realIds.get(id)! : id)
+
+  function fail(error: unknown) {
+    const code = codeOf(error)
+    if (code === 'signed_out') host.set({ session: null })
+    host.set({ syncError: { code, at: Date.now() } })
+  }
+
+  function apply(data: ApiState) {
+    if (!data.user) {
+      host.set({ status: 'ready', session: null })
+      return
+    }
+    const pages = data.pages.map(toPage)
+    const saved = stored(PAGE_KEY)
+    const selectedPageId = pages.some((page) => page.id === saved) ? saved : pages.length === 1 ? (pages[0]?.id ?? null) : null
+    const name = data.user.name.trim()
+    host.set({
+      status: 'ready',
+      session: { firstName: name.split(/\s+/)[0] || name, fullName: name },
+      pages,
+      selectedPageId,
+      templates: data.templates.map(toTemplate),
+      purchases: toPurchases(data.orders),
+      notices: toNotices(data.notices, readIds()),
+    })
+    if (selectedPageId) void loadPosts(selectedPageId)
+  }
+
+  /** The first load: who is signed in and everything for the first screen. Retries a dropped connection. */
+  async function boot(attempt = 0): Promise<void> {
+    try {
+      apply(await apiCall<ApiState>('/v1/my/state', { timeout: 15000 }))
+    } catch (error) {
+      const code = codeOf(error)
+      if (code === 'offline' && attempt < 3) {
+        window.setTimeout(() => void boot(attempt + 1), [1000, 3000, 6000][attempt])
+        return
+      }
+      host.set({ status: 'ready', session: null, syncError: code === 'signed_out' ? null : { code, at: Date.now() } })
+    }
+  }
+
+  async function loadPosts(pageId: string, fresh = false): Promise<void> {
+    const state = host.get()
+    if (!fresh && state.postsFor[pageId] === 'ready') return
+    host.set({ postsFor: { ...state.postsFor, [pageId]: 'loading' } })
+    try {
+      const { posts } = await apiCall<{ posts: ApiPost[] }>(`/v1/my/pages/${encodeURIComponent(pageId)}/posts${fresh ? '?fresh=1' : ''}`, { timeout: 20000 })
+      const now = host.get()
+      host.set({
+        posts: [...now.posts.filter((post) => post.pageId !== pageId), ...posts.map((post) => toPost(pageId, post))],
+        postsFor: { ...now.postsFor, [pageId]: 'ready' },
+      })
+    } catch (error) {
+      host.set({ postsFor: { ...host.get().postsFor, [pageId]: 'error' } })
+      const code = codeOf(error)
+      if (code === 'page_not_connected') host.set({ pages: host.get().pages.map((page) => (page.id === pageId ? { ...page, connected: false } : page)) })
+      else fail(error)
+    }
+  }
+
+  /** Saves a post's switch, like or template; the server's answer is kept, a refusal undone. */
+  async function savePost(post: Post, change: { active?: boolean; autoLike?: boolean; templateId?: string | null }, before: Post): Promise<void> {
+    try {
+      const body = { ...change, ...(change.templateId !== undefined ? { templateId: await resolveId(change.templateId) } : {}) }
+      const { post: saved } = await apiCall<{ post: ApiPost }>(`/v1/my/pages/${encodeURIComponent(post.pageId)}/posts/${encodeURIComponent(post.id)}`, { method: 'PUT', body })
+      const fresh = toPost(post.pageId, saved)
+      host.set({ posts: host.get().posts.map((p) => (p.id === post.id ? { ...p, active: fresh.active, autoLike: fresh.autoLike, templateId: fresh.templateId } : p)) })
+    } catch (error) {
+      host.set({ posts: host.get().posts.map((p) => (p.id === post.id ? before : p)) })
+      fail(error)
+    }
+  }
+
+  /** A new template keeps its stand-in id until the server's comes back; then every use of it follows. */
+  function saveTemplate(template: Template, isNew: boolean): void {
+    const body = { name: template.name, replies: template.replies, tag: template.tag, dm: template.dm, dmText: template.dmText }
+    if (!isNew) {
+      void resolveId(template.id)
+        .then((id) => apiCall(`/v1/my/templates/${encodeURIComponent(id ?? '')}`, { method: 'PUT', body }))
+        .catch(fail)
+      return
+    }
+    const created = apiCall<{ template: ApiTemplate }>('/v1/my/templates', { method: 'POST', body }).then(({ template: saved }) => {
+      aliases.set(template.id, saved.id)
+      const state = host.get()
+      host.set({
+        templates: state.templates.map((t) => (t.id === template.id ? { ...t, id: saved.id } : t)),
+        posts: state.posts.map((p) => (p.templateId === template.id ? { ...p, templateId: saved.id } : p)),
+      })
+      return saved.id
+    })
+    realIds.set(template.id, created)
+    created.catch((error: unknown) => {
+      realIds.delete(template.id)
+      host.set({ templates: host.get().templates.filter((t) => t.id !== template.id) })
+      fail(error)
+    })
+  }
+
+  function deleteTemplate(id: string): void {
+    void resolveId(id)
+      .then((realId) => apiCall(`/v1/my/templates/${encodeURIComponent(realId ?? '')}`, { method: 'DELETE' }))
+      .catch(fail)
+  }
+
+  function pageOff(pageId: string): void {
+    apiCall(`/v1/my/pages/${encodeURIComponent(pageId)}/posts/off`, { method: 'POST' }).catch(fail)
+  }
+
+  /** An order for the page: it waits until Welambot confirms the payment, then the plan starts. */
+  async function order(packageId: PackageId, pageId: string): Promise<Purchase | null> {
+    try {
+      const { order: made } = await apiCall<{ order: ApiOrder }>('/v1/my/orders', { method: 'POST', body: { pageId, packageId, method: 'transfer' } })
+      const [purchase] = toPurchases([made])
+      if (purchase) host.set({ purchases: [purchase, ...host.get().purchases] })
+      return purchase ?? null
+    } catch (error) {
+      fail(error)
+      return null
+    }
+  }
+
+  /** Moves a paid plan; if the server refuses, everything is read again from it. */
+  function transfer(fromId: string, toId: string): void {
+    apiCall(`/v1/my/pages/${encodeURIComponent(fromId)}/transfer`, { method: 'POST', body: { toPageId: toId } }).catch((error: unknown) => {
+      fail(error)
+      void boot()
+    })
+  }
+
+  function markRead(ids: readonly string[]): void {
+    const read = readIds()
+    for (const id of ids) read.add(id)
+    keep(READ_KEY, JSON.stringify([...read].slice(-200)))
+  }
+
+  return {
+    boot,
+    loadPosts,
+    savePost,
+    saveTemplate,
+    deleteTemplate,
+    pageOff,
+    order,
+    transfer,
+    markRead,
+    rememberPage: (pageId: string) => keep(PAGE_KEY, pageId),
+    /** The template's id now: its real one once the server has given it. */
+    alias: (id: string) => aliases.get(id) ?? id,
+    /** To Facebook's sign-in, through the API; back to `next` afterwards. */
+    signIn(next: string) {
+      window.location.assign(`${API_URL}/v1/auth/facebook/start?next=${encodeURIComponent(next)}`)
+    },
+    async signOut() {
+      await apiCall('/v1/auth/logout', { method: 'POST' }).catch(() => undefined)
+    },
+  }
+}
+
+export type Live = ReturnType<typeof createLive>

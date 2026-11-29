@@ -13,8 +13,11 @@ const PALETTES: readonly [string, string, string][] = [
   ['#e4e8ee', '#aab6c6', '#3a475a'],
 ]
 
-/** `thumb`: a small square at every width (the reply panel), with a smaller play mark. */
-export function MediaArt({ seed, type, label, thumb = false }: { seed: number; type: MediaType; label: string; thumb?: boolean }) {
+/**
+ * `thumb`: a small square at every width (the reply panel), with a smaller play mark. `src`: the post's own
+ * picture from Facebook, over the stand-in (which shows while it loads, and stays if it cannot).
+ */
+export function MediaArt({ seed, type, label, thumb = false, src }: { seed: number; type: MediaType; label: string; thumb?: boolean; src?: string | null }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const palette = PALETTES[seed % PALETTES.length] ?? PALETTES[0]!
   const [light, mid, dark] = palette
@@ -38,6 +41,17 @@ export function MediaArt({ seed, type, label, thumb = false }: { seed: number; t
         <circle cx={160 - x / 2} cy={100 - y / 3} r="22" fill="#ffffff" opacity="0.35" />
         <rect x="0" y="72" width="160" height="28" fill={dark} opacity="0.12" />
       </svg>
+      {src && (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={(event) => event.currentTarget.remove()}
+          className="absolute inset-0 size-full object-cover"
+        />
+      )}
       {type === 'reel' && (
         <span
           data-round=""

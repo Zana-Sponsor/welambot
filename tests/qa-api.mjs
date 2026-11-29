@@ -44,8 +44,15 @@ export const SEED = {
   ],
 }
 
+/** A page that goes on to `location` at once (a redirect Playwright still routes). */
+export const redirectPage = (location) => `<!doctype html><meta http-equiv="refresh" content="0;url=${location.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`
+
 /** Starts the server code on a local port with the seeded data. */
-export async function startRealApi() {
+/**
+ * `facebook`: settings over the "off" ones (an app secret and a token key turn Facebook on), with `graph`,
+ * a stand-in for Facebook's API (tests/qa-live.mjs).
+ */
+export async function startRealApi({ facebook = {}, graph = null } = {}) {
   const { createApp } = await import('../server/src/app.ts')
   const { MemoryStore } = await import('../server/src/store.ts')
   const { startingPackages } = await import('../server/src/packages.ts')
@@ -131,8 +138,17 @@ export async function startRealApi() {
   await store.addEvent({ id: 'evt_qa_2', at: new Date(now.getTime() - 2 * 60 * 60 * 1000), kind: 'security', action: 'auth.login_failed', userId: ids.users.karwan, ip: '198.51.100.21', path: '/v1/auth/login', status: 401, message: null, requestId: 'fedcba9876543210', details: { email: QA_CUSTOMER.email } })
   await store.addEvent({ id: 'evt_qa_3', at: new Date(now.getTime() - 60 * 60 * 1000), kind: 'activity', action: 'auth.login', userId: ids.users.karwan, ip: '198.51.100.22', path: '/v1/auth/login', status: null, message: null, requestId: '00ff00ff00ff00ff', details: {} })
 
-  const config = { port: 0, mongoUrl: 'mongodb://unused', corsOrigins: ['https://welambot.com'], trustProxy: true, cookieSecure: false, release: 'qa1234567', passwordCost: 10 }
-  const app = createApp({ store, config, log: silentLogger })
+  const config = {
+    port: 0,
+    mongoUrl: 'mongodb://unused',
+    corsOrigins: ['https://welambot.com'],
+    trustProxy: true,
+    cookieSecure: false,
+    release: 'qa1234567',
+    passwordCost: 10,
+    facebook: { appId: '1873196597026505', appSecret: '', configId: '', graphVersion: 'v27.0', siteUrl: 'https://welambot.com', apiUrl: API_URL, tokenKey: null, ...facebook },
+  }
+  const app = createApp({ store, config, log: silentLogger, graph, random: () => 0 })
   const server = createServer(app.handle)
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${server.address().port}`
@@ -158,7 +174,8 @@ export async function startRealApi() {
       if (jar.size) headers.cookie = [...jar].map(([name, value]) => `${name}=${value}`).join('; ')
       let response
       try {
-        response = await fetch(base + url.pathname + url.search, { method: request.method(), headers, body: request.postDataBuffer() ?? undefined })
+        // Redirects go back to the browser as they are (Facebook sign-in), not followed here.
+        response = await fetch(base + url.pathname + url.search, { method: request.method(), headers, body: request.postDataBuffer() ?? undefined, redirect: 'manual' })
       } catch {
         return route.abort('connectionrefused')
       }
@@ -169,6 +186,12 @@ export async function startRealApi() {
         const value = pair.slice(index + 1)
         if (!value || /Max-Age=0\b/.test(line)) jar.delete(name)
         else jar.set(name, value)
+      }
+      const location = response.headers.get('location')
+      if (response.status >= 300 && response.status < 400 && location) {
+        // Playwright does not route the request a redirect leads to, so the page moves on by itself:
+        // that way the next address (Facebook's dialog, stood in for) is routed as well.
+        return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/html; charset=utf-8' }, body: redirectPage(location) })
       }
       const out = { ...cors }
       for (const [key, value] of response.headers) {
@@ -183,6 +206,7 @@ export async function startRealApi() {
     store,
     ids,
     base,
+    app,
     attach,
     close: () =>
       new Promise((resolve) => {

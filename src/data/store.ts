@@ -14,12 +14,16 @@ import {
   type Purchase,
   type Template,
 } from './demo'
+import { createLive } from './live'
 
 export type { MediaType, Notice, Page, Post, Purchase, Template } from './demo'
 
 /**
- * The app's data in one place. In this demo it lives in the browser (localStorage) so every
- * button can be tried; the API calls replace these functions later, with the same results.
+ * The app's data in one place. The production build works on Welambot's server (live.ts): Facebook
+ * sign-in, the customer's real pages, posts and templates. Every other build (QA, previews, development)
+ * keeps a demo in the browser (localStorage), so every button can be tried without an account. The rules
+ * below are the same for both; live, each change is also saved on the server, which checks them again.
+ * `__LIVE__` is set at build time (vite.config.ts), so each build carries only its own half.
  */
 
 export interface Session {
@@ -37,10 +41,18 @@ export interface AppState {
   templates: Template[]
   purchases: Purchase[]
   notices: Notice[]
+  /** Live: the first answer from the server has not come yet (nothing is decided before it). */
+  status: 'loading' | 'ready'
+  /** Live: each page's posts: on their way, here, or could not be read. */
+  postsFor: Record<string, 'loading' | 'ready' | 'error'>
+  /** Live: the last change the server refused or could not get, for a message. */
+  syncError: { code: string; at: number } | null
 }
 
 const STORAGE_KEY = 'welambot.demo.v3'
 const DAY_MS = 86_400_000
+
+const LOCAL = { status: 'ready', postsFor: {}, syncError: null } as const
 
 function seed(): AppState {
   return {
@@ -51,8 +63,12 @@ function seed(): AppState {
     templates: seedTemplates(),
     purchases: seedPurchases(),
     notices: seedNotices(),
+    ...LOCAL,
   }
 }
+
+/** Live, before the server has answered: nothing yet. */
+const EMPTY: AppState = { session: null, selectedPageId: null, pages: [], posts: [], templates: [], purchases: [], notices: [], status: 'loading', postsFor: {}, syncError: null }
 
 function load(): AppState {
   try {
@@ -69,20 +85,22 @@ function load(): AppState {
       templates: data.templates as Template[],
       purchases: data.purchases as Purchase[],
       notices: data.notices as Notice[],
+      ...LOCAL,
     }
   } catch {
     return seed()
   }
 }
 
-let state: AppState = load()
+let state: AppState = __LIVE__ ? EMPTY : load()
 const listeners = new Set<() => void>()
 let saveTimer = 0
 
 function write() {
   saveTimer = 0
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    const { session, selectedPageId, pages, posts, templates, purchases, notices } = state
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ session, selectedPageId, pages, posts, templates, purchases, notices }))
   } catch {
     // Storage full (large images) or unavailable: keep everything but the images.
     try {
@@ -113,9 +131,13 @@ document.addEventListener('visibilitychange', () => {
 
 function update(next: Partial<AppState>) {
   state = { ...state, ...next }
-  persist()
+  // Live, the server keeps everything (only the chosen page is remembered here, by live.ts).
+  if (!__LIVE__) persist()
   listeners.forEach((listener) => listener())
 }
+
+const live = __LIVE__ ? createLive({ get: () => state, set: update }) : null
+if (live) void live.boot()
 
 function subscribe(listener: () => void) {
   listeners.add(listener)
@@ -160,6 +182,22 @@ export function daysUntil(iso: string): number {
   return Math.round((parseDate(iso).getTime() - today.getTime()) / DAY_MS)
 }
 
+/** Whether a page's posts are here yet (always, in the demo). */
+export function postsState(s: AppState, pageId: string | undefined): 'loading' | 'ready' | 'error' {
+  if (!__LIVE__ || !pageId) return 'ready'
+  return s.postsFor[pageId] ?? 'loading'
+}
+
+/** Reads the page's posts from Facebook again (live), e.g. after a new post. */
+export function reloadPosts(pageId: string) {
+  if (live) void live.loadPosts(pageId, true)
+}
+
+/** An order for the page still waiting for its payment (live). */
+export function pendingOrder(s: AppState, pageId: string): Purchase | undefined {
+  return s.purchases.find((p) => p.pageId === pageId && p.status === 'pending')
+}
+
 export function activeCount(s: AppState, pageId: string): number {
   return s.posts.filter((p) => p.pageId === pageId && p.active).length
 }
@@ -170,7 +208,7 @@ export function planInfo(s: AppState, page: Page | undefined): PlanInfo {
   const pkg = findPackage(page.plan.packageId) ?? null
   const daysLeft = daysUntil(page.plan.endsAt)
   const status: PlanStatus = daysLeft < 0 ? 'expired' : daysLeft <= 3 ? 'ending' : 'active'
-  return { status, pkg, daysLeft, endsAt: page.plan.endsAt, limit: status === 'expired' ? 0 : (pkg?.postLimit ?? 0), used }
+  return { status, pkg, daysLeft, endsAt: page.plan.endsAt, limit: status === 'expired' ? 0 : (page.plan.postLimit ?? pkg?.postLimit ?? 0), used }
 }
 
 export function selectedPage(s: AppState): Page | undefined {
@@ -198,13 +236,35 @@ export function login() {
   update({ session: { firstName: 'ئاراس', fullName: 'ئاراس ئەحمەد' } })
 }
 
+/**
+ * Signing in. Live: off to Facebook (through the API), back to `next` afterwards; returns false, as the
+ * page is being left. The demo signs in at once and returns true.
+ */
+export function startSignIn(next: string): boolean {
+  if (live) {
+    live.signIn(next)
+    return false
+  }
+  login()
+  return true
+}
+
 export function logout() {
+  if (live) {
+    void live.signOut()
+    update({ ...EMPTY, status: 'ready' })
+    return
+  }
   update({ session: null })
 }
 
 export function selectPage(pageId: string) {
   if (!state.pages.some((p) => p.id === pageId)) return
   update({ selectedPageId: pageId })
+  if (live) {
+    live.rememberPage(pageId)
+    void live.loadPosts(pageId)
+  }
 }
 
 export type ToggleResult = 'on' | 'off' | 'needsTemplate' | 'limit' | 'noPlan' | 'missing'
@@ -218,8 +278,11 @@ function canActivate(post: Post): ToggleResult {
   return 'on'
 }
 
-function patchPost(id: string, patch: Partial<Post>) {
+/** Changes a post here at once; live, also on the server (undone if it refuses). */
+function patchPost(id: string, patch: Partial<Pick<Post, 'active' | 'autoLike' | 'templateId'>>) {
+  const before = state.posts.find((p) => p.id === id)
   update({ posts: state.posts.map((p) => (p.id === id ? { ...p, ...patch } : p)) })
+  if (live && before) void live.savePost(before, patch, before)
 }
 
 /** One click: on or off. Turning on needs an active plan, a free slot and a template. */
@@ -239,35 +302,48 @@ export function setAutoLike(id: string, on: boolean) {
   patchPost(id, { autoLike: on })
 }
 
-export function assignTemplate(postId: string, templateId: string, activate: boolean): ToggleResult {
+export function assignTemplate(postId: string, chosen: string, activate: boolean): ToggleResult {
+  const templateId = live ? live.alias(chosen) : chosen
   const post = state.posts.find((p) => p.id === postId)
   if (!post || !state.templates.some((t) => t.id === templateId)) return 'missing'
-  patchPost(postId, { templateId })
-  if (!activate || post.active) return post.active ? 'on' : 'off'
-  return togglePost(postId)
+  if (!activate || post.active) {
+    patchPost(postId, { templateId })
+    return post.active ? 'on' : 'off'
+  }
+  // The template and the switch in one change (one save, live).
+  const result = canActivate({ ...post, templateId })
+  patchPost(postId, result === 'on' ? { templateId, active: true } : { templateId })
+  return result
 }
 
 export function saveTemplate(input: Omit<Template, 'id'> & { id?: string }): Template {
-  const template: Template = { ...input, id: input.id ?? `t${Date.now().toString(36)}` }
+  const id = input.id && live ? live.alias(input.id) : input.id
+  const template: Template = { ...input, id: id ?? `t${Date.now().toString(36)}` }
   const exists = state.templates.some((t) => t.id === template.id)
   update({ templates: exists ? state.templates.map((t) => (t.id === template.id ? template : t)) : [template, ...state.templates] })
+  live?.saveTemplate(template, !exists)
   return template
 }
 
 /** Posts that used the template stop replying, since they no longer have replies to send. */
-export function deleteTemplate(id: string): number {
+export function deleteTemplate(chosen: string): number {
+  const id = live ? live.alias(chosen) : chosen
   const affected = state.posts.filter((p) => p.templateId === id).length
   update({
     templates: state.templates.filter((t) => t.id !== id),
     posts: state.posts.map((p) => (p.templateId === id ? { ...p, templateId: null, active: false } : p)),
   })
+  live?.deleteTemplate(id)
   return affected
 }
 
 /** Turns off every post and reel of a page. Returns their ids, so the change can be undone. */
 export function deactivateAll(pageId: string): string[] {
   const ids = state.posts.filter((p) => p.pageId === pageId && p.active).map((p) => p.id)
-  if (ids.length) update({ posts: state.posts.map((p) => (p.pageId === pageId ? { ...p, active: false } : p)) })
+  if (ids.length) {
+    update({ posts: state.posts.map((p) => (p.pageId === pageId ? { ...p, active: false } : p)) })
+    live?.pageOff(pageId)
+  }
   return ids
 }
 
@@ -283,7 +359,11 @@ export function restoreActive(ids: readonly string[]): number {
     restored += 1
     return { ...p, active: true }
   })
-  if (restored) update({ posts })
+  if (restored) {
+    const turnedOn = posts.filter((p, index) => p.active && !state.posts[index]?.active)
+    update({ posts })
+    if (live) for (const post of turnedOn) void live.savePost(post, { active: true }, { ...post, active: false })
+  }
   return restored
 }
 
@@ -293,6 +373,20 @@ export function restoreActive(ids: readonly string[]): number {
  */
 export function paymentProvider(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 900))
+}
+
+/**
+ * Buying a package for a page. Live: an order Welambot activates once paid (it waits as "pending"); the
+ * demo pays at once (after the stand-in payment's moment) and starts the plan.
+ */
+export async function placeOrder(packageId: PackageId, pageId: string): Promise<Purchase | null> {
+  if (live) {
+    const page = state.pages.find((p) => p.id === pageId)
+    if (!page || !canBuyFor(page) || pendingOrder(state, pageId)) return null
+    return live.order(packageId, pageId)
+  }
+  await paymentProvider()
+  return buyPackage(packageId, pageId)
 }
 
 export function buyPackage(packageId: PackageId, pageId: string): Purchase | null {
@@ -323,13 +417,21 @@ export function transferPlan(fromId: string, toId: string): TransferResult {
     pages: state.pages.map((p) => (p.id === to.id ? { ...p, plan: from.plan } : p.id === from.id ? { ...p, plan: null } : p)),
     posts: state.posts.map((p) => (p.pageId === from.id ? { ...p, active: false } : p)),
   })
+  live?.transfer(from.id, to.id)
   return 'ok'
 }
 
 export function markNoticeRead(id: string) {
   update({ notices: state.notices.map((n) => (n.id === id ? { ...n, read: true } : n)) })
+  live?.markRead([id])
 }
 
 export function markAllNoticesRead() {
+  live?.markRead(state.notices.filter((n) => !n.read).map((n) => n.id))
   update({ notices: state.notices.map((n) => (n.read ? n : { ...n, read: true })) })
+}
+
+/** The message for a refused change has been shown. */
+export function clearSyncError() {
+  if (state.syncError) update({ syncError: null })
 }

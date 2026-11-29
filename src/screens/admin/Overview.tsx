@@ -1,8 +1,9 @@
 import { adminPath, Link, useRouterActions } from '../../app/router'
 import { useSettings } from '../../app/settings'
 import { formatNumber } from '../../i18n'
-import { CircleCheck, Power, Server } from '../../components/icons'
-import { buttonClass } from '../../components/ui'
+import { useState } from 'react'
+import { CircleCheck, MessageCircle, Power, Server } from '../../components/icons'
+import { buttonClass, toast } from '../../components/ui'
 import { cx } from '../../lib/cx'
 import { admin } from './api'
 import { DayColumns } from './Chart'
@@ -163,9 +164,87 @@ export function OverviewSection() {
                 </div>
               </Panel>
             </div>
+            <FacebookCard />
           </div>
         )}
       </ListState>
     </>
+  )
+}
+
+/** Facebook: whether sign-in and replies work, the pages connected, and the addresses Meta's dashboard needs. */
+function FacebookCard() {
+  const a = useAdminText()
+  const status = useLoad(() => admin.facebook(), 'facebook')
+  const [busy, setBusy] = useState(false)
+  const data = status.data
+  if (!data) return null
+  const problems = Object.entries(data.pages.problems)
+    .filter(([code]) => code !== 'not_subscribed')
+    .reduce((n, [, count]) => n + count, 0)
+  const tone = !data.ready ? 'bad' : data.webhook && !data.webhook.ok ? 'warn' : 'good'
+  const label = !data.ready ? a.facebook.off : data.webhook && !data.webhook.ok ? a.facebook.webhookMissing : a.facebook.on
+
+  const resubscribe = async () => {
+    setBusy(true)
+    try {
+      const result = await admin.subscribeFacebook()
+      toast(result.ok ? a.facebook.resubscribed : a.facebook.resubscribeFailed)
+    } catch {
+      toast(a.facebook.resubscribeFailed)
+    }
+    setBusy(false)
+    status.reload()
+  }
+
+  const addresses: [string, string][] = [
+    [a.facebook.redirect, data.addresses.redirect],
+    [a.facebook.deauthorize, data.addresses.deauthorize],
+    [a.facebook.deletion, data.addresses.dataDeletion],
+  ]
+  return (
+    <Panel qa="admin-facebook-card">
+      <div className="flex flex-wrap items-start gap-4 p-4 sm:p-5">
+        <span aria-hidden="true" data-round="" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-subtle text-icon">
+          <MessageCircle size={22} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-title-sm text-fg">{a.facebook.title}</h2>
+            <StatusPill tone={tone} icon={tone === 'good' ? CircleCheck : undefined} qa="admin-facebook-status">
+              {label}
+            </StatusPill>
+          </div>
+          <p className="mt-0.5 text-label text-fg-2">{data.ready ? a.facebook.onText : a.facebook.offText}</p>
+          <p className="mt-2 text-label text-fg">
+            {a.facebook.pages(data.pages.connected, data.pages.total)}
+            {problems > 0 && <span className="text-warn"> · {a.facebook.problems(problems)}</span>}
+          </p>
+          <p className="mt-1 text-caption text-fg-3">
+            {a.facebook.config}: <bdi dir="ltr">{data.configId ?? a.facebook.noConfig}</bdi> · Graph <bdi dir="ltr">{data.graphVersion}</bdi>
+          </p>
+        </div>
+        {data.ready && (
+          <button type="button" onClick={() => void resubscribe()} disabled={busy} aria-busy={busy || undefined} data-qa="admin-facebook-subscribe" className={buttonClass('secondary', 'shrink-0')}>
+            {a.facebook.resubscribe}
+          </button>
+        )}
+      </div>
+      <div className="border-t border-line px-4 py-3 sm:px-5">
+        <h3 className="text-caption text-fg-3">{a.facebook.addresses}</h3>
+        <dl className="mt-2 grid gap-2">
+          {addresses.map(([name, value]) => (
+            <div key={name} className="min-w-0">
+              <dt className="text-caption text-fg-2">{name}</dt>
+              <dd className="mt-0.5 break-all text-label text-fg">
+                <bdi dir="ltr" className="select-all">
+                  {value}
+                </bdi>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </Panel>
   )
 }

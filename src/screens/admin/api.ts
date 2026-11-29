@@ -149,6 +149,18 @@ export interface Paged {
   next: string | null
 }
 
+/** Facebook sign-in and replies, as the overview shows them. */
+export interface FacebookStatus {
+  ready: boolean
+  appId: string | null
+  configId: string | null
+  graphVersion: string
+  secrets: { appSecret: boolean; tokenKey: boolean }
+  addresses: { redirect: string; webhook: string; deauthorize: string; dataDeletion: string }
+  webhook: { ok: boolean; at: string; error: string | null } | null
+  pages: { connected: number; total: number; problems: Record<string, number> }
+}
+
 const query = (params: Record<string, string | number | null | undefined>) => {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== null && value !== '') search.set(key, String(value))
@@ -160,6 +172,8 @@ const id = (value: string) => encodeURIComponent(value)
 
 export const admin = {
   overview: () => apiCall<Overview>('/v1/admin/overview'),
+  facebook: () => apiCall<FacebookStatus>('/v1/admin/facebook'),
+  subscribeFacebook: () => apiCall<{ ok: boolean; error: string | null }>('/v1/admin/facebook/subscribe', { method: 'POST' }),
   sales: (days: number) => apiCall<SalesReport>(`/v1/admin/sales${query({ days })}`),
 
   users: (params: { q?: string; role?: Role; status?: UserStatus; before?: string | null; limit?: number }) =>

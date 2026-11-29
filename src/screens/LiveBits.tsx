@@ -1,0 +1,77 @@
+import { useSettings } from '../app/settings'
+import { Clock, RefreshCw } from '../components/icons'
+import { ScreenLoader } from '../components/Loader'
+import { buttonClass, EmptyState } from '../components/ui'
+import { TELEGRAM_URL } from '../data/catalog'
+import { reloadPosts, startSignIn, type Page, type Purchase } from '../data/store'
+import { liveText } from '../i18n/live'
+
+/*
+ * What only the live app shows (rendered under `__LIVE__ &&`, so the demo builds leave it out): the page's
+ * posts on their way from Facebook or not readable, a page that has to be connected again, and an order
+ * waiting for its payment.
+ */
+
+/** In place of the post list while it comes from Facebook, or when it could not be read. */
+export function PostsWaiting({ state, pageId }: { state: 'loading' | 'error'; pageId: string }) {
+  const { t, lang } = useSettings()
+  const l = liveText[lang]
+  if (state === 'loading') {
+    return (
+      <div data-qa="posts-loading" className="py-10">
+        <ScreenLoader label={t.common.loading} />
+      </div>
+    )
+  }
+  return (
+    <EmptyState
+      title={l.postsFailed}
+      action={
+        <button type="button" onClick={() => reloadPosts(pageId)} className={buttonClass('secondary')}>
+          {l.retry}
+        </button>
+      }
+    />
+  )
+}
+
+/** The page cannot answer: its Facebook connection has to be made again (a new sign-in). */
+export function Reconnect({ page }: { page: Page }) {
+  const { lang } = useSettings()
+  const l = liveText[lang]
+  if (page.connected !== false) return null
+  return (
+    <section data-qa="reconnect" role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-line bg-warn-tint p-4">
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-control bg-surface text-warn">
+        <RefreshCw size={22} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-body text-fg">{l.notConnected}</span>
+        <span className="block text-label text-fg-2">{l.notConnectedBody}</span>
+      </span>
+      <button type="button" onClick={() => startSignIn('/home')} className={buttonClass('primary')}>
+        {l.reconnect}
+      </button>
+    </section>
+  )
+}
+
+/** In Plans while the page's order waits for its payment: nothing else to buy, and where to pay. */
+export function PendingOrder({ order }: { order: Purchase }) {
+  const { t, lang } = useSettings()
+  const l = liveText[lang]
+  return (
+    <div data-qa="plans-pending" role="note" className="flex gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-control bg-warn-tint text-warn">
+        <Clock size={22} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-body text-fg">{l.pendingTitle}</p>
+        <p className="mt-1 text-label text-fg-2">{l.pendingBody(t.packages[order.packageId])}</p>
+        <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary', 'mt-3')}>
+          {l.contact}
+        </a>
+      </div>
+    </div>
+  )
+}

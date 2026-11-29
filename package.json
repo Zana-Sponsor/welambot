@@ -14,6 +14,7 @@
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "qa": "node tests/qa.mjs",
+    "qa:live": "node tests/qa-live.mjs",
     "record:demo": "node scripts/record-demo.mjs"
   },
   "dependencies": {

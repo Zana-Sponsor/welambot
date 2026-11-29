@@ -9,6 +9,8 @@ export interface PagePlan {
   packageId: PackageId
   /** Last day of the plan, YYYY-MM-DD. */
   endsAt: string
+  /** Posts that may answer at once, as bought (the package's limit when not given). */
+  postLimit?: number
 }
 
 export interface Page {
@@ -19,6 +21,8 @@ export interface Page {
   /** Page photo URL from Facebook. */
   picture?: string
   plan: PagePlan | null
+  /** Live: the page's comments reach Welambot and it can answer them (false: sign in with Facebook again). */
+  connected?: boolean
 }
 
 export type MediaType = 'post' | 'reel'
@@ -37,6 +41,9 @@ export interface Post {
   templateId: string | null
   /** Scheduled on Facebook to publish later: local date and time, YYYY-MM-DDTHH:MM. Replies start when it goes live. */
   scheduledAt?: string
+  /** Live: the post's picture on Facebook, and the post itself. */
+  image?: string | null
+  link?: string | null
 }
 
 export interface Template {
@@ -60,9 +67,11 @@ export interface Purchase {
   packageId: PackageId
   pageId: string
   amount: number
+  /** Live: an order waits until its payment is confirmed (no status: paid). */
+  status?: 'pending' | 'paid' | 'refunded'
 }
 
-export type NoticeKind = 'planEnding' | 'replies' | 'device'
+export type NoticeKind = 'planEnding' | 'replies' | 'device' | 'message'
 
 export interface Notice {
   id: string
@@ -71,6 +80,9 @@ export interface Notice {
   count?: number
   minutesAgo: number
   read: boolean
+  /** A message from Welambot (kind 'message'). */
+  title?: string
+  body?: string
 }
 
 export function isoInDays(days: number): string {

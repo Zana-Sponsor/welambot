@@ -3,10 +3,11 @@ import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ChevronDown, Clock, Crown } from '../components/icons'
 import { Avatar, buttonClass, CheckBadge, PRESS, ScreenHeader, SectionTitle, Tabs } from '../components/ui'
-import { planInfo, selectedPage, useApp, type MediaType, type Page, type PlanInfo } from '../data/store'
+import { planInfo, postsState, selectedPage, useApp, type MediaType, type Page, type PlanInfo } from '../data/store'
 import { formatNumber, parseDate } from '../i18n'
 import { cx } from '../lib/cx'
 import { useMediaQuery } from '../lib/hooks'
+import { PostsWaiting, Reconnect } from './LiveBits'
 import { PostCard } from './PostCard'
 
 /**
@@ -189,6 +190,7 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
           </button>
         }
       />
+      {__LIVE__ && <Reconnect page={page} />}
       <PlanCard page={page} info={info} />
       <section aria-labelledby="latest-title" className="mt-8">
         <SectionTitle
@@ -211,7 +213,11 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
             { value: 'reel', label: t.nav.reels },
           ]}
         />
-        {latest.length === 0 ? (
+        {__LIVE__ && postsState(app, page.id) !== 'ready' ? (
+          <div className="mt-4">
+            <PostsWaiting state={postsState(app, page.id) as 'loading' | 'error'} pageId={page.id} />
+          </div>
+        ) : latest.length === 0 ? (
           <p className="mt-4 rounded-card border border-dashed border-line-strong bg-surface px-4 py-10 text-center text-label text-fg-2">
             {tab === 'post' ? t.media.emptyPosts : t.media.emptyReels}
           </p>

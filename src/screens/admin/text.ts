@@ -87,6 +87,26 @@ export interface AdminText {
     week: string
     seeSales: string
   }
+  /** The Facebook card on the overview: sign-in and replies, and what Meta's dashboard needs. */
+  facebook: {
+    title: string
+    on: string
+    off: string
+    webhookMissing: string
+    offText: string
+    onText: string
+    pages: (connected: number, total: number) => string
+    problems: (count: number) => string
+    config: string
+    noConfig: string
+    resubscribe: string
+    resubscribed: string
+    resubscribeFailed: string
+    addresses: string
+    redirect: string
+    deauthorize: string
+    deletion: string
+  }
   accounts: {
     add: string
     searchLabel: string
@@ -395,6 +415,25 @@ const ckb: AdminText = {
     memory: 'بیرگە',
     week: 'فرۆشی 7 ڕۆژی ڕابردوو',
     seeSales: 'هەموو فرۆشەکان',
+  },
+  facebook: {
+    title: 'فەیسبووک',
+    on: 'کار دەکات',
+    off: 'ناچالاک',
+    webhookMissing: 'Webhook دانەنراوە',
+    offText: 'سیکرێتی ئەپی فەیسبووک (FB_APP_SECRET) لە GitHub دانەنراوە؛ چوونەژوورەوە و وەڵامدانەوە ڕاگیراون.',
+    onText: 'چوونەژوورەوە بە فەیسبووک و وەڵامدانەوەی خۆکار ئامادەن.',
+    pages: (connected, total) => `${connected} لە ${total} پەیج بەستراوەتەوە`,
+    problems: (count) => `${count} پەیج پێویستی بە چوونەژوورەوەی نوێ هەیە`,
+    config: 'ڕێکخستنی Login for Business',
+    noConfig: 'دانەنراوە',
+    resubscribe: 'دووبارە بەستنەوەی Webhook',
+    resubscribed: 'Webhook بەسترایەوە',
+    resubscribeFailed: 'Webhook نەبەسترایەوە',
+    addresses: 'ناونیشانەکان بۆ داشبۆردی Meta',
+    redirect: 'Valid OAuth Redirect URI',
+    deauthorize: 'Deauthorize callback URL',
+    deletion: 'Data Deletion Request URL',
   },
   accounts: {
     add: 'هەژماری نوێ',
@@ -816,6 +855,25 @@ const ar: AdminText = {
     week: 'مبيعات آخر 7 أيام',
     seeSales: 'كل المبيعات',
   },
+  facebook: {
+    title: 'فيسبوك',
+    on: 'يعمل',
+    off: 'متوقف',
+    webhookMissing: 'لم يُضبط الـ Webhook',
+    offText: 'سرّ تطبيق فيسبوك (FB_APP_SECRET) غير مضبوط في GitHub؛ تسجيل الدخول والردود متوقفة.',
+    onText: 'تسجيل الدخول بفيسبوك والردود التلقائية جاهزة.',
+    pages: (connected, total) => `${connected} من ${total} صفحة مربوطة`,
+    problems: (count) => `${count} صفحة تحتاج إلى تسجيل دخول جديد`,
+    config: 'إعداد Login for Business',
+    noConfig: 'غير مضبوط',
+    resubscribe: 'إعادة ربط الـ Webhook',
+    resubscribed: 'رُبط الـ Webhook',
+    resubscribeFailed: 'لم يُربط الـ Webhook',
+    addresses: 'العناوين للوحة Meta',
+    redirect: 'Valid OAuth Redirect URI',
+    deauthorize: 'Deauthorize callback URL',
+    deletion: 'Data Deletion Request URL',
+  },
   accounts: {
     add: 'حساب جديد',
     searchLabel: 'ابحث بالاسم أو البريد أو الهاتف',
@@ -1222,6 +1280,25 @@ const en: AdminText = {
     memory: 'Memory',
     week: 'Sales, last 7 days',
     seeSales: 'All sales',
+  },
+  facebook: {
+    title: 'Facebook',
+    on: 'Working',
+    off: 'Off',
+    webhookMissing: 'Webhook not set',
+    offText: "The Facebook app secret (FB_APP_SECRET) isn't set in GitHub; sign-in and replies are off.",
+    onText: 'Facebook sign-in and automatic replies are ready.',
+    pages: (connected, total) => `${connected} of ${total} pages connected`,
+    problems: (count) => `${count} ${count === 1 ? 'page needs' : 'pages need'} a new sign-in`,
+    config: 'Login for Business configuration',
+    noConfig: 'Not set',
+    resubscribe: 'Connect the webhook again',
+    resubscribed: 'Webhook connected',
+    resubscribeFailed: "The webhook wasn't connected",
+    addresses: "Addresses for Meta's dashboard",
+    redirect: 'Valid OAuth Redirect URI',
+    deauthorize: 'Deauthorize callback URL',
+    deletion: 'Data Deletion Request URL',
   },
   accounts: {
     add: 'New account',

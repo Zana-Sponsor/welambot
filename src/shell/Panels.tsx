@@ -8,6 +8,7 @@ import {
   markNoticeRead,
   planInfo,
   selectPage,
+  startSignIn,
   useApp,
   type Notice,
 } from '../data/store'
@@ -75,6 +76,11 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
       <button
         type="button"
         onClick={() => {
+          // Live, more pages come through Facebook's sign-in, where the person chooses them.
+          if (__LIVE__) {
+            startSignIn('/home')
+            return
+          }
           closeOverlay()
           toast(t.toast.reconnected)
         }}
@@ -93,6 +99,8 @@ function describe(notice: Notice, t: Messages, pageName: string, planEnds: strin
       return t.notifications.planEnding(pageName, Math.max(0, planEnds ? daysUntil(planEnds) : 0))
     case 'replies':
       return t.notifications.newReplies(notice.count ?? 0, pageName)
+    case 'message':
+      return notice.title ?? ''
     default:
       return t.notifications.newDevice
   }
@@ -128,7 +136,7 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
           {app.notices.map((notice) => {
             const page = app.pages.find((p) => p.id === notice.pageId)
             const text = describe(notice, t, page ? `\u2068${page.name}\u2069` : '', page?.plan?.endsAt)
-            const to = notice.kind === 'planEnding' ? '/plans' : notice.kind === 'replies' ? '/posts' : '/profile'
+            const to = notice.kind === 'planEnding' ? '/plans' : notice.kind === 'replies' ? '/posts' : notice.kind === 'message' ? null : '/profile'
             return (
               <li key={notice.id} className="border-t border-line">
                 <button
@@ -137,12 +145,13 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
                   onClick={() => {
                     markNoticeRead(notice.id)
                     if (page && page.id !== app.selectedPageId) selectPage(page.id)
-                    navigate(to)
+                    if (to) navigate(to)
                   }}
                   className="flex w-full items-start gap-3 px-4 py-3 text-start transition-colors duration-100 hover:bg-subtle"
                 >
                   <span className="min-w-0 flex-1">
                     <span className={cx('block text-label', notice.read ? 'text-fg-2' : 'text-fg')}>{text}</span>
+                    {notice.body && <span className="mt-0.5 block whitespace-pre-line text-label text-fg-2">{notice.body}</span>}
                     <span className="mt-0.5 block text-caption text-fg-3">{timeAgo(notice.minutesAgo, t)}</span>
                   </span>
                   {!notice.read && (

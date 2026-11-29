@@ -1,11 +1,13 @@
+import { appClosed } from './app.ts'
 import { facebookReady } from './config.ts'
 import { pagePicture } from './fbkit.ts'
 import { pageToken } from './facebook.ts'
 import { GraphError, type GraphPost } from './graph.ts'
 import { HttpError, RateLimiter, readJson } from './http.ts'
 import { asObject, type Context, iso, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
+import { transferProblem } from './plans.ts'
 import { newId } from './security.ts'
-import type { Page, PageLink, PostSetting, Template, User } from './types.ts'
+import type { Page, PageLink, PagePlan, PostSetting, Template, User } from './types.ts'
 import { customerNoticeJson, orderJson } from './views.ts'
 
 /*
@@ -87,8 +89,14 @@ export function contentRoutes(kit: Kit): void {
   }
 
   // ------------------------------------------------------------------ everything for the first screen
-  route('GET', '/v1/my/state', 'customer', async (context) => {
-    const { user } = signedIn(context)
+  // Signed out, the answer is { user: null } (not a refusal, so a visitor's console stays clean).
+  route('GET', '/v1/my/state', 'optional', async (context) => {
+    const user = context.user
+    if (!user) return { status: 200, body: { user: null, facebook: { ready: facebookReady(facebook) } } }
+    if (user.role !== 'super_admin') {
+      const settings = await kit.appSettings()
+      if (!settings.open) throw appClosed(settings)
+    }
     const [pages, templates, orders, notices] = await Promise.all([
       store.listPages({ limit: 100, ownerId: user.id, now: context.now }),
       store.listTemplates(user.id),
@@ -211,6 +219,29 @@ export function contentRoutes(kit: Kit): void {
     const ids = settings.filter((setting) => setting.active).map((setting) => setting.postId)
     await store.deactivatePosts(page.id, context.now)
     return { status: 200, body: { ids } }
+  })
+
+  /**
+   * Moves the page's paid plan to another of the customer's pages (the free month stays where it is). The
+   * posts of the page it leaves stop answering.
+   */
+  route('POST', '/v1/my/pages/:id/transfer', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    limitWrites(user)
+    const from = await ownPage(context)
+    const body = asObject(await readJson(context.request, BODY_LIMIT))
+    onlyFields(body, ['toPageId'])
+    const to = typeof body.toPageId === 'string' ? await store.findPage(body.toPageId) : null
+    if (!to || to.ownerId !== user.id) throw new HttpError(404, 'not_found', { field: 'toPageId' })
+    if (from.status !== 'active' || to.status !== 'active') throw new HttpError(409, 'page_blocked')
+    const problem = transferProblem(from, to, context.now)
+    if (problem) throw new HttpError(409, problem)
+    const plan: PagePlan = { ...(from.plan as PagePlan), source: 'transfer' }
+    await store.updatePage(to.id, { plan }, context.now)
+    await store.updatePage(from.id, { plan: null }, context.now)
+    const stopped = await store.deactivatePosts(from.id, context.now)
+    event(context, 'activity', 'page.plan_transferred', { details: { fromPageId: from.id, toPageId: to.id, stopped } })
+    return { status: 200, body: { ok: true } }
   })
 
   // ------------------------------------------------------------------ templates

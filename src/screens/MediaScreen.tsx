@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { mediaPath, useRouterActions, type MediaFilter } from '../app/router'
 import { useSettings } from '../app/settings'
 import { buttonClass, EmptyState, inputClass, ScreenHeader, Tabs } from '../components/ui'
-import { planInfo, selectedPage, useApp, type MediaType, type Post } from '../data/store'
+import { planInfo, postsState, selectedPage, useApp, type MediaType, type Post } from '../data/store'
 import { formatNumber } from '../i18n'
 import { cx } from '../lib/cx'
 import { sortNewest } from './Home'
+import { PostsWaiting, Reconnect } from './LiveBits'
 import { PostCard } from './PostCard'
 
 const PAGE_SIZE = 6
@@ -34,12 +35,14 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
     const q = query.trim().toLowerCase()
     return all.filter((p) => matchesFilter(p, filter) && (!q || p.caption.toLowerCase().includes(q)))
   }, [all, filter, query])
+  const loading = postsState(app, page?.id)
   if (!page) return null
 
   const title = type === 'post' ? t.nav.posts : t.nav.reels
   return (
     <div data-qa={`${type}s-screen`}>
       <ScreenHeader title={title} sub={<span className="tabular-nums">{t.media.usage(formatNumber(info.used), formatNumber(info.limit))}</span>} />
+      {__LIVE__ && <Reconnect page={page} />}
       <input
         type="search"
         value={query}
@@ -65,7 +68,9 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
         ]}
       />
       <div className="mt-4">
-        {all.length === 0 ? (
+        {__LIVE__ && loading !== 'ready' ? (
+          <PostsWaiting state={loading} pageId={page.id} />
+        ) : all.length === 0 ? (
           <EmptyState title={type === 'post' ? t.media.emptyPosts : t.media.emptyReels} />
         ) : items.length === 0 ? (
           <EmptyState title={t.media.noResults} />
