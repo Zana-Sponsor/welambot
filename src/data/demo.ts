@@ -34,8 +34,6 @@ export interface Post {
   caption: string
   /** Published day, YYYY-MM-DD. */
   date: string
-  /** Picks the demo artwork. */
-  art: number
   active: boolean
   autoLike: boolean
   templateId: string | null
@@ -147,7 +145,6 @@ const SCHEDULED: Record<string, { post: [string, number, string][]; reel: [strin
 
 export function seedPosts(): Post[] {
   const posts: Post[] = []
-  let art = 0
   for (const [pageId, lists] of Object.entries(CAPTIONS)) {
     for (const type of ['post', 'reel'] as const) {
       lists[type].forEach((caption, index) => {
@@ -158,10 +155,12 @@ export function seedPosts(): Post[] {
           type,
           caption,
           date: isoInDays(-(index * 2 + (type === 'reel' ? 1 : 0))),
-          art: art++,
           active,
           autoLike: active,
           templateId: active ? (index % 2 === 0 ? 't1' : 't2') : null,
+          // The first page's first posts have pictures the QA server sends at once, slowly, or never (the
+          // connection drops); the rest have none. The Welambot mark holds each place until and unless one comes.
+          ...(pageId === 'p1' && index < 3 ? { image: `/qa-pictures/${type === 'reel' ? 'reel' : ['post', 'broken', 'slow'][index]}.jpg` } : {}),
         })
       })
       ;(SCHEDULED[pageId]?.[type] ?? []).forEach(([caption, days, time], index) => {
@@ -173,7 +172,6 @@ export function seedPosts(): Post[] {
           type,
           caption,
           date: isoInDays(days),
-          art: art++,
           active: ready,
           autoLike: ready,
           templateId: ready ? 't1' : null,

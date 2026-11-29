@@ -1,6 +1,7 @@
-import { useId, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { useId, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { cx } from '../lib/cx'
 import { ArrowLeft, Check, type IconComponent } from './icons'
+import { Picture } from './Picture'
 
 /*
  * The building blocks. One brand colour; soft corners from one scale (index.css --radius-*); badges,
@@ -159,12 +160,16 @@ export function Switch({ checked, onChange, label, disabled, qa }: SwitchProps) 
 
 /** The Facebook photo when there is one; otherwise the first letter, which also shows on tinted rows. */
 export function Avatar({ name, src, size = 40, tone = 0, className }: { name: string; src?: string; size?: number; tone?: number; className?: string }) {
-  const [failed, setFailed] = useState(false)
   const style = { width: size, height: size }
   // Letter sizes from the type scale: 14 for small avatars up to 24 for the profile.
   const letter = size <= 36 ? 'text-label' : size <= 44 ? 'text-body' : size <= 52 ? 'text-title' : 'text-display-sm'
-  if (src && !failed) {
-    return <img src={src} alt="" width={size} height={size} data-round="" onError={() => setFailed(true)} style={style} className={cx('shrink-0 rounded-full object-cover', className)} />
+  // A picture: the Welambot mark in the circle until it arrives (and if it cannot); no picture: the first letter.
+  if (src) {
+    return (
+      <span aria-hidden="true" data-round="" style={style} className={cx('block shrink-0 overflow-hidden rounded-full', className)}>
+        <Picture src={src} lazy={false} className="size-full" mark="w-[56%]" />
+      </span>
+    )
   }
   return (
     <span

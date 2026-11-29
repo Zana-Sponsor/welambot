@@ -55,7 +55,7 @@ function TopPosts({ stats, posts }: { stats: PageStats; posts: readonly Post[] }
             <li key={row.postId} data-qa="stats-post" className="flex items-center gap-3 px-4 py-3 sm:px-5">
               <span className="w-6 shrink-0 text-center text-label text-fg-3 tabular-nums">{formatNumber(index + 1)}</span>
               <div className="w-12 shrink-0 overflow-hidden rounded-mark">
-                <MediaArt seed={post?.art ?? index} type={post?.type ?? 'post'} label={post?.caption ?? w.post} src={post?.image} thumb />
+                <MediaArt type={post?.type ?? 'post'} label={post?.caption ?? w.post} src={post?.image} thumb />
               </div>
               <p dir="auto" className="line-clamp-2 min-w-0 flex-1 text-start text-label text-fg">
                 {post?.caption || w.post}

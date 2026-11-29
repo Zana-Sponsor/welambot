@@ -78,7 +78,7 @@ export const PostCard = memo(function PostCard({ post, templateName }: { post: P
       {/* A thumbnail beside the caption keeps the card short. */}
       <div className="flex flex-1 gap-3">
         <div className="w-[84px] shrink-0 self-start overflow-hidden rounded-control">
-          <MediaArt seed={post.art} type={post.type} label={post.caption} src={post.image} />
+          <MediaArt type={post.type} label={post.caption} src={post.image} />
         </div>
         <div className="min-w-0 flex-1">
           <p dir="auto" className="line-clamp-3 text-start text-body text-fg">

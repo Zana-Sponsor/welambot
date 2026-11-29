@@ -90,7 +90,6 @@ const keep = (key: string, value: string) => {
 }
 
 /** A steady picture for each post without a Facebook image. */
-const artOf = (id: string) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7)
 
 function toPage(page: ApiPage): Page {
   const packageId = page.plan && isPackageId(page.plan.packageId) ? page.plan.packageId : null
@@ -120,7 +119,6 @@ function toPost(pageId: string, post: ApiPost): Post {
     type: post.type,
     caption: post.caption,
     date: erbilDay(post.date),
-    art: artOf(post.id),
     active: post.active,
     autoLike: post.autoLike,
     templateId: post.templateId,

@@ -69,6 +69,19 @@ const TYPES = {
 export function startServer() {
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
+    // Pictures of the demo posts (src/data/demo.ts): sent at once, after 1.5 s, or never (the connection drops,
+    // as when a server is down), so the placeholder mark can be checked in each case.
+    if (url.pathname.startsWith('/qa-pictures/')) {
+      const name = url.pathname.slice('/qa-pictures/'.length)
+      if (name === 'broken.jpg') {
+        req.socket.destroy()
+        return
+      }
+      const send = () => res.writeHead(200, { 'content-type': 'image/webp', 'cache-control': 'no-store' }).end(readFileSync(path.join(DIST, 'media/step-1-ckb.webp')))
+      if (name === 'slow.jpg') setTimeout(send, 1500)
+      else send()
+      return
+    }
     let file = path.join(DIST, decodeURIComponent(url.pathname))
     if (!file.startsWith(DIST)) {
       res.writeHead(400).end()
@@ -153,6 +166,8 @@ export function attachLog(page) {
   })
   page.on('requestfailed', (request) => {
     const error = request.failure()?.errorText ?? ''
+    // The demo's picture that never comes, on purpose (startServer), and pictures dropped when leaving a screen.
+    if (/^\/qa-pictures\//.test(new URL(request.url()).pathname)) return
     // A video request the browser cancels itself (it paused or left the screen) is not a failure.
     if (/ERR_ABORTED/.test(error) && /\.(mp4|webp)$/.test(new URL(request.url()).pathname)) return
     log.failed.push(`failed ${new URL(request.url()).pathname}: ${error}`)
@@ -655,7 +670,8 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
     rounded,
     offPalette: [...offPalette.entries()].map(([k, v]) => `${k} on ${v}`),
     icons: { total: icons.length, names: [...new Set(icons.map((s) => s.dataset.icon))], misplaced: misplacedIcons, offColor: offColorIcons, offStroke },
-    images: [...document.querySelectorAll('img')].filter((i) => !invisible(i) && !i.closest('[data-qa=brand-mark]') && !i.matches('[data-round]')).length,
+    // Pictures (a post's, a page's) sit in a [data-qa=picture] box with the Welambot mark: those are content.
+    images: [...document.querySelectorAll('img')].filter((i) => !invisible(i) && !i.closest('[data-qa=brand-mark]') && !i.closest('[data-qa=picture]') && !i.matches('[data-round]')).length,
     headings: [...document.querySelectorAll('h1')].filter((h) => !invisible(h) || h.id === 'screen-title').length,
     landmarks: {
       main: document.querySelectorAll('main').length,

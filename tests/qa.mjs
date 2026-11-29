@@ -108,6 +108,7 @@ async function main() {
     await run('signin', signInFlows)
     await run('home', homeFlows)
     await run('media', postsAndReels)
+    await run('pictures', pictureFlows)
     await run('pages', pageSwitching)
     await run('templates', templateFlows)
     await run('plans', planFlows)
@@ -1087,8 +1088,100 @@ async function statsFlows() {
 }
 
 // ---------------------------------------------------------------- paused screens, closed app
+async function pictureFlows() {
+  group('Pictures: the Welambot mark while they load and when they cannot')
+  await step('Posts: the mark first, then the picture fades in; a dropped one keeps the mark; nothing moves', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/posts', session: true, waitFor: '[data-qa=post-card]' })
+    await page.evaluate(() => {
+      window.__shift = 0
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.__shift += entry.value
+      }).observe({ type: 'layout-shift', buffered: true })
+    })
+    const ids = ['p1-post-1', 'p1-post-2', 'p1-post-3', 'p1-post-4']
+    const read = () =>
+      page.evaluate((ids) => {
+        const out = {}
+        for (const id of ids) {
+          const box = document.querySelector(`[data-post="${id}"] [data-qa=picture]`)
+          const mark = box?.querySelector('[data-qa=picture-mark]')
+          const picture = box?.querySelector('img:not([data-qa=picture-mark])')
+          out[id] = box
+            ? {
+                state: box.dataset.state,
+                height: Math.round(box.getBoundingClientRect().height * 10) / 10,
+                mark: Boolean(mark && mark.complete && mark.naturalWidth > 0 && getComputedStyle(mark).visibility !== 'hidden'),
+                markWidth: mark ? Math.round(mark.getBoundingClientRect().width) : 0,
+                boxWidth: box.getBoundingClientRect().width,
+                picture: picture ? getComputedStyle(picture).opacity : null,
+              }
+            : null
+        }
+        return out
+      }, ids)
+    const early = await read()
+    await page.waitForFunction(() => document.querySelector('[data-post="p1-post-3"] [data-qa=picture]')?.dataset.state === 'ready', null, { timeout: 6000 }).catch(() => {})
+    await page.waitForTimeout(350)
+    const late = await read()
+    check('While a picture loads, the Welambot mark (PNG) holds its place', early['p1-post-3']?.state === 'loading' && early['p1-post-3'].mark, JSON.stringify(early['p1-post-3']))
+    check('Arrived pictures show in full', late['p1-post-1']?.state === 'ready' && late['p1-post-1'].picture === '1' && late['p1-post-3']?.picture === '1', JSON.stringify([late['p1-post-1'], late['p1-post-3']]))
+    check('A picture that cannot come (the connection drops): the mark stays, no broken image', late['p1-post-2']?.state === 'failed' && late['p1-post-2'].mark && late['p1-post-2'].picture === null, JSON.stringify(late['p1-post-2']))
+    check('A post without a picture: the mark', late['p1-post-4']?.state === 'failed' && late['p1-post-4'].mark, JSON.stringify(late['p1-post-4']))
+    const expected = Math.min(56, Math.max(20, Math.round(late['p1-post-1'].boxWidth * 0.3)))
+    check('The mark is the same size in every box: 30% of it, 20 to 56px', ids.every((id) => Math.abs(late[id]?.markWidth - expected) <= 1), `${ids.map((id) => late[id]?.markWidth).join(',')} for ${late['p1-post-1'].boxWidth}px boxes`)
+    const shift = await page.evaluate(() => window.__shift)
+    check('Nothing moves: boxes keep their height, no layout shift', ids.every((id) => early[id]?.height === late[id]?.height) && shift === 0, `shift ${shift}; ${ids.map((id) => `${early[id]?.height}->${late[id]?.height}`).join(' ')}`)
+    // The picture seen once shows at once next time, without the fade (moving inside the app, as a person does).
+    const move = (path) => page.evaluate((path) => {
+      history.pushState(null, '', path)
+      dispatchEvent(new PopStateEvent('popstate'))
+    }, path)
+    await move('/templates')
+    await page.locator('[data-qa=templates-screen]').waitFor()
+    await move('/posts')
+    await page.locator('[data-post="p1-post-1"] [data-qa=picture]').waitFor()
+    const again = await page.evaluate(() => {
+      const box = document.querySelector('[data-post="p1-post-1"] [data-qa=picture]')
+      return { state: box?.dataset.state, opacity: box ? getComputedStyle(box.querySelector('img:not([data-qa=picture-mark])')).opacity : null }
+    })
+    check('A picture already seen shows at once on return', again.state === 'ready' && again.opacity === '1', JSON.stringify(again))
+    const bad = unexpected(log)
+    check('Pictures: no console errors or failed requests (but the one dropped on purpose)', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
+}
+
 async function pausedFlows() {
   group('Paused screens and a closed app')
+  await step('A return time and the gears: shown while ahead; the gears turn only here, and stand still for reduced motion', async () => {
+    const ahead = new Date(Date.now() + 26 * 60 * 60 * 1000).toISOString()
+    const past = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    const app = { open: true, message: '', paused: [{ screen: 'stats', message: '', until: ahead }, { screen: 'plans', message: '', until: past }] }
+    for (const reducedMotion of ['no-preference', 'reduce']) {
+      const { context, page, log } = await openPage({ width: 390, route: '/stats', session: true, reducedMotion, waitFor: '[data-qa=paused-screen]', db: { app } })
+      const notice = await page.evaluate(() => {
+        const until = document.querySelector('[data-qa=paused-until]')
+        const gears = [...document.querySelectorAll('[data-gear]')].map((gear) => getComputedStyle(gear).animationName)
+        const button = document.querySelector('[data-qa=paused-home]').getBoundingClientRect().height
+        const title = parseFloat(getComputedStyle(document.getElementById('screen-title')).fontSize)
+        return { until: until?.innerText ?? null, time: until?.querySelector('time')?.getAttribute('datetime') ?? null, gears, button, title }
+      })
+      if (reducedMotion === 'no-preference') {
+        check('Return time shown, formatted, with the exact time in datetime', Boolean(notice.until) && notice.time === ahead && /کاتی گەڕانەوە/.test(notice.until), JSON.stringify(notice))
+        check('Two gears that turn (gear-turn)', notice.gears.length === 2 && notice.gears.every((name) => name === 'gear-turn'), notice.gears.join())
+        check('Standard sizes: 44px buttons, 24px title', notice.button === 44 && notice.title === 24, `${notice.button} ${notice.title}`)
+        await go(page, '/plans', '[data-qa=paused-screen]')
+        check('A return time already past is not shown', (await count(page, '[data-qa=paused-until]')) === 0)
+        await go(page, '/home', '[data-qa=home]')
+        const elsewhere = await page.evaluate(() => [...document.querySelectorAll('*')].filter((el) => getComputedStyle(el).animationName.includes('gear-turn')).length)
+        check('The animation exists only on the maintenance notice', elsewhere === 0, String(elsewhere))
+      } else check('Reduced motion: the gears stand still', notice.gears.length === 2 && notice.gears.every((name) => name === 'none'), notice.gears.join())
+      const bad = unexpected(log)
+      check(`Return time (${reducedMotion}): no console errors or failed requests`, bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+      await context.close()
+    }
+  })
+
   await step('A paused screen: a calm notice in its place; the rest of the app works', async () => {
     const app = { open: true, message: '', paused: [{ screen: 'plans', message: 'New prices tonight at 9.' }, { screen: 'stats', message: '' }] }
     const { context, page, log } = await openPage({ width: 390, route: '/plans', session: true, waitFor: '[data-qa=paused-screen]', db: { app } })

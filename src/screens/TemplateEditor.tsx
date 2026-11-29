@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
 import { AtSign, ImageIcon, ImagePlus, Plus, Send, X, type IconComponent } from '../components/icons'
 import { Avatar, buttonClass, Field, inputClass, Switch } from '../components/ui'
+import { Picture } from '../components/Picture'
 import { saveTemplate, selectedPage, useApp, type Template } from '../data/store'
 import type { Messages } from '../i18n'
 import { cx } from '../lib/cx'
@@ -154,7 +155,7 @@ function ReplyPreview({
             {images.length > 0 && (
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {images.map((src, index) => (
-                  <img key={`${index}-${src.length}`} src={src} alt="" className="size-12 object-cover" />
+                  <Picture key={`${index}-${src.length}`} src={src} lazy={false} className="size-12" mark="w-1/2" />
                 ))}
               </div>
             )}
@@ -391,7 +392,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                     {images.map((src, index) => (
                       <div key={`${index}-${src.length}`} className="relative aspect-square overflow-hidden border border-line">
-                        <img src={src} alt="" className="size-full object-cover" />
+                        <Picture src={src} lazy={false} className="size-full" />
                         <button
                           type="button"
                           aria-label={t.editor.removeImage(index + 1)}
