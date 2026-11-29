@@ -10,11 +10,15 @@ import type {
   PackageChanges,
   PackageId,
   Page,
+  PageLink,
   PagePlan,
   PageStatus,
   Platform,
+  PostSetting,
+  ReplyJob,
   Role,
   Session,
+  Template,
   User,
   UserStatus,
 } from './types.ts'
@@ -64,6 +68,8 @@ export interface PageQuery {
   /** What "active" and "expired" are measured against. */
   now: Date
 }
+
+export type ReplyJobPatch = Partial<Pick<ReplyJob, 'status' | 'attempts' | 'replied' | 'liked' | 'messaged' | 'error' | 'fromId'>>
 
 export interface OrderPatch {
   status?: OrderStatus
@@ -147,6 +153,44 @@ export interface Store {
   addAudit(entry: AuditEntry): Promise<void>
   /** Newest first. */
   listAudit(limit: number, before?: Date): Promise<AuditEntry[]>
+
+  // Facebook (see types.ts)
+  findUserByFacebookId(facebookId: string): Promise<User | null>
+  findPageByExternalId(platform: Platform, externalId: string): Promise<Page | null>
+
+  savePageLink(link: PageLink): Promise<void>
+  findPageLink(pageId: string): Promise<PageLink | null>
+  listPageLinks(pageIds: readonly string[]): Promise<PageLink[]>
+  deletePageLink(pageId: string): Promise<void>
+
+  /** Newest first. */
+  listTemplates(ownerId: string): Promise<Template[]>
+  findTemplate(id: string): Promise<Template | null>
+  /** Adds the template, or replaces the one with its id. */
+  saveTemplate(template: Template): Promise<void>
+  deleteTemplate(id: string): Promise<boolean>
+  deleteTemplatesOf(ownerId: string): Promise<number>
+
+  listPostSettings(pageId: string): Promise<PostSetting[]>
+  findPostSetting(pageId: string, postId: string): Promise<PostSetting | null>
+  /** Adds the setting, or replaces the one with its id. */
+  savePostSetting(setting: PostSetting): Promise<void>
+  countActivePosts(pageId: string): Promise<number>
+  /** How many of the page's posts were turned on before `activatedAt` (and still are). */
+  countActivatedBefore(pageId: string, activatedAt: Date): Promise<number>
+  /** Turns off the posts that use the template, and takes it off them. Returns how many changed. */
+  releaseTemplate(templateId: string, now: Date): Promise<number>
+  /** Turns off every post of the page. Returns how many were on. */
+  deactivatePosts(pageId: string, now: Date): Promise<number>
+
+  /** False when there is already a job for that comment. */
+  addReplyJob(job: ReplyJob): Promise<boolean>
+  findReplyJob(id: string): Promise<ReplyJob | null>
+  updateReplyJob(id: string, patch: ReplyJobPatch, now: Date): Promise<void>
+  /** Jobs still pending that were made at or after `since`, oldest first. */
+  pendingReplyJobs(since: Date, limit: number): Promise<ReplyJob[]>
+  /** Comments answered on the page since then. */
+  countReplies(pageId: string, since: Date): Promise<number>
 }
 
 export class ConflictError extends Error {}
@@ -438,6 +482,149 @@ export class MemoryStore implements Store {
 
   async listAudit(limit: number, before?: Date): Promise<AuditEntry[]> {
     return newest(this.audit, (entry) => entry.at, limit, before)
+  }
+
+  // ---------------------------------------------------------------- Facebook
+  private readonly links = new Map<string, PageLink>()
+  private readonly templates = new Map<string, Template>()
+  private readonly postSettings = new Map<string, PostSetting>()
+  private readonly replyJobs = new Map<string, ReplyJob>()
+
+  async findUserByFacebookId(facebookId: string): Promise<User | null> {
+    for (const user of this.users.values()) if (user.facebookId === facebookId) return copy(user)
+    return null
+  }
+
+  async findPageByExternalId(platform: Platform, externalId: string): Promise<Page | null> {
+    for (const page of this.pages.values()) if (page.platform === platform && page.externalId === externalId) return copy(page)
+    return null
+  }
+
+  async savePageLink(link: PageLink): Promise<void> {
+    this.links.set(link.pageId, copy(link))
+  }
+
+  async findPageLink(pageId: string): Promise<PageLink | null> {
+    const link = this.links.get(pageId)
+    return link ? copy(link) : null
+  }
+
+  async listPageLinks(pageIds: readonly string[]): Promise<PageLink[]> {
+    return [...new Set(pageIds)].flatMap((id) => {
+      const link = this.links.get(id)
+      return link ? [copy(link)] : []
+    })
+  }
+
+  async deletePageLink(pageId: string): Promise<void> {
+    this.links.delete(pageId)
+  }
+
+  async listTemplates(ownerId: string): Promise<Template[]> {
+    return newest(
+      [...this.templates.values()].filter((template) => template.ownerId === ownerId),
+      (template) => template.createdAt,
+      1000,
+    )
+  }
+
+  async findTemplate(id: string): Promise<Template | null> {
+    const template = this.templates.get(id)
+    return template ? copy(template) : null
+  }
+
+  async saveTemplate(template: Template): Promise<void> {
+    this.templates.set(template.id, copy(template))
+  }
+
+  async deleteTemplate(id: string): Promise<boolean> {
+    return this.templates.delete(id)
+  }
+
+  async deleteTemplatesOf(ownerId: string): Promise<number> {
+    let removed = 0
+    for (const [id, template] of this.templates) {
+      if (template.ownerId !== ownerId) continue
+      this.templates.delete(id)
+      removed += 1
+    }
+    return removed
+  }
+
+  async listPostSettings(pageId: string): Promise<PostSetting[]> {
+    return [...this.postSettings.values()].filter((setting) => setting.pageId === pageId).map(copy)
+  }
+
+  async findPostSetting(pageId: string, postId: string): Promise<PostSetting | null> {
+    const setting = this.postSettings.get(`${pageId}:${postId}`)
+    return setting ? copy(setting) : null
+  }
+
+  async savePostSetting(setting: PostSetting): Promise<void> {
+    this.postSettings.set(setting.id, copy(setting))
+  }
+
+  async countActivePosts(pageId: string): Promise<number> {
+    return [...this.postSettings.values()].filter((setting) => setting.pageId === pageId && setting.active).length
+  }
+
+  async countActivatedBefore(pageId: string, activatedAt: Date): Promise<number> {
+    return [...this.postSettings.values()].filter(
+      (setting) => setting.pageId === pageId && setting.active && setting.activatedAt !== null && setting.activatedAt < activatedAt,
+    ).length
+  }
+
+  async releaseTemplate(templateId: string, now: Date): Promise<number> {
+    let changed = 0
+    for (const setting of this.postSettings.values()) {
+      if (setting.templateId !== templateId) continue
+      Object.assign(setting, { templateId: null, active: false, updatedAt: now })
+      changed += 1
+    }
+    return changed
+  }
+
+  async deactivatePosts(pageId: string, now: Date): Promise<number> {
+    let changed = 0
+    for (const setting of this.postSettings.values()) {
+      if (setting.pageId !== pageId || !setting.active) continue
+      Object.assign(setting, { active: false, updatedAt: now })
+      changed += 1
+    }
+    return changed
+  }
+
+  async addReplyJob(job: ReplyJob): Promise<boolean> {
+    if (this.replyJobs.has(job.id)) return false
+    this.replyJobs.set(job.id, copy(job))
+    return true
+  }
+
+  async findReplyJob(id: string): Promise<ReplyJob | null> {
+    const job = this.replyJobs.get(id)
+    return job ? copy(job) : null
+  }
+
+  async updateReplyJob(id: string, patch: ReplyJobPatch, now: Date): Promise<void> {
+    const job = this.replyJobs.get(id)
+    if (job) Object.assign(job, copy(defined(patch)), { updatedAt: now })
+  }
+
+  async pendingReplyJobs(since: Date, limit: number): Promise<ReplyJob[]> {
+    return [...this.replyJobs.values()]
+      .filter((job) => job.status === 'pending' && job.createdAt >= since)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .slice(0, limit)
+      .map(copy)
+  }
+
+  async countReplies(pageId: string, since: Date): Promise<number> {
+    return [...this.replyJobs.values()].filter((job) => job.pageId === pageId && job.replied && job.createdAt >= since).length
+  }
+
+  /** For tests: every reply job. */
+  replyJobList(): ReplyJob[] {
+    return [...this.replyJobs.values()].map(copy)
   }
 
   /** For tests: how many sessions are stored. */

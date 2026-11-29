@@ -26,6 +26,15 @@ services:
       TRUST_PROXY: "1"
       CORS_ORIGINS: https://welambot.com,https://www.welambot.com
       MONGO_URL: mongodb://welambot:${MONGO_APP_PASSWORD:?run setup first}@mongo:27017/welambot?authSource=welambot
+      # Facebook: the app and the Login for Business configuration (public numbers); the app secret and the
+      # token key come from .env (bin/facebook-secret.sh, bin/setup.sh). Without both, Facebook stays off.
+      FB_APP_ID: "1873196597026505"
+      FB_CONFIG_ID: ${FB_CONFIG_ID:-}
+      FB_GRAPH_VERSION: v27.0
+      FB_APP_SECRET: ${FB_APP_SECRET:-}
+      TOKEN_KEY: ${TOKEN_KEY:-}
+      SITE_URL: https://welambot.com
+      API_URL: https://api.welambot.com
     depends_on:
       mongo:
         condition: service_healthy

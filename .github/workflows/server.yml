@@ -97,6 +97,12 @@ jobs:
             exit 1
           fi
 
+      - name: Check the Caddy settings
+        run: |
+          # A Caddyfile Caddy cannot read would leave the API unreachable: checked before anything is sent.
+          docker run --rm -e API_DOMAIN=api.welambot.com -v "$PWD/server/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11 \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
       - name: Build the API image
         run: |
           RELEASE=$(git rev-parse --short=12 HEAD)
@@ -126,6 +132,18 @@ jobs:
               echo "::error title=SSH::new sign-ins fail even with the previous SSH settings; open the server from the Contabo panel's console"
               exit 1
             fi
+          fi
+
+      - name: Facebook app secret
+        env:
+          FB_APP_SECRET: ${{ secrets.FB_APP_SECRET }}
+        run: |
+          . .github/scripts/server-ssh.sh
+          if [[ -z $FB_APP_SECRET ]]; then
+            echo "::warning title=Facebook is off::Add the FB_APP_SECRET secret (Meta app dashboard: App settings, Basic, App secret), then deploy again."
+          else
+            # On stdin, so it never appears in a command line or a log.
+            printf '%s' "$FB_APP_SECRET" | step 'Facebook app secret' remote 'bash /opt/welambot/bin/facebook-secret.sh'
           fi
 
       - name: Copy the image to the server

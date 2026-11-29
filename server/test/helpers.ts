@@ -1,7 +1,8 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { createApp } from '../src/app.ts'
-import type { Config } from '../src/config.ts'
+import { type App, createApp } from '../src/app.ts'
+import type { Graph } from '../src/graph.ts'
+import type { Config, FacebookConfig } from '../src/config.ts'
 import { silentLogger } from '../src/log.ts'
 import { startingPackages } from '../src/packages.ts'
 import { hashPassword, newId } from '../src/security.ts'
@@ -9,6 +10,17 @@ import { MemoryStore } from '../src/store.ts'
 import type { Role, User } from '../src/types.ts'
 
 export const SITE = 'https://welambot.com'
+
+/** Facebook as it is before its secrets are set. */
+export const FACEBOOK_OFF: FacebookConfig = {
+  appId: '1873196597026505',
+  appSecret: '',
+  configId: '',
+  graphVersion: 'v27.0',
+  siteUrl: SITE,
+  apiUrl: 'https://api.welambot.com',
+  tokenKey: null,
+}
 export const COST = 10
 
 /** A clock the tests can move forward. */
@@ -27,10 +39,18 @@ export interface Running {
   store: MemoryStore
   clock: Clock
   base: string
+  app: App
   close(): Promise<void>
 }
 
-export async function startApp(): Promise<Running> {
+export interface StartOptions {
+  /** Facebook settings over the "off" ones (an app secret and a token key turn it on). */
+  facebook?: Partial<FacebookConfig>
+  graph?: Graph | null
+  random?: () => number
+}
+
+export async function startApp(options: StartOptions = {}): Promise<Running> {
   const clock = new Clock()
   const store = new MemoryStore(startingPackages(clock.now()))
   const config: Config = {
@@ -41,8 +61,9 @@ export async function startApp(): Promise<Running> {
     cookieSecure: false,
     release: 'test',
     passwordCost: COST,
+    facebook: { ...FACEBOOK_OFF, ...options.facebook },
   }
-  const app = createApp({ store, config, log: silentLogger, now: clock.now })
+  const app = createApp({ store, config, log: silentLogger, now: clock.now, graph: options.graph ?? null, random: options.random })
   const server = createServer(app.handle)
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address() as AddressInfo
@@ -50,8 +71,10 @@ export async function startApp(): Promise<Running> {
     store,
     clock,
     base: `http://127.0.0.1:${port}`,
+    app,
     close: () =>
       new Promise<void>((resolve) => {
+        app.replier.stop()
         server.closeAllConnections()
         server.close(() => resolve())
       }),

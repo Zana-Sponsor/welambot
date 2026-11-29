@@ -183,6 +183,12 @@ if [[ ! -f $HOME_DIR/.env ]]; then
   } >"$HOME_DIR/.env"
   echo "setup: database passwords created"
 fi
+# The key that seals Facebook page tokens in the database: made here once, never leaves the server. (Lost,
+# the pages are simply connected again with the next Facebook sign-in.)
+if ! grep -q '^TOKEN_KEY=' "$HOME_DIR/.env"; then
+  echo "TOKEN_KEY=$(openssl rand -hex 32)" >>"$HOME_DIR/.env"
+  echo "setup: token key created"
+fi
 chmod 600 "$HOME_DIR/.env"
 
 # This release's files. The compose file in use until now is kept: a release that does not become healthy goes

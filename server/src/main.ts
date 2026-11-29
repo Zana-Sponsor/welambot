@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { createApp } from './app.ts'
-import { loadConfig } from './config.ts'
+import { facebookReady, loadConfig } from './config.ts'
 import { createLogger } from './log.ts'
 import { connectMongo } from './mongo.ts'
 
@@ -21,7 +21,24 @@ async function main(): Promise<void> {
   server.maxRequestsPerSocket = 1000
 
   await new Promise<void>((resolve) => server.listen(config.port, '0.0.0.0', resolve))
-  log.info('api.started', { port: config.port, release: config.release })
+  log.info('api.started', { port: config.port, release: config.release, facebook: facebookReady(config.facebook) })
+
+  if (facebookReady(config.facebook)) {
+    // Comments a restart interrupted are answered now; then Facebook is told (again) where to send them. It
+    // checks the address straight away, so this waits until the server answers.
+    app.replier
+      .resume()
+      .then((jobs) => jobs && log.info('replies.resumed', { jobs }))
+      .catch((error: unknown) => log.error('replies.resume_failed', { error }))
+    setTimeout(() => {
+      app.facebook
+        .subscribeApp()
+        .then((result) => (result.ok ? log.info('facebook.webhook_subscribed', {}) : log.warn('facebook.webhook_not_subscribed', { error: result.error })))
+        .catch((error: unknown) => log.error('facebook.webhook_failed', { error }))
+    }, 5000).unref()
+  } else {
+    log.warn('facebook.off', { appSecret: Boolean(config.facebook.appSecret), tokenKey: Boolean(config.facebook.tokenKey) })
+  }
 
   let stopping = false
   const stop = (signal: string) => {
@@ -30,6 +47,8 @@ async function main(): Promise<void> {
     log.info('api.stopping', { signal })
     // Finish the requests in flight, then close the database; give up after 10 seconds.
     setTimeout(() => process.exit(1), 10_000).unref()
+    // Replies in progress stay pending in the database and are picked up by the next start.
+    app.replier.stop()
     server.close(() => {
       store
         .close()

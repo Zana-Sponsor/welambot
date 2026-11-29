@@ -23,8 +23,17 @@
 		-Via
 	}
 	reverse_proxy api:8080
+	# The log keeps addresses without what must not be written down: the code and state of a Facebook
+	# sign-in, and the token Facebook repeats when it checks the webhook.
 	log {
 		output stdout
-		format json
+		format filter {
+			wrap json
+			request>uri query {
+				replace code REDACTED
+				replace state REDACTED
+				replace hub.verify_token REDACTED
+			}
+		}
 	}
 }

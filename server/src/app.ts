@@ -1,12 +1,16 @@
 import { randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { adminRoutes } from './admin.ts'
-import type { Config } from './config.ts'
+import { facebookReady, type Config } from './config.ts'
+import { contentRoutes } from './content.ts'
 import { customerRoutes } from './customer.ts'
+import { facebookRoutes, type FacebookApi } from './facebook.ts'
+import { createGraph, type Graph } from './graph.ts'
 import { clientIp, HttpError, parseCookies, RateLimiter, readJson, Router, sessionCookie, type Reply } from './http.ts'
 import { type Access, asObject, type Context, DAY, type EventFields, header, HOUR, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
 import type { Logger } from './log.ts'
 import { packageJson } from './packages.ts'
+import { Replier } from './replies.ts'
 import { BusyError, dummyHash, hashPassword, needsRehash, newId, newToken, normaliseEmail, PASSWORD_MAX, passwordProblem, tokenId, verifyPassword } from './security.ts'
 import type { Store, UserPatch } from './store.ts'
 import type { AppSettings, EventKind, Package, Role, Session, User } from './types.ts'
@@ -33,7 +37,9 @@ const SETTINGS_FOR_MS = 5000
 /** The packages are read from the database at most this often (an admin's change applies at once). */
 const PACKAGES_FOR_MS = 5000
 /** Public reads that are not written to the log when they succeed (thousands a minute, nothing to learn). */
-const QUIET_PATHS = new Set(['/health', '/v1/packages', '/v1/status', '/v1/auth/session'])
+const QUIET_PATHS = new Set(['/health', '/v1/packages', '/v1/status', '/v1/auth/session', '/v1/facebook/webhook'])
+/** Facebook's notifications come from a few addresses in bursts: they have their own limit (see facebook.ts). */
+const OWN_LIMIT_PATHS = new Set(['/v1/facebook/webhook'])
 
 const SECURITY_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-store',
@@ -55,10 +61,17 @@ export interface AppOptions {
   config: Config
   log: Logger
   now?: () => Date
+  /** Facebook's API; by default the real one once the secrets are set (the tests pass a fake). */
+  graph?: Graph | null
+  /** Picks among reply texts (the tests fix it). */
+  random?: () => number
 }
 
 export interface App {
   handle(request: IncomingMessage, response: ServerResponse): void
+  /** Answers comments in the background. */
+  replier: Replier
+  facebook: FacebookApi
 }
 
 const tooMany = (retryAfter: number) => new HttpError(429, 'too_many_requests', { headers: { 'Retry-After': String(Math.max(1, retryAfter)) } })
@@ -74,7 +87,14 @@ function errorSummary(error: unknown): { message: string; details: Record<string
   return { message: String(error).slice(0, 500), details: {} }
 }
 
-export function createApp({ store, config, log, now = () => new Date() }: AppOptions): App {
+export function createApp({ store, config, log, now = () => new Date(), graph: givenGraph, random }: AppOptions): App {
+  const graph =
+    givenGraph !== undefined
+      ? givenGraph
+      : facebookReady(config.facebook)
+        ? createGraph({ appId: config.facebook.appId, appSecret: config.facebook.appSecret, version: config.facebook.graphVersion })
+        : null
+  const replier = new Replier({ store, graph, facebook: config.facebook, log: log.child({ part: 'replies' }), now, random })
   const cookieName = config.cookieSecure ? '__Host-wb_session' : 'wb_session'
   const clearCookie = sessionCookie(cookieName, '', 0, config.cookieSecure)
   const limits = {
@@ -106,6 +126,8 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
   const kit: Kit = {
     store,
     config,
+    graph,
+    replier,
     route(method, path, access, handler) {
       accessOf.set(`${method} ${path}`, access)
       router.add(method, path, handler)
@@ -157,6 +179,22 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
     },
     forgetPackages() {
       packagesCache = null
+    },
+    async startSession(context, user) {
+      // A new session every time (an old cookie on this browser is ended first).
+      if (context.session) await store.deleteSession(context.session.id)
+      const token = newToken()
+      const rules = SESSION_RULES[user.role]
+      await store.createSession({
+        id: tokenId(token),
+        userId: user.id,
+        createdAt: context.now,
+        expiresAt: new Date(context.now.getTime() + rules.maxAgeMs),
+        lastSeenAt: context.now,
+        ip: context.ip,
+        userAgent: (header(context.request, 'user-agent') ?? '').slice(0, 200),
+      })
+      return sessionCookie(cookieName, token, rules.maxAgeMs / 1000, config.cookieSecure)
     },
   }
   const { route, audit, event } = kit
@@ -225,25 +263,13 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
     }
     limits.loginByEmail.reset(email)
 
-    // A new session every time (an old cookie on this browser is ended first).
-    if (context.session) await store.deleteSession(context.session.id)
-    const token = newToken()
-    const rules = SESSION_RULES[user.role]
-    await store.createSession({
-      id: tokenId(token),
-      userId: user.id,
-      createdAt: context.now,
-      expiresAt: new Date(context.now.getTime() + rules.maxAgeMs),
-      lastSeenAt: context.now,
-      ip: context.ip,
-      userAgent: (header(context.request, 'user-agent') ?? '').slice(0, 200),
-    })
+    const cookie = await kit.startSession(context, user)
     const patch: UserPatch = { lastLoginAt: context.now }
     if (user.passwordHash && needsRehash(user.passwordHash, config.passwordCost)) patch.passwordHash = await hashPassword(password, config.passwordCost)
     await store.updateUser(user.id, patch, context.now)
     if (user.role === 'super_admin') await audit(context, user.id, 'auth.login', user.id)
     else event(context, 'activity', 'auth.login', { userId: user.id })
-    return { status: 200, body: { user: selfJson(user) }, cookies: [sessionCookie(cookieName, token, rules.maxAgeMs / 1000, config.cookieSecure)] }
+    return { status: 200, body: { user: selfJson(user) }, cookies: [cookie] }
   })
 
   route('POST', '/v1/auth/logout', 'optional', async (context) => {
@@ -284,6 +310,8 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
   })
 
   customerRoutes(kit)
+  contentRoutes(kit)
+  const facebook = facebookRoutes(kit)
   adminRoutes(kit)
 
   // ------------------------------------------------------------------ every request
@@ -332,6 +360,13 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
     const cookies = [...(reply.cookies ?? []), ...(typeof headers['Set-Cookie'] === 'string' ? [headers['Set-Cookie']] : [])]
     delete headers['Set-Cookie']
     if (cookies.length) headers['Set-Cookie'] = cookies
+    if (reply.text !== undefined) {
+      headers['Content-Type'] = 'text/plain; charset=utf-8'
+      headers['Content-Length'] = String(Buffer.byteLength(reply.text))
+      response.writeHead(reply.status, headers)
+      response.end(reply.text)
+      return
+    }
     if (reply.body === undefined) {
       response.writeHead(reply.status, headers)
       response.end()
@@ -381,7 +416,7 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
       return
     }
 
-    const general = limits.requests.hit(ip)
+    const general = OWN_LIMIT_PATHS.has(url.pathname) ? { ok: true, retryAfter: 0 } : limits.requests.hit(ip)
     const work: Promise<Reply> = general.ok ? dispatch(request, context, allowedOrigin) : Promise.reject(tooMany(general.retryAfter))
     work
       .catch((error: unknown): Reply => {
@@ -407,5 +442,5 @@ export function createApp({ store, config, log, now = () => new Date() }: AppOpt
       })
   }
 
-  return { handle }
+  return { handle, replier, facebook }
 }

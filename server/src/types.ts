@@ -170,3 +170,81 @@ export interface LogEvent {
   details: Record<string, unknown>
 }
 
+
+/*
+ * Facebook: how a page reaches Facebook, the reply templates, each post's reply settings, and the comments
+ * being answered.
+ */
+
+/** A page's connection to Facebook. The page token is kept sealed (AES-256-GCM, see fbkit.ts). */
+export interface PageLink {
+  pageId: string
+  /** The sealed page token; null once Facebook says it no longer works (the page must be connected again). */
+  token: string | null
+  /** The Facebook account (app-scoped id) that connected it last. */
+  connectedBy: string
+  /** What that account may do on the page (MODERATE to reply and like, MESSAGING for private messages). */
+  tasks: string[]
+  /** The page sends its comments to the app. */
+  subscribed: boolean
+  /** Why it does not work fully: 'token_gone', 'not_subscribed', 'no_moderate'; null when it does. */
+  problem: string | null
+  updatedAt: Date
+}
+
+/** Reply texts and what goes with them; one text is picked at random for each comment. */
+export interface Template {
+  id: string
+  ownerId: string
+  name: string
+  replies: string[]
+  /** The commenter is mentioned at the start of the reply. */
+  tag: boolean
+  /** A private message goes to the commenter as well. */
+  dm: boolean
+  dmText: string
+  createdAt: Date
+  updatedAt: Date
+}
+
+/** How one post or reel answers its comments. */
+export interface PostSetting {
+  /** `${pageId}:${postId}` */
+  id: string
+  pageId: string
+  /** Facebook's id for the post, `{page id}_{post id}` (the one comment notifications carry). */
+  postId: string
+  active: boolean
+  autoLike: boolean
+  templateId: string | null
+  /** When it was last turned on: the earliest ones keep replying if a smaller plan leaves fewer places. */
+  activatedAt: Date | null
+  /** The post as it was last seen, so it still shows once it is no longer among the latest. */
+  caption: string
+  image: string | null
+  link: string | null
+  reel: boolean
+  postedAt: Date | null
+  updatedAt: Date
+}
+
+export const REPLY_JOB_STATUSES = ['pending', 'done', 'failed'] as const
+export type ReplyJobStatus = (typeof REPLY_JOB_STATUSES)[number]
+
+/** A comment being answered. One per comment, so a notification Facebook sends twice is answered once. */
+export interface ReplyJob {
+  /** The comment's id on Facebook. */
+  id: string
+  pageId: string
+  postId: string
+  /** The commenter's page-scoped id, for the mention; cleared once the job is over. */
+  fromId: string | null
+  status: ReplyJobStatus
+  attempts: number
+  replied: boolean
+  liked: boolean
+  messaged: boolean
+  error: string | null
+  createdAt: Date
+  updatedAt: Date
+}

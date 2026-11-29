@@ -1,6 +1,23 @@
 import { DEFAULT_PASSWORD_COST } from './security.ts'
 
 /** Settings, from the environment (the server's .env, written once at setup and never in the repository). */
+/** Facebook sign-in and replies. Off (and said so) until the app secret and the token key are set. */
+export interface FacebookConfig {
+  appId: string
+  /** From the FB_APP_SECRET secret; never in the repository. */
+  appSecret: string
+  /** The Facebook Login for Business configuration (what is asked for at sign-in); empty: classic scopes. */
+  configId: string
+  /** Like 'v27.0'. */
+  graphVersion: string
+  /** Where sign-in returns: the site. */
+  siteUrl: string
+  /** The API's own public address (sign-in's redirect address, the webhook). */
+  apiUrl: string
+  /** AES-256 key for the page tokens kept in the database (TOKEN_KEY, made on the server at setup). */
+  tokenKey: Buffer | null
+}
+
 export interface Config {
   port: number
   mongoUrl: string
@@ -14,7 +31,11 @@ export interface Config {
   release: string
   /** scrypt cost (log2 N) for new password hashes. */
   passwordCost: number
+  facebook: FacebookConfig
 }
+
+/** Whether Facebook sign-in and replies can work (the secrets are there). */
+export const facebookReady = (facebook: FacebookConfig) => Boolean(facebook.appId && facebook.appSecret && facebook.tokenKey)
 
 export class ConfigError extends Error {}
 
@@ -38,6 +59,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const passwordCost = number(env, 'PASSWORD_COST', DEFAULT_PASSWORD_COST)
   if (passwordCost < 15 || passwordCost > 18) throw new ConfigError('PASSWORD_COST must be 15 to 18')
+
+  const appId = (env.FB_APP_ID ?? '').trim()
+  if (appId && !/^\d{5,20}$/.test(appId)) throw new ConfigError('FB_APP_ID must be the app number')
+  const configId = (env.FB_CONFIG_ID ?? '').trim()
+  if (configId && !/^\d{5,20}$/.test(configId)) throw new ConfigError('FB_CONFIG_ID must be the configuration number')
+  const graphVersion = (env.FB_GRAPH_VERSION ?? 'v27.0').trim()
+  if (!/^v\d{2}\.\d$/.test(graphVersion)) throw new ConfigError('FB_GRAPH_VERSION must look like v27.0')
+  const rawKey = (env.TOKEN_KEY ?? '').trim()
+  if (rawKey && !/^[0-9a-f]{64}$/i.test(rawKey)) throw new ConfigError('TOKEN_KEY must be 64 hex characters')
+  const siteUrl = (env.SITE_URL ?? 'https://welambot.com').replace(/\/+$/, '')
+  const apiUrl = (env.API_URL ?? 'https://api.welambot.com').replace(/\/+$/, '')
+  for (const [name, value] of [['SITE_URL', siteUrl], ['API_URL', apiUrl]]) {
+    if (!/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(value as string)) throw new ConfigError(`${name} must be an origin`)
+  }
   return {
     port: number(env, 'PORT', 8080),
     mongoUrl,
@@ -46,5 +81,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     cookieSecure: env.COOKIE_SECURE !== '0',
     release: (env.RELEASE ?? 'dev').slice(0, 40),
     passwordCost,
+    facebook: {
+      appId,
+      appSecret: (env.FB_APP_SECRET ?? '').trim(),
+      configId,
+      graphVersion,
+      siteUrl,
+      apiUrl,
+      tokenKey: rawKey ? Buffer.from(rawKey, 'hex') : null,
+    },
   }
 }

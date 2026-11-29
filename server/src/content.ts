@@ -1,0 +1,269 @@
+import { facebookReady } from './config.ts'
+import { pagePicture } from './fbkit.ts'
+import { pageToken } from './facebook.ts'
+import { GraphError, type GraphPost } from './graph.ts'
+import { HttpError, RateLimiter, readJson } from './http.ts'
+import { asObject, type Context, iso, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
+import { newId } from './security.ts'
+import type { Page, PageLink, PostSetting, Template, User } from './types.ts'
+import { customerNoticeJson, orderJson } from './views.ts'
+
+/*
+ * What the customer app works with: everything for the first screen in one request (account, pages and
+ * plans, templates, purchases, notices); each page's posts and reels, read from Facebook and joined with
+ * how each one answers; switching a post on or off, its like and its template; and the templates.
+ *
+ * The rules are the server's, whatever the app shows: a post answers only on the customer's own page,
+ * with a running plan, a free place in it and a template of their own.
+ */
+
+const BODY_LIMIT = 32 * 1024
+const POSTS_FRESH_MS = 60_000
+const POSTS_READ = 50
+const TEMPLATES_MAX = 50
+const REPLIES_MAX = 20
+const TEXT_MAX = 1000
+const NAME_MAX = 60
+
+export function contentRoutes(kit: Kit): void {
+  const { store, config, route, event } = kit
+  const facebook = config.facebook
+  const writes = new RateLimiter(300, MINUTE)
+  /** Each page's latest posts from Facebook, for a minute (opening the app twice reads Facebook once). */
+  const postsCache = new Map<string, { at: number; posts: GraphPost[] }>()
+
+  const limitWrites = (user: User) => {
+    const hit = writes.hit(user.id)
+    if (!hit.ok) throw new HttpError(429, 'too_many_requests', { headers: { 'Retry-After': String(Math.max(1, hit.retryAfter)) } })
+  }
+
+  /** The customer's own page, or 404 (someone else's page answers the same as none). */
+  async function ownPage(context: Context): Promise<Page> {
+    const { user } = signedIn(context)
+    const page = await store.findPage(context.params.id ?? '')
+    if (!page || page.ownerId !== user.id) throw new HttpError(404, 'not_found')
+    return page
+  }
+
+  function myPageJson(page: Page, link: PageLink | null, now: Date) {
+    const handle = page.url?.match(/facebook\.com\/([A-Za-z0-9.]+)\/?$/)?.[1] ?? ''
+    return {
+      id: page.id,
+      name: page.name,
+      handle,
+      url: page.url,
+      picture: page.externalId ? pagePicture(facebook, page.externalId) : null,
+      status: page.status,
+      plan: page.plan
+        ? { packageId: page.plan.packageId, postLimit: page.plan.postLimit, startsAt: iso(page.plan.startsAt), endsAt: iso(page.plan.endsAt), running: page.plan.endsAt > now }
+        : null,
+      // Replies need the page's token and its comments coming in.
+      connected: Boolean(link?.token && link.subscribed),
+      problem: link ? link.problem : 'not_connected',
+    }
+  }
+
+  const templateJson = (template: Template) => ({
+    id: template.id,
+    name: template.name,
+    replies: template.replies,
+    tag: template.tag,
+    dm: template.dm,
+    dmText: template.dmText,
+    updatedAt: iso(template.updatedAt),
+  })
+
+  function postJson(post: GraphPost | null, setting: PostSetting | null) {
+    const base = post
+      ? { id: post.id, caption: post.message, date: post.createdAt, image: post.image, link: post.link, reel: post.reel }
+      : { id: setting?.postId ?? '', caption: setting?.caption ?? '', date: iso(setting?.postedAt ?? null), image: setting?.image ?? null, link: setting?.link ?? null, reel: setting?.reel ?? false }
+    return {
+      ...base,
+      type: base.reel ? 'reel' : 'post',
+      active: setting?.active ?? false,
+      autoLike: setting?.autoLike ?? false,
+      templateId: setting?.templateId ?? null,
+    }
+  }
+
+  // ------------------------------------------------------------------ everything for the first screen
+  route('GET', '/v1/my/state', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    const [pages, templates, orders, notices] = await Promise.all([
+      store.listPages({ limit: 100, ownerId: user.id, now: context.now }),
+      store.listTemplates(user.id),
+      store.listOrders({ limit: 100, userId: user.id }),
+      store.listNotices({ limit: 50, userId: user.id }),
+    ])
+    const links = new Map((await store.listPageLinks(pages.map((page) => page.id))).map((link) => [link.pageId, link]))
+    return {
+      status: 200,
+      body: {
+        user: { id: user.id, name: user.name },
+        facebook: { ready: facebookReady(facebook) },
+        pages: pages.map((page) => myPageJson(page, links.get(page.id) ?? null, context.now)),
+        templates: templates.map(templateJson),
+        orders: orders.map(orderJson),
+        notices: notices.map(customerNoticeJson),
+      },
+    }
+  })
+
+  // ------------------------------------------------------------------ posts and reels
+  async function latestPosts(page: Page, fresh: boolean): Promise<GraphPost[]> {
+    const cached = postsCache.get(page.id)
+    if (!fresh && cached && Date.now() - cached.at < POSTS_FRESH_MS) return cached.posts
+    const graph = kit.graph
+    const link = await store.findPageLink(page.id)
+    const token = pageToken(facebook.tokenKey, link)
+    if (!graph || !token || !page.externalId) throw new HttpError(409, 'page_not_connected')
+    try {
+      const posts = await graph.posts(page.externalId, token, POSTS_READ)
+      if (postsCache.size > 500) postsCache.clear()
+      postsCache.set(page.id, { at: Date.now(), posts })
+      return posts
+    } catch (error) {
+      if (error instanceof GraphError && error.tokenGone && link) {
+        await store.savePageLink({ ...link, token: null, problem: 'token_gone', updatedAt: new Date() })
+        throw new HttpError(409, 'page_not_connected')
+      }
+      if (error instanceof GraphError) throw new HttpError(502, 'facebook_error', { extra: { code: error.code } })
+      throw error
+    }
+  }
+
+  route('GET', '/v1/my/pages/:id/posts', 'customer', async (context) => {
+    const page = await ownPage(context)
+    const [posts, settings] = await Promise.all([latestPosts(page, context.url.searchParams.get('fresh') === '1'), store.listPostSettings(page.id)])
+    const byId = new Map(settings.map((setting) => [setting.postId, setting]))
+    const list = posts.map((post) => postJson(post, byId.get(post.id) ?? null))
+    // Posts that answer but are no longer among the latest still show, so they can be switched off.
+    const seen = new Set(posts.map((post) => post.id))
+    for (const setting of settings) if (setting.active && !seen.has(setting.postId)) list.push(postJson(null, setting))
+    return { status: 200, body: { posts: list } }
+  })
+
+  route('PUT', '/v1/my/pages/:id/posts/:postId', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    limitWrites(user)
+    const page = await ownPage(context)
+    const postId = context.params.postId ?? ''
+    // Facebook's post ids start with the page's own id: a post of another page cannot be set from here.
+    if (!page.externalId || !postId.startsWith(`${page.externalId}_`) || !/^\d+_\d+$/.test(postId)) throw new HttpError(404, 'not_found', { field: 'postId' })
+    const body = asObject(await readJson(context.request, BODY_LIMIT))
+    onlyFields(body, ['active', 'autoLike', 'templateId'])
+    if (body.active !== undefined && typeof body.active !== 'boolean') throw new HttpError(400, 'invalid', { field: 'active' })
+    if (body.autoLike !== undefined && typeof body.autoLike !== 'boolean') throw new HttpError(400, 'invalid', { field: 'autoLike' })
+    if (body.templateId !== undefined && body.templateId !== null && typeof body.templateId !== 'string') throw new HttpError(400, 'invalid', { field: 'templateId' })
+
+    const current = await store.findPostSetting(page.id, postId)
+    const posts = await latestPosts(page, false).catch(() => [] as GraphPost[])
+    const post = posts.find((candidate) => candidate.id === postId) ?? null
+    const next: PostSetting = current ?? {
+      id: `${page.id}:${postId}`,
+      pageId: page.id,
+      postId,
+      active: false,
+      autoLike: false,
+      templateId: null,
+      activatedAt: null,
+      caption: '',
+      image: null,
+      link: null,
+      reel: false,
+      postedAt: null,
+      updatedAt: context.now,
+    }
+    if (post) Object.assign(next, { caption: post.message.slice(0, 2000), image: post.image, link: post.link, reel: post.reel, postedAt: new Date(post.createdAt) })
+    if (body.templateId !== undefined) {
+      if (body.templateId === null) next.templateId = null
+      else {
+        const template = await store.findTemplate(body.templateId as string)
+        if (!template || template.ownerId !== user.id) throw new HttpError(404, 'not_found', { field: 'templateId' })
+        next.templateId = template.id
+      }
+    }
+    if (body.autoLike !== undefined) next.autoLike = body.autoLike as boolean
+    if (body.active === true && !next.active) {
+      if (page.status !== 'active') throw new HttpError(409, 'page_blocked')
+      if (!page.plan || page.plan.endsAt <= context.now) throw new HttpError(409, 'no_plan')
+      if (!next.templateId) throw new HttpError(409, 'needs_template')
+      if ((await store.countActivePosts(page.id)) >= page.plan.postLimit) throw new HttpError(409, 'limit', { extra: { limit: page.plan.postLimit } })
+      next.active = true
+      next.activatedAt = context.now
+    } else if (body.active === false) {
+      next.active = false
+    }
+    // A post without a template cannot answer.
+    if (!next.templateId) next.active = false
+    next.updatedAt = context.now
+    await store.savePostSetting(next)
+    event(context, 'activity', 'post.changed', { details: { pageId: page.id, postId, active: next.active, autoLike: next.autoLike } })
+    return { status: 200, body: { post: postJson(post, next) } }
+  })
+
+  /** Switches every post of the page off; returns their ids so the app can offer to undo. */
+  route('POST', '/v1/my/pages/:id/posts/off', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    limitWrites(user)
+    const page = await ownPage(context)
+    const settings = await store.listPostSettings(page.id)
+    const ids = settings.filter((setting) => setting.active).map((setting) => setting.postId)
+    await store.deactivatePosts(page.id, context.now)
+    return { status: 200, body: { ids } }
+  })
+
+  // ------------------------------------------------------------------ templates
+  function readTemplate(body: Record<string, unknown>) {
+    onlyFields(body, ['name', 'replies', 'tag', 'dm', 'dmText'])
+    const name = typeof body.name === 'string' ? body.name.trim() : ''
+    if (!name || name.length > NAME_MAX) throw new HttpError(400, 'invalid', { field: 'name' })
+    if (!Array.isArray(body.replies)) throw new HttpError(400, 'invalid', { field: 'replies' })
+    const replies = body.replies.map((reply) => (typeof reply === 'string' ? reply.trim() : '')).filter(Boolean)
+    if (!replies.length || replies.length > REPLIES_MAX || replies.some((reply) => reply.length > TEXT_MAX)) throw new HttpError(400, 'invalid', { field: 'replies' })
+    const tag = body.tag === true
+    const dm = body.dm === true
+    const dmText = typeof body.dmText === 'string' ? body.dmText.trim() : ''
+    if (dmText.length > TEXT_MAX || (dm && !dmText)) throw new HttpError(400, 'invalid', { field: 'dmText' })
+    return { name, replies, tag, dm, dmText }
+  }
+
+  route('POST', '/v1/my/templates', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    limitWrites(user)
+    const fields = readTemplate(asObject(await readJson(context.request, BODY_LIMIT)))
+    if ((await store.listTemplates(user.id)).length >= TEMPLATES_MAX) throw new HttpError(409, 'too_many_templates')
+    const template: Template = { id: newId('tpl'), ownerId: user.id, ...fields, createdAt: context.now, updatedAt: context.now }
+    await store.saveTemplate(template)
+    event(context, 'activity', 'template.created', { details: { templateId: template.id } })
+    return { status: 201, body: { template: templateJson(template) } }
+  })
+
+  async function ownTemplate(context: Context): Promise<Template> {
+    const { user } = signedIn(context)
+    const template = await store.findTemplate(context.params.id ?? '')
+    if (!template || template.ownerId !== user.id) throw new HttpError(404, 'not_found')
+    return template
+  }
+
+  route('PUT', '/v1/my/templates/:id', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    limitWrites(user)
+    const template = await ownTemplate(context)
+    const fields = readTemplate(asObject(await readJson(context.request, BODY_LIMIT)))
+    const saved: Template = { ...template, ...fields, updatedAt: context.now }
+    await store.saveTemplate(saved)
+    return { status: 200, body: { template: templateJson(saved) } }
+  })
+
+  route('DELETE', '/v1/my/templates/:id', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    limitWrites(user)
+    const template = await ownTemplate(context)
+    // Posts that used it stop answering: they have no texts left to send.
+    const released = await store.releaseTemplate(template.id, context.now)
+    await store.deleteTemplate(template.id)
+    event(context, 'activity', 'template.deleted', { details: { templateId: template.id, released } })
+    return { status: 200, body: { released } }
+  })
+}

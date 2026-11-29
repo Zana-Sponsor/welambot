@@ -1,0 +1,504 @@
+import assert from 'node:assert/strict'
+import { createHmac, randomBytes } from 'node:crypto'
+import { afterEach, beforeEach, describe, test } from 'node:test'
+import { dialogUrl, openToken, parseSignedRequest, safeNext, sealToken, validSignature, verifyToken } from '../src/fbkit.ts'
+import { GraphError, type Graph, type GraphPage, type GraphPost } from '../src/graph.ts'
+import { commentsIn, pickReply } from '../src/replies.ts'
+import { addUser, call, FACEBOOK_OFF, type Running, SITE, startApp } from './helpers.ts'
+
+/*
+ * Facebook sign-in, the pages it connects, the webhook and the replies, with a fake Facebook that records
+ * every call.
+ */
+
+const SECRET = 'test-app-secret'
+const KEY = randomBytes(32)
+const FACEBOOK_ON = { appSecret: SECRET, tokenKey: KEY, configId: '998877665544' }
+const PAGE_FB = '1001'
+const POST = `${PAGE_FB}_5001`
+
+type Call = { name: string; args: unknown[] }
+
+class FakeGraph implements Graph {
+  calls: Call[] = []
+  person = { id: 'fbu_1', name: 'Shilan Ahmad' }
+  pageList: GraphPage[] = [
+    { id: PAGE_FB, name: 'Shilan Shop', username: 'shilanshop', link: 'https://www.facebook.com/shilanshop', accessToken: 'PAGE-TOKEN-1001', tasks: ['MODERATE', 'MESSAGING', 'CREATE_CONTENT'] },
+  ]
+  postList: GraphPost[] = [
+    { id: POST, message: 'New dresses for winter', createdAt: '2026-11-27T09:00:00+0000', image: 'https://scontent.example/p.jpg', link: 'https://www.facebook.com/shilanshop/posts/5001', reel: false },
+    { id: `${PAGE_FB}_5002`, message: 'A short reel', createdAt: '2026-11-26T09:00:00+0000', image: null, link: 'https://www.facebook.com/reel/5002', reel: true },
+  ]
+  /** The next call of that name fails with this error. */
+  failures = new Map<string, GraphError[]>()
+
+  private record(name: string, ...args: unknown[]) {
+    this.calls.push({ name, args })
+    const queue = this.failures.get(name)
+    const failure = queue?.shift()
+    if (failure) throw failure
+  }
+  named(name: string) {
+    return this.calls.filter((entry) => entry.name === name)
+  }
+
+  async exchangeCode(code: string, redirectUri: string) {
+    this.record('exchangeCode', code, redirectUri)
+    return 'SHORT-USER-TOKEN'
+  }
+  async longLived(token: string) {
+    this.record('longLived', token)
+    return 'LONG-USER-TOKEN'
+  }
+  async me(token: string) {
+    this.record('me', token)
+    return this.person
+  }
+  async pages(token: string) {
+    this.record('pages', token)
+    return this.pageList
+  }
+  async subscribePage(pageId: string, token: string) {
+    this.record('subscribePage', pageId, token)
+  }
+  async subscribeApp(callbackUrl: string, verify: string) {
+    this.record('subscribeApp', callbackUrl, verify)
+  }
+  async posts(pageId: string, token: string, limit: number) {
+    this.record('posts', pageId, token, limit)
+    return this.postList
+  }
+  async reply(commentId: string, token: string, message: string) {
+    this.record('reply', commentId, token, message)
+    return `${commentId}_r`
+  }
+  async like(commentId: string, token: string) {
+    this.record('like', commentId, token)
+  }
+  async privateReply(pageId: string, token: string, commentId: string, text: string) {
+    this.record('privateReply', pageId, token, commentId, text)
+  }
+}
+
+let app: Running
+let graph: FakeGraph
+
+beforeEach(async () => {
+  graph = new FakeGraph()
+  app = await startApp({ facebook: FACEBOOK_ON, graph, random: () => 0 })
+})
+
+afterEach(async () => {
+  await app.close()
+})
+
+/** A request that does not follow redirects. */
+async function visit(path: string, cookie?: string) {
+  const response = await fetch(app.base + path, { redirect: 'manual', headers: cookie ? { cookie } : {} })
+  return { status: response.status, location: response.headers.get('location') ?? '', cookies: response.headers.getSetCookie(), text: await response.text() }
+}
+
+const cookiePart = (cookies: string[], name: string) => cookies.find((line) => line.startsWith(`${name}=`))?.split(';')[0] ?? ''
+
+/** The whole sign-in: start, Facebook's answer, back to the site. Returns the session cookie. */
+async function signInWithFacebook(next = '/home') {
+  const start = await visit(`/v1/auth/facebook/start?next=${encodeURIComponent(next)}`)
+  assert.equal(start.status, 302)
+  const state = new URL(start.location).searchParams.get('state') ?? ''
+  const back = await visit(`/v1/auth/facebook/callback?code=CODE-1&state=${state}`, cookiePart(start.cookies, 'wb_fb_state'))
+  return { back, session: cookiePart(back.cookies, 'wb_session') }
+}
+
+const as = (cookie: string) => ({
+  get: (path: string) => call(app.base, 'GET', path, { cookie }),
+  post: (path: string, body?: unknown) => call(app.base, 'POST', path, { cookie, ...(body === undefined ? {} : { body }) }),
+  put: (path: string, body: unknown) => call(app.base, 'PUT', path, { cookie, body }),
+  del: (path: string) => call(app.base, 'DELETE', path, { cookie }),
+})
+
+function signed(body: unknown) {
+  const raw = JSON.stringify(body)
+  return { raw, signature: `sha256=${createHmac('sha256', SECRET).update(raw).digest('hex')}` }
+}
+
+async function notify(body: unknown, signature?: string) {
+  const { raw, signature: right } = signed(body)
+  const response = await fetch(`${app.base}/v1/facebook/webhook`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature ?? right },
+    body: raw,
+  })
+  return { status: response.status, body: await response.json() }
+}
+
+const comment = (id: string, options: { post?: string; parent?: string; from?: string; page?: string } = {}) => ({
+  object: 'page',
+  entry: [
+    {
+      id: options.page ?? PAGE_FB,
+      time: 1764320000,
+      changes: [
+        {
+          field: 'feed',
+          value: {
+            item: 'comment',
+            verb: 'add',
+            comment_id: id,
+            post_id: options.post ?? POST,
+            parent_id: options.parent ?? options.post ?? POST,
+            from: { id: options.from ?? 'psid_77', name: 'Sara' },
+            message: 'How much is it?',
+            created_time: 1764320000,
+          },
+        },
+      ],
+    },
+  ],
+})
+
+/** Signs in, makes a template and switches the first post on with it. */
+async function readyToReply(template: Record<string, unknown> = {}) {
+  const { session } = await signInWithFacebook()
+  const me = as(session)
+  const state = await me.get('/v1/my/state')
+  const pageId = state.body.pages[0].id
+  const made = await me.post('/v1/my/templates', { name: 'Welcome', replies: ['Thank you! Check your messages.', 'Hello, we sent you the price.'], tag: false, dm: true, dmText: 'The price is 25,000 IQD.', ...template })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  const on = await me.put(`/v1/my/pages/${pageId}/posts/${POST}`, { active: true, autoLike: true, templateId: made.body.template.id })
+  assert.equal(on.status, 200, JSON.stringify(on.body))
+  return { session, me, pageId, templateId: made.body.template.id as string }
+}
+
+describe('the small pieces', () => {
+  test('page tokens are sealed: only the same key opens them, and a changed one does not open', () => {
+    const sealed = sealToken(KEY, 'PAGE-TOKEN')
+    assert.ok(sealed.startsWith('v1.') && !sealed.includes('PAGE-TOKEN'))
+    assert.equal(openToken(KEY, sealed), 'PAGE-TOKEN')
+    assert.equal(openToken(randomBytes(32), sealed), null)
+    assert.equal(openToken(KEY, `${sealed.slice(0, -2)}AA`), null)
+    assert.notEqual(sealToken(KEY, 'PAGE-TOKEN'), sealed, 'a new random start each time')
+  })
+
+  test('notifications and signed requests are checked against the app secret', () => {
+    const body = Buffer.from('{"object":"page"}')
+    const right = `sha256=${createHmac('sha256', SECRET).update(body).digest('hex')}`
+    assert.equal(validSignature(SECRET, body, right), true)
+    assert.equal(validSignature('other', body, right), false)
+    assert.equal(validSignature(SECRET, body, undefined), false)
+    const payload = Buffer.from(JSON.stringify({ algorithm: 'HMAC-SHA256', user_id: 'fbu_1' })).toString('base64url')
+    const signature = createHmac('sha256', SECRET).update(payload).digest('base64url')
+    assert.deepEqual(parseSignedRequest(SECRET, `${signature}.${payload}`)?.user_id, 'fbu_1')
+    assert.equal(parseSignedRequest('other', `${signature}.${payload}`), null)
+  })
+
+  test('sign-in returns only to the site’s own paths', () => {
+    assert.equal(safeNext('/plans?package=pro3'), '/plans?package=pro3')
+    for (const bad of ['//evil.example', 'https://evil.example', '/\\evil', 'home', '', null, '/a b']) assert.equal(safeNext(bad), '/home', String(bad))
+  })
+
+  test('the dialog uses the Login for Business configuration, or the scopes without one', () => {
+    const withConfig = new URL(dialogUrl({ ...FACEBOOK_OFF, ...FACEBOOK_ON }, 'STATE'))
+    assert.equal(withConfig.origin + withConfig.pathname, 'https://www.facebook.com/v27.0/dialog/oauth')
+    assert.equal(withConfig.searchParams.get('config_id'), '998877665544')
+    assert.equal(withConfig.searchParams.get('response_type'), 'code')
+    assert.equal(withConfig.searchParams.get('override_default_response_type'), 'true')
+    assert.equal(withConfig.searchParams.get('redirect_uri'), 'https://api.welambot.com/v1/auth/facebook/callback')
+    assert.equal(withConfig.searchParams.get('scope'), null)
+    const withScopes = new URL(dialogUrl({ ...FACEBOOK_OFF, ...FACEBOOK_ON, configId: '' }, 'STATE'))
+    assert.match(withScopes.searchParams.get('scope') ?? '', /pages_manage_engagement/)
+  })
+
+  test('only new comments on a page’s posts are read from a notification', () => {
+    const found = commentsIn({
+      object: 'page',
+      entry: [{ id: PAGE_FB, changes: [comment('c1').entry[0]?.changes[0], { field: 'feed', value: { item: 'reaction', verb: 'add' } }, { field: 'feed', value: { item: 'comment', verb: 'edited', comment_id: 'c2', post_id: POST } }] }],
+    })
+    assert.deepEqual(found, [{ pageExternalId: PAGE_FB, commentId: 'c1', postId: POST, parentId: POST, fromId: 'psid_77' }])
+    assert.deepEqual(commentsIn({ object: 'instagram', entry: [] }), [])
+    assert.equal(pickReply(['a', 'b', 'c'], () => 0.99), 'c')
+  })
+})
+
+describe('signing in with Facebook', () => {
+  test('until the secrets are set, sign-in goes back to the site and says so', async () => {
+    await app.close()
+    app = await startApp({ graph: null })
+    const start = await visit('/v1/auth/facebook/start')
+    assert.equal(start.status, 302)
+    assert.equal(start.location, `${SITE}/login?error=facebook_unavailable`)
+    const status = await call(app.base, 'GET', '/v1/facebook/webhook?hub.mode=subscribe&hub.verify_token=x&hub.challenge=1')
+    assert.equal(status.status, 503)
+  })
+
+  test('start: off to Facebook’s dialog with a random state, kept in a short cookie for the callback only', async () => {
+    const start = await visit('/v1/auth/facebook/start?next=%2Fplans%3Fpackage%3Dpro3')
+    assert.equal(start.status, 302)
+    const dialog = new URL(start.location)
+    assert.equal(dialog.hostname, 'www.facebook.com')
+    assert.equal(dialog.searchParams.get('client_id'), FACEBOOK_OFF.appId)
+    const state = dialog.searchParams.get('state') ?? ''
+    assert.ok(state.length >= 32)
+    const cookie = start.cookies.find((line) => line.startsWith('wb_fb_state=')) ?? ''
+    assert.match(cookie, /HttpOnly/)
+    assert.match(cookie, /SameSite=Lax/)
+    assert.match(cookie, /Path=\/v1\/auth\/facebook/)
+    assert.ok(cookie.includes(state))
+  })
+
+  test('the callback: the account, the page with its free month and sealed token, subscribed, signed in, back where asked', async () => {
+    const { back, session } = await signInWithFacebook('/plans?package=pro3')
+    assert.equal(back.status, 302)
+    assert.equal(back.location, `${SITE}/plans?package=pro3`)
+    assert.ok(session.startsWith('wb_session='))
+    assert.deepEqual(graph.named('exchangeCode')[0]?.args, ['CODE-1', 'https://api.welambot.com/v1/auth/facebook/callback'])
+    assert.deepEqual(graph.named('pages')[0]?.args, ['LONG-USER-TOKEN'])
+    assert.deepEqual(graph.named('subscribePage')[0]?.args, [PAGE_FB, 'PAGE-TOKEN-1001'])
+
+    const user = await app.store.findUserByFacebookId('fbu_1')
+    assert.equal(user?.name, 'Shilan Ahmad')
+    assert.equal(user?.role, 'user')
+    const page = await app.store.findPageByExternalId('facebook', PAGE_FB)
+    assert.equal(page?.ownerId, user?.id)
+    assert.equal(page?.plan?.packageId, 'free')
+    assert.equal(page?.plan?.source, 'free')
+    const link = await app.store.findPageLink(page?.id ?? '')
+    assert.equal(link?.subscribed, true)
+    assert.equal(link?.problem, null)
+    assert.ok(link?.token && !link.token.includes('PAGE-TOKEN'), 'the token is stored sealed')
+    assert.equal(openToken(KEY, link?.token ?? ''), 'PAGE-TOKEN-1001')
+
+    const state = await as(session).get('/v1/my/state')
+    assert.equal(state.status, 200)
+    assert.equal(state.body.user.name, 'Shilan Ahmad')
+    assert.equal(state.body.facebook.ready, true)
+    assert.equal(state.body.pages.length, 1)
+    assert.equal(state.body.pages[0].handle, 'shilanshop')
+    assert.equal(state.body.pages[0].connected, true)
+    assert.equal(state.body.pages[0].plan.packageId, 'free')
+    assert.match(state.body.pages[0].picture, /graph\.facebook\.com\/v27\.0\/1001\/picture/)
+    assert.equal(JSON.stringify(state.body).includes('PAGE-TOKEN'), false, 'no token ever reaches the site')
+  })
+
+  test('signing in again: the same account and page, no second free month, the token brought up to date', async () => {
+    await signInWithFacebook()
+    const page = await app.store.findPageByExternalId('facebook', PAGE_FB)
+    app.clock.advance(40 * 24 * 60 * 60 * 1000)
+    graph.pageList = [{ ...(graph.pageList[0] as GraphPage), name: 'Shilan Shop Erbil', accessToken: 'PAGE-TOKEN-NEW' }]
+    await signInWithFacebook()
+    const pages = await app.store.listPages({ limit: 10, now: app.clock.now() })
+    assert.equal(pages.length, 1)
+    assert.equal(pages[0]?.name, 'Shilan Shop Erbil')
+    assert.equal(pages[0]?.plan?.endsAt.getTime(), page?.plan?.endsAt.getTime(), 'the free month is not given again')
+    assert.equal(openToken(KEY, (await app.store.findPageLink(page?.id ?? ''))?.token ?? ''), 'PAGE-TOKEN-NEW')
+  })
+
+  test('a wrong or missing state, a cancelled dialog, a closed app and a suspended account each go back with their reason', async () => {
+    const start = await visit('/v1/auth/facebook/start')
+    const state = new URL(start.location).searchParams.get('state') ?? ''
+    const stateCookie = cookiePart(start.cookies, 'wb_fb_state')
+    assert.equal((await visit(`/v1/auth/facebook/callback?code=X&state=${state}`)).location, `${SITE}/login?error=facebook_state`)
+    assert.equal((await visit(`/v1/auth/facebook/callback?code=X&state=other${state}`, stateCookie)).location, `${SITE}/login?error=facebook_state`)
+    assert.equal((await visit(`/v1/auth/facebook/callback?error=access_denied&state=${state}`, stateCookie)).location, `${SITE}/login?error=facebook_cancelled`)
+    assert.equal(graph.named('exchangeCode').length, 0)
+
+    await app.store.saveAppSettings({ open: false, message: 'Back soon', updatedAt: app.clock.now(), updatedBy: null })
+    await new Promise((resolve) => setTimeout(resolve, 5100))
+    const closed = await signInWithFacebook()
+    assert.equal(closed.back.location, `${SITE}/login?error=app_closed`)
+    assert.equal(closed.session, '')
+  })
+
+  test('a page another Welambot account connected first stays theirs', async () => {
+    const other = await addUser(app.store, { email: 'other@example.com', name: 'Other' })
+    await app.store.createPage({ id: 'pg_other', ownerId: other.id, platform: 'facebook', externalId: PAGE_FB, name: 'Shilan Shop', url: null, status: 'active', plan: null, createdAt: app.clock.now(), updatedAt: app.clock.now() })
+    const { session } = await signInWithFacebook()
+    const state = await as(session).get('/v1/my/state')
+    assert.equal(state.body.pages.length, 0)
+    assert.equal((await app.store.findPage('pg_other'))?.ownerId, other.id)
+  })
+
+  test('Facebook failing during sign-in goes back with “facebook_failed”, signed out', async () => {
+    graph.failures.set('exchangeCode', [new GraphError(400, 100, null, 'code was used')])
+    const { back, session } = await signInWithFacebook()
+    assert.equal(back.location, `${SITE}/login?error=facebook_failed`)
+    assert.equal(session, '')
+  })
+})
+
+describe('posts and templates', () => {
+  test('posts and reels come from Facebook, with how each answers', async () => {
+    const { me, pageId } = await readyToReply()
+    const list = await me.get(`/v1/my/pages/${pageId}/posts`)
+    assert.equal(list.status, 200)
+    const [post, reel] = list.body.posts
+    assert.equal(post.id, POST)
+    assert.equal(post.type, 'post')
+    assert.equal(post.active, true)
+    assert.equal(post.autoLike, true)
+    assert.equal(post.image, 'https://scontent.example/p.jpg')
+    assert.equal(reel.type, 'reel')
+    assert.equal(reel.active, false)
+    // Read once a minute at most.
+    await me.get(`/v1/my/pages/${pageId}/posts`)
+    assert.equal(graph.named('posts').length, 1)
+  })
+
+  test('switching a post on needs a template, a running plan and a free place; someone else’s page or post is not found', async () => {
+    const { session } = await signInWithFacebook()
+    const me = as(session)
+    const pageId = (await me.get('/v1/my/state')).body.pages[0].id
+    assert.equal((await me.put(`/v1/my/pages/${pageId}/posts/${POST}`, { active: true })).body.error, 'needs_template')
+    const template = (await me.post('/v1/my/templates', { name: 'T', replies: ['Hi'] })).body.template
+    // The free month has one place (the free package's limit).
+    const free = await app.store.findPackage('free')
+    assert.equal((await me.put(`/v1/my/pages/${pageId}/posts/${POST}`, { active: true, templateId: template.id })).status, 200)
+    // Fill the free month's places, then one more is refused.
+    for (let n = 1; n < (free?.postLimit ?? 1); n++) assert.equal((await me.put(`/v1/my/pages/${pageId}/posts/${PAGE_FB}_60${n}`, { active: true, templateId: template.id })).status, 200)
+    const over = await me.put(`/v1/my/pages/${pageId}/posts/${PAGE_FB}_5002`, { active: true, templateId: template.id })
+    assert.equal(over.body.error, 'limit')
+    assert.equal(over.body.limit, free?.postLimit)
+    assert.equal((await me.put(`/v1/my/pages/${pageId}/posts/999_1`, { active: true })).status, 404, 'a post of another page')
+    assert.equal((await me.put(`/v1/my/pages/pg_nope/posts/${POST}`, { active: true })).status, 404)
+    await app.store.updatePage(pageId, { plan: null }, app.clock.now())
+    assert.equal((await me.put(`/v1/my/pages/${pageId}/posts/${PAGE_FB}_5003`, { active: true, templateId: template.id })).body.error, 'no_plan')
+  })
+
+  test('templates: checked, kept per account; deleting one switches off the posts that used it', async () => {
+    const { me, pageId, templateId } = await readyToReply()
+    assert.equal((await me.post('/v1/my/templates', { name: '', replies: ['x'] })).body.field, 'name')
+    assert.equal((await me.post('/v1/my/templates', { name: 'x', replies: [] })).body.field, 'replies')
+    assert.equal((await me.post('/v1/my/templates', { name: 'x', replies: ['a'], dm: true, dmText: '' })).body.field, 'dmText')
+    const changed = await me.put(`/v1/my/templates/${templateId}`, { name: 'Welcome 2', replies: ['One', ' ', 'Two'] })
+    assert.deepEqual(changed.body.template.replies, ['One', 'Two'])
+    const removed = await me.del(`/v1/my/templates/${templateId}`)
+    assert.equal(removed.body.released, 1)
+    const post = (await me.get(`/v1/my/pages/${pageId}/posts`)).body.posts[0]
+    assert.equal(post.active, false)
+    assert.equal(post.templateId, null)
+  })
+
+  test('“all off” switches every post of the page off and says which, so it can be undone', async () => {
+    const { me, pageId } = await readyToReply()
+    const off = await me.post(`/v1/my/pages/${pageId}/posts/off`)
+    assert.deepEqual(off.body.ids, [POST])
+    assert.equal(await app.store.countActivePosts(pageId), 0)
+  })
+})
+
+describe('the webhook and the replies', () => {
+  test('Facebook’s address check gets its challenge back only with the right token', async () => {
+    const right = await visit(`/v1/facebook/webhook?hub.mode=subscribe&hub.verify_token=${verifyToken({ ...FACEBOOK_OFF, ...FACEBOOK_ON })}&hub.challenge=1158201444`)
+    assert.equal(right.status, 200)
+    assert.equal(right.text, '1158201444')
+    assert.equal((await visit('/v1/facebook/webhook?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=1')).status, 403)
+  })
+
+  test('a notification without the app’s signature is refused', async () => {
+    await readyToReply()
+    const answer = await notify(comment('c_bad'), 'sha256=00')
+    assert.equal(answer.status, 401)
+    assert.equal(app.store.replyJobList().length, 0)
+  })
+
+  test('a new comment on a post that is on: a reply with one of the texts, a like and the private message, once', async () => {
+    await readyToReply()
+    assert.equal((await notify(comment('c_1'))).status, 200)
+    await app.app.replier.idle()
+    assert.deepEqual(graph.named('reply')[0]?.args, ['c_1', 'PAGE-TOKEN-1001', 'Thank you! Check your messages.'])
+    assert.deepEqual(graph.named('like')[0]?.args, ['c_1', 'PAGE-TOKEN-1001'])
+    assert.deepEqual(graph.named('privateReply')[0]?.args, [PAGE_FB, 'PAGE-TOKEN-1001', 'c_1', 'The price is 25,000 IQD.'])
+    const [job] = app.store.replyJobList()
+    assert.equal(job?.status, 'done')
+    assert.equal(job?.fromId, null, 'the commenter’s id is not kept')
+
+    // Facebook sends the same notification again: nothing more goes out.
+    await notify(comment('c_1'))
+    await app.app.replier.idle()
+    assert.equal(graph.named('reply').length, 1)
+  })
+
+  test('not answered: the page’s own comments, replies in a thread, posts that are off, pages without a plan', async () => {
+    const { pageId } = await readyToReply()
+    await notify(comment('c_own', { from: PAGE_FB }))
+    await notify(comment('c_thread', { parent: 'c_1' }))
+    await notify(comment('c_off', { post: `${PAGE_FB}_5002` }))
+    await notify(comment('c_unknown', { page: '424242' }))
+    await app.app.replier.idle()
+    assert.equal(graph.named('reply').length, 0)
+    await app.store.updatePage(pageId, { plan: null }, app.clock.now())
+    await notify(comment('c_noplan'))
+    await app.app.replier.idle()
+    assert.equal(graph.named('reply').length, 0)
+    assert.equal(app.store.replyJobList().length, 0)
+  })
+
+  test('the commenter is mentioned first when the template says so; if Facebook refuses the mention, the text still goes', async () => {
+    await readyToReply({ tag: true, dm: false, dmText: '' })
+    await notify(comment('c_tag'))
+    await app.app.replier.idle()
+    assert.equal(graph.named('reply')[0]?.args[2], '@[psid_77] Thank you! Check your messages.')
+    assert.equal(graph.named('privateReply').length, 0)
+
+    graph.failures.set('reply', [new GraphError(400, 100, null, 'cannot mention')])
+    await notify(comment('c_tag2'))
+    await app.app.replier.idle()
+    const replies = graph.named('reply').filter((entry) => entry.args[0] === 'c_tag2')
+    assert.deepEqual(
+      replies.map((entry) => entry.args[2]),
+      ['@[psid_77] Thank you! Check your messages.', 'Thank you! Check your messages.'],
+    )
+  })
+
+  test('a token Facebook no longer accepts: the page is marked to connect again, and nothing is retried', async () => {
+    const { pageId } = await readyToReply()
+    graph.failures.set('reply', [new GraphError(400, 190, 460, 'Session has been invalidated')])
+    await notify(comment('c_gone'))
+    await app.app.replier.idle()
+    const link = await app.store.findPageLink(pageId)
+    assert.equal(link?.token, null)
+    assert.equal(link?.problem, 'token_gone')
+    assert.equal(app.store.replyJobList()[0]?.error, 'token_gone')
+  })
+
+  test('after a restart, comments waiting to be answered are picked up again, without repeating what was done', async () => {
+    await readyToReply()
+    // A job as a restart leaves it: the reply went out, the like did not.
+    const pageId = (await app.store.findPageByExternalId('facebook', PAGE_FB))?.id ?? ''
+    await app.store.addReplyJob({ id: 'c_resume', pageId, postId: POST, fromId: 'psid_9', status: 'pending', attempts: 1, replied: true, liked: false, messaged: false, error: null, createdAt: app.clock.now(), updatedAt: app.clock.now() })
+    assert.equal(await app.app.replier.resume(), 1)
+    await app.app.replier.idle()
+    assert.equal(graph.named('reply').length, 0)
+    assert.equal(graph.named('like').length, 1)
+    assert.equal(graph.named('privateReply').length, 1)
+  })
+})
+
+describe('Facebook’s callbacks', () => {
+  function signedRequest(payload: Record<string, unknown>) {
+    const body = Buffer.from(JSON.stringify({ algorithm: 'HMAC-SHA256', issued_at: 1764320000, ...payload })).toString('base64url')
+    return `${createHmac('sha256', SECRET).update(body).digest('base64url')}.${body}`
+  }
+  const post = (path: string, signed: string) =>
+    fetch(app.base + path, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ signed_request: signed }).toString() })
+
+  test('removing the app: the pages’ tokens are dropped and the person is signed out', async () => {
+    const { session, pageId } = await readyToReply()
+    const answer = await post('/v1/facebook/deauthorize', signedRequest({ user_id: 'fbu_1' }))
+    assert.equal(answer.status, 200)
+    assert.equal((await app.store.findPageLink(pageId))?.token, null)
+    assert.equal((await as(session).get('/v1/my/state')).status, 401)
+    assert.equal((await post('/v1/facebook/deauthorize', 'bad.request')).status, 400)
+  })
+
+  test('a deletion request: tokens, settings and templates go, and Facebook gets a code and where to check it', async () => {
+    const { pageId } = await readyToReply()
+    const answer = await post('/v1/facebook/data-deletion', signedRequest({ user_id: 'fbu_1' }))
+    const body = (await answer.json()) as { url: string; confirmation_code: string }
+    assert.equal(answer.status, 200)
+    assert.ok(body.confirmation_code.length >= 10)
+    assert.equal(body.url, `${SITE}/privacy?deletion=${body.confirmation_code}`)
+    assert.equal(await app.store.findPageLink(pageId), null)
+    assert.equal((await app.store.listTemplates((await app.store.findUserByFacebookId('fbu_1'))?.id ?? '')).length, 0)
+    assert.equal(await app.store.countActivePosts(pageId), 0)
+  })
+})

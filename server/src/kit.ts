@@ -1,7 +1,9 @@
 import type { IncomingMessage } from 'node:http'
 import type { Config } from './config.ts'
+import type { Graph } from './graph.ts'
 import { HttpError, type Reply } from './http.ts'
 import type { Logger } from './log.ts'
+import type { Replier } from './replies.ts'
 import type { Store } from './store.ts'
 import type { AppSettings, EventKind, Package, Session, User } from './types.ts'
 
@@ -44,6 +46,10 @@ export interface EventFields {
 export interface Kit {
   store: Store
   config: Config
+  /** Facebook's API, or null until the app secret and the token key are set. */
+  graph: Graph | null
+  /** Answers comments in the background (see replies.ts). */
+  replier: Replier
   route(method: string, path: string, access: Access, handler: (context: Context) => Promise<Reply>): void
   /** An admin's change, kept in the audit record (400 days). */
   audit(context: Context, actorId: string | null, action: string, target: string | null, details?: Record<string, unknown>): Promise<void>
@@ -55,6 +61,8 @@ export interface Kit {
   /** The packages (read at most every few seconds); `forgetPackages` after a change. */
   packages(): Promise<Package[]>
   forgetPackages(): void
+  /** Signs the user in on this browser: a new session; returns its cookie. */
+  startSession(context: Context, user: User): Promise<string>
 }
 
 export const signedIn = (context: Context) => context as SignedIn

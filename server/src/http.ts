@@ -47,6 +47,28 @@ export async function readJson(request: IncomingMessage, limit: number): Promise
   }
 }
 
+/** Reads a body as it came (any type), at most `limit` bytes: for checking Facebook's signature on it. */
+export async function readRaw(request: IncomingMessage, limit: number): Promise<Buffer> {
+  const declared = Number(request.headers['content-length'])
+  if (Number.isFinite(declared) && declared > limit) throw new HttpError(413, 'too_large', { headers: { Connection: 'close' } })
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of request) {
+    const piece = chunk as Buffer
+    size += piece.length
+    if (size > limit) throw new HttpError(413, 'too_large', { headers: { Connection: 'close' } })
+    chunks.push(piece)
+  }
+  return Buffer.concat(chunks)
+}
+
+/** Reads an `application/x-www-form-urlencoded` body (what Facebook's callbacks send). */
+export async function readForm(request: IncomingMessage, limit: number): Promise<URLSearchParams> {
+  const type = request.headers['content-type'] ?? ''
+  if (!/^application\/x-www-form-urlencoded\s*(;|$)/i.test(type)) throw new HttpError(415, 'form_required')
+  return new URLSearchParams((await readRaw(request, limit)).toString('utf8'))
+}
+
 export function parseCookies(header: string | undefined): Map<string, string> {
   const cookies = new Map<string, string>()
   if (!header) return cookies
@@ -58,6 +80,14 @@ export function parseCookies(header: string | undefined): Map<string, string> {
     if (name && !cookies.has(name)) cookies.set(name, value)
   }
   return cookies
+}
+
+/**
+ * A short cookie for one Facebook sign-in (its state), sent only to the callback. SameSite=Lax, as the
+ * callback is a visit coming from facebook.com.
+ */
+export function stateCookie(name: string, value: string, maxAgeSeconds: number, secure: boolean): string {
+  return [`${name}=${value}`, 'Path=/v1/auth/facebook', 'HttpOnly', 'SameSite=Lax', `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`, ...(secure ? ['Secure'] : [])].join('; ')
 }
 
 /** The sign-in cookie: HttpOnly (no script can read it), SameSite=Strict, Secure on HTTPS. */
@@ -151,10 +181,16 @@ export interface Route<C> {
 
 export interface Reply {
   status: number
+  /** Sent as JSON. */
   body?: unknown
+  /** Sent as plain text instead (Facebook's webhook check wants its challenge back as it is). */
+  text?: string
   headers?: Record<string, string>
   cookies?: string[]
 }
+
+/** A redirect (sign-in going to Facebook and back). */
+export const redirect = (location: string, cookies?: string[]): Reply => ({ status: 302, headers: { Location: location }, cookies })
 
 interface CompiledRoute<C> extends Route<C> {
   pattern: RegExp

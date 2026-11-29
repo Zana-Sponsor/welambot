@@ -10,6 +10,7 @@ import {
   type PagePatch,
   type PageQuery,
   type PlanState,
+  type ReplyJobPatch,
   type Store,
   type UserPatch,
   type UserQuery,
@@ -26,9 +27,14 @@ import type {
   PackageChanges,
   PackageId,
   Page,
+  PageLink,
   PageStatus,
+  Platform,
+  PostSetting,
+  ReplyJob,
   Role,
   Session,
+  Template,
   User,
   UserStatus,
 } from './types.ts'
@@ -48,6 +54,10 @@ type OrderDoc = Doc<Order>
 type NoticeDoc = Doc<Notice>
 type EventDoc = Doc<LogEvent>
 type AuditDoc = Doc<AuditEntry>
+type LinkDoc = Omit<PageLink, 'pageId'> & { _id: string }
+type TemplateDoc = Doc<Template>
+type PostSettingDoc = Doc<PostSetting>
+type ReplyJobDoc = Doc<ReplyJob>
 interface SettingsDoc extends AppSettings {
   _id: 'app'
 }
@@ -73,6 +83,10 @@ const searchable = (q: string) => new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\
 
 const AUDIT_KEEP_SECONDS = 400 * 24 * 60 * 60
 const EVENTS_KEEP_SECONDS = 90 * 24 * 60 * 60
+/** Comments answered are counted for a month, then forgotten. */
+const REPLY_JOBS_KEEP_SECONDS = 31 * 24 * 60 * 60
+
+const toLink = ({ _id, ...rest }: LinkDoc): PageLink => ({ pageId: _id, ...rest })
 
 function planFilter(plan: PlanState | undefined, now: Date): Record<string, unknown> {
   if (plan === 'none') return { plan: null }
@@ -93,6 +107,10 @@ export class MongoStore implements Store {
   private readonly settings: Collection<SettingsDoc>
   private readonly events: Collection<EventDoc>
   private readonly audit: Collection<AuditDoc>
+  private readonly links: Collection<LinkDoc>
+  private readonly templates: Collection<TemplateDoc>
+  private readonly postSettings: Collection<PostSettingDoc>
+  private readonly replyJobs: Collection<ReplyJobDoc>
 
   constructor(client: MongoClient) {
     this.client = client
@@ -106,6 +124,10 @@ export class MongoStore implements Store {
     this.settings = this.db.collection<SettingsDoc>('settings')
     this.events = this.db.collection<EventDoc>('events')
     this.audit = this.db.collection<AuditDoc>('audit')
+    this.links = this.db.collection<LinkDoc>('page_links')
+    this.templates = this.db.collection<TemplateDoc>('templates')
+    this.postSettings = this.db.collection<PostSettingDoc>('post_settings')
+    this.replyJobs = this.db.collection<ReplyJobDoc>('reply_jobs')
   }
 
   /** Indexes (unique e-mails, records that remove themselves after a while) and the starting packages. */
@@ -128,6 +150,14 @@ export class MongoStore implements Store {
     await this.events.createIndex({ at: 1 }, { expireAfterSeconds: EVENTS_KEEP_SECONDS })
     await this.events.createIndex({ kind: 1, at: -1 })
     await this.audit.createIndex({ at: 1 }, { expireAfterSeconds: AUDIT_KEEP_SECONDS })
+    // Not unique: pages made by hand before Facebook sign-in may share an id; the API looks up before adding.
+    await this.pages.createIndex({ platform: 1, externalId: 1 })
+    await this.templates.createIndex({ ownerId: 1, createdAt: -1 })
+    await this.postSettings.createIndex({ pageId: 1, active: 1, activatedAt: 1 })
+    await this.postSettings.createIndex({ templateId: 1 })
+    await this.replyJobs.createIndex({ createdAt: 1 }, { expireAfterSeconds: REPLY_JOBS_KEEP_SECONDS })
+    await this.replyJobs.createIndex({ status: 1, createdAt: 1 })
+    await this.replyJobs.createIndex({ pageId: 1, replied: 1, createdAt: -1 })
     for (const { id, ...pkg } of DEFAULT_PACKAGES) {
       await this.packages.updateOne({ _id: id }, { $setOnInsert: { ...pkg, updatedAt: now, updatedBy: null } }, { upsert: true })
     }
@@ -371,6 +401,127 @@ export class MongoStore implements Store {
       .limit(limit)
       .toArray()
     return docs.map((doc) => fromDoc<AuditEntry>(doc))
+  }
+
+  // ---------------------------------------------------------------- Facebook
+  async findUserByFacebookId(facebookId: string): Promise<User | null> {
+    const doc = await this.users.findOne({ facebookId })
+    return doc ? toUser(doc) : null
+  }
+
+  async findPageByExternalId(platform: Platform, externalId: string): Promise<Page | null> {
+    const doc = await this.pages.findOne({ platform, externalId }, { sort: { createdAt: 1 } })
+    return doc ? fromDoc<Page>(doc) : null
+  }
+
+  async savePageLink(link: PageLink): Promise<void> {
+    const { pageId, ...rest } = link
+    await this.links.replaceOne({ _id: pageId }, rest, { upsert: true })
+  }
+
+  async findPageLink(pageId: string): Promise<PageLink | null> {
+    const doc = await this.links.findOne({ _id: pageId })
+    return doc ? toLink(doc) : null
+  }
+
+  async listPageLinks(pageIds: readonly string[]): Promise<PageLink[]> {
+    if (!pageIds.length) return []
+    const docs = await this.links.find(where<LinkDoc>({ _id: { $in: [...new Set(pageIds)] } })).toArray()
+    return docs.map(toLink)
+  }
+
+  async deletePageLink(pageId: string): Promise<void> {
+    await this.links.deleteOne({ _id: pageId })
+  }
+
+  async listTemplates(ownerId: string): Promise<Template[]> {
+    const docs = await this.templates.find({ ownerId }).sort({ createdAt: -1 }).limit(1000).toArray()
+    return docs.map((doc) => fromDoc<Template>(doc))
+  }
+
+  async findTemplate(id: string): Promise<Template | null> {
+    const doc = await this.templates.findOne({ _id: id })
+    return doc ? fromDoc<Template>(doc) : null
+  }
+
+  async saveTemplate(template: Template): Promise<void> {
+    const { _id, ...rest } = toDoc(template)
+    await this.templates.replaceOne({ _id }, rest, { upsert: true })
+  }
+
+  async deleteTemplate(id: string): Promise<boolean> {
+    const result = await this.templates.deleteOne({ _id: id })
+    return result.deletedCount > 0
+  }
+
+  async deleteTemplatesOf(ownerId: string): Promise<number> {
+    const result = await this.templates.deleteMany({ ownerId })
+    return result.deletedCount
+  }
+
+  async listPostSettings(pageId: string): Promise<PostSetting[]> {
+    const docs = await this.postSettings.find({ pageId }).limit(2000).toArray()
+    return docs.map((doc) => fromDoc<PostSetting>(doc))
+  }
+
+  async findPostSetting(pageId: string, postId: string): Promise<PostSetting | null> {
+    const doc = await this.postSettings.findOne({ _id: `${pageId}:${postId}` })
+    return doc ? fromDoc<PostSetting>(doc) : null
+  }
+
+  async savePostSetting(setting: PostSetting): Promise<void> {
+    const { _id, ...rest } = toDoc(setting)
+    await this.postSettings.replaceOne({ _id }, rest, { upsert: true })
+  }
+
+  async countActivePosts(pageId: string): Promise<number> {
+    return this.postSettings.countDocuments({ pageId, active: true })
+  }
+
+  async countActivatedBefore(pageId: string, activatedAt: Date): Promise<number> {
+    return this.postSettings.countDocuments({ pageId, active: true, activatedAt: { $lt: activatedAt } })
+  }
+
+  async releaseTemplate(templateId: string, now: Date): Promise<number> {
+    const result = await this.postSettings.updateMany({ templateId }, { $set: { templateId: null, active: false, updatedAt: now } })
+    return result.modifiedCount
+  }
+
+  async deactivatePosts(pageId: string, now: Date): Promise<number> {
+    const result = await this.postSettings.updateMany({ pageId, active: true }, { $set: { active: false, updatedAt: now } })
+    return result.modifiedCount
+  }
+
+  async addReplyJob(job: ReplyJob): Promise<boolean> {
+    try {
+      await this.replyJobs.insertOne(toDoc(job))
+      return true
+    } catch (error) {
+      if (error instanceof MongoServerError && error.code === 11000) return false
+      throw error
+    }
+  }
+
+  async findReplyJob(id: string): Promise<ReplyJob | null> {
+    const doc = await this.replyJobs.findOne({ _id: id })
+    return doc ? fromDoc<ReplyJob>(doc) : null
+  }
+
+  async updateReplyJob(id: string, patch: ReplyJobPatch, now: Date): Promise<void> {
+    await this.replyJobs.updateOne({ _id: id }, { $set: { ...defined(patch), updatedAt: now } })
+  }
+
+  async pendingReplyJobs(since: Date, limit: number): Promise<ReplyJob[]> {
+    const docs = await this.replyJobs
+      .find({ status: 'pending', createdAt: { $gte: since } })
+      .sort({ createdAt: 1 })
+      .limit(limit)
+      .toArray()
+    return docs.map((doc) => fromDoc<ReplyJob>(doc))
+  }
+
+  async countReplies(pageId: string, since: Date): Promise<number> {
+    return this.replyJobs.countDocuments({ pageId, replied: true, createdAt: { $gte: since } })
   }
 }
 
