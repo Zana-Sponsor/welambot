@@ -143,6 +143,14 @@ if [[ -n ${ADMIN_EMAIL:-} && -n ${ADMIN_PASSWORD:-} ]]; then
   facebook=$(body | jq -r '"ready: \(.ready); webhook: \(if .webhook == null then "not tried yet" elif .webhook.ok then "subscribed" else "NOT subscribed (\(.webhook.error // ""))" end); pages connected: \(.pages.connected) of \(.pages.total); configuration: \(.configId // "none")"' 2>/dev/null)
   echo "::notice title=Facebook::${facebook:-no answer}"
   if [[ $facebook == *"NOT subscribed"* ]]; then echo "::warning title=Facebook webhook::the app is not subscribed to page comments; see the console's Facebook card"; fi
+  # The latest comments that reached Welambot and what became of them (page, post, outcome; no text, no person).
+  req GET '/v1/admin/logs?kind=activity' -H "Origin: $SITE" -b "$JAR" >/dev/null
+  recent=$(body | jq -r '[.events[] | select(.action | startswith("facebook."))][:15][] | "\(.at[5:19]) \(.action) \(.details.result // .details.status // "") \(.details.error // "") page=\(.details.pageId // "-") post=\(.details.postId // "-")"' 2>/dev/null)
+  if [[ -n $recent ]]; then
+    echo "::notice title=Facebook activity::$(printf '%s' "$recent" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')"
+  else
+    echo "::notice title=Facebook activity::no comment has reached Welambot yet"
+  fi
   expect "a price that is an operator: 400" "$(req PATCH /v1/admin/packages/basic -H "Origin: $SITE" -H 'Content-Type: application/json' -b "$JAR" --data '{"price":{"$gt":0}}')" 400
   expect "a search that is a pattern finds nothing it should not" "$(req GET '/v1/admin/users?q=.%2A' -H "Origin: $SITE" -b "$JAR")" 200
   lacks "…the pattern is searched as text" "$(body)" '"role":"super_admin"'

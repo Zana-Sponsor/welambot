@@ -94,7 +94,22 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
       : facebookReady(config.facebook)
         ? createGraph({ appId: config.facebook.appId, appSecret: config.facebook.appSecret, version: config.facebook.graphVersion })
         : null
-  const replier = new Replier({ store, graph, facebook: config.facebook, log: log.child({ part: 'replies' }), now, random })
+  /** Replies are written to the console's log as activity (their own limit, like customers' actions). */
+  const replyEvents = new RateLimiter(3000, MINUTE)
+  const replier = new Replier({
+    store,
+    graph,
+    facebook: config.facebook,
+    log: log.child({ part: 'replies' }),
+    now,
+    random,
+    record: (action, userId, details) => {
+      if (!replyEvents.hit('all').ok) return
+      store
+        .addEvent({ id: newId('evt'), at: now(), kind: 'activity', action, userId, ip: null, path: null, status: null, message: null, requestId: null, details })
+        .catch((error: unknown) => log.error('event.failed', { action, error }))
+    },
+  })
   const cookieName = config.cookieSecure ? '__Host-wb_session' : 'wb_session'
   const clearCookie = sessionCookie(cookieName, '', 0, config.cookieSecure)
   const limits = {

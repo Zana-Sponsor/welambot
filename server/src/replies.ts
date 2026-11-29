@@ -25,6 +25,11 @@ export interface ReplierOptions {
   log: Logger
   now: () => Date
   random?: () => number
+  /**
+   * Keeps a line in the console's log for each comment looked at and each reply job ended, so why a comment
+   * was or was not answered can be seen (no comment text, no commenter: page, post and outcome only).
+   */
+  record?: (action: string, userId: string | null, details: Record<string, unknown>) => void
 }
 
 /** A comment notification, as the webhook reads it. */
@@ -98,20 +103,28 @@ export class Replier {
     const skipped: Partial<Record<Skip, number>> = {}
     let jobs = 0
     for (const comment of comments) {
-      const result = await this.consider(comment)
+      const { result, page } = await this.consider(comment)
       if (result === 'job') jobs += 1
       else skipped[result] = (skipped[result] ?? 0) + 1
+      // The page's own replies come back as notifications too: not worth a line each.
+      if (result !== 'own' && result !== 'duplicate') {
+        this.options.record?.('facebook.comment', page?.ownerId ?? null, { pageId: page?.id ?? null, facebookPage: comment.pageExternalId, postId: comment.postId, result })
+      }
     }
     return { jobs, skipped }
   }
 
-  private async consider(comment: NewComment): Promise<'job' | Skip> {
+  private async consider(comment: NewComment): Promise<{ result: 'job' | Skip; page: Page | null }> {
+    const page = await this.options.store.findPageByExternalId('facebook', comment.pageExternalId)
+    return { result: await this.decide(comment, page), page }
+  }
+
+  private async decide(comment: NewComment, page: Page | null): Promise<'job' | Skip> {
     const { store, now } = this.options
     // The page's own replies (and its admins writing as the page) are never answered: no loops.
     if (comment.fromId && comment.fromId === comment.pageExternalId) return 'own'
     // Only comments on the post itself, not replies inside a comment's thread.
     if (comment.parentId && comment.parentId !== comment.postId) return 'thread'
-    const page = await store.findPageByExternalId('facebook', comment.pageExternalId)
     if (!page) return 'no_page'
     if (page.status !== 'active') return 'page_blocked'
     const at = now()
@@ -300,5 +313,15 @@ export class Replier {
   private async finish(job: ReplyJob, status: 'done' | 'failed', error: string | null): Promise<void> {
     // The commenter's id was only needed for the mention.
     await this.options.store.updateReplyJob(job.id, { status, error, fromId: null }, this.options.now())
+    const done = await this.options.store.findReplyJob(job.id)
+    this.options.record?.('facebook.reply', null, {
+      pageId: job.pageId,
+      postId: job.postId,
+      status,
+      error,
+      replied: done?.replied ?? false,
+      liked: done?.liked ?? false,
+      messaged: done?.messaged ?? false,
+    })
   }
 }

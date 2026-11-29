@@ -220,10 +220,9 @@ export function facebookRoutes(kit: Kit): FacebookApi {
       throw new HttpError(400, 'bad_json')
     }
     const comments = commentsIn(body)
-    if (comments.length) {
-      const result = await kit.replier.receive(comments)
-      if (result.jobs) context.log.info('facebook.comments', { jobs: result.jobs, skipped: result.skipped })
-    }
+    const result = comments.length ? await kit.replier.receive(comments) : { jobs: 0, skipped: {} }
+    // One line per delivery (what kinds of change came, what became of the comments), for the log.
+    context.log.info('facebook.webhook', { changes: changeKinds(body), comments: comments.length, jobs: result.jobs, skipped: result.skipped })
     // Facebook only needs to hear it arrived; the replies go out in the background.
     return { status: 200, body: { ok: true } }
   })
@@ -329,6 +328,23 @@ export function facebookRoutes(kit: Kit): FacebookApi {
   })
 
   return { subscribeApp }
+}
+
+/** "feed:comment:add" and the like, counted, for the log (no ids, no text). */
+function changeKinds(body: unknown): Record<string, number> {
+  const kinds: Record<string, number> = {}
+  const entries = (body as { entry?: unknown })?.entry
+  if (!Array.isArray(entries)) return kinds
+  for (const entry of entries.slice(0, 100)) {
+    const changes = (entry as { changes?: unknown })?.changes
+    if (!Array.isArray(changes)) continue
+    for (const change of changes.slice(0, 100)) {
+      const { field, value } = (change ?? {}) as { field?: unknown; value?: { item?: unknown; verb?: unknown } }
+      const key = [field, value?.item, value?.verb].filter((part) => typeof part === 'string').join(':').slice(0, 60) || 'other'
+      kinds[key] = (kinds[key] ?? 0) + 1
+    }
+  }
+  return kinds
 }
 
 /** The page token, opened, or null (no link, no key, or Facebook said it stopped working). */

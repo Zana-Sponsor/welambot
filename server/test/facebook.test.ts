@@ -453,6 +453,24 @@ describe('the webhook and the replies', () => {
     await app.app.replier.idle()
     assert.equal(graph.named('reply').length, 0)
     assert.equal(app.store.replyJobList().length, 0)
+    // Why each was left is in the console's log (the page's own comments are not worth a line).
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    const seen = (await app.store.listEvents({ limit: 50, kind: 'activity' })).filter((event) => event.action === 'facebook.comment').map((event) => event.details.result)
+    assert.deepEqual(seen.sort(), ['no_page', 'no_plan', 'post_off', 'thread'])
+  })
+
+  test('each reply that ends is in the console’s log: page, post and what was sent, never the comment or the commenter', async () => {
+    await readyToReply()
+    await notify(comment('c_logged'))
+    await app.app.replier.idle()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    const events = await app.store.listEvents({ limit: 50, kind: 'activity' })
+    const reply = events.find((event) => event.action === 'facebook.reply')
+    assert.equal(reply?.details.status, 'done')
+    assert.equal(reply?.details.replied, true)
+    assert.equal(reply?.details.messaged, true)
+    assert.equal(JSON.stringify(events).includes('psid_77'), false, 'no commenter id')
+    assert.equal(JSON.stringify(events).includes('How much'), false, 'no comment text')
   })
 
   test('the commenter is mentioned first when the template says so; if Facebook refuses the mention, the text still goes', async () => {
