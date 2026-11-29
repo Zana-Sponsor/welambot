@@ -3,14 +3,18 @@ import { cx } from '../lib/cx'
 import { Check, type IconComponent } from './icons'
 
 /*
- * The building blocks. One brand colour; corners from one scale (index.css --radius-*): cards, buttons,
- * fields and panels are sharp; badges, chips, ✓ marks, avatars and switches are round.
+ * The building blocks. One brand colour; soft corners from one scale (index.css --radius-*); badges,
+ * chips, ✓ marks, avatars and switches are round. Everything that can be pressed gives way a little under
+ * the finger (a 3% press), so taps feel answered at once.
  */
+
+/** The press: a slight shrink while held, eased back. No movement for people who ask for less motion. */
+export const PRESS = 'transition-[transform,background-color,color,border-color,box-shadow] duration-150 ease-soft active:scale-[0.97] motion-reduce:active:scale-100'
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'destructive'
 
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary: 'bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-hover',
+  primary: 'bg-accent text-on-accent shadow-[0_8px_20px_-10px_rgb(8_102_255_/_0.7)] hover:bg-accent-hover active:bg-accent-hover',
   secondary: 'border border-line-strong bg-surface text-fg hover:bg-subtle active:bg-tint',
   ghost: 'text-accent-text hover:bg-tint active:bg-tint',
   danger: 'border border-line-strong bg-surface text-danger hover:bg-danger-tint active:bg-danger-tint',
@@ -22,7 +26,8 @@ const VARIANTS: Record<ButtonVariant, string> = {
 export function buttonClass(variant: ButtonVariant = 'primary', extra?: string): string {
   return cx(
     'inline-flex h-11 shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-control px-4 text-label',
-    'transition-colors duration-100 disabled:pointer-events-none disabled:opacity-45',
+    PRESS,
+    'disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none',
     VARIANTS[variant],
     extra,
   )
@@ -42,7 +47,7 @@ export function IconButton({ label, icon: Icon, iconClassName, badge, className,
       ref={ref}
       type="button"
       aria-label={label}
-      className={cx('relative inline-flex size-11 shrink-0 items-center justify-center rounded-control text-fg transition-colors duration-100 hover:bg-subtle active:bg-tint', className)}
+      className={cx('relative inline-flex size-11 shrink-0 items-center justify-center rounded-pill text-fg hover:bg-subtle active:bg-tint', PRESS, className)}
       {...rest}
     >
       <Icon size={22} className={cx('text-icon', iconClassName)} />
@@ -51,7 +56,7 @@ export function IconButton({ label, icon: Icon, iconClassName, badge, className,
           aria-hidden="true"
           data-qa="badge"
           data-round=""
-          className="absolute end-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-bg bg-badge px-1 text-[11px] leading-[14px] text-white tabular-nums"
+          className="absolute end-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-canvas bg-badge px-1 text-[11px] leading-[14px] text-white tabular-nums"
         >
           {badge > 9 ? '9+' : badge}
         </span>
@@ -290,7 +295,7 @@ export function Segmented<T extends string>({
   )
 }
 
-/** Underlined tabs that switch content in place (no page change). */
+/** Tabs that switch content in place (no page change): a rounded track with the chosen part lifted. */
 export function Tabs<T extends string>({
   value,
   options,
@@ -305,7 +310,12 @@ export function Tabs<T extends string>({
   qa?: string
 }) {
   return (
-    <div role="tablist" aria-label={label} data-qa={qa} className="flex overflow-x-auto border-b border-line [scrollbar-width:none]">
+    <div
+      role="tablist"
+      aria-label={label}
+      data-qa={qa}
+      className="flex w-full gap-1 overflow-x-auto rounded-card bg-line p-1 [scrollbar-width:none] sm:w-fit dark:bg-subtle"
+    >
       {options.map((option) => {
         const selected = option.value === value
         return (
@@ -317,8 +327,8 @@ export function Tabs<T extends string>({
             data-value={option.value}
             onClick={() => onChange(option.value)}
             className={cx(
-              '-mb-px h-11 min-w-11 shrink-0 border-b-2 px-3 text-label transition-colors duration-100 sm:px-4',
-              selected ? 'border-accent text-accent-text' : 'border-transparent text-fg-2 hover:text-fg',
+              'h-11 min-w-11 flex-1 shrink-0 rounded-control px-4 text-label transition-[background-color,color,box-shadow] duration-150 ease-soft sm:flex-none sm:px-6',
+              selected ? 'bg-surface text-fg shadow-card dark:bg-line-strong' : 'text-fg-2 hover:text-fg',
             )}
           >
             {option.label}
@@ -331,7 +341,7 @@ export function Tabs<T extends string>({
 
 export function EmptyState({ title, body, action }: { title: string; body?: string; action?: ReactNode }) {
   return (
-    <div data-qa="empty-state" className="flex flex-col items-center gap-3 rounded-card border border-dashed border-line-strong px-6 py-12 text-center">
+    <div data-qa="empty-state" className="flex flex-col items-center gap-3 rounded-card border border-dashed border-line-strong bg-surface px-6 py-12 text-center">
       <p className="text-title-sm text-fg">{title}</p>
       {body && <p className="max-w-[420px] text-label text-fg-2">{body}</p>}
       {action}

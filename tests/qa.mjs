@@ -401,11 +401,11 @@ async function landingFlows() {
       }
     })
     check(
-      'About, like an app’s About screen: logo, policies (privacy, terms, refunds), social media (new tab, safely) and the address; no other text',
+      'About, like an app’s About screen: logo, policies (privacy, terms, refunds), social media (Facebook and Telegram, new tab, safely) and the address; no other text',
       about.tag === 'FOOTER' &&
         about.logo &&
         about.policies.join() === '/privacy,/terms,/terms#refunds' &&
-        about.social.length === 3 &&
+        about.social.length === 2 &&
         about.social.every((s) => /^https:\/\//.test(s.href) && s.target === '_blank' && /noopener/.test(s.rel ?? '')) &&
         about.address.length > 0 &&
         about.text === 1,
@@ -533,23 +533,20 @@ async function landingFlows() {
     await context.close()
   })
 
-  await step('Landing: Facebook, Instagram and Telegram logo slots', async () => {
+  await step('Landing: the official Facebook logo; the Telegram slot', async () => {
     const { context, page } = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]' })
     // The About marks load lazily: scroll down so every slot has tried its file.
     await page.evaluate(() => document.getElementById('about').scrollIntoView())
     await page.waitForTimeout(600)
-    const empty = await page.evaluate(() => document.querySelectorAll('[data-qa=brand-mark]').length)
-    check('Without the official files, the slots stay empty (no broken image)', empty === 0, `${empty} shown`)
+    const marks = await page.evaluate(() => [...document.querySelectorAll('[data-qa=brand-mark]')].map((img) => ({ src: img.getAttribute('src'), ok: img.complete && img.naturalWidth > 0 })))
+    check('Facebook’s own logo shows (hero, header, About), every one loaded; Telegram’s slot stays empty until its file is added', marks.length >= 3 && marks.every((m) => m.ok && m.src.includes('facebook-logo')), JSON.stringify(marks.map((m) => `${m.src}:${m.ok}`)))
+    const instagram = await page.evaluate(() => document.body.innerText.includes('ئینستاگرام') || document.body.innerText.includes('Instagram'))
+    check('Instagram is not mentioned (Welambot works with Facebook pages)', !instagram)
     await context.close()
     const second = await openPage({ width: 390, route: '/login', waitFor: '[data-qa=login]' })
-    // A stand-in square, only to check the slot; the real file comes from Meta's brand resources.
-    await second.context.route('**/brand/*.svg', (route) =>
-      route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#ffffff"/></svg>' }),
-    )
-    await second.page.reload()
-    await second.page.locator('[data-qa=brand-mark]').first().waitFor()
+    await second.page.locator('[data-qa=facebook-login] [data-qa=brand-mark]').waitFor()
     const size = await second.page.locator('[data-qa=facebook-login] [data-qa=brand-mark]').boundingBox()
-    check('With the file added, the mark shows inside the Facebook button at 22px', size && near(size.width, 22) && near(size.height, 22), JSON.stringify(size))
+    check('The Facebook button carries Facebook’s logo at 24px', size && near(size.width, 24) && near(size.height, 24), JSON.stringify(size))
     await second.context.close()
   })
 }
@@ -931,20 +928,34 @@ async function templateFlows() {
 // ---------------------------------------------------------------- plans
 async function planFlows() {
   group('Plans, packages and purchase history')
-  await step('Buy and history', async () => {
+  await step('A running plan: nothing to buy until it ends', async () => {
     const { context, page } = await openPage({ width: 390, route: '/plans', session: true, waitFor: '[data-qa=plans-screen]' })
+    const state = await page.evaluate(() => ({
+      note: document.querySelector('[data-qa=plans-running]')?.innerText ?? '',
+      options: document.querySelectorAll('[data-qa=package-option]').length,
+      buy: document.querySelectorAll('[data-qa=buy]').length,
+      plan: document.querySelector('[data-qa=plan-card]')?.innerText ?? '',
+    }))
+    check('Plus runs on this page: the plan and a note with the end date; no packages and no buy button', state.note.includes('2026') && state.options === 0 && state.buy === 0 && state.plan.includes('پلەس'), state.note.replace(/\s+/g, ' '))
+    await page.click('[data-qa=plans-tabs] [data-value=history]')
+    await page.waitForURL('**/plans/history')
+    check('Purchase history is still there', (await count(page, '[data-qa=history-row]')) === 2)
+    await context.close()
+  })
+
+  await step('Buy and history (a page without a plan)', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/plans', session: true, pageId: 'p3', waitFor: '[data-qa=plans-screen]' })
     const radios = await page.evaluate(() => [...document.querySelectorAll('[data-qa=package-option]')].map((b) => ({ id: b.dataset.package, checked: b.getAttribute('aria-checked') })))
-    check('Three paid packages; the current one (Basic) is preselected for renewal', radios.length === 3 && radios.find((r) => r.checked === 'true')?.id === 'basic', JSON.stringify(radios))
+    check('Three paid packages as cards; the recommended one (Pro) is chosen', radios.length === 3 && radios.find((r) => r.checked === 'true')?.id === 'pro', JSON.stringify(radios))
     check('Shared features are listed once under the cards', (await count(page, '[data-qa=plans-screen] li')) >= 4)
-    await page.click('[data-qa=package-option][data-package=pro]')
-    check('Choosing another package moves the ✓', (await page.getAttribute('[data-package=pro]', 'aria-checked')) === 'true' && (await count(page, '[data-package=pro] [data-qa=selected]')) === 1 && (await count(page, '[data-qa=plans-screen] [data-qa=selected]')) === 1)
+    await page.click('[data-qa=package-option][data-package=basic]')
+    check('Choosing another package moves the ✓', (await page.getAttribute('[data-package=basic]', 'aria-checked')) === 'true' && (await count(page, '[data-package=basic] [data-qa=selected]')) === 1 && (await count(page, '[data-qa=plans-screen] [data-qa=selected]')) === 1)
     const buy = await page.locator('[data-qa=buy]').boundingBox()
     check('Phones: the buy button stays in reach at the bottom', buy && buy.y + buy.height <= 844 + 1, JSON.stringify(buy))
-    const before = await text(page, '[data-qa=plan-card]')
     await page.click('[data-qa=buy]')
     await waitOpen(page, 'checkout')
     const summary = await text(page, dialog('checkout'))
-    check('Checkout summary: package, page, months, limit and price', summary.includes('پرۆ') && summary.includes('دوکانی ئاراس') && summary.includes('150') && summary.includes('30,000'), summary.replace(/\s+/g, ' ').slice(0, 90))
+    check('Checkout summary: package, page, months, limit and price', summary.includes('پلەس') && summary.includes('جوانکاری لانا') && summary.includes('50') && summary.includes('15,000'), summary.replace(/\s+/g, ' ').slice(0, 90))
     await page.click('[data-qa=pay]')
     const paying = await page.evaluate(() => {
       const button = document.querySelector('[data-qa=pay]')
@@ -954,12 +965,16 @@ async function planFlows() {
     await page.locator('[data-qa=checkout-success]').waitFor()
     await page.click('[data-qa=checkout-done]')
     await waitClosed(page, 'checkout')
-    const after = await text(page, '[data-qa=plan-card]')
-    check('After paying: the plan is Pro and the end date moved 30 days later', after.includes('پرۆ') && after !== before, after.replace(/\s+/g, ' ').slice(0, 80))
+    const after = await page.evaluate(() => ({
+      plan: document.querySelector('[data-qa=plan-card]')?.innerText ?? '',
+      running: Boolean(document.querySelector('[data-qa=plans-running]')),
+      buy: document.querySelectorAll('[data-qa=buy]').length,
+    }))
+    check('After paying: Plus runs, and the screen now says a new plan waits for this one to end', after.plan.includes('پلەس') && after.running && after.buy === 0, after.plan.replace(/\s+/g, ' ').slice(0, 80))
     await page.click('[data-qa=plans-tabs] [data-value=history]')
     await page.waitForURL('**/plans/history')
     const rows = await page.evaluate(() => [...document.querySelectorAll('[data-qa=history-row]')].map((r) => r.innerText.replace(/\s+/g, ' ')))
-    check('History lists the new purchase first, with ✓ paid', rows.length === 3 && rows[0].includes('پرۆ') && rows[0].includes('30,000'), rows[0])
+    check('History lists the new purchase first, with ✓ paid', rows.length === 3 && rows[0].includes('پلەس') && rows[0].includes('15,000'), rows[0])
     await page.click('[data-qa=plans-tabs] [data-value=packages]')
     await page.waitForURL(/\/plans$/)
     await page.goBack()
@@ -968,7 +983,7 @@ async function planFlows() {
     await context.close()
   })
 
-  await step('Buying for a page with no plan', async () => {
+  await step('Buying for a page with no plan (desktop dialog)', async () => {
     const { context, page } = await openPage({ width: 1440, route: '/plans', session: true, pageId: 'p3', waitFor: '[data-qa=plans-screen]' })
     await page.click('[data-qa=buy]')
     await waitOpen(page, 'checkout')
@@ -977,7 +992,7 @@ async function planFlows() {
     await page.keyboard.press('Escape')
     await waitClosed(page, 'checkout')
     const status = await page.evaluate(() => document.querySelector('[data-qa=plan-status]').innerText)
-    check('The plan starts today and is active (desktop dialog)', status.includes('چالاک'), status)
+    check('The plan starts today and is active', status.includes('چالاک'), status)
     await context.close()
   })
 }
@@ -1181,7 +1196,7 @@ async function panelBehaviour() {
     { qa: 'pages', route: '/home', open: (p) => p.click('[data-qa=home-page-switch]'), trigger: 'home-page-switch' },
     { qa: 'notifications', route: '/home', open: (p) => p.click('[data-qa=bell]'), trigger: 'bell' },
     { qa: 'reply', route: '/home', open: (p) => p.click('[data-qa=reply-button] >> nth=0'), trigger: 'reply-button' },
-    { qa: 'checkout', route: '/plans', open: (p) => p.click('[data-qa=buy]'), trigger: 'buy' },
+    { qa: 'checkout', route: '/plans', pageId: 'p3', open: (p) => p.click('[data-qa=buy]'), trigger: 'buy' },
     { qa: 'transfer', route: '/profile', open: (p) => p.click('[data-qa=transfer-open]'), trigger: 'transfer-open' },
     { qa: 'confirm', route: '/profile', open: (p) => p.click('[data-qa=logout]'), trigger: 'logout' },
   ]
@@ -1190,6 +1205,11 @@ async function panelBehaviour() {
     const times = {}
     for (const panel of panels) {
       if (panel.mobileOnly && width >= 1024) continue
+      // Buying needs a page without a running plan; every other panel opens on the first page.
+      await page.evaluate((id) => {
+        const saved = JSON.parse(localStorage.getItem('welambot.demo.v3') ?? 'null')
+        if (saved && saved.selectedPageId !== id) localStorage.setItem('welambot.demo.v3', JSON.stringify({ ...saved, selectedPageId: id }))
+      }, panel.pageId ?? 'p1')
       await go(page, panel.route)
       const closers = {
         Escape: () => page.keyboard.press('Escape'),
@@ -1291,7 +1311,7 @@ async function databaseFlows() {
   })
 
   await step('…and in Plans, at checkout and in the purchase history', async () => {
-    const { context, page } = await openPage({ width: 390, route: '/plans', session: true, waitFor: '[data-qa=plans-screen]', db: { rows: saleRows } })
+    const { context, page } = await openPage({ width: 390, route: '/plans', session: true, pageId: 'p3', waitFor: '[data-qa=plans-screen]', db: { rows: saleRows } })
     await page.click('[data-qa=package-option][data-package=basic]')
     const row = (await text(page, '[data-qa=package-option][data-package=basic]')).replace(/\s+/g, ' ')
     const buy = await text(page, '[data-qa=buy]')
@@ -1328,7 +1348,7 @@ async function databaseFlows() {
     await page.click('[data-qa=landing-package][data-package=pro3] [data-qa=package-start]')
     await page.waitForURL(/\/login\?next=/)
     await page.click('[data-qa=facebook-login]')
-    await page.click('[data-qa=select-page-option][data-page=p1]')
+    await page.click('[data-qa=select-page-option][data-page=p3]')
     await page.waitForURL(/\/plans\?package=pro3$/)
     await page.locator('[data-qa=plans-screen]').waitFor()
     const chosen = await page.getAttribute('[data-qa=package-option][data-package=pro3]', 'aria-checked')

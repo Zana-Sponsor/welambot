@@ -1,5 +1,5 @@
 import { HttpError, RateLimiter, readJson } from './http.ts'
-import { asObject, HOUR, type Kit, onlyFields, signedIn } from './kit.ts'
+import { asObject, HOUR, iso, type Kit, onlyFields, signedIn } from './kit.ts'
 import { isPackageId } from './packages.ts'
 import { currentPrice } from './plans.ts'
 import { newId } from './security.ts'
@@ -56,6 +56,8 @@ export function customerRoutes(kit: Kit): void {
     // Someone else's page answers the same as no page.
     if (!page || page.ownerId !== user.id) throw new HttpError(404, 'not_found', { field: 'pageId' })
     if (page.status !== 'active') throw new HttpError(409, 'page_blocked')
+    // A page whose plan is still running buys nothing until it ends: nothing is renewed or replaced early.
+    if (page.plan && page.plan.endsAt > context.now) throw new HttpError(409, 'plan_running', { extra: { endsAt: iso(page.plan.endsAt) } })
     const packageId = typeof body.packageId === 'string' && isPackageId(body.packageId) ? body.packageId : null
     const pkg = packageId ? await store.findPackage(packageId) : null
     if (!pkg) throw new HttpError(400, 'invalid', { field: 'packageId' })

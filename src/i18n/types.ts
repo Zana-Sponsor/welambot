@@ -66,6 +66,8 @@ export interface Messages {
     today: string
     until: (date: string) => string
     activePosts: string
+    /** Under the posts in use on the plan card: how many more can be turned on. */
+    postsLeft: N
     viewPlans: string
     buy: string
     noneText: string
@@ -81,7 +83,7 @@ export interface Messages {
     recommended: string
     /** How much a longer package saves against paying month by month (amount includes the currency). */
     save: (amount: string) => string
-    /** On each package: it replies on Facebook and Instagram. */
+    /** On each package: it replies on Facebook. */
     worksOn: string
     /** On paid packages: the plan can move to another page. */
     transfer: string
@@ -188,6 +190,9 @@ export interface Messages {
     current: (page: string) => string
     choose: string
     buyFor: (page: string) => string
+    /** While a plan runs nothing can be bought: the note in place of the packages. */
+    runningTitle: string
+    runningBody: (date: string) => string
     /** The period after a price, as in "15,000 IQD/month": the word for one month. */
     month: string
     historyEmpty: string
@@ -310,8 +315,8 @@ export interface Messages {
     telegram: string
     rights: string
     demoVideo: string
-    /** Facebook and Instagram, written as people write them in this language. */
-    platforms: [string, string]
+    /** Facebook, written as people write it in this language. */
+    platforms: [string]
   }
   legal: { privacy: string; terms: string; refunds: string; updated: (date: string) => string; backHome: string }
   errors: { title: string; body: string; retry: string }

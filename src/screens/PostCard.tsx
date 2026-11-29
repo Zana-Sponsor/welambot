@@ -3,7 +3,7 @@ import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { Clock, MessageCircle, MessageCircleActive, ThumbsUp, ThumbsUpActive } from '../components/icons'
 import { MediaArt } from '../components/MediaArt'
-import { CheckBadge, Switch, toast } from '../components/ui'
+import { CheckBadge, PRESS, Switch, toast } from '../components/ui'
 import { setAutoLike, togglePost, type Post } from '../data/store'
 import { parseDate } from '../i18n'
 import { cx } from '../lib/cx'
@@ -22,7 +22,7 @@ function usePop(on: boolean): [boolean, () => void] {
 
 /**
  * One post or reel: on/off in one click, comment likes in one click, replies one click away.
- * The tick shows what is on at a glance.
+ * The tick shows what is on at a glance; the two actions are soft buttons that turn blue when on.
  */
 export const PostCard = memo(function PostCard({ post, templateName }: { post: Post; templateName: string | null }) {
   const { t } = useSettings()
@@ -49,9 +49,9 @@ export const PostCard = memo(function PostCard({ post, templateName }: { post: P
       data-post={post.id}
       data-active={post.active}
       data-scheduled={post.scheduledAt ? 'true' : undefined}
-      className="flex flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card"
+      className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4 shadow-card"
     >
-      <header className="flex min-h-14 items-center gap-2 px-4">
+      <header className="flex min-h-11 items-center gap-2">
         <p className="flex min-w-0 flex-1 items-center gap-2 text-label">
           {post.scheduledAt ? (
             // Scheduled: the status and when it goes live on two lines, so the time is never cut off.
@@ -75,13 +75,13 @@ export const PostCard = memo(function PostCard({ post, templateName }: { post: P
         </p>
         <Switch checked={post.active} onChange={onToggle} label={`${t.card.toggle}: ${post.caption}`} qa="post-switch" />
       </header>
-      {/* Phones: a thumbnail beside the caption keeps the card short. Wider screens: the image on top. */}
-      <div className="flex flex-1 gap-3 px-4 pb-4 md:flex-col md:gap-0 md:p-0">
-        <div className="w-[88px] shrink-0 overflow-hidden rounded-control md:w-full md:rounded-none">
+      {/* A thumbnail beside the caption keeps the card short. */}
+      <div className="flex flex-1 gap-3">
+        <div className="w-[84px] shrink-0 self-start overflow-hidden rounded-control">
           <MediaArt seed={post.art} type={post.type} label={post.caption} />
         </div>
-        <div className="min-w-0 flex-1 md:px-4 md:pb-3 md:pt-3">
-          <p dir="auto" className="line-clamp-3 text-start text-body text-fg md:line-clamp-2">
+        <div className="min-w-0 flex-1">
+          <p dir="auto" className="line-clamp-3 text-start text-body text-fg">
             {post.caption}
           </p>
           <p className="mt-1 line-clamp-2 text-caption text-fg-3">
@@ -90,16 +90,17 @@ export const PostCard = memo(function PostCard({ post, templateName }: { post: P
           </p>
         </div>
       </div>
-      {/* Off: an outline icon. On: the icon turns solid and icon and text turn blue. */}
-      <div className="grid grid-cols-2 border-t border-line">
+      {/* Off: an outline button and icon. On: a soft blue button, the icon solid. */}
+      <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
           aria-pressed={post.autoLike}
           onClick={() => setAutoLike(post.id, !post.autoLike)}
           data-qa="auto-like"
           className={cx(
-            'flex h-12 items-center justify-center gap-2 text-label transition-colors duration-100 hover:bg-subtle active:bg-tint',
-            post.autoLike ? 'text-accent-text' : 'text-fg',
+            'flex h-11 items-center justify-center gap-2 rounded-control border text-label',
+            PRESS,
+            post.autoLike ? 'border-transparent bg-tint text-accent-text' : 'border-line text-fg hover:bg-subtle',
           )}
         >
           {post.autoLike ? (
@@ -115,8 +116,9 @@ export const PostCard = memo(function PostCard({ post, templateName }: { post: P
           aria-haspopup="dialog"
           data-qa="reply-button"
           className={cx(
-            'flex h-12 items-center justify-center gap-2 border-s border-line text-label transition-colors duration-100 hover:bg-subtle active:bg-tint',
-            post.active ? 'text-accent-text' : 'text-fg',
+            'flex h-11 items-center justify-center gap-2 rounded-control border text-label',
+            PRESS,
+            post.active ? 'border-transparent bg-tint text-accent-text' : 'border-line text-fg hover:bg-subtle',
           )}
         >
           {post.active ? (

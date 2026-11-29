@@ -177,6 +177,14 @@ export function selectedPage(s: AppState): Page | undefined {
   return s.pages.find((p) => p.id === s.selectedPageId)
 }
 
+/**
+ * Whether a package can be bought for the page: only when no plan is running (none, or it has ended).
+ * Nothing is renewed or replaced early.
+ */
+export function canBuyFor(page: Page): boolean {
+  return !page.plan || daysUntil(page.plan.endsAt) < 0
+}
+
 /** A paid plan that has not ended: the only kind that can move to another page. */
 export function hasActivePaidPlan(page: Page): boolean {
   if (!page.plan) return false
@@ -290,10 +298,9 @@ export function paymentProvider(): Promise<void> {
 export function buyPackage(packageId: PackageId, pageId: string): Purchase | null {
   const pkg = findPackage(packageId)
   const page = state.pages.find((p) => p.id === pageId)
-  if (!pkg || pkg.free || !page) return null
-  // A running paid plan is extended; otherwise the new plan starts today.
-  const startDays = page.plan && hasActivePaidPlan(page) ? daysUntil(page.plan.endsAt) : 0
-  const endsAt = isoInDays(startDays + pkg.months * 30)
+  if (!pkg || pkg.free || !page || !canBuyFor(page)) return null
+  // Only a page without a running plan buys, so the new plan starts today.
+  const endsAt = isoInDays(pkg.months * 30)
   // The price paid: the offer price while an offer runs.
   const purchase: Purchase = { id: `o${Date.now().toString(36)}`, date: isoInDays(0), packageId, pageId, amount: priceOf(pkg) }
   update({

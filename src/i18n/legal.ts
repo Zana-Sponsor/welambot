@@ -19,12 +19,12 @@ export interface LegalDoc {
   sections: LegalSection[]
 }
 
-export const LEGAL_UPDATED = '2026-11-28'
+export const LEGAL_UPDATED = '2026-11-29'
 
 export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
   ckb: {
     privacy: {
-      intro: "ئەم سیاسەتە ڕوونی دەکاتەوە Welambot چ زانیارییەک کۆدەکاتەوە، چۆن بەکاری دەهێنێت و دەیپارێزێت، و چ هەڵبژاردنێکت هەیە. Welambot خزمەتگوزارییەکە بۆ وەڵامدانەوەی خۆکاری کۆمێنتەکانی ئەو پەیجانەی فەیسبووک و ئینستاگرام کە بەڕێوەیان دەبەیت.",
+      intro: "ئەم سیاسەتە ڕوونی دەکاتەوە Welambot چ زانیارییەک کۆدەکاتەوە، چۆن بەکاری دەهێنێت و دەیپارێزێت، و چ هەڵبژاردنێکت هەیە. Welambot خزمەتگوزارییەکە بۆ وەڵامدانەوەی خۆکاری کۆمێنتەکانی ئەو پەیجانەی فەیسبووک کە بەڕێوەیان دەبەیت.",
       sections: [
         { id: "collect", title: "چی کۆدەکەینەوە", body: "تەنها ئەوەی خزمەتگوزارییەکە بۆ کارکردن پێویستی پێیەتی:", points: [
           "هەژماری فەیسبووکەکەت: ناو، وێنەی پڕۆفایل و ناسنامەی هەژمار، لە ڕێگەی چوونەژوورەوەی فەیسبووکەوە.",
@@ -35,7 +35,7 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
           "ڕێکخستنەکانی وەک زمان و ڕووکار، و تۆماری تەکنیکیی سەرەتایی (کات و هەڵە) بۆ سەلامەتیی خزمەتگوزارییەکە.",
         ] },
         { id: "use", title: "چۆن بەکاری دەهێنین", body: "تەنها بۆ پێشکەشکردنی خزمەتگوزارییەکە بە تۆ: وەڵامدانەوە و لایککردنی کۆمێنت، ناردنی ئەو نامە و وێنە تایبەتانەی دیاریت کردوون، پیشاندانی داشبۆردەکەت، پارەدان و پشتگیری، و ناردنی ئەو ئاگادارکردنەوانەی خۆت چالاکیان دەکەیت. داتاکانت بۆ ڕیکلام بەکارناهێنین و هەرگیز نایانفرۆشین." },
-        { id: "meta", title: "داتای فەیسبووک و ئینستاگرام", body: "پابەندی مەرجەکانی پلاتفۆرم و سیاسەتەکانی گەشەپێدەری Meta ین. تەنها ئەو دەسەڵاتانە داوا دەکەین کە بۆ خوێندنەوەی کۆمێنت، وەڵامدانەوە، لایک و ناردنی نامە لەسەر ئەو پەیجانەی پەیوەستیان دەکەیت پێویستن. هەر کاتێک بتەوێت دەتوانیت دەسەڵاتی Welambot لە ڕێکخستنەکانی فەیسبووک، بەشی Business integrations، لابەریت." },
+        { id: "meta", title: "داتای فەیسبووک", body: "پابەندی مەرجەکانی پلاتفۆرم و سیاسەتەکانی گەشەپێدەری Meta ین. تەنها ئەو دەسەڵاتانە داوا دەکەین کە بۆ خوێندنەوەی کۆمێنت، وەڵامدانەوە، لایک و ناردنی نامە لەسەر ئەو پەیجانەی پەیوەستیان دەکەیت پێویستن. هەر کاتێک بتەوێت دەتوانیت دەسەڵاتی Welambot لە ڕێکخستنەکانی فەیسبووک، بەشی Business integrations، لابەریت." },
         { id: "sharing", title: "لەگەڵ کێ هاوبەشی دەکەین", body: "لەگەڵ هیچ کەسێک، تەنها ئەو دابینکەرانەی یارمەتیمان دەدەن خزمەتگوزارییەکە بەڕێوە ببەین، وەک هۆستینگ و پرۆسەی پارەدان، کە تەنها بۆ ئەو مەبەستە بەکاری دەهێنن و دەبێت بە نهێنی بیهێڵنەوە، یان ئەو کاتەی یاسا داوای دەکات." },
         { id: "security", title: "چۆن دەیپارێزین", body: "هەموو پەیوەندییەکان بە HTTPS شفرە دەکرێن، دەسەڵاتی پەیجەکان بە شفرەکراوی هەڵدەگیرێن، و تەنها ئەو ستافەی بۆ پشتگیری پێویستیان پێیەتی دەگەنە داتاکانت." },
         { id: "retention", title: "چەند هەڵیدەگرین", body: "هەتا هەژمارەکەت چالاکە. کاتێک پەیوەندییەکە دەپچڕێنیت یان داوای سڕینەوە دەکەیت، لە ماوەی 30 ڕۆژدا دەیسڕینەوە. تۆماری کڕینەکان تەنها ئەوەندە هەڵدەگیرێن کە یاسای ژمێریاری داوای دەکات." },
@@ -53,12 +53,13 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
     terms: {
       intro: "ئەم مەرجانە لە کاتی بەکارهێنانی Welambot جێبەجێ دەبن. بە چوونەژوورەوە یان کڕینی پاکێجێک ڕازی دەبیت پێیان.",
       sections: [
-        { id: "service", title: "خزمەتگوزارییەکە", body: "Welambot بە شێوەی خۆکار و بە قاڵبەکانی خۆت وەڵامی کۆمێنتی ئەو پۆست و ڕیڵانەی فەیسبووک و ئینستاگرام دەداتەوە کە هەڵیاندەبژێریت، و دەتوانێت کۆمێنتەکان لایک بکات و نامەیەکی تایبەت لەگەڵ وێنە بنێرێت. Welambot پەیوەندیی بە Meta ـوە نییە و Meta پشتگیری یان سپۆنسەری نەکردووە. Facebook و Instagram نیشانەی بازرگانیی Meta Platforms, Inc. ـن." },
+        { id: "service", title: "خزمەتگوزارییەکە", body: "Welambot بە شێوەی خۆکار و بە قاڵبەکانی خۆت وەڵامی کۆمێنتی ئەو پۆست و ڕیڵانەی فەیسبووک دەداتەوە کە هەڵیاندەبژێریت، و دەتوانێت کۆمێنتەکان لایک بکات و نامەیەکی تایبەت لەگەڵ وێنە بنێرێت. Welambot پەیوەندیی بە Meta ـوە نییە و Meta پشتگیری یان سپۆنسەری نەکردووە. Facebook نیشانەی بازرگانیی Meta Platforms, Inc. ـە." },
         { id: "account", title: "هەژمارەکەت", body: "دەبێت تەمەنت 18 ساڵ یان زیاتر بێت و ئەدمینی هەر پەیجێک بیت کە پەیوەستی دەکەیت. بەرپرسیاری ئەو وەڵام، نامە و وێنانەیت کە دایاندەنێیت، و پاراستنی هەژماری فەیسبووکەکەت." },
         { id: "plans", title: "پاکێج و سنوور", points: [
           "هەر پەیجێک پلانی خۆی هەیە. سنووری پاکێج ژمارەی ئەو پۆست و ڕیڵانەیە کە لە یەک کاتدا وەڵام دەدەنەوە.",
           "هەر پەیجێکی نوێ تەنها یەک جار مانگێکی بێبەرامبەری هەیە. بەهای پارەیی نییە و ناگوازرێتەوە.",
           "پلانەکان خۆکار نوێ نابنەوە. کاتێک پلانێک کۆتایی دێت، وەڵامدانەوە دەوەستێت هەتا دووبارە دەیکڕیتەوە.",
+          "کاتێک پەیجێک پلانێکی چالاکی هەیە، هیچ پاکێجێکی تری بۆ ناکڕدرێت؛ پاکێجی نوێ دوای کۆتاییهاتنی پلانەکە هەڵدەبژێردرێت.",
         ] },
         { id: "payment", title: "نرخ و پارەدان", points: [
           "نرخەکان بە دیناری عێراقین و پێش پارەدان پیشان دەدرێن. پارەی هەموو ماوەکە پێشوەختە دەدەیت.",
@@ -86,7 +87,7 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
   },
   ar: {
     privacy: {
-      intro: "توضح هذه السياسة ما يجمعه Welambot، وكيف نستخدمه ونحميه، والخيارات المتاحة لك. Welambot خدمة للرد التلقائي على تعليقات صفحات فيسبوك وإنستغرام التي تديرها.",
+      intro: "توضح هذه السياسة ما يجمعه Welambot، وكيف نستخدمه ونحميه، والخيارات المتاحة لك. Welambot خدمة للرد التلقائي على تعليقات صفحات فيسبوك التي تديرها.",
       sections: [
         { id: "collect", title: "ما الذي نجمعه", body: "فقط ما تحتاجه الخدمة لتعمل:", points: [
           "حسابك في فيسبوك: الاسم وصورة الملف الشخصي ومعرّف الحساب، عبر تسجيل الدخول بفيسبوك.",
@@ -97,7 +98,7 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
           "إعدادات مثل اللغة والمظهر، وسجلات تقنية أساسية (الوقت والأخطاء) للحفاظ على أمان الخدمة.",
         ] },
         { id: "use", title: "كيف نستخدمه", body: "فقط لتقديم الخدمة لك: الرد على التعليقات والإعجاب بها، وإرسال الرسائل والصور الخاصة التي تحددها، وعرض لوحة التحكم، والدفع والدعم، وإرسال الإشعارات التي تفعّلها. لا نستخدم بياناتك للإعلانات ولا نبيعها أبدًا." },
-        { id: "meta", title: "بيانات فيسبوك وإنستغرام", body: "نلتزم بشروط منصة Meta وسياسات المطورين. نطلب فقط الصلاحيات اللازمة لقراءة التعليقات والرد والإعجاب وإرسال الرسائل على الصفحات التي تربطها. يمكنك إزالة صلاحية Welambot في أي وقت من إعدادات فيسبوك، قسم Business integrations." },
+        { id: "meta", title: "بيانات فيسبوك", body: "نلتزم بشروط منصة Meta وسياسات المطورين. نطلب فقط الصلاحيات اللازمة لقراءة التعليقات والرد والإعجاب وإرسال الرسائل على الصفحات التي تربطها. يمكنك إزالة صلاحية Welambot في أي وقت من إعدادات فيسبوك، قسم Business integrations." },
         { id: "sharing", title: "مع من نشاركه", body: "لا أحد، سوى المزوّدين الذين يساعدوننا في تشغيل الخدمة، مثل الاستضافة ومعالجة الدفع، والذين لا يستخدمونه إلا لهذا الغرض وعليهم الحفاظ على سريته، أو عندما يطلب القانون ذلك." },
         { id: "security", title: "كيف نحميه", body: "كل الاتصالات مشفّرة بـ HTTPS، وصلاحيات الصفحات محفوظة مشفّرة، ولا يصل إلى بياناتك إلا الموظفون الذين يحتاجونها للدعم." },
         { id: "retention", title: "مدة الاحتفاظ", body: "طالما حسابك نشط. عند فصل الربط أو طلب الحذف، نحذف بياناتك خلال 30 يومًا. نحتفظ بسجلات الشراء فقط للمدة التي يفرضها قانون المحاسبة." },
@@ -115,12 +116,13 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
     terms: {
       intro: "تسري هذه الشروط عند استخدامك Welambot. بتسجيل الدخول أو شراء باقة فإنك توافق عليها.",
       sections: [
-        { id: "service", title: "الخدمة", body: "يرد Welambot تلقائيًا على تعليقات منشورات وريلز فيسبوك وإنستغرام التي تختارها باستخدام قوالبك، ويمكنه الإعجاب بالتعليقات وإرسال رسالة خاصة مع صور. Welambot غير تابع لشركة Meta ولا تدعمه أو ترعاه. Facebook وInstagram علامتان تجاريتان لشركة Meta Platforms, Inc." },
+        { id: "service", title: "الخدمة", body: "يرد Welambot تلقائيًا على تعليقات منشورات وريلز فيسبوك التي تختارها باستخدام قوالبك، ويمكنه الإعجاب بالتعليقات وإرسال رسالة خاصة مع صور. Welambot غير تابع لشركة Meta ولا تدعمه أو ترعاه. Facebook علامة تجارية لشركة Meta Platforms, Inc." },
         { id: "account", title: "حسابك", body: "يجب أن يكون عمرك 18 عامًا أو أكثر وأن تكون مسؤولًا عن كل صفحة تربطها. أنت مسؤول عن الردود والرسائل والصور التي تحددها، وعن أمان حسابك في فيسبوك." },
         { id: "plans", title: "الباقات والحدود", points: [
           "لكل صفحة خطتها. حد الباقة هو عدد المنشورات والريلز التي ترد في الوقت نفسه.",
           "تحصل كل صفحة جديدة على شهر مجاني واحد، مرة واحدة. ليست له قيمة نقدية ولا يُنقل.",
           "لا تتجدد الخطط تلقائيًا. عند انتهاء الخطة تتوقف الردود حتى تشتري من جديد.",
+          "ما دامت للصفحة خطة فعّالة لا يمكن شراء باقة أخرى لها؛ تُختار الباقة الجديدة بعد انتهاء الخطة.",
         ] },
         { id: "payment", title: "الأسعار والدفع", points: [
           "الأسعار بالدينار العراقي وتُعرض قبل الدفع. تدفع مقدمًا عن المدة كاملة.",
@@ -148,7 +150,7 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
   },
   en: {
     privacy: {
-      intro: "This policy explains what Welambot collects, how we use and protect it, and the choices you have. Welambot is a service that replies to comments on the Facebook and Instagram pages you manage.",
+      intro: "This policy explains what Welambot collects, how we use and protect it, and the choices you have. Welambot is a service that replies to comments on the Facebook pages you manage.",
       sections: [
         { id: "collect", title: "What we collect", body: "Only what the service needs to work:", points: [
           "Your Facebook account: name, profile photo and account ID, from Facebook Login.",
@@ -159,7 +161,7 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
           "Settings such as language and theme, and basic technical logs (time and errors) to keep the service safe.",
         ] },
         { id: "use", title: "How we use it", body: "Only to run the service for you: replying to and liking comments, sending the private messages and images you set, showing your dashboard, handling payments and support, and sending the notices you turn on. We do not use your data for advertising and we never sell it." },
-        { id: "meta", title: "Facebook and Instagram data", body: "We follow Meta's Platform Terms and Developer Policies. We ask only for the permissions needed to read comments, reply, like and send messages on the pages you connect. You can remove Welambot's access at any time in Facebook settings, under Business integrations." },
+        { id: "meta", title: "Facebook data", body: "We follow Meta's Platform Terms and Developer Policies. We ask only for the permissions needed to read comments, reply, like and send messages on the pages you connect. You can remove Welambot's access at any time in Facebook settings, under Business integrations." },
         { id: "sharing", title: "Who we share it with", body: "No one, except the providers that help us run the service, such as hosting and payment processing, who may use it only for that purpose and must keep it confidential, or where the law requires it." },
         { id: "security", title: "How we protect it", body: "All traffic is encrypted with HTTPS, page access is stored encrypted, and only the staff who need it for support can reach your data." },
         { id: "retention", title: "How long we keep it", body: "While your account is active. When you disconnect or ask us to delete your data, we delete it within 30 days. Purchase records are kept only as long as accounting law requires." },
@@ -177,12 +179,13 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
     terms: {
       intro: "These terms apply when you use Welambot. By signing in or buying a package you agree to them.",
       sections: [
-        { id: "service", title: "The service", body: "Welambot replies automatically to comments on the Facebook and Instagram posts and reels you choose, using your templates. It can also like comments and send a private message with images. Welambot is not affiliated with, endorsed or sponsored by Meta. Facebook and Instagram are trademarks of Meta Platforms, Inc." },
+        { id: "service", title: "The service", body: "Welambot replies automatically to comments on the Facebook posts and reels you choose, using your templates. It can also like comments and send a private message with images. Welambot is not affiliated with, endorsed or sponsored by Meta. Facebook is a trademark of Meta Platforms, Inc." },
         { id: "account", title: "Your account", body: "You must be 18 or older and an admin of every page you connect. You are responsible for the replies, messages and images you set, and for keeping your Facebook account secure." },
         { id: "plans", title: "Packages and limits", points: [
           "Each page has its own plan. A package's limit is how many posts and reels can reply at the same time.",
           "Every new page gets one free month, once. It has no cash value and cannot be transferred.",
           "Plans do not renew automatically. When a plan ends, replies stop until you buy again.",
+          "While a page has a running plan, no other package can be bought for it; a new one is chosen once the plan ends.",
         ] },
         { id: "payment", title: "Prices and payment", points: [
           "Prices are in Iraqi dinars and are shown before you pay. You pay in advance for the whole period.",

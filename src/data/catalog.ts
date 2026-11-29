@@ -158,7 +158,6 @@ export const CONTACT = {
   email: 'support@welambot.com',
   telegram: '@welambot',
   facebook: 'https://www.facebook.com/welambot',
-  instagram: 'https://www.instagram.com/welambot',
 }
 
 export const TELEGRAM_URL = `https://t.me/${CONTACT.telegram.replace(/^@/, '')}`

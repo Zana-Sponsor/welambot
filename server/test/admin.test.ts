@@ -392,6 +392,22 @@ describe('customers order, admins activate', () => {
     assert.equal(after.body.pages[0].plan.packageId, 'pro')
     assert.equal((await call(app.base, 'GET', '/v1/my/orders', { cookie: customer })).body.orders[0].status, 'paid')
   })
+
+  test('while the page has a running plan, nothing more can be ordered for it until it ends', async () => {
+    const page = await newPage()
+    const customer = await signIn(app.base, CUSTOMER.email, CUSTOMER.password)
+    const order = await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId: 'basic', method: 'fib' } })
+    await as(admin).post(`/v1/admin/orders/${order.body.order.id}/status`, { status: 'paid' })
+    for (const packageId of ['basic', 'pro']) {
+      const again = await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId, method: 'fib' } })
+      assert.equal(again.status, 409)
+      assert.equal(again.body.error, 'plan_running')
+      assert.ok(typeof again.body.endsAt === 'string' && again.body.endsAt > new Date().toISOString())
+    }
+    // The admin still can (an admin's order and its activation are not limited).
+    const byAdmin = await as(admin).post('/v1/admin/orders', { pageId: page.id, packageId: 'basic', method: 'cash' })
+    assert.equal(byAdmin.status, 201)
+  })
 })
 
 describe('notices', () => {

@@ -158,7 +158,7 @@ function AppBar({ isDesktop, bellRef }: { isDesktop: boolean; bellRef: RefObject
   return (
     <header
       data-qa="app-bar"
-      className={cx('sticky top-0 z-20 bg-bg pt-[env(safe-area-inset-top)]', scrolled ? 'border-b border-line' : 'border-b border-transparent')}
+      className={cx('sticky top-0 z-20 bg-canvas pt-[env(safe-area-inset-top)] transition-[border-color] duration-150', scrolled ? 'border-b border-line' : 'border-b border-transparent')}
     >
       <div className="mx-auto flex h-14 w-full max-w-[1040px] items-center justify-between px-1.5 lg:h-16 lg:px-5">
       {isDesktop ? (
@@ -253,7 +253,7 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
   const bellRef = useRef<HTMLButtonElement>(null)
 
   return (
-    <div className="min-h-dvh bg-bg lg:ps-[280px]">
+    <div className="min-h-dvh bg-canvas lg:ps-[280px]">
       <SkipLink />
       {isDesktop && (
         <aside data-qa="sidebar" className="fixed inset-y-0 start-0 z-30 w-[280px] overflow-y-auto overscroll-contain border-e border-line bg-surface">

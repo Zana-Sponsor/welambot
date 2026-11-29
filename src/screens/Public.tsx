@@ -2,7 +2,8 @@ import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
 import { LogIn } from '../components/icons'
-import { Avatar, buttonClass, CheckBadge } from '../components/ui'
+import { Avatar, buttonClass, CheckBadge, PRESS } from '../components/ui'
+import { cx } from '../lib/cx'
 import { login, planInfo, selectPage, useApp } from '../data/store'
 import { planLine } from '../lib/plan'
 import { PublicHeader } from '../shell/PublicHeader'
@@ -39,9 +40,10 @@ export function LoginScreen() {
             type="button"
             onClick={onLogin}
             data-qa="facebook-login"
-            className="mt-6 flex h-12 w-full items-center justify-center gap-3 rounded-control bg-accent px-4 text-body text-on-accent transition-colors duration-100 hover:bg-accent-hover"
+            // Facebook's own mark on a white button, as Meta's brand rules show it.
+            className={cx('mt-6 flex h-13 w-full items-center justify-center gap-3 rounded-control border border-line-strong bg-surface px-4 text-body text-fg shadow-card hover:bg-subtle', PRESS)}
           >
-            <BrandMark brand="facebook-white" size={22} fallback={<LogIn size={20} className="shrink-0 text-on-accent rtl:-scale-x-100" />} />
+            <BrandMark brand="facebook" size={24} fallback={<LogIn size={20} className="shrink-0 text-icon rtl:-scale-x-100" />} />
             {t.login.facebook}
           </button>
           <p className="mt-3 text-caption text-fg-3">{t.login.adminNote}</p>

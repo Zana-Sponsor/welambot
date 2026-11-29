@@ -2,16 +2,19 @@ import { useState, type ReactNode } from 'react'
 import { asset } from '../lib/base'
 
 /**
- * Slots for the official Facebook, Instagram and Telegram marks. Welambot does not redraw other
- * companies' logos: download them from each company's brand resources and save them as
- *   public/brand/facebook-logo.svg        the blue mark, for white backgrounds
- *   public/brand/facebook-logo-white.svg  the white mark, for the blue login button
- *   public/brand/instagram-logo.svg
+ * Slots for the official Facebook and Telegram marks. Welambot does not redraw other companies' logos:
+ * they are the companies' own files, saved as
+ *   public/brand/facebook-logo.png        the blue mark (in place), for white buttons and chips
  *   public/brand/telegram-logo.svg
  * Until a file is there, the slot shows `fallback` (e.g. a sign-in icon) or stays empty, and the text
  * next to it carries the meaning.
  */
-export type Brand = 'facebook' | 'facebook-white' | 'instagram' | 'telegram'
+export type Brand = 'facebook' | 'telegram'
+
+const FILES: Record<Brand, string> = {
+  facebook: 'brand/facebook-logo.png',
+  telegram: 'brand/telegram-logo.svg',
+}
 
 const missing = new Set<Brand>()
 
@@ -33,7 +36,7 @@ export function BrandMark({
   if (failed) return <>{fallback}</>
   return (
     <img
-      src={asset(`brand/${brand}-logo.svg`)}
+      src={asset(FILES[brand])}
       alt=""
       width={size}
       height={size}

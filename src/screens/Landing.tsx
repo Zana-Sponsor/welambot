@@ -84,7 +84,7 @@ export function LandingScreen() {
     const buy = `/plans?package=${pkg.id}`
     return signedIn ? buy : `/login?next=${encodeURIComponent(buy)}`
   }
-  const [facebook, instagram] = t.landing.platforms
+  const [facebook] = t.landing.platforms
   const phone = telHref(CONTACT.phone)
 
   return (
@@ -104,8 +104,8 @@ export function LandingScreen() {
           </nav>
         }
         action={
-          <Link to={start} data-qa="landing-login" className={buttonClass('primary')}>
-            {!signedIn && <BrandMark brand="facebook-white" size={20} fallback={<LogIn size={18} className="shrink-0 text-on-accent rtl:-scale-x-100" />} />}
+          <Link to={start} data-qa="landing-login" className={buttonClass(signedIn ? 'primary' : 'secondary')}>
+            {!signedIn && <BrandMark brand="facebook" size={20} fallback={<LogIn size={18} className="shrink-0 text-icon rtl:-scale-x-100" />} />}
             {signedIn ? t.landing.openApp : t.landing.login}
           </Link>
         }
@@ -115,13 +115,9 @@ export function LandingScreen() {
         <section aria-labelledby="screen-title" className="mx-auto grid max-w-[1200px] items-center gap-12 px-4 pb-16 pt-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-16 lg:px-8 lg:pb-24 lg:pt-14">
           <div>
             <p className="mb-6 flex flex-wrap items-center gap-2 text-label text-fg">
-              <span className="inline-flex h-10 items-center gap-2 border border-line bg-surface pe-4 ps-3 shadow-card">
-                <BrandMark brand="facebook" size={22} />
+              <span className="inline-flex h-10 items-center gap-2 rounded-pill border border-line bg-surface pe-4 ps-2 shadow-card">
+                <BrandMark brand="facebook" size={24} />
                 {facebook}
-              </span>
-              <span className="inline-flex h-10 items-center gap-2 border border-line bg-surface pe-4 ps-3 shadow-card">
-                <BrandMark brand="instagram" size={22} />
-                {instagram}
               </span>
             </p>
             <h1 id="screen-title" tabIndex={-1} className="text-balance text-display text-fg outline-none lg:text-display-lg">
@@ -272,7 +268,6 @@ export function LandingScreen() {
             {(
               [
                 { brand: 'facebook', name: facebook, href: CONTACT.facebook },
-                { brand: 'instagram', name: instagram, href: CONTACT.instagram },
                 { brand: 'telegram', name: t.landing.telegram, href: TELEGRAM_URL },
               ] as const
             ).map((item) => (
