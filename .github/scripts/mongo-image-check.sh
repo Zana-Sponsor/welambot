@@ -17,19 +17,32 @@ fail() { echo "::error title=Database image::$*"; exit 1; }
 docker network create --internal "$net" >/dev/null
 docker volume create "$vol" >/dev/null
 env=(-e MONGO_INITDB_ROOT_USERNAME=root -e "MONGO_INITDB_ROOT_PASSWORD=$pw" -e MONGO_INITDB_DATABASE=welambot)
-ping() { docker exec "$1" mongosh --quiet --norc --eval 'quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)' >/dev/null 2>&1; }
+# Signed in as root, so an answer means the root user exists and the database runs with --auth as asked.
+ping() { docker exec "$1" mongosh --quiet --norc -u root -p "$pw" --authenticationDatabase admin --eval 'quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)' >/dev/null 2>&1; }
+logs() { docker logs --tail 30 "$1" 2>&1 | sed -E 's/"(user|password)":"[^"]*"/"\1":"-"/g'; }
 wait_up() {
   for _ in $(seq 1 60); do
     if ping "$1"; then return 0; fi
     sleep 2
   done
-  docker logs --tail 30 "$1" 2>&1 | sed -E 's/"(user|password)":"[^"]*"/"\1":"-"/g'
+  logs "$1"
   fail "$1 did not answer"
+}
+# A new database starts twice: first without --auth, only on 127.0.0.1, to make the root user, then for good.
+# The first one answers too (it is what a container's own shell reaches), so wait for the second.
+wait_first_start() {
+  for _ in $(seq 1 60); do
+    if docker logs "$1" 2>&1 | grep -q 'MongoDB init process complete; ready for start up.'; then return 0; fi
+    sleep 2
+  done
+  logs "$1"
+  fail "$1 did not finish making the database"
 }
 query() { docker exec "$1" mongosh --quiet --norc -u root -p "$pw" --authenticationDatabase admin welambot --eval "$2"; }
 
 # 1. The way the server ran until now: mongo:8.0, started as root (its entrypoint drops to mongodb with gosu).
 docker run -d --name wb-old --network "$net" -v "$vol:/data/db" "${env[@]}" mongo:8.0 --auth >/dev/null
+wait_first_start wb-old
 wait_up wb-old
 query wb-old 'db.check.insertOne({ n: 42 })' >/dev/null
 docker stop -t 30 wb-old >/dev/null
