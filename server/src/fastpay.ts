@@ -83,33 +83,48 @@ interface Envelope {
   data?: Record<string, unknown> | null
 }
 
-export function createFastpay(config: FastpayConfig, doFetch: Fetch = fetch): Fastpay {
-  const base = FASTPAY_HOSTS[config.environment]
-
-  async function post(path: string, fields: Record<string, unknown>): Promise<Envelope> {
-    let response: Response
-    try {
-      response = await doFetch(`${base}${path}`, {
-        method: 'POST',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ store_id: config.storeId, store_password: config.storePassword, ...fields }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      })
-    } catch (error) {
-      throw new FastpayError(503, `fastpay unreachable: ${error instanceof Error ? error.name : 'error'}`)
-    }
-    let body: Envelope | null = null
-    try {
-      body = (await response.json()) as Envelope
-    } catch {
-      body = null
-    }
-    if (!body) throw new FastpayError(response.status || 502, `fastpay ${response.status}: no JSON`)
-    return { ...body, code: typeof body.code === 'number' ? body.code : response.status }
+/** One call to FastPay's API with the store's keys; its answer, with FastPay's `code` (or the HTTP status). */
+async function call(config: FastpayConfig, doFetch: Fetch, path: string, fields: Record<string, unknown>): Promise<Envelope> {
+  let response: Response
+  try {
+    response = await doFetch(`${FASTPAY_HOSTS[config.environment]}${path}`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ store_id: config.storeId, store_password: config.storePassword, ...fields }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+  } catch (error) {
+    throw new FastpayError(503, `fastpay unreachable: ${error instanceof Error ? error.name : 'error'}`)
   }
+  let body: Envelope | null = null
+  try {
+    body = (await response.json()) as Envelope
+  } catch {
+    body = null
+  }
+  if (!body) throw new FastpayError(response.status || 502, `fastpay ${response.status}: no JSON`)
+  return { ...body, code: typeof body.code === 'number' ? body.code : response.status }
+}
 
-  /** FastPay's words when it refuses (short; never the request, which holds the store's password). */
-  const said = (envelope: Envelope) => (Array.isArray(envelope.messages) ? envelope.messages.map(String).join('; ') : '').slice(0, 200)
+/** FastPay's words when it refuses (short; never the request, which holds the store's password). */
+const said = (envelope: Envelope) => (Array.isArray(envelope.messages) ? envelope.messages.map(String).join('; ') : '').slice(0, 200)
+
+/**
+ * Whether FastPay takes the store's keys (the deploy asks, through `cli.js fastpay-check`): its answer about
+ * an order id that cannot exist, a validation that pays or changes nothing. "Not found" (404) means FastPay
+ * took the keys and looked; anything else is a refusal. FastPay's words come back; the keys never do.
+ */
+export async function checkFastpayKeys(config: FastpayConfig, doFetch: Fetch = fetch): Promise<{ ok: boolean; code: number; said: string }> {
+  try {
+    const envelope = await call(config, doFetch, '/api/v1/public/pgw/payment/validate', { order_id: `WBcheck${randomBytes(8).toString('hex')}` })
+    return { ok: envelope.code === 404, code: envelope.code ?? 502, said: said(envelope) }
+  } catch (error) {
+    return { ok: false, code: error instanceof FastpayError ? error.code : 502, said: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+export function createFastpay(config: FastpayConfig, doFetch: Fetch = fetch): Fastpay {
+  const post = (path: string, fields: Record<string, unknown>) => call(config, doFetch, path, fields)
 
   return {
     async initiate({ orderId, amount, item, successUrl, cancelUrl }) {

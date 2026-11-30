@@ -1,4 +1,5 @@
-import { loadConfig } from './config.ts'
+import { type Config, loadConfig } from './config.ts'
+import { checkFastpayKeys } from './fastpay.ts'
 import { createLogger } from './log.ts'
 import { connectMongo } from './mongo.ts'
 import { hashPassword, newId, normaliseEmail, passwordProblem } from './security.ts'
@@ -13,6 +14,8 @@ import type { Store } from './store.ts'
  *   reset-admin-password   e-mail and password on stdin (JSON): sets that super admin's password and signs it out
  *                          everywhere.
  *   check                  answers whether the database is up, with counts.
+ *   fastpay-check          whether FastPay takes the store's keys (FASTPAY_ in .env): asks it about an order
+ *                          that cannot exist (a validation; nothing is paid or changed) and says what it answered.
  *
  * Secrets come on stdin as JSON, never as arguments (arguments show in process lists). Nothing secret is
  * printed.
@@ -92,9 +95,26 @@ async function check(store: Store): Promise<string> {
   return `database ${up ? 'up' : 'DOWN'}; ${packages.length} packages; ${admins} active super admin(s)`
 }
 
+/**
+ * FastPay's answer about an order that cannot exist, with the store's keys: "not found" (404) means FastPay
+ * took the keys and looked; a refusal of the keys is an error, with FastPay's words. The keys are never printed.
+ */
+async function fastpayCheck(config: Config): Promise<string> {
+  if (!config.fastpay) return 'fastpay: off (no keys in .env)'
+  const answer = await checkFastpayKeys(config.fastpay)
+  const words = `${answer.code} "${answer.said || 'no message'}"`
+  if (answer.ok) return `fastpay (${config.fastpay.environment}): FastPay took the keys (asked about an order that does not exist: ${words})`
+  throw new Error(`fastpay (${config.fastpay.environment}): FastPay answered ${words}`)
+}
+
 async function main(): Promise<void> {
   const command = process.argv[2] ?? ''
   const config = loadConfig()
+  // FastPay's check needs no database.
+  if (command === 'fastpay-check') {
+    process.stdout.write(`${await fastpayCheck(config)}\n`)
+    return
+  }
   const log = createLogger({ service: 'cli' }, (line) => process.stderr.write(`${line}\n`))
   const store = await connectMongo(config.mongoUrl, log, 'welambot-cli')
   try {
@@ -102,7 +122,7 @@ async function main(): Promise<void> {
     if (command === 'ensure-admin') result = await ensureAdmin(store, config.passwordCost)
     else if (command === 'reset-admin-password') result = await resetAdminPassword(store, config.passwordCost)
     else if (command === 'check') result = await check(store)
-    else throw new Error(`unknown command "${command}" (ensure-admin, reset-admin-password, check)`)
+    else throw new Error(`unknown command "${command}" (ensure-admin, reset-admin-password, check, fastpay-check)`)
     process.stdout.write(`${result}\n`)
   } finally {
     await store.close()

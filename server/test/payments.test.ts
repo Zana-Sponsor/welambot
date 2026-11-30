@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, test } from 'node:test'
-import { createFastpay, FastpayError, fastpayOrderId, isFastpayPage } from '../src/fastpay.ts'
+import { checkFastpayKeys, createFastpay, FastpayError, fastpayOrderId, isFastpayPage } from '../src/fastpay.ts'
 import { FakeFastpay } from './fake-fastpay.ts'
 import { addUser, call, type Running, signIn, startApp } from './helpers.ts'
 
@@ -223,6 +223,21 @@ describe('FastPay’s API as the server calls it', () => {
     const failed = await createFastpay(config, answering({ code: 200, data: { merchant_order_id: 'WBabc12345', status: 'Failed', received_amount: '0', currency: 'IQD' } }).doFetch).validate('WBabc12345')
     assert.equal(failed?.paid, false)
     await assert.rejects(createFastpay(config, answering({ code: 200, data: { merchant_order_id: 'WBother1234', status: 'Success', received_amount: '1', currency: 'IQD' } }).doFetch).validate('WBabc12345'))
+  })
+
+  test('the deploy’s check of the keys: an order that cannot exist is “not found” when FastPay takes them', async () => {
+    const found = answering({ code: 404, messages: ['Order not found'] })
+    assert.deepEqual(await checkFastpayKeys(config, found.doFetch), { ok: true, code: 404, said: 'Order not found' })
+    assert.equal(found.sent[0]?.url, 'https://staging-apigw-merchant.fast-pay.iq/api/v1/public/pgw/payment/validate')
+    assert.match(String(found.sent[0]?.body.order_id), /^WBcheck[0-9a-f]{16}$/)
+    assert.deepEqual(await checkFastpayKeys(config, answering({ code: 422, messages: ['Invalid store credentials'] }).doFetch), { ok: false, code: 422, said: 'Invalid store credentials' })
+    const down = (async () => {
+      throw new TypeError('fetch failed')
+    }) as typeof fetch
+    const unreachable = await checkFastpayKeys(config, down)
+    assert.equal(unreachable.ok, false)
+    assert.equal(unreachable.code, 503)
+    assert.ok(!JSON.stringify(unreachable).includes('not-a-real-password'), 'the keys are never in the answer')
   })
 
   test('ids and pages', () => {

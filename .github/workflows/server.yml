@@ -218,6 +218,22 @@ jobs:
           # A problem here (say, a password too short) is a warning: the release itself is already running.
           jq -cn --arg email "$ADMIN_EMAIL" --arg password "$ADMIN_PASSWORD" '{email: $email, password: $password}' | STEP_LEVEL=warning step 'Super admin' remote '/opt/welambot/bin/admin.sh ensure-admin' || true
 
+      - name: FastPay takes the keys
+        env:
+          FASTPAY_STORE_ID: ${{ secrets.FASTPAY_STORE_ID }}
+        run: |
+          . .github/scripts/server-ssh.sh
+          [[ -n $FASTPAY_STORE_ID ]] || exit 0
+          # FastPay is asked about an order that cannot exist (nothing is paid); a refusal of the keys is a warning,
+          # the release itself is already running.
+          if result=$(remote '/opt/welambot/bin/admin.sh fastpay-check' </dev/null 2>&1); then
+            echo "$result"
+            echo "::notice title=FastPay::$(tail -n 1 <<<"$result")"
+          else
+            echo "$result"
+            echo "::warning title=FastPay refused the keys::$(tail -n 1 <<<"$result") — check FASTPAY_STORE_ID, FASTPAY_STORE_PASSWORD and FASTPAY_ENVIRONMENT"
+          fi
+
       - name: Report
         run: |
           . .github/scripts/server-ssh.sh

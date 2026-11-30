@@ -36,6 +36,9 @@ expect "plain HTTP is sent to HTTPS" "$(curl -s -o /dev/null -w '%{http_code}' -
 status=$(req GET /health)
 expect "health answers 200" "$status" 200
 contains "health: database up" "$(body)" '"db":"up"'
+# Paying online with FastPay: production, staging, or off (no keys); said, not judged.
+fastpay=$(body | grep -o '"fastpay":"[a-z]*"' | cut -d'"' -f4)
+echo "::notice title=FastPay::paying online: ${fastpay:-not reported}"
 
 status=$(req GET /v1/packages -H "Origin: $SITE")
 expect "packages: anyone can read them" "$status" 200
