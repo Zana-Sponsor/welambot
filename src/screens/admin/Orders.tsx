@@ -207,6 +207,8 @@ function OrderDialog({ order, names, onClose, onChanged }: { order: Order | null
             <Fact label={a.orders.package}>{orderName(order)}</Fact>
             <Fact label={a.orders.amount}>
               <bdi>{money(order.amount)}</bdi>
+              {/* Ordered with a special offer an admin sent the page. */}
+              {order.specialOfferId && <span className="block text-caption text-accent-text">{t.packages.special}</span>}
             </Fact>
             <Fact label={a.orders.method}>{a.methods[order.method]}</Fact>
             <Fact label={a.orders.date}>{dates.dateTime(order.createdAt)}</Fact>

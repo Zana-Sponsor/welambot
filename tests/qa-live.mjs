@@ -341,6 +341,40 @@ async function main() {
       await page.keyboard.press('Escape')
       await waitClosed(page, 'notifications')
 
+      // A special offer from an admin (made here as the console makes it): its notice in the bell, its card in
+      // Plans while a plan runs, and an order at its price that the server ties to it.
+      for (const waiting of await api.store.listOrders({ limit: 10, pageId, status: 'pending' })) await api.store.updateOrder(waiting.id, { status: 'cancelled' }, new Date())
+      await api.store.updatePage(pageId, { plan: { packageId: 'basic', postLimit: 1_000_000, startsAt: new Date(), endsAt: new Date(Date.now() + 10 * DAY), orderId: null, source: 'admin', closedAt: null } }, new Date())
+      const { offerNotice } = await import('../server/src/special-offers.ts')
+      const offered = await api.store.findPage(pageId)
+      const offer = { id: 'spo_qa_live', pageId, userId: offered.ownerId, packageId: 'pro3', price: 26000, note: 'بۆ تۆ', endsAt: new Date(Date.now() + 3 * DAY), status: 'open', orderId: null, noticeId: null, createdAt: new Date(), createdBy: 'usr_admin', updatedAt: new Date() }
+      const offerNote = offerNotice(offered, offer, new Date())
+      offer.noticeId = offerNote.id
+      await api.store.createSpecialOffer(offer)
+      await api.store.createNotice(offerNote)
+      await page.goto(`${ctx.BASE}/home`)
+      await page.locator('[data-qa=home]').waitFor()
+      await page.click('[data-qa=bell]')
+      await waitOpen(page, 'notifications')
+      const bell = await page.evaluate(() => [...document.querySelectorAll('[data-qa=notification]')].map((n) => n.innerText.replace(/\s+/g, ' ')))
+      check('A special offer: the bell says so, with the package, the page and the price', bell.some((line) => line.includes('ئۆفەرێکی تایبەت بۆ تۆ') && line.includes('سێ مانگ') && line.includes('26,000')), bell.join(' | ').slice(0, 240))
+      await page.keyboard.press('Escape')
+      await waitClosed(page, 'notifications')
+      await page.goto(`${ctx.BASE}/plans`)
+      await until('[data-qa=special-offer]', 'the special offer')
+      const card = (await page.innerText('[data-qa=special-offer]')).replace(/\s+/g, ' ')
+      check('…its card in Plans while the plan runs, at 26,000, its months on the end of the plan', card.includes('26,000') && card.includes('35,000') && (await page.locator('[data-qa=special-offer-extends]').count()) === 1, card.slice(0, 160))
+      await page.click('[data-qa=special-offer-take]')
+      await until('[data-qa=checkout]', 'the offer’s order summary')
+      await page.click('[data-qa=pay]')
+      await until('[data-qa=checkout-success]', 'the offer’s order sent')
+      const ordered = (await api.store.listOrders({ limit: 10, pageId, status: 'pending' }))[0]
+      check(
+        '…ordered at its price while the plan runs; the server ties the order to the offer, which is used',
+        ordered?.packageId === 'pro3' && ordered.amount === 26000 && ordered.specialOfferId === 'spo_qa_live' && (await api.store.findSpecialOffer('spo_qa_live'))?.status === 'used',
+        JSON.stringify(ordered && { pkg: ordered.packageId, amount: ordered.amount, offer: ordered.specialOfferId }),
+      )
+
       // Profile: the Facebook profile picture comes through the API (its redirect to Facebook's copy is checked
       // by the server's tests; here, that the account card asks for it).
       await page.goto(`${ctx.BASE}/profile`)

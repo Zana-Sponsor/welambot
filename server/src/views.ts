@@ -71,6 +71,8 @@ export function customerOrderJson(order: Order) {
     method: order.method,
     createdAt: iso(order.createdAt),
     paidAt: iso(order.paidAt),
+    // Ordered with a special offer an admin sent.
+    special: Boolean(order.specialOfferId),
   }
 }
 

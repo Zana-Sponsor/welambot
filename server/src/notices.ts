@@ -5,12 +5,12 @@ import type { Notice, NoticeData, NoticeKind, Page } from './types.ts'
 
 /*
  * The app's own notices to a customer about one page's plan: it is active (an order was marked paid, or an
- * admin gave or moved a plan to it), an order was turned down, or the plan ended. The customer's app words
- * them in its own language from the kind and the data; the Kurdish title and body are only for an app too old
- * to know the kind.
+ * admin gave or moved a plan to it), an order was turned down, or the plan ended. (A special offer's notice
+ * is made in special-offers.ts.) The customer's app words them in its own language from the kind and the data;
+ * the Kurdish title and body are only for an app too old to know the kind.
  */
 
-export type PlanNoticeKind = Exclude<NoticeKind, 'message'>
+export type PlanNoticeKind = Exclude<NoticeKind, 'message' | 'special_offer'>
 
 const FALLBACK: Record<PlanNoticeKind, { title: string; body: (page: string) => string }> = {
   plan_active: { title: 'پلانەکەت چالاک کرا', body: (page) => `پلانی ${page} چالاک کرا.` },

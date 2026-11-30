@@ -288,6 +288,58 @@ export async function adminConsoleFlows() {
       await context.close()
     })
 
+    await step('Pages: send a page a special offer (one tap for the price), see it in the page, withdraw it', async () => {
+      const { context, page } = await openConsole(api, { width: 1280, section: 'pages' })
+      // Nawroz Electronics: the 3 months running (64 days), its owner Dara.
+      await page.locator('[data-qa=admin-row][data-id=pag_qa_nawroz]').waitFor()
+      await openRow(page, 'pag_qa_nawroz')
+      await waitOpen(page, 'admin-page')
+      await page.click(`${dialog('admin-page')} [data-qa=page-offer-send]`)
+      await page.locator('[data-qa=offer-form]').waitFor()
+      const form = await page.evaluate(() => ({
+        package: document.querySelector('[data-qa=offer-package]')?.value,
+        options: [...document.querySelectorAll('[data-qa=offer-package] option')].map((o) => o.value),
+        quick: [...document.querySelectorAll('[data-qa=offer-form] [data-qa=admin-quick]')].map((b) => `${b.textContent}=${b.dataset.value}`),
+        running: document.querySelector('[data-qa=offer-running]')?.textContent ?? '',
+      }))
+      check(
+        'The form: the packages on sale (the 3 months first chosen), quick prices (10–25% off, the price of 2 months), and that a running plan is extended',
+        form.package === 'pro3' && form.options.join() === 'basic,pro2,pro3' && form.quick.join() === '10%=31500,15%=29750,20%=28000,25%=26250,بە نرخی 2 مانگ=30000' && form.running.length > 0,
+        JSON.stringify(form),
+      )
+      // A price at the package's price is stopped before sending.
+      await page.fill('[data-qa=offer-price]', '35000')
+      await page.click('[data-qa=offer-form-submit]')
+      check('A price not below the package’s is stopped before sending', (await page.locator('[data-qa=offer-form] [role=alert]').count()) >= 1 && (await api.store.openSpecialOffers(['pag_qa_nawroz'])).length === 0)
+      await page.click('[data-qa=offer-form] [data-qa=admin-quick][data-value="28000"]')
+      const summary = (await page.textContent('[data-qa=offer-form] [data-qa=admin-offer-summary]')).replace(/\s+/g, ' ')
+      check('One tap fills the price, and what it comes to shows (20% off, 7,000 less, 9,300 a month)', (await page.inputValue('[data-qa=offer-price]')) === '28000' && summary.includes('20%') && summary.includes('7,000') && summary.includes('9,300'), summary)
+      await page.fill('[data-qa=offer-note]', 'Thanks for staying with us.')
+      await page.click('[data-qa=offer-form-submit]')
+      await toastText(page)
+      await page.locator(`${dialog('admin-page')} [data-qa=page-offer]`).waitFor()
+      const [stored] = await api.store.openSpecialOffers(['pag_qa_nawroz'])
+      const notices = await api.store.listNotices({ limit: 10, userId: 'usr_qa_dara', kind: 'special_offer' })
+      check(
+        'Sent: stored for the page (the 3 months at 28,000, until the day chosen, the words), and its owner told',
+        stored?.packageId === 'pro3' && stored.price === 28000 && stored.note === 'Thanks for staying with us.' && stored.endsAt > new Date() && notices.length === 1 && notices[0].data.price === 28000,
+        JSON.stringify({ stored: stored && { pkg: stored.packageId, price: stored.price }, notices: notices.length }),
+      )
+      const shown = (await page.textContent(`${dialog('admin-page')} [data-qa=page-offer]`)).replace(/\s+/g, ' ')
+      check('The page shows its offer: the package, the price, until when, the words', shown.includes('سێ مانگ') && shown.includes('28,000') && shown.includes('Thanks for staying with us.'), shown)
+      await page.click(`${dialog('admin-page')} [data-qa=page-offer-withdraw]`)
+      await confirm(page)
+      await toastText(page)
+      await page.waitForFunction((selector) => !document.querySelector(selector), `${dialog('admin-page')} [data-qa=page-offer]`, { timeout: 4000 })
+      check(
+        'Withdrawn: gone from the page, the stored offer, and the owner’s notices',
+        (await api.store.openSpecialOffers(['pag_qa_nawroz'])).length === 0 && (await api.store.listNotices({ limit: 10, userId: 'usr_qa_dara', kind: 'special_offer' })).length === 0,
+      )
+      const actions = (await api.store.listAudit(10)).map((entry) => entry.action)
+      check('Both are in the audit', actions.includes('page.offer_sent') && actions.includes('page.offer_withdrawn'), actions.join(', '))
+      await context.close()
+    })
+
     await step('Orders: record one, mark it paid once (the plan starts), refund it', async () => {
       const { context, page } = await openConsole(api, { width: 1280, lang: 'ar', section: 'orders' })
       await page.locator('[data-qa=admin-orders]').waitFor()

@@ -174,6 +174,44 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
     }
   })
 
+  test('special offers: the newest open one of each page; using or withdrawing one applies once', async () => {
+    const { connectMongo } = await import('../src/mongo.ts')
+    const name = `welambot_test_${randomBytes(4).toString('hex')}`
+    const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
+    try {
+      const at = new Date('2026-11-28T10:00:00Z')
+      const offer = (id: string, pageId: string, minutes: number, status: 'open' | 'used' = 'open') => ({
+        id,
+        pageId,
+        userId: 'usr_1',
+        packageId: 'pro3' as const,
+        price: 25000,
+        note: '',
+        endsAt: new Date('2026-12-05T20:59:59Z'),
+        status,
+        orderId: null,
+        noticeId: null,
+        createdAt: new Date(at.getTime() + minutes * 60_000),
+        createdBy: 'usr_admin',
+        updatedAt: at,
+      })
+      await store.createSpecialOffer(offer('spo_old', 'pag_a', 0))
+      await store.createSpecialOffer(offer('spo_new', 'pag_a', 5))
+      await store.createSpecialOffer(offer('spo_used', 'pag_b', 1, 'used'))
+      assert.deepEqual((await store.openSpecialOffers(['pag_a', 'pag_b'])).map((item) => item.id), ['spo_new'])
+      assert.deepEqual(await store.openSpecialOffers([]), [])
+      const used = await store.updateSpecialOffer('spo_new', { status: 'used', orderId: 'ord_1' }, at, 'open')
+      assert.equal(used?.status, 'used')
+      assert.equal(await store.updateSpecialOffer('spo_new', { status: 'used', orderId: 'ord_2' }, at, 'open'), null, 'once')
+      assert.equal((await store.findSpecialOffer('spo_new'))?.orderId, 'ord_1')
+      assert.deepEqual((await store.openSpecialOffers(['pag_a'])).map((item) => item.id), ['spo_old'])
+      assert.equal((await store.findSpecialOffer('spo_new'))?.endsAt.toISOString(), '2026-12-05T20:59:59.000Z')
+    } finally {
+      await store.dropDatabaseForTests()
+      await store.close()
+    }
+  })
+
   test('pictures come back as the bytes that went in; what templates and waiting offers use is kept; an offer is taken once', async () => {
     const { connectMongo } = await import('../src/mongo.ts')
     const name = `welambot_test_${randomBytes(4).toString('hex')}`

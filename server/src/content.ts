@@ -9,6 +9,7 @@ import { asObject, type Context, header, HOUR, iso, type Kit, MINUTE, onlyFields
 import { BUTTON_MAX, canLike, canMessage, handleOf, imageInfo, INSTAGRAM_TEXT_BYTES, instagramOffered, MEDIA_ID, mediaUrl } from './meta.ts'
 import { freePlan, freeProblem, transferProblem } from './plans.ts'
 import { newId } from './security.ts'
+import { customerOfferJson } from './special-offers.ts'
 import { erbilDay, startOfErbilDay } from './time.ts'
 import { MEDIA_TYPES, TEMPLATE_IMAGES_MAX, type MediaType, type Package, type Page, type PageLink, type PagePlan, type PostSetting, type ReplyStatRow, type Template, type User } from './types.ts'
 import { customerNoticeJson, customerOrderJson } from './views.ts'
@@ -216,7 +217,9 @@ export function contentRoutes(kit: Kit): void {
       store.listOrders({ limit: 100, userId: user.id }),
       store.listNotices({ limit: 50, userId: user.id }),
     ])
-    const links = new Map((await store.listPageLinks(pages.map((page) => page.id))).map((link) => [link.pageId, link]))
+    const pageIds = pages.map((page) => page.id)
+    const [linked, offers] = await Promise.all([store.listPageLinks(pageIds), store.openSpecialOffers(pageIds)])
+    const links = new Map(linked.map((link) => [link.pageId, link]))
     return {
       status: 200,
       body: {
@@ -228,6 +231,8 @@ export function contentRoutes(kit: Kit): void {
         templates: templates.map(templateJson),
         orders: orders.map(customerOrderJson),
         notices: notices.map(customerNoticeJson),
+        // Special offers an admin sent these pages, while they last.
+        offers: offers.filter((offer) => offer.endsAt > context.now).map(customerOfferJson),
       },
     }
   })

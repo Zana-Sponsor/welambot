@@ -22,6 +22,8 @@ import type {
   ReplyStatRow,
   Role,
   Session,
+  SpecialOffer,
+  SpecialOfferStatus,
   Template,
   User,
   UserStatus,
@@ -85,6 +87,8 @@ export interface OrderPatch {
   note?: string
 }
 
+export type SpecialOfferPatch = Partial<Pick<SpecialOffer, 'status' | 'orderId'>>
+
 export interface OrderQuery {
   limit: number
   before?: Date
@@ -147,6 +151,14 @@ export interface Store {
   paidOrdersSince(from: Date): Promise<Order[]>
   /** All paid orders ever: how many, how much. */
   salesTotal(): Promise<{ count: number; amount: number }>
+
+  // Special offers to one page (see types.ts)
+  createSpecialOffer(offer: SpecialOffer): Promise<void>
+  findSpecialOffer(id: string): Promise<SpecialOffer | null>
+  /** The open offers of these pages, the newest of each (whether or not their time has passed). */
+  openSpecialOffers(pageIds: readonly string[]): Promise<SpecialOffer[]>
+  /** With `whenStatus`: only while the offer still has that status (null otherwise), so a use or a withdrawal applies once. */
+  updateSpecialOffer(id: string, patch: SpecialOfferPatch, now: Date, whenStatus?: SpecialOfferStatus): Promise<SpecialOffer | null>
 
   createNotice(notice: Notice): Promise<void>
   /** Newest first. With `userId`: the notices that customer sees (to everyone, and to them). */
@@ -283,6 +295,7 @@ export class MemoryStore implements Store {
   private readonly pages = new Map<string, Page>()
   private readonly orders = new Map<string, Order>()
   private readonly notices: Notice[] = []
+  private readonly specialOffers = new Map<string, SpecialOffer>()
   private readonly events: LogEvent[] = []
   private readonly audit: AuditEntry[] = []
   private settings: AppSettings = copy(OPEN_APP)
@@ -496,6 +509,34 @@ export class MemoryStore implements Store {
   async salesTotal(): Promise<{ count: number; amount: number }> {
     const paid = [...this.orders.values()].filter((order) => order.status === 'paid')
     return { count: paid.length, amount: paid.reduce((sum, order) => sum + order.amount, 0) }
+  }
+
+  // ---------------------------------------------------------------- special offers
+  async createSpecialOffer(offer: SpecialOffer): Promise<void> {
+    if (this.specialOffers.has(offer.id)) throw new ConflictError('id')
+    this.specialOffers.set(offer.id, copy(offer))
+  }
+
+  async findSpecialOffer(id: string): Promise<SpecialOffer | null> {
+    const offer = this.specialOffers.get(id)
+    return offer ? copy(offer) : null
+  }
+
+  async openSpecialOffers(pageIds: readonly string[]): Promise<SpecialOffer[]> {
+    const newest = new Map<string, SpecialOffer>()
+    for (const offer of this.specialOffers.values()) {
+      if (offer.status !== 'open' || !pageIds.includes(offer.pageId)) continue
+      const seen = newest.get(offer.pageId)
+      if (!seen || offer.createdAt > seen.createdAt) newest.set(offer.pageId, offer)
+    }
+    return [...newest.values()].map(copy)
+  }
+
+  async updateSpecialOffer(id: string, patch: SpecialOfferPatch, now: Date, whenStatus?: SpecialOfferStatus): Promise<SpecialOffer | null> {
+    const offer = this.specialOffers.get(id)
+    if (!offer || (whenStatus && offer.status !== whenStatus)) return null
+    Object.assign(offer, copy(defined(patch)), { updatedAt: now })
+    return copy(offer)
   }
 
   // ---------------------------------------------------------------- notices

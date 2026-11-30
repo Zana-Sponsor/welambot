@@ -91,13 +91,32 @@ export interface Purchase {
   paidAt?: string | null
   months?: number
   method?: string
+  /** Bought with a special offer an admin sent the page. */
+  special?: boolean
+}
+
+/**
+ * A special offer an admin sent one page: a package at a special price until a moment, used once. It can be
+ * taken while the page's plan runs: its months then go on the end of that plan.
+ */
+export interface SpecialOffer {
+  id: string
+  pageId: string
+  packageId: PackageId
+  /** Iraqi dinars for the whole package. */
+  price: number
+  /** The admin's words with it (may be empty). */
+  note: string
+  /** Until then (ISO; the demo's: the end of a day, in this device's time). */
+  endsAt: string
 }
 
 /**
  * planEnding, replies, device: worked out on this device. message: an admin's words. planActive,
- * orderCancelled, planEnded: the server's notices about a page's plan, worded here in the app's language.
+ * orderCancelled, planEnded: the server's notices about a page's plan; specialOffer: a special offer an admin
+ * sent the page. These are worded here in the app's language.
  */
-export type NoticeKind = 'planEnding' | 'replies' | 'device' | 'message' | 'planActive' | 'orderCancelled' | 'planEnded'
+export type NoticeKind = 'planEnding' | 'replies' | 'device' | 'message' | 'planActive' | 'orderCancelled' | 'planEnded' | 'specialOffer'
 
 export interface Notice {
   id: string
@@ -109,9 +128,15 @@ export interface Notice {
   /** A message from Welambot (kind 'message'). */
   title?: string
   body?: string
-  /** The plan's package (planActive, orderCancelled, planEnded), and when the plan ends (planActive, YYYY-MM-DD or ISO). */
+  /**
+   * The plan's package (planActive, orderCancelled, planEnded) or the offer's (specialOffer), and when the plan
+   * ends (planActive) or the offer does (specialOffer), YYYY-MM-DD or ISO.
+   */
   packageId?: PackageId
   endsAt?: string
+  /** A special offer's price and the admin's words with it. */
+  price?: number
+  note?: string
   /** The page's name when the notice was made, for a page no longer in the list. */
   pageName?: string
 }
@@ -261,6 +286,11 @@ export function seedPurchases(): Purchase[] {
     { id: 'o2', date: isoInDays(-7), packageId: 'basic', pageId: 'p1', amount: 15000, months: 1, method: 'fib', createdAt: `${isoInDays(-7)}T10:24:00`, paidAt: `${isoInDays(-7)}T10:31:00` },
     { id: 'o1', date: isoInDays(-37), packageId: 'basic', pageId: 'p1', amount: 15000, months: 1, method: 'fastpay', createdAt: `${isoInDays(-37)}T18:02:00`, paidAt: `${isoInDays(-37)}T18:05:00` },
   ]
+}
+
+/** The Instagram account's special offer: the 3 months at a special price for a week, taken while its plan runs. */
+export function seedOffers(): SpecialOffer[] {
+  return [{ id: 'so1', pageId: 'p4', packageId: 'pro3', price: 28000, note: '', endsAt: `${isoInDays(7)}T23:59:59` }]
 }
 
 export function seedNotices(): Notice[] {

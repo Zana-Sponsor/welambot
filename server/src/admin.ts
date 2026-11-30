@@ -16,6 +16,7 @@ import {
 import { changesForAudit, checkPackageChange, isPackageId, packageJson } from './packages.ts'
 import { planNotice, sendNotice } from './notices.ts'
 import { currentPrice, grantPlan, planAfterRefund, transferProblem } from './plans.ts'
+import { OFFER_NOTE_MAX, offerNotice, specialOfferJson } from './special-offers.ts'
 import { hashPassword, newId, normaliseEmail, passwordProblem } from './security.ts'
 import { ConflictError, defined, type PagePatch, type UserPatch } from './store.ts'
 import { addMonths, erbilDay, startOfErbilDay, startOfErbilMonth } from './time.ts'
@@ -37,6 +38,7 @@ import {
   type PausedScreen,
   type PaymentMethod,
   type Platform,
+  type SpecialOffer,
   type User,
 } from './types.ts'
 import { appJson, auditJson, eventJson, nextCursor, noticeJson, orderJson, pageJson, pagesFor, peopleFor, userJson } from './views.ts'
@@ -445,8 +447,11 @@ export function adminRoutes(kit: Kit): void {
 
   route('GET', '/v1/admin/pages/:id', 'super_admin', async (context) => {
     const page = await findPage(context.params.id)
-    const [owner, orders] = await Promise.all([store.findUserById(page.ownerId), store.listOrders({ limit: 50, pageId: page.id })])
-    return { status: 200, body: { page: pageJson(page, context.now), owner: owner ? userJson(owner) : null, orders: orders.map(orderJson) } }
+    const [owner, orders, offer] = await Promise.all([store.findUserById(page.ownerId), store.listOrders({ limit: 50, pageId: page.id }), openOffer(page.id, context.now)])
+    return {
+      status: 200,
+      body: { page: pageJson(page, context.now), owner: owner ? userJson(owner) : null, orders: orders.map(orderJson), offer: offer ? specialOfferJson(offer) : null },
+    }
   })
 
   route('PATCH', '/v1/admin/pages/:id', 'super_admin', async (context) => {
@@ -556,6 +561,80 @@ export function adminRoutes(kit: Kit): void {
     })
   })
 
+  // ================================================================== special offers to one page
+  /** The page's open offer while it lasts (one past its day is no longer offered). */
+  async function openOffer(pageId: string, now: Date): Promise<SpecialOffer | null> {
+    const [offer] = await store.openSpecialOffers([pageId])
+    return offer && offer.endsAt > now ? offer : null
+  }
+
+  /** Withdraws an open offer, and the notice that told the customer. */
+  async function withdraw(offer: SpecialOffer, now: Date): Promise<boolean> {
+    const done = await store.updateSpecialOffer(offer.id, { status: 'cancelled' }, now, 'open')
+    if (done && offer.noticeId) await store.deleteNotice(offer.noticeId)
+    return Boolean(done)
+  }
+
+  route('POST', '/v1/admin/pages/:id/offer', 'super_admin', async (context) => {
+    const { user: admin } = signedIn(context)
+    const input = await body(context, ['packageId', 'price', 'endsAt', 'note'])
+    const pkg = await findPackage(input.packageId)
+    if (pkg.id === 'free') throw new HttpError(400, 'free_not_for_sale', { field: 'packageId' })
+    if (!pkg.enabled) throw new HttpError(409, 'package_off', { field: 'packageId' })
+    const price = wholeField(input, 'price', 1, AMOUNT_MAX)
+    if (price === undefined) throw new HttpError(400, 'invalid', { field: 'price' })
+    if (price >= pkg.price) throw new HttpError(400, 'offer_too_high', { field: 'price' })
+    // Until a moment ahead, within a year (the end of the day the admin chose, sent by the console).
+    const endsAt = typeof input.endsAt === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(input.endsAt) ? new Date(input.endsAt) : null
+    if (!endsAt || Number.isNaN(endsAt.getTime()) || endsAt <= context.now || endsAt > addMonths(context.now, 12)) throw new HttpError(400, 'invalid', { field: 'endsAt' })
+    const note = textField(input, 'note', { max: OFFER_NOTE_MAX, optional: true }) ?? ''
+    return pageLock.run(context.params.id ?? '', async () => {
+      const page = await findPage(context.params.id)
+      if (page.status !== 'active') throw new HttpError(409, 'page_blocked')
+      // One open offer per page: this one replaces the one before.
+      const [previous] = await store.openSpecialOffers([page.id])
+      if (previous) await withdraw(previous, context.now)
+      const offer: SpecialOffer = {
+        id: newId('spo'),
+        pageId: page.id,
+        userId: page.ownerId,
+        packageId: pkg.id,
+        price,
+        note,
+        endsAt,
+        status: 'open',
+        orderId: null,
+        noticeId: null,
+        createdAt: context.now,
+        createdBy: admin.id,
+        updatedAt: context.now,
+      }
+      const notice = offerNotice(page, offer, context.now)
+      offer.noticeId = notice.id
+      await store.createSpecialOffer(offer)
+      await sendNotice(store, context.log, notice)
+      await audit(context, admin.id, 'page.offer_sent', page.id, {
+        offerId: offer.id,
+        packageId: pkg.id,
+        price,
+        listPrice: pkg.price,
+        endsAt: endsAt.toISOString(),
+        replaced: previous?.id ?? null,
+      })
+      return { status: 201, body: { page: pageJson(page, context.now), offer: specialOfferJson(offer) } }
+    })
+  })
+
+  route('DELETE', '/v1/admin/pages/:id/offer', 'super_admin', async (context) => {
+    const { user: admin } = signedIn(context)
+    return pageLock.run(context.params.id ?? '', async () => {
+      const page = await findPage(context.params.id)
+      const [offer] = await store.openSpecialOffers([page.id])
+      if (offer && (await withdraw(offer, context.now))) await audit(context, admin.id, 'page.offer_withdrawn', page.id, { offerId: offer.id })
+      return { status: 200, body: { page: pageJson(page, context.now), offer: null } }
+    })
+  })
+
   // ================================================================== orders
   route('GET', '/v1/admin/orders', 'super_admin', async (context) => {
     const query = context.url.searchParams
@@ -585,7 +664,8 @@ export function adminRoutes(kit: Kit): void {
     const page = await store.findPage(order.pageId)
     const pkg = await store.findPackage(order.packageId)
     if (!page || !pkg) return { page, before: null }
-    const plan = grantPlan(page.plan, { pkg, months: order.months, source: 'order', orderId: order.id, now })
+    // Ordered with a special offer: its months go on the end of the plan running then, whatever its package.
+    const plan = grantPlan(page.plan, { pkg, months: order.months, source: 'order', orderId: order.id, now, extend: Boolean(order.specialOfferId) })
     return { page: await store.updatePage(page.id, { plan }, now), before: page.plan }
   }
 
@@ -659,6 +739,12 @@ export function adminRoutes(kit: Kit): void {
       }
       if (status === 'paid') await planActive(context, page)
       if (status === 'cancelled' && page) await sendNotice(store, context.log, planNotice('order_cancelled', page, { packageId: order.packageId }, context.now))
+      // An order turned down gives its special offer back, while the offer lasts (and no other was sent since).
+      if (status === 'cancelled' && order.specialOfferId) {
+        const offer = await store.findSpecialOffer(order.specialOfferId)
+        const [newer] = await store.openSpecialOffers([order.pageId])
+        if (offer && offer.orderId === order.id && offer.endsAt > context.now && !newer) await store.updateSpecialOffer(offer.id, { status: 'open', orderId: null }, context.now, 'used')
+      }
       await audit(context, admin.id, `order.${status}`, order.id, {
         pageId: order.pageId,
         amount: order.amount,

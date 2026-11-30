@@ -66,6 +66,9 @@ export interface Messages {
     orderCancelledBody: (pkg: string, page: string) => string
     planEnded: string
     planEndedBody: (page: string, posts: number) => string
+    /** A special offer an admin sent a page: the package, the page, the price (with its currency), until when. */
+    specialOffer: string
+    specialOfferBody: (pkg: string, page: string, price: string, date: string) => string
     minutesAgo: N
     hoursAgo: N
     /** From a day on: "3 days ago". */
@@ -127,6 +130,8 @@ export interface Messages {
     saleUntil: (date: string) => string
     /** Read before a crossed-out price. */
     was: string
+    /** The badge of a package a special offer is for (an admin sent the page). */
+    special: string
   }
   home: { welcome: (name: string) => string; page: (name: string) => string; latest: string }
   card: {

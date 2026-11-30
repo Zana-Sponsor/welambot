@@ -7,6 +7,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
  * How plans start, grow and end. Pure functions (no database), so every rule is easy to test:
  *
  *   - More of the same package on a page whose plan is still running adds the months to its end.
+ *   - So does an order made with a special offer, whatever its package: the plan goes on as that package.
  *   - Anything else (another package, an expired plan, no plan) starts a new plan now.
  *   - A refund takes the order's months off the end; a plan left with no time is removed.
  *   - The free plan: started by the customer, once per page, while the page has no running plan, for the
@@ -27,11 +28,13 @@ export interface PlanGrant {
   now: Date
   /** Ends then instead of after `months` (an admin can set the end date itself). */
   endsAt?: Date
+  /** Adds to a running plan whatever its package (an order made with a special offer). */
+  extend?: boolean
 }
 
 /** The page's plan after giving it `months` of a package (see the rules above). */
-export function grantPlan(current: PagePlan | null, { pkg, months, source, orderId, now, endsAt }: PlanGrant): PagePlan {
-  const running = current && current.endsAt > now && current.packageId === pkg.id ? current : null
+export function grantPlan(current: PagePlan | null, { pkg, months, source, orderId, now, endsAt, extend = false }: PlanGrant): PagePlan {
+  const running = current && current.endsAt > now && (extend || current.packageId === pkg.id) ? current : null
   const startsAt = running ? running.startsAt : now
   const from = running ? running.endsAt : now
   return {

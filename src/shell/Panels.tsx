@@ -15,7 +15,7 @@ import {
   useApp,
   type Notice,
 } from '../data/store'
-import { parseDate, type Messages } from '../i18n'
+import { formatNumber, parseDate, type Messages } from '../i18n'
 import { cx } from '../lib/cx'
 import { planLine } from '../lib/plan'
 
@@ -132,6 +132,12 @@ function describe(notice: Notice, t: Messages, pageName: string, planEnds: strin
       return { title: t.notifications.orderCancelled, body: t.notifications.orderCancelledBody(pkg, pageName) }
     case 'planEnded':
       return { title: t.notifications.planEnded, body: t.notifications.planEndedBody(pageName, notice.count ?? 0) }
+    case 'specialOffer': {
+      // The package, the page, the price and until when; then the admin's words, if any.
+      const price = notice.price !== undefined ? t.common.price(formatNumber(notice.price)) : ''
+      const body = t.notifications.specialOfferBody(pkg, pageName, price, notice.endsAt ? t.formatDate(parseDate(notice.endsAt.slice(0, 10))) : '')
+      return { title: t.notifications.specialOffer, body: notice.note ? `${body}\n${notice.note}` : body }
+    }
     default:
       return { title: t.notifications.newDevice }
   }
@@ -143,6 +149,7 @@ function targetOf(notice: Notice): string | null {
     case 'planEnding':
     case 'orderCancelled':
     case 'planEnded':
+    case 'specialOffer':
       return '/plans'
     case 'planActive':
       return '/home'

@@ -1186,6 +1186,93 @@ async function planFlows() {
     await context.close()
   })
 
+  await step('A special offer while the plan runs (the Instagram account): its card, its order summary, bought at its price; the plan goes on', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/plans', session: true, pageId: 'p4', waitFor: '[data-qa=special-offer]' })
+    const card = await page.evaluate(() => {
+      const box = document.querySelector('[data-qa=special-offer]')
+      return {
+        pkg: box.dataset.package,
+        text: box.innerText.replace(/\s+/g, ' '),
+        price: box.querySelector('[data-qa=special-price]')?.textContent ?? '',
+        month: box.querySelector('[data-qa=per-month]')?.textContent ?? '',
+        extend: box.querySelector('[data-qa=special-offer-extends]')?.textContent ?? '',
+      }
+    })
+    check(
+      'The 3 months at 28,000 (35,000 crossed out, 20% off), 9,300 a month, until when, and its months on the end of the plan; no “wait for the plan to end” note',
+      card.pkg === 'pro3' && card.price === '28,000' && card.text.includes('35,000') && card.text.includes('20%') && card.month === 'مانگانە 9,300 د.ع' && card.extend.length > 0 && (await count(page, '[data-qa=plans-running]')) === 0,
+      card.text.slice(0, 200),
+    )
+    const daysBefore = Number((await text(page, '[data-qa=plan-days]')).replace(/\D/g, ''))
+    await page.click('[data-qa=special-offer-take]')
+    await page.waitForURL('**/plans/checkout/pro3')
+    await page.locator('[data-qa=checkout]').waitFor()
+    const summary = await page.evaluate(() => ({
+      badge: document.querySelector('[data-qa=checkout] [data-qa=package-badge]')?.dataset.badge ?? '',
+      text: document.querySelector('[data-qa=checkout]').innerText.replace(/\s+/g, ' '),
+      total: document.querySelector('[data-qa=checkout-total]').innerText.replace(/\s+/g, ' '),
+    }))
+    check(
+      'Its order summary: the special offer’s badge, the day the plan then ends, 28,000 with 35,000 crossed out, and what happens after paying',
+      summary.badge === 'special' && summary.text.includes('کۆتایی پلان') && summary.total.includes('28,000') && summary.total.includes('35,000') && summary.text.includes('دەخرێنە سەر کۆتایی'),
+      summary.text.slice(0, 200),
+    )
+    await page.click('[data-qa=pay]')
+    await page.locator('[data-qa=checkout-success]').waitFor()
+    const receipt = (await text(page, '[data-qa=receipt]')).replace(/\s+/g, ' ')
+    check('Paid at the offer’s price; the purchase’s summary says it was the special offer', receipt.includes('28,000') && receipt.includes('ئۆفەری تایبەت'), receipt.slice(0, 160))
+    await page.click('[data-qa=back]')
+    await page.waitForURL(/\/plans/)
+    await go(page, '/plans', '[data-qa=plan-card]')
+    const daysAfter = Number((await text(page, '[data-qa=plan-days]')).replace(/\D/g, ''))
+    const plan = (await text(page, '[data-qa=plan-card]')).replace(/\s+/g, ' ')
+    check(
+      'Used: no offer any more; the plan is now the 3 months, its days added on the end',
+      (await count(page, '[data-qa=special-offer]')) === 0 && plan.includes('سێ مانگ') && daysAfter >= daysBefore + 88 && daysAfter <= daysBefore + 93,
+      `${daysBefore} → ${daysAfter} · ${plan.slice(0, 60)}`,
+    )
+    await context.close()
+  })
+
+  await step('A special offer on a page without a plan: its card, its package chosen at its price; its notice leads there', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/home', session: true, pageId: 'p1', waitFor: '[data-qa=home]' })
+    // As the server sends them: an offer for the new page (the 2 months at 20,000, for 5 days) and its notice.
+    await page.evaluate(() => {
+      const key = 'welambot.demo.v5'
+      const data = JSON.parse(localStorage.getItem(key))
+      const end = new Date(Date.now() + 5 * 86400000)
+      const pad = (n) => String(n).padStart(2, '0')
+      const day = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}`
+      data.offers = [...data.offers, { id: 'so-qa', pageId: 'p3', packageId: 'pro2', price: 20000, note: 'بۆ دەستپێکردن.', endsAt: `${day}T23:59:59` }]
+      data.notices = [{ id: 'n-qa', kind: 'specialOffer', pageId: 'p3', packageId: 'pro2', price: 20000, endsAt: day, note: 'بۆ دەستپێکردن.', minutesAgo: 2, read: false }, ...data.notices]
+      localStorage.setItem(key, JSON.stringify(data))
+    })
+    await page.reload()
+    await page.locator('[data-qa=home]').waitFor()
+    await page.click('[data-qa=bell]')
+    await waitOpen(page, 'notifications')
+    const told = (await text(page, '[data-qa=notification] >> nth=0')).replace(/\s+/g, ' ')
+    check('The bell: “a special offer for you”, the package, the page, the price, until when, and the admin’s words', told.includes('ئۆفەرێکی تایبەت بۆ تۆ') && told.includes('دوو مانگ') && told.includes('جوانکاری لانا') && told.includes('20,000') && told.includes('بۆ دەستپێکردن'), told.slice(0, 160))
+    await page.click('[data-qa=notification] >> nth=0')
+    await page.waitForURL('**/plans')
+    await page.locator('[data-qa=special-offer]').waitFor()
+    const state = await page.evaluate(() => ({
+      card: document.querySelector('[data-qa=special-offer]')?.dataset.package,
+      note: document.querySelector('[data-qa=special-offer-note]')?.textContent ?? '',
+      extend: document.querySelectorAll('[data-qa=special-offer-extends]').length,
+      chosen: document.querySelector('[data-qa=package-option][aria-checked=true]')?.dataset.package,
+      row: document.querySelector('[data-qa=package-option][data-package=pro2]')?.innerText.replace(/\s+/g, ' ') ?? '',
+      badge: document.querySelector('[data-qa=package-option][data-package=pro2] [data-qa=package-badge]')?.dataset.badge,
+      buy: document.querySelector('[data-qa=buy]')?.innerText ?? '',
+    }))
+    check(
+      'That page’s Plans: the offer’s card (no plan to extend), its package chosen, at 20,000 with 25,000 crossed out and the special badge; the button asks 20,000',
+      state.card === 'pro2' && state.note === 'بۆ دەستپێکردن.' && state.extend === 0 && state.chosen === 'pro2' && state.row.includes('20,000') && state.row.includes('25,000') && state.badge === 'special' && state.buy.includes('20,000'),
+      JSON.stringify(state),
+    )
+    await context.close()
+  })
+
   await step('Each page keeps its own purchase history; a purchase of another page does not show', async () => {
     const { context, page } = await openPage({ width: 1440, route: '/plans/history', session: true, pageId: 'p1', waitFor: '[data-qa=history]' })
     const rows = await count(page, '[data-qa=history-row]')

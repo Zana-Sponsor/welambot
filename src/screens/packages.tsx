@@ -94,7 +94,8 @@ export function lengthOf(t: Messages, pkg: Package): string {
   return pkg.free ? t.plan.days(pkg.days ?? pkg.months * 30) : t.common.months(pkg.months)
 }
 
-export type BadgeKind = 'best' | 'lowest'
+/** 'special': the package of a special offer an admin sent the page (Plans and its order summary only). */
+export type BadgeKind = 'best' | 'lowest' | 'special'
 
 /**
  * The badge a package wears, as the world's apps mark their plans: the recommended package is the best
@@ -106,7 +107,7 @@ export function badgeOf(pkg: Package, packages: readonly Package[]): BadgeKind |
   return lowestPriceId(packages) === pkg.id ? 'lowest' : null
 }
 
-/** "Best package" (solid) or "Lowest price" (tinted). `sm`: in a line of text (24px); otherwise 28px. */
+/** "Best package" or "Special offer" (solid), or "Lowest price" (tinted). `sm`: in a line of text (24px); otherwise 28px. */
 export function PackageBadge({ kind, t, small = false, className }: { kind: BadgeKind; t: Messages; small?: boolean; className?: string }) {
   return (
     <span
@@ -115,11 +116,11 @@ export function PackageBadge({ kind, t, small = false, className }: { kind: Badg
       className={cx(
         'inline-flex shrink-0 items-center whitespace-nowrap rounded-pill text-caption',
         small ? 'h-6 px-2.5' : 'h-7 px-3',
-        kind === 'best' ? 'bg-accent text-on-accent' : 'bg-tint text-accent-text',
+        kind === 'lowest' ? 'bg-tint text-accent-text' : 'bg-accent text-on-accent',
         className,
       )}
     >
-      {kind === 'best' ? t.packages.best : t.packages.lowest}
+      {kind === 'best' ? t.packages.best : kind === 'special' ? t.packages.special : t.packages.lowest}
     </span>
   )
 }

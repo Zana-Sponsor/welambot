@@ -58,6 +58,8 @@ export const en: Messages = {
     planActiveBody: (pkg, page, date) => `The ${pkg} plan for ${page} is active until ${date}.`,
     orderCancelled: 'Your order was declined',
     orderCancelledBody: (pkg, page) => `Your ${pkg} order for ${page} was declined; contact us for details.`,
+    specialOffer: 'A special offer for you',
+    specialOfferBody: (pkg, page, price, date) => `${pkg} for ${page} at ${price}, until ${date}.`,
     planEnded: 'Your plan has ended',
     planEndedBody: (page, posts) =>
       posts > 0 ? `The plan for ${page} has ended and replies stopped on ${s(posts, 'post', 'posts')}; subscribe to a plan to continue.` : `The plan for ${page} has ended; subscribe to a plan to keep replying.`,
@@ -109,6 +111,7 @@ export const en: Messages = {
     sale: (percent) => `${percent}% off`,
     saleUntil: (date) => `Offer until ${date}`,
     was: 'Was',
+    special: 'Special offer',
   },
   home: {
     welcome: (name) => `Welcome back, ${name}`,

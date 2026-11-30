@@ -21,6 +21,7 @@ last super admin cannot be made a customer or blocked.
 | Overview | `GET /v1/admin/overview` | sales (today, month, all), waiting orders, plans, accounts, errors and security events in 24 h, app and server state |
 | Accounts | `GET/POST /v1/admin/users`, `GET/PATCH /v1/admin/users/:id`, `POST …/:id/password`, `DELETE …/:id/sessions` | search, create (customer or super admin), rename, phone, block and unblock (signed out at once), role, a customer's password, sign out everywhere |
 | Pages and plans | `GET/POST /v1/admin/pages`, `GET/PATCH /v1/admin/pages/:id`, `POST/DELETE …/:id/plan`, `POST …/:id/transfer` | add a page for a customer, block it, give it to another account, activate a plan (more of the same package adds months to its end; or an end date), remove it, move it to another page (not the free month) |
+| Special offers | `POST/DELETE /v1/admin/pages/:id/offer` | send one page a package on sale at a special price (below its price) until a day within a year, with words for the customer; its owner is told in the bell. One open offer per page (another replaces it, and its notice); withdraw it (its notice goes too). It serves one order of that package for that page, also while the page's plan runs: once paid, its months go on the end of that plan. An order turned down gives it back while it lasts |
 | Orders | `GET/POST /v1/admin/orders`, `POST /v1/admin/orders/:id/status` | record an order (today's price, or less for a discount; paid at once if wanted), mark paid (the plan starts), cancel, refund (its months come off the plan). Each change applies once, however often it is sent |
 | Sales | `GET /v1/admin/sales?days=7..90` | paid orders by day (Erbil time), by package, by payment method; refunds left out |
 | Packages | `PATCH /v1/admin/packages/:id` | price, months, posts at once, recommended, offer price and end date |
@@ -29,8 +30,9 @@ last super admin cannot be made a customer or blocked.
 | Logs | `GET /v1/admin/logs?kind=error\|security\|activity`, `GET /v1/admin/audit` | server errors (with the request id), security events, customers' activity (90 days); every admin change with what it changed (400 days) |
 | Backups | `GET/POST /v1/admin/backups`, `POST /v1/admin/backups/restore` | the data backups and full images as the server's helper reports them; a data backup or a full image now (a few images an hour at most); the data back to a backup, or the whole server back to a full image, only with `confirm: "YES"`; one at a time. The API only leaves a request file for the helper (below) |
 
-Customers: `GET /v1/notifications`, `GET /v1/my/pages`, `GET/POST /v1/my/orders` (an order for their own page;
-an admin marks it paid).
+Customers: `GET /v1/notifications`, `GET /v1/my/pages`, `GET/POST /v1/my/orders` (an order for their own page,
+at its special offer's price if the page has one for that package; an admin marks it paid). `GET /v1/my/state`
+also lists their pages' special offers while they last.
 
 ## Security
 

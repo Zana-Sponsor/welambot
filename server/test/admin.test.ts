@@ -425,7 +425,7 @@ describe('customers order, admins activate', () => {
     const ownOrders = (await call(app.base, 'GET', '/v1/my/orders', { cookie: customer })).body.orders
     assert.equal(ownOrders[0].status, 'paid')
     // The customer's own view of an order: what was bought and when, no admin's note or staff and account ids.
-    assert.deepEqual(Object.keys(ownOrders[0]).sort(), ['amount', 'createdAt', 'id', 'method', 'months', 'packageId', 'pageId', 'paidAt', 'status'])
+    assert.deepEqual(Object.keys(ownOrders[0]).sort(), ['amount', 'createdAt', 'id', 'method', 'months', 'packageId', 'pageId', 'paidAt', 'special', 'status'])
   })
 
   test('while the page has a running plan, nothing more can be ordered for it until it ends', async () => {
@@ -615,5 +615,127 @@ describe('hostile input', () => {
     assert.equal((await as(admin).get('/v1/admin/users?limit=abc')).status, 400)
     const users = await app.store.listUsers({ limit: 10 })
     assert.equal(users.length, 2)
+  })
+})
+
+describe('special offers to one page', () => {
+  const inDays = (days: number) => new Date(app.clock.now().getTime() + days * DAY).toISOString()
+  const send = (pageId: string, body: object) => as(admin).post(`/v1/admin/pages/${pageId}/offer`, body)
+  const state = async (cookie: string) => (await call(app.base, 'GET', '/v1/my/state', { cookie })).body
+  const order = (cookie: string, pageId: string, packageId: string) => call(app.base, 'POST', '/v1/my/orders', { cookie, body: { pageId, packageId, method: 'fib' } })
+
+  test('an admin sends a page a package at a special price: checked, told to its owner, shown in the page', async () => {
+    const page = await newPage()
+    const offer = { packageId: 'pro3', price: 25000, endsAt: inDays(7), note: '  For our first customers.  ' }
+    // A price at or above the package's, the free plan, a package off sale, an end gone or too far: refused.
+    assert.equal((await send(page.id, { ...offer, price: 35000 })).body.error, 'offer_too_high')
+    assert.equal((await send(page.id, { ...offer, price: 0 })).body.field, 'price')
+    assert.equal((await send(page.id, { ...offer, packageId: 'free' })).body.error, 'free_not_for_sale')
+    assert.equal((await send(page.id, { ...offer, packageId: 'pro' })).body.error, 'package_off')
+    assert.equal((await send(page.id, { ...offer, endsAt: inDays(-1) })).body.field, 'endsAt')
+    assert.equal((await send(page.id, { ...offer, endsAt: inDays(400) })).body.field, 'endsAt')
+    assert.equal((await send(page.id, { ...offer, note: 'x'.repeat(301) })).body.field, 'note')
+    assert.equal((await send(page.id, { ...offer, gift: true })).body.error, 'unknown_field')
+
+    const sent = await send(page.id, offer)
+    assert.equal(sent.status, 201, JSON.stringify(sent.body))
+    assert.equal(sent.body.offer.price, 25000)
+    assert.equal(sent.body.offer.packageId, 'pro3')
+    assert.equal(sent.body.offer.note, 'For our first customers.')
+    assert.equal(sent.body.offer.status, 'open')
+    assert.equal((await as(admin).get(`/v1/admin/pages/${page.id}`)).body.offer.id, sent.body.offer.id)
+
+    // The owner is told, and sees it with their pages (the admin's words, without who sent it).
+    const customer = await signIn(app.base, CUSTOMER.email, CUSTOMER.password)
+    const mine = await state(customer)
+    assert.deepEqual(mine.offers, [{ id: sent.body.offer.id, pageId: page.id, packageId: 'pro3', price: 25000, note: 'For our first customers.', endsAt: offer.endsAt }])
+    const notice = mine.notices.find((item: { kind: string }) => item.kind === 'special_offer')
+    assert.equal(notice.pageId, page.id)
+    assert.deepEqual(notice.data, { packageId: 'pro3', price: 25000, endsAt: offer.endsAt, note: 'For our first customers.', pageName: 'Shilan Shop' })
+    assert.ok(notice.title.length > 0 && notice.body.includes('25,000'))
+    const audit = (await app.store.listAudit(5)).find((entry) => entry.action === 'page.offer_sent')
+    assert.equal(audit?.target, page.id)
+    assert.equal(audit?.details.listPrice, 35000)
+
+    // Not to a blocked page.
+    await as(admin).patch(`/v1/admin/pages/${page.id}`, { status: 'blocked' })
+    assert.equal((await send(page.id, offer)).body.error, 'page_blocked')
+  })
+
+  test('the customer orders it at the special price, once; also while a plan runs, whose end it then extends', async () => {
+    const page = await newPage()
+    // A month running.
+    await as(admin).post(`/v1/admin/pages/${page.id}/plan`, { packageId: 'basic' })
+    const before = (await app.store.findPage(page.id))?.plan
+    assert.ok(before)
+    await send(page.id, { packageId: 'pro3', price: 25000, endsAt: inDays(7) })
+    const customer = await signIn(app.base, CUSTOMER.email, CUSTOMER.password)
+    // Without the offer: nothing to buy while the plan runs.
+    assert.equal((await order(customer, page.id, 'pro2')).body.error, 'plan_running')
+    // With it: ordered now, at its price.
+    const made = await order(customer, page.id, 'pro3')
+    assert.equal(made.status, 201, JSON.stringify(made.body))
+    assert.equal(made.body.order.amount, 25000)
+    assert.equal(made.body.order.special, true)
+    assert.deepEqual((await state(customer)).offers, [], 'used: no longer offered')
+    assert.equal((await order(customer, page.id, 'pro3')).body.error, 'plan_running', 'once')
+    // Paid: the 3 months go on the end of the running month, as the 3 months.
+    await as(admin).post(`/v1/admin/orders/${made.body.order.id}/status`, { status: 'paid' })
+    const after = (await app.store.findPage(page.id))?.plan
+    assert.equal(after?.packageId, 'pro3')
+    assert.equal(after?.startsAt.toISOString(), before.startsAt.toISOString())
+    assert.equal(after?.endsAt.toISOString(), '2027-03-28T10:00:00.000Z', 'a month, then 3 more')
+    assert.equal(after?.postLimit, 1_000_000)
+    // A refund takes those months off again.
+    await as(admin).post(`/v1/admin/orders/${made.body.order.id}/status`, { status: 'refunded' })
+    assert.equal((await app.store.findPage(page.id))?.plan?.endsAt.toISOString(), before.endsAt.toISOString())
+  })
+
+  test('an order turned down gives it back; a new offer replaces the old; an admin withdraws one; one past its day is gone', async () => {
+    const page = await newPage()
+    const first = (await send(page.id, { packageId: 'pro2', price: 20000, endsAt: inDays(5) })).body.offer
+    const customer = await signIn(app.base, CUSTOMER.email, CUSTOMER.password)
+    const made = await order(customer, page.id, 'pro2')
+    assert.equal(made.body.order.amount, 20000)
+    await as(admin).post(`/v1/admin/orders/${made.body.order.id}/status`, { status: 'cancelled' })
+    assert.deepEqual(
+      (await state(customer)).offers.map((offer: { id: string }) => offer.id),
+      [first.id],
+      'turned down: offered again',
+    )
+
+    // Another one: the first is withdrawn, with its notice.
+    const second = (await send(page.id, { packageId: 'pro3', price: 28000, endsAt: inDays(3) })).body.offer
+    const mine = await state(customer)
+    assert.deepEqual(
+      mine.offers.map((offer: { id: string }) => offer.id),
+      [second.id],
+    )
+    assert.equal(mine.notices.filter((notice: { kind: string }) => notice.kind === 'special_offer').length, 1)
+    // A package without the offer, and the offered one: the usual price, then the special one.
+    assert.equal((await order(customer, page.id, 'basic')).body.order.amount, 15000)
+
+    // Withdrawn by an admin: gone, with its notice.
+    const withdrawn = await as(admin).del(`/v1/admin/pages/${page.id}/offer`)
+    assert.equal(withdrawn.status, 200)
+    assert.equal(withdrawn.body.offer, null)
+    const after = await state(customer)
+    assert.deepEqual(after.offers, [])
+    assert.equal(after.notices.filter((notice: { kind: string }) => notice.kind === 'special_offer').length, 0)
+    assert.equal((await as(admin).get(`/v1/admin/pages/${page.id}`)).body.offer, null)
+    assert.ok((await app.store.listAudit(5)).some((entry) => entry.action === 'page.offer_withdrawn'))
+    assert.equal((await as(admin).del(`/v1/admin/pages/${page.id}/offer`)).status, 200, 'nothing to withdraw: no change')
+
+    // Past its day: neither shown nor used.
+    await send(page.id, { packageId: 'pro3', price: 26000, endsAt: inDays(2) })
+    app.clock.advance(3 * DAY)
+    // (A sign-in ends after hours idle.)
+    const again = await signIn(app.base, CUSTOMER.email, CUSTOMER.password)
+    admin = await signIn(app.base, ADMIN.email, ADMIN.password)
+    assert.deepEqual((await state(again)).offers, [])
+    assert.equal((await as(admin).get(`/v1/admin/pages/${page.id}`)).body.offer, null)
+    const late = await order(again, page.id, 'pro3')
+    assert.equal(late.body.order.amount, 35000)
+    assert.equal(late.body.order.special, false)
   })
 })

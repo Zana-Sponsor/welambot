@@ -131,6 +131,75 @@ function discounted(price: number, percent: number): number {
   return rounded > 0 && rounded < price ? rounded : Math.max(1, Math.floor(exact))
 }
 
+/**
+ * An offer price in one tap: 10 to 25% off, and a longer package for the price of one month less (from the
+ * one-month package's price, `monthlyPrice`). Also for a special offer to one page (Pages).
+ */
+export function quickPrices(price: number, months: number, monthlyPrice: number | null, core: AdminCore): { label: string; value: number }[] {
+  if (Number.isNaN(price) || price <= 1) return []
+  const choices = [10, 15, 20, 25].map((percent) => ({ label: `${percent}%`, value: discounted(price, percent) }))
+  if (monthlyPrice !== null && months >= 2 && monthlyPrice * (months - 1) < price) choices.push({ label: core.priceOfMonths(months - 1), value: monthlyPrice * (months - 1) })
+  return choices
+}
+
+/** The quick choices as chips under their label; the one in use is pressed. */
+export function QuickPrices({ id, choices, value, onPick }: { id: string; choices: { label: string; value: number }[]; value: number; onPick: (value: number) => void }) {
+  const core = useAdminCore()
+  if (choices.length === 0) return null
+  return (
+    <div role="group" aria-labelledby={id}>
+      <p id={id} className="text-label text-fg">
+        {core.quick}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {choices.map((choice) => {
+          const pressed = choice.value === value
+          return (
+            <button
+              key={choice.label}
+              type="button"
+              aria-pressed={pressed}
+              data-qa="admin-quick"
+              data-value={choice.value}
+              data-round=""
+              onClick={() => onPick(choice.value)}
+              className={cx(
+                'inline-flex h-11 shrink-0 items-center rounded-pill border px-4 text-label tabular-nums transition-colors duration-100',
+                pressed ? 'border-accent bg-accent text-on-accent' : 'border-line-strong bg-surface text-fg hover:bg-subtle',
+              )}
+            >
+              {choice.label}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * What an offer comes to, as tokens that wrap cleanly: how much off, how much less, what a month comes to, and
+ * until when (`ends`: yyyy-mm-dd; empty: until it is turned off).
+ */
+export function OfferSummary({ price, sale, perMonth, ends }: { price: number; sale: number; perMonth: string | null; ends: string }) {
+  const { t } = useSettings()
+  const core = useAdminCore()
+  return (
+    <p data-qa="admin-offer-summary" className="flex flex-wrap gap-2 rounded-control bg-subtle p-3">
+      <Pill tone="accent">{t.packages.sale(Math.round((1 - sale / price) * 100))}</Pill>
+      <Pill>
+        <bdi className="tabular-nums">{core.less(t.common.price(formatNumber(price - sale)))}</bdi>
+      </Pill>
+      {perMonth && (
+        <Pill>
+          <bdi className="tabular-nums">{perMonth}</bdi>
+        </Pill>
+      )}
+      <Pill>{ends ? t.packages.saleUntil(t.formatDate(new Date(`${ends}T23:59:59`))) : core.noEnd}</Pill>
+    </p>
+  )
+}
+
 /** Saving order: what is made available first and what is taken off last (something stays on sale between the
  * steps); a new recommendation last, after the one it replaces is cleared. */
 const saveRank = (patch: PackagePatch) => (patch.recommended === true ? 3 : patch.enabled === false ? 2 : patch.enabled === true ? 0 : 1)
@@ -327,11 +396,7 @@ function PackageEditor({
   const price = whole(draft.price)
   const months = whole(draft.months)
   const sale = whole(draft.salePrice)
-  const quick: { label: string; value: number }[] = []
-  if (!Number.isNaN(price) && price > 1) {
-    for (const percent of [10, 15, 20, 25]) quick.push({ label: `${percent}%`, value: discounted(price, percent) })
-    if (monthlyPrice !== null && months >= 2 && monthlyPrice * (months - 1) < price) quick.push({ label: core.priceOfMonths(months - 1), value: monthlyPrice * (months - 1) })
-  }
+  const quick = quickPrices(price, months, monthlyPrice, core)
   const offerPreview = previewOf(row, draft)
   const perMonth = perMonthText(t, offerPreview)
   const offerValid = !Number.isNaN(price) && !Number.isNaN(sale) && sale < price
@@ -386,35 +451,7 @@ function PackageEditor({
               <SwitchRow title={core.offer} hint={core.offerHint} checked={draft.offer} onChange={() => onChange({ offer: !draft.offer })} label={`${core.offer}: ${name}`} qa="admin-offer" />
               {draft.offer && (
                 <div className="mt-4 flex flex-col gap-4">
-                  {quick.length > 0 && (
-                    <div role="group" aria-labelledby={`quick-${row.id}`}>
-                      <p id={`quick-${row.id}`} className="text-label text-fg">
-                        {core.quick}
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {quick.map((choice) => {
-                          const pressed = choice.value === sale
-                          return (
-                            <button
-                              key={choice.label}
-                              type="button"
-                              aria-pressed={pressed}
-                              data-qa="admin-quick"
-                              data-value={choice.value}
-                              data-round=""
-                              onClick={() => onChange({ salePrice: String(choice.value) })}
-                              className={cx(
-                                'inline-flex h-11 shrink-0 items-center rounded-pill border px-4 text-label tabular-nums transition-colors duration-100',
-                                pressed ? 'border-accent bg-accent text-on-accent' : 'border-line-strong bg-surface text-fg hover:bg-subtle',
-                              )}
-                            >
-                              {choice.label}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )}
+                  <QuickPrices id={`quick-${row.id}`} choices={quick} value={sale} onPick={(value) => onChange({ salePrice: String(value) })} />
                   <div className="grid items-end gap-4 sm:grid-cols-2">
                     {number(core.salePrice, draft.salePrice, 'salePrice', 'admin-sale-price')}
                     <Field label={core.saleEnds}>
@@ -432,22 +469,7 @@ function PackageEditor({
                       )}
                     </Field>
                   </div>
-                  {/* What the offer comes to, as tokens that wrap cleanly: how much off, how much less, a month,
-                      and until when. */}
-                  {offerValid && (
-                    <p data-qa="admin-offer-summary" className="flex flex-wrap gap-2 rounded-control bg-subtle p-3">
-                      <Pill tone="accent">{t.packages.sale(Math.round((1 - sale / price) * 100))}</Pill>
-                      <Pill>
-                        <bdi className="tabular-nums">{core.less(t.common.price(formatNumber(price - sale)))}</bdi>
-                      </Pill>
-                      {perMonth && (
-                        <Pill>
-                          <bdi className="tabular-nums">{perMonth}</bdi>
-                        </Pill>
-                      )}
-                      <Pill>{draft.saleEnds ? t.packages.saleUntil(t.formatDate(new Date(`${draft.saleEnds}T23:59:59`))) : core.noEnd}</Pill>
-                    </p>
-                  )}
+                  {offerValid && <OfferSummary price={price} sale={sale} perMonth={perMonth} ends={draft.saleEnds} />}
                 </div>
               )}
             </div>

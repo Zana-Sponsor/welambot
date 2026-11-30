@@ -71,6 +71,22 @@ export interface Order {
   updatedAt: string
   paidAt: string | null
   createdBy: string | null
+  /** Ordered with a special offer an admin sent the page (older orders: none). */
+  specialOfferId?: string | null
+}
+
+/** A special offer an admin sent one page: a package at its own price until a moment, used once. */
+export interface SpecialOffer {
+  id: string
+  pageId: string
+  packageId: PackageId
+  price: number
+  note: string
+  endsAt: string
+  status: 'open' | 'used' | 'cancelled'
+  orderId: string | null
+  createdAt: string
+  createdBy: string
 }
 
 export interface Notice {
@@ -248,7 +264,10 @@ export const admin = {
 
   pages: (params: { q?: string; plan?: PlanState; status?: PageStatus; platform?: Platform; ownerId?: string; before?: string | null; limit?: number }) =>
     apiCall<{ pages: AdminPage[]; people: People } & Paged>(`/v1/admin/pages${query(params)}`),
-  page: (pageId: string) => apiCall<{ page: AdminPage; owner: AdminUser | null; orders: Order[] }>(`/v1/admin/pages/${id(pageId)}`),
+  page: (pageId: string) => apiCall<{ page: AdminPage; owner: AdminUser | null; orders: Order[]; offer?: SpecialOffer | null }>(`/v1/admin/pages/${id(pageId)}`),
+  sendOffer: (pageId: string, body: { packageId: PackageId; price: number; endsAt: string; note?: string }) =>
+    apiCall<{ page: AdminPage; offer: SpecialOffer }>(`/v1/admin/pages/${id(pageId)}/offer`, { method: 'POST', body }),
+  withdrawOffer: (pageId: string) => apiCall<{ page: AdminPage; offer: null }>(`/v1/admin/pages/${id(pageId)}/offer`, { method: 'DELETE' }),
   createPage: (body: { ownerId: string; platform: Platform; name: string; url?: string }) => apiCall<{ page: AdminPage }>('/v1/admin/pages', { method: 'POST', body }),
   updatePage: (pageId: string, body: Partial<{ name: string; url: string | null; status: PageStatus; ownerId: string }>) =>
     apiCall<{ page: AdminPage }>(`/v1/admin/pages/${id(pageId)}`, { method: 'PATCH', body }),

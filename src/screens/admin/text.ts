@@ -206,6 +206,26 @@ export interface AdminText {
     orders: string
     source: string
     pickPage: string
+    /** A special offer to this page: a package at its own price until a day, used once. */
+    offer: string
+    offerHint: string
+    offerPrice: string
+    offerEnds: string
+    offerNote: string
+    offerNoteHint: string
+    /** The page's plan runs until then: the offer's months go on the end of it. */
+    offerRunning: (date: string) => string
+    /** The page has an open offer: sending another replaces it. */
+    offerReplaces: string
+    offerSend: string
+    offerSent: string
+    /** The open offer, in the page's facts: the package and price, until when. */
+    offerNow: string
+    offerLine: (pkg: string, price: string, date: string) => string
+    withdraw: string
+    withdrawTitle: string
+    withdrawBody: string
+    withdrawn: string
   }
   orders: {
     add: string
@@ -620,6 +640,22 @@ const ckb: AdminText = {
     orders: 'ئۆردەرەکانی ئەم پەیجە',
     source: 'سەرچاوە',
     pickPage: 'پەیجێک هەڵبژێرە',
+    offer: 'ناردنی ئۆفەری تایبەت',
+    offerHint: 'نرخێکی تایبەت بۆ پاکێجێک، تەنها بۆ ئەم پەیجە و بۆ یەکجار. خاوەنەکەی ئاگادار دەکرێتەوە و لە پلانەکان دەیبینێت.',
+    offerPrice: 'نرخی ئۆفەر (د.ع)',
+    offerEnds: 'کۆتایی ئۆفەر',
+    offerNote: 'پەیام بۆ کڕیار',
+    offerNoteHint: 'لەگەڵ ئۆفەرەکە نیشان دەدرێت.',
+    offerRunning: (date) => `پلانی ئەم پەیجە تا ${date} چالاکە؛ ئەگەر ئۆفەرەکە وەربگرێت، مانگەکان دەخرێنە سەر کۆتاییەکەی.`,
+    offerReplaces: 'ئەم پەیجە ئۆفەرێکی هەیە؛ ئۆفەری نوێ جێگەی دەگرێتەوە.',
+    offerSend: 'ناردنی ئۆفەر',
+    offerSent: 'ئۆفەرەکە نێردرا',
+    offerNow: 'ئۆفەری تایبەت',
+    offerLine: (pkg, price, date) => `${pkg} بە ${price}، تا ${date}`,
+    withdraw: 'کشاندنەوەی ئۆفەر',
+    withdrawTitle: 'ئۆفەرەکە بکشێنرێتەوە؟',
+    withdrawBody: 'خاوەنی پەیجەکە چیتر نایبینێت و ئاگادارییەکەشی لادەبرێت.',
+    withdrawn: 'ئۆفەرەکە کشێنرایەوە',
   },
   orders: {
     add: 'ئۆردەری نوێ',
@@ -879,6 +915,8 @@ const ckb: AdminText = {
     'page.plan_activated': 'پلان چالاک کرا',
     'page.plan_removed': 'پلان لابرا',
     'page.plan_transferred': 'پلان گوازرایەوە',
+    'page.offer_sent': 'ئۆفەری تایبەت نێردرا',
+    'page.offer_withdrawn': 'ئۆفەری تایبەت کشێنرایەوە',
     'package.updated': 'نرخ یان ئۆفەری پاکێج گۆڕدرا',
     'notice.sent': 'ئاگاداری نێردرا',
     'notice.deleted': 'ئاگاداری سڕایەوە',
@@ -925,6 +963,9 @@ const ckb: AdminText = {
     images_off: 'گرتنی وێنەی تەواو لێرەوە ئامادە نییە: کلیلەکانی Contabo لەسەر سێرڤەر دانەنراون.',
     confirm_required: 'بۆ گەڕاندنەوە YES بنووسە.',
     backups_unavailable: 'باکئەپ و گەڕاندنەوە لەم سێرڤەرەدا ئامادە نییە.',
+    offer_too_high: 'نرخی ئۆفەر دەبێت کەمتر بێت لە نرخی پاکێجەکە.',
+    package_off: 'ئەم پاکێجە بۆ کڕین بەردەست نییە؛ لە پاکێج و نرخەکان چالاکی بکە.',
+    page_blocked: 'ئەم پەیجە بلۆک کراوە.',
     error: 'کارەکە سەرنەکەوت. دووبارە هەوڵبدەوە.',
   },
   fieldInvalid: (field) => `${field} دروست نییە.`,
@@ -950,6 +991,7 @@ const ckb: AdminText = {
     pageId: 'پەیج',
     toPageId: 'پەیج',
     message: 'پەیام',
+    price: 'نرخ',
   },
 }
 
@@ -1175,6 +1217,22 @@ const ar: AdminText = {
     orders: 'طلبات هذه الصفحة',
     source: 'المصدر',
     pickPage: 'اختر صفحة',
+    offer: 'إرسال عرض خاص',
+    offerHint: 'سعر خاص لباقة، لهذه الصفحة وحدها ولمرة واحدة. يُبلَّغ صاحبها ويراه في الخطط.',
+    offerPrice: 'سعر العرض (د.ع)',
+    offerEnds: 'نهاية العرض',
+    offerNote: 'رسالة إلى العميل',
+    offerNoteHint: 'تظهر مع العرض.',
+    offerRunning: (date) => `خطة هذه الصفحة فعّالة حتى ${date}؛ إن أخذ العرض تُضاف الأشهر إلى نهايتها.`,
+    offerReplaces: 'لهذه الصفحة عرض قائم؛ يحلّ العرض الجديد محله.',
+    offerSend: 'إرسال العرض',
+    offerSent: 'أُرسل العرض',
+    offerNow: 'عرض خاص',
+    offerLine: (pkg, price, date) => `${pkg} بسعر ${price}، حتى ${date}`,
+    withdraw: 'سحب العرض',
+    withdrawTitle: 'هل تسحب العرض؟',
+    withdrawBody: 'لن يراه صاحب الصفحة بعد الآن، ويُزال إشعاره أيضًا.',
+    withdrawn: 'سُحب العرض',
   },
   orders: {
     add: 'طلب جديد',
@@ -1429,6 +1487,8 @@ const ar: AdminText = {
     'page.plan_activated': 'تفعيل باقة',
     'page.plan_removed': 'إزالة باقة',
     'page.plan_transferred': 'نقل باقة',
+    'page.offer_sent': 'إرسال عرض خاص',
+    'page.offer_withdrawn': 'سحب عرض خاص',
     'package.updated': 'تغيير سعر أو عرض باقة',
     'notice.sent': 'إرسال إشعار',
     'notice.deleted': 'حذف إشعار',
@@ -1475,6 +1535,9 @@ const ar: AdminText = {
     images_off: 'أخذ الصور الكاملة من هنا غير متاح: مفاتيح Contabo غير موضوعة على الخادم.',
     confirm_required: 'للاستعادة اكتب YES.',
     backups_unavailable: 'النسخ الاحتياطي والاستعادة غير متاحين على هذا الخادم.',
+    offer_too_high: 'يجب أن يكون سعر العرض أقل من سعر الباقة.',
+    package_off: 'هذه الباقة غير متاحة للشراء؛ فعّلها من الباقات والأسعار.',
+    page_blocked: 'هذه الصفحة محظورة.',
     error: 'لم ينجح الإجراء. حاول مرة أخرى.',
   },
   fieldInvalid: (field) => `${field} غير صحيح.`,
@@ -1500,6 +1563,7 @@ const ar: AdminText = {
     pageId: 'الصفحة',
     toPageId: 'الصفحة',
     message: 'الرسالة',
+    price: 'السعر',
   },
 }
 
@@ -1717,6 +1781,22 @@ const en: AdminText = {
     orders: 'Orders for this page',
     source: 'Source',
     pickPage: 'Choose a page',
+    offer: 'Send a special offer',
+    offerHint: 'A special price on a package, for this page only and once. Its owner is told and sees it in Plans.',
+    offerPrice: 'Offer price (IQD)',
+    offerEnds: 'Offer ends',
+    offerNote: 'Message to the customer',
+    offerNoteHint: 'Shown with the offer.',
+    offerRunning: (date) => `This page’s plan runs until ${date}; if the offer is taken, its months go on the end of it.`,
+    offerReplaces: 'This page has an offer; a new one takes its place.',
+    offerSend: 'Send the offer',
+    offerSent: 'Offer sent',
+    offerNow: 'Special offer',
+    offerLine: (pkg, price, date) => `${pkg} at ${price}, until ${date}`,
+    withdraw: 'Withdraw the offer',
+    withdrawTitle: 'Withdraw the offer?',
+    withdrawBody: 'The page’s owner no longer sees it, and its notice goes too.',
+    withdrawn: 'Offer withdrawn',
   },
   orders: {
     add: 'New order',
@@ -1971,6 +2051,8 @@ const en: AdminText = {
     'page.plan_activated': 'Plan activated',
     'page.plan_removed': 'Plan removed',
     'page.plan_transferred': 'Plan moved',
+    'page.offer_sent': 'Special offer sent',
+    'page.offer_withdrawn': 'Special offer withdrawn',
     'package.updated': 'Package price or offer changed',
     'notice.sent': 'Notice sent',
     'notice.deleted': 'Notice deleted',
@@ -2017,6 +2099,9 @@ const en: AdminText = {
     images_off: 'Full images cannot be taken from here: Contabo’s keys are not on the server.',
     confirm_required: 'Type YES to restore.',
     backups_unavailable: 'Backups and restore are not available on this server.',
+    offer_too_high: 'The offer price has to be below the package’s price.',
+    package_off: 'This package is not available to buy; turn it on under Packages and prices.',
+    page_blocked: 'This page is blocked.',
     error: 'That did not work. Try again.',
   },
   fieldInvalid: (field) => `${field} is not valid.`,
@@ -2042,6 +2127,7 @@ const en: AdminText = {
     pageId: 'Page',
     toPageId: 'Page',
     message: 'Message',
+    price: 'Price',
   },
 }
 

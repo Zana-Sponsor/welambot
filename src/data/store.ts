@@ -4,6 +4,7 @@ import { findPackage, freeOffer, onSale, priceOf, type Package, type PackageId }
 import {
   isoInDays,
   seedNotices,
+  seedOffers,
   seedPages,
   seedPosts,
   seedPurchases,
@@ -12,13 +13,14 @@ import {
   type Page,
   type Post,
   type Purchase,
+  type SpecialOffer,
   type Template,
   type TemplateImage,
 } from './demo'
 import { createLive } from './live'
 import type { PreparedImage } from '../lib/images'
 
-export type { MediaType, Notice, Page, Platform, Post, Purchase, Template, TemplateImage } from './demo'
+export type { MediaType, Notice, Page, Platform, Post, Purchase, SpecialOffer, Template, TemplateImage } from './demo'
 
 /**
  * The app's data in one place. The production build works on Welambot's server (live.ts): Facebook
@@ -43,6 +45,8 @@ export interface AppState {
   templates: Template[]
   purchases: Purchase[]
   notices: Notice[]
+  /** Special offers admins sent these pages (live: while they last, from the server). */
+  offers: SpecialOffer[]
   /** Live: the first answer from the server has not come yet (nothing is decided before it). */
   status: 'loading' | 'ready'
   /** Live: each page's posts: on their way, here, or could not be read. */
@@ -67,12 +71,13 @@ function seed(): AppState {
     templates: seedTemplates(),
     purchases: seedPurchases(),
     notices: seedNotices(),
+    offers: seedOffers(),
     ...LOCAL,
   }
 }
 
 /** Live, before the server has answered: nothing yet. */
-const EMPTY: AppState = { session: null, selectedPageId: null, pages: [], posts: [], templates: [], purchases: [], notices: [], status: 'loading', postsFor: {}, syncError: null, instagram: false }
+const EMPTY: AppState = { session: null, selectedPageId: null, pages: [], posts: [], templates: [], purchases: [], notices: [], offers: [], status: 'loading', postsFor: {}, syncError: null, instagram: false }
 
 /** As the server does when a plan ends: a page without a running plan has its posts off (each keeps its template). */
 function stopEnded(pages: readonly Page[], posts: Post[]): Post[] {
@@ -103,6 +108,8 @@ function load(): AppState {
       })),
       purchases: data.purchases as Purchase[],
       notices: data.notices as Notice[],
+      // A demo saved before special offers: the seeded one.
+      offers: Array.isArray(data.offers) ? (data.offers as SpecialOffer[]) : seedOffers(),
       ...LOCAL,
     }
   } catch {
@@ -117,8 +124,8 @@ let saveTimer = 0
 function write() {
   saveTimer = 0
   try {
-    const { session, selectedPageId, pages, posts, templates, purchases, notices } = state
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ session, selectedPageId, pages, posts, templates, purchases, notices }))
+    const { session, selectedPageId, pages, posts, templates, purchases, notices, offers } = state
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ session, selectedPageId, pages, posts, templates, purchases, notices, offers }))
   } catch {
     // Storage full (large images) or unavailable: keep everything but the images.
     try {
@@ -250,6 +257,29 @@ export function selectedPage(s: AppState): Page | undefined {
  */
 export function canBuyFor(page: Page): boolean {
   return !page.plan || daysUntil(page.plan.endsAt) < 0
+}
+
+/** The page's special offer while it lasts (an admin sent it; it is used once). */
+export function offerFor(s: AppState, pageId: string | undefined): SpecialOffer | null {
+  return s.offers.find((offer) => offer.pageId === pageId && Date.parse(offer.endsAt) > Date.now()) ?? null
+}
+
+/** What the page pays for the package with its special offer, or null: another package, or a lower price for everyone. */
+export function specialPriceOf(offer: SpecialOffer | null, pkg: Package | undefined): number | null {
+  return offer && pkg && onSale(pkg) && offer.packageId === pkg.id && offer.price < priceOf(pkg) ? offer.price : null
+}
+
+/** A date some months later, on the same day or the month's last (as the server counts a plan's months). */
+export function addMonths(date: Date, months: number): Date {
+  const next = new Date(date.getFullYear(), date.getMonth() + months, 1)
+  const last = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()
+  next.setDate(Math.min(date.getDate(), last))
+  return next
+}
+
+/** Whether the page can buy the package now: no running plan, or the package is its special offer. */
+export function canBuyWith(s: AppState, page: Page, pkg: Package | undefined): boolean {
+  return canBuyFor(page) || specialPriceOf(offerFor(s, page.id), pkg) !== null
 }
 
 /** Whether the page can start its free plan now: an admin offers it, the page never had it, and no plan runs. */
@@ -465,7 +495,7 @@ export function paymentProvider(): Promise<void> {
 export async function placeOrder(packageId: PackageId, pageId: string): Promise<Purchase | null> {
   if (live) {
     const page = state.pages.find((p) => p.id === pageId)
-    if (!page || !canBuyFor(page) || pendingOrder(state, pageId)) return null
+    if (!page || !canBuyWith(state, page, findPackage(packageId)) || pendingOrder(state, pageId)) return null
     return live.order(packageId, pageId)
   }
   await paymentProvider()
@@ -475,18 +505,39 @@ export async function placeOrder(packageId: PackageId, pageId: string): Promise<
 export function buyPackage(packageId: PackageId, pageId: string): Purchase | null {
   const pkg = findPackage(packageId)
   const page = state.pages.find((p) => p.id === pageId)
-  // Only a package on sale is bought.
-  if (!pkg || !onSale(pkg) || !page || !canBuyFor(page)) return null
-  // Only a page without a running plan buys, so the new plan starts today.
-  const endsAt = isoInDays(pkg.months * 30)
-  // The price paid: the offer price while an offer runs.
+  // Only a package on sale is bought; while a plan runs, only with the page's special offer.
+  if (!pkg || !onSale(pkg) || !page || !canBuyWith(state, page, pkg)) return null
+  const offer = offerFor(state, pageId)
+  const special = specialPriceOf(offer, pkg)
+  // A new plan starts today; one bought with the special offer while a plan runs goes on the end of it.
+  const endsAt = !canBuyFor(page) && page.plan ? isoOf(addMonths(parseDate(page.plan.endsAt), pkg.months)) : isoInDays(pkg.months * 30)
+  // The price paid: the special offer's, or the offer price while an offer runs.
   const now = new Date().toISOString()
-  const purchase: Purchase = { id: `o${Date.now().toString(36)}`, date: isoInDays(0), packageId, pageId, amount: priceOf(pkg), months: pkg.months, method: 'card', createdAt: now, paidAt: now }
+  const purchase: Purchase = {
+    id: `o${Date.now().toString(36)}`,
+    date: isoInDays(0),
+    packageId,
+    pageId,
+    amount: special ?? priceOf(pkg),
+    months: pkg.months,
+    method: 'card',
+    createdAt: now,
+    paidAt: now,
+    ...(special !== null ? { special: true } : {}),
+  }
   update({
     pages: state.pages.map((p) => (p.id === pageId ? { ...p, plan: { packageId, endsAt } } : p)),
     purchases: [purchase, ...state.purchases],
+    // Used: no longer offered.
+    offers: special !== null ? state.offers.filter((item) => item.id !== offer?.id) : state.offers,
   })
   return purchase
+}
+
+/** YYYY-MM-DD of a date, in this device's time. */
+function isoOf(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 export type TransferResult = 'ok' | 'notTransferable' | 'targetHasPlan' | 'missing'

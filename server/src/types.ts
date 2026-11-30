@@ -150,20 +150,59 @@ export interface Order {
   paidAt: Date | null
   /** Who made it: a customer or an admin (user id). */
   createdBy: string | null
+  /**
+   * The special offer it was ordered with (see SpecialOffer): its price was paid, and its months go on the end
+   * of the plan running then. Orders from before special offers have none.
+   */
+  specialOfferId?: string | null
+}
+
+/**
+ * An offer an admin sends one page: a package at a special price until a date, used once, by an order of that
+ * package for that page. It can be used while the page's plan still runs: its months then go on the end of
+ * that plan. Sending another to the page replaces it.
+ */
+export const SPECIAL_OFFER_STATUSES = ['open', 'used', 'cancelled'] as const
+export type SpecialOfferStatus = (typeof SPECIAL_OFFER_STATUSES)[number]
+
+export interface SpecialOffer {
+  id: string
+  pageId: string
+  /** The page's owner when it was sent: the customer who was told. */
+  userId: string
+  packageId: PackageId
+  /** Iraqi dinars for the whole package, below its price. */
+  price: number
+  /** An admin's words to the customer (may be empty). */
+  note: string
+  /** It can be used until then (the end of the day the admin chose). */
+  endsAt: Date
+  status: SpecialOfferStatus
+  /** The order that used it (status `used`). */
+  orderId: string | null
+  /** The notice that told the customer (taken back if the offer is withdrawn). */
+  noticeId: string | null
+  createdAt: Date
+  /** The admin who sent it. */
+  createdBy: string
+  updatedAt: Date
 }
 
 /**
  * What a notice is about. `message`: written by an admin (its title and body). The others are written by the
  * app about one page's plan, and the customer's app words them in the customer's language from `data`.
  */
-export const NOTICE_KINDS = ['message', 'plan_active', 'order_cancelled', 'plan_ended'] as const
+export const NOTICE_KINDS = ['message', 'plan_active', 'order_cancelled', 'plan_ended', 'special_offer'] as const
 export type NoticeKind = (typeof NOTICE_KINDS)[number]
 
 /** The facts a notice from the app is worded from. */
 export interface NoticeData {
   packageId?: PackageId
-  /** When the plan ends (plan_active). */
+  /** When the plan ends (plan_active); until when the offer lasts (special_offer). */
   endsAt?: string
+  /** The special price (special_offer), and the admin's words with it (may be empty). */
+  price?: number
+  note?: string
   /** How many posts stopped answering (plan_ended). */
   posts?: number
   /** The page's name when the notice was made (shown if the page is no longer in the customer's list). */

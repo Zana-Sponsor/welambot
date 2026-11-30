@@ -1,11 +1,15 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useSettings } from '../../app/settings'
 import { ScreenLoader } from '../../components/Loader'
-import { ExternalLink, Plus } from '../../components/icons'
+import { ExternalLink, Plus, Tag } from '../../components/icons'
 import { buttonClass, Field, inputClass, Segmented, toast } from '../../components/ui'
 import { cx } from '../../lib/cx'
-import { getPackages, isUnlimited, onSale } from '../../data/catalog'
-import { admin, PACKAGE_IDS, type AdminPage, type AdminUser, type PackageId, type Platform, type PlanState } from './api'
+import { getPackages, isUnlimited, onSale, paidPackages } from '../../data/catalog'
+import { formatNumber } from '../../i18n'
+import { perMonthText } from '../packages'
+import { admin, PACKAGE_IDS, type AdminPage, type AdminUser, type PackageId, type Platform, type PlanState, type SpecialOffer } from './api'
+import { useAdminCore } from './core-text'
+import { OfferSummary, QuickPrices, quickPrices } from './Packages'
 import {
   AccountPicker,
   BusyButton,
@@ -151,8 +155,8 @@ function PageStatusPill({ page }: { page: Pick<AdminPage, 'status'> }) {
   return page.status === 'active' ? <StatusPill tone="good">{a.status.active}</StatusPill> : <StatusPill tone="bad">{a.status.blocked}</StatusPill>
 }
 
-type Panel = 'activate' | 'transfer' | 'owner' | 'edit' | null
-type Ask = 'remove' | 'block' | 'unblock' | null
+type Panel = 'activate' | 'transfer' | 'owner' | 'edit' | 'offer' | null
+type Ask = 'remove' | 'block' | 'unblock' | 'withdraw' | null
 
 function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null; onClose: () => void; onChanged: (page: AdminPage) => void; onOpenPage: (id: string) => void }) {
   const { t } = useSettings()
@@ -165,6 +169,8 @@ function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null;
   const [ask, setAsk] = useState<Ask>(null)
   // While another page loads, the last one is not shown under its title.
   const page = details.data?.page.id === id ? details.data.page : null
+  const offer = (page && details.data?.offer) || null
+  const setOffer = (next: SpecialOffer | null) => details.setData((current) => (current ? { ...current, offer: next } : current))
 
   useEffect(() => {
     setPanel(null)
@@ -234,6 +240,24 @@ function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null;
             )}
           </dl>
 
+          {/* The special offer this page has now: what, at what price, until when, and the admin's words. */}
+          {offer && (
+            <div data-qa="page-offer" className="flex items-start gap-3 rounded-control border border-accent bg-surface p-3">
+              <span aria-hidden="true" className="inline-flex size-10 shrink-0 items-center justify-center rounded-control bg-accent text-on-accent">
+                <Tag size={20} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-caption text-fg-2">{a.pages.offerNow}</p>
+                <p className="text-label text-fg">{a.pages.offerLine(t.packages[offer.packageId], money(offer.price), dates.day(offer.endsAt))}</p>
+                {offer.note && (
+                  <p dir="auto" className="mt-0.5 whitespace-pre-line text-caption text-fg-2">
+                    {offer.note}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-2 border-t border-line pt-4">
             <button type="button" onClick={() => setPanel(panel === 'activate' ? null : 'activate')} aria-expanded={panel === 'activate'} data-qa="page-activate" className={buttonClass('primary')}>
               {a.pages.activate}
@@ -246,6 +270,16 @@ function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null;
             {page.plan?.state === 'active' && page.plan.packageId !== 'free' && (
               <button type="button" onClick={() => setPanel(panel === 'transfer' ? null : 'transfer')} aria-expanded={panel === 'transfer'} data-qa="page-transfer" className={buttonClass('secondary')}>
                 {a.pages.transfer}
+              </button>
+            )}
+            {page.status === 'active' && (
+              <button type="button" onClick={() => setPanel(panel === 'offer' ? null : 'offer')} aria-expanded={panel === 'offer'} data-qa="page-offer-send" className={buttonClass('secondary')}>
+                {a.pages.offer}
+              </button>
+            )}
+            {offer && (
+              <button type="button" onClick={() => setAsk('withdraw')} data-qa="page-offer-withdraw" className={buttonClass('secondary')}>
+                {a.pages.withdraw}
               </button>
             )}
             <button type="button" onClick={() => setPanel(panel === 'edit' ? null : 'edit')} aria-expanded={panel === 'edit'} data-qa="page-edit" className={buttonClass('secondary')}>
@@ -280,6 +314,18 @@ function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null;
             />
           )}
           {panel === 'edit' && <EditPage page={page} onCancel={() => setPanel(null)} onDone={(next) => run(async () => ({ page: next }), a.pages.saved)} />}
+          {panel === 'offer' && (
+            <SendOffer
+              page={page}
+              current={offer}
+              onCancel={() => setPanel(null)}
+              onDone={(sent) => {
+                setOffer(sent)
+                toast(a.pages.offerSent)
+                setPanel(null)
+              }}
+            />
+          )}
           {panel === 'owner' && <ChangeOwner page={page} onCancel={() => setPanel(null)} onDone={(next) => run(async () => ({ page: next }), a.pages.ownerChanged)} />}
 
           <section aria-label={a.pages.orders}>
@@ -326,6 +372,24 @@ function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null;
             variant="destructive"
             onClose={() => setAsk(null)}
             onConfirm={() => run(() => admin.updatePage(page.id, { status: 'blocked' }), a.pages.saved)}
+          />
+          <Confirm
+            open={ask === 'withdraw'}
+            title={a.pages.withdrawTitle}
+            body={a.pages.withdrawBody}
+            confirm={a.pages.withdraw}
+            variant="destructive"
+            onClose={() => setAsk(null)}
+            onConfirm={async () => {
+              try {
+                await admin.withdrawOffer(page.id)
+                setOffer(null)
+                toast(a.pages.withdrawn)
+                setAsk(null)
+              } catch (error) {
+                toast(problem(error))
+              }
+            }}
           />
           <Confirm
             open={ask === 'unblock'}
@@ -436,6 +500,118 @@ function ActivatePlan({ page, onCancel, onDone }: { page: AdminPage; onCancel: (
           {({ id, describedBy }) => <input id={id} type="date" dir="ltr" value={endsAt} aria-describedby={describedBy} data-qa="activate-ends" onChange={(e) => setEndsAt(e.target.value)} className={cx(inputClass(), 'h-12 rtl:text-right')} />}
         </Field>
       </div>
+    </SubForm>
+  )
+}
+
+/** yyyy-mm-dd some days from now, in this device's time (a date field's value). */
+function dayIn(days: number): string {
+  const date = new Date()
+  date.setDate(date.getDate() + days)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+/**
+ * Sends the page a special offer: a package on sale, its price (one tap or typed, below the package's price),
+ * until a day (a week at first), and words for the customer; what it comes to shows under it. The page's
+ * owner is told; another offer to the page replaces the one before.
+ */
+function SendOffer({ page, current, onCancel, onDone }: { page: AdminPage; current: SpecialOffer | null; onCancel: () => void; onDone: (offer: SpecialOffer) => void }) {
+  const { t } = useSettings()
+  const a = useAdminText()
+  const core = useAdminCore()
+  const dates = useDates()
+  const sold = paidPackages(getPackages())
+  const [packageId, setPackageId] = useState<PackageId>(() => sold.find((pkg) => pkg.recommended)?.id ?? sold[0]?.id ?? 'basic')
+  const [price, setPrice] = useState('')
+  const [ends, setEnds] = useState(() => dayIn(7))
+  const [note, setNote] = useState('')
+  const pkg = sold.find((item) => item.id === packageId)
+  const sale = /^\d{1,9}$/.test(price) ? Number(price) : NaN
+  // "For the price of N months" counts from the one-month package's price.
+  const monthly = sold.find((item) => item.months === 1 && item.postLimit === pkg?.postLimit)?.price ?? null
+  const choices = pkg ? quickPrices(pkg.price, pkg.months, monthly, core) : []
+  // What is wrong before sending (the server checks again).
+  const wrong = !pkg
+    ? a.errors.package_off
+    : Number.isNaN(sale) || sale < 1
+      ? a.fieldInvalid(a.fields.price ?? a.pages.offerPrice)
+      : sale >= pkg.price
+        ? a.errors.offer_too_high
+        : !ends
+          ? a.fieldInvalid(a.fields.endsAt ?? a.pages.offerEnds)
+          : null
+  const action = useSubmit(async () => {
+    if (!pkg) throw new Error('package_off')
+    return (await admin.sendOffer(page.id, { packageId, price: sale, endsAt: new Date(`${ends}T23:59:59`).toISOString(), ...(note.trim() ? { note: note.trim() } : {}) })).offer
+  }, onDone)
+  const submit = (event: FormEvent) => {
+    if (wrong) {
+      event.preventDefault()
+      action.setError(wrong)
+      return
+    }
+    void action.submit(event)
+  }
+  return (
+    <SubForm title={a.pages.offer} hint={a.pages.offerHint} onSubmit={submit} busy={action.busy} error={action.error} submit={a.pages.offerSend} onCancel={onCancel} qa="offer-form">
+      {(current || page.plan?.state === 'active') && (
+        <ul className="flex flex-col gap-1.5 text-label text-fg-2">
+          {current && <li data-qa="offer-replaces">{a.pages.offerReplaces}</li>}
+          {page.plan?.state === 'active' && <li data-qa="offer-running">{a.pages.offerRunning(dates.day(page.plan.endsAt))}</li>}
+        </ul>
+      )}
+      <SelectField
+        label={a.pages.package}
+        value={packageId}
+        qa="offer-package"
+        onChange={(value) => {
+          setPackageId(value)
+          setPrice('')
+        }}
+        options={sold.map((item) => ({ value: item.id, label: `${t.packages[item.id]} · ${t.common.price(formatNumber(item.price))}` }))}
+      />
+      <QuickPrices id={`offer-quick-${page.id}`} choices={choices} value={sale} onPick={(value) => setPrice(String(value))} />
+      {/* Inputs level across the row even when a label takes two lines. */}
+      <div className="grid items-end gap-4 sm:grid-cols-2">
+        <Field label={a.pages.offerPrice}>
+          {({ id }) => (
+            <input
+              id={id}
+              type="text"
+              inputMode="numeric"
+              dir="ltr"
+              value={price}
+              data-qa="offer-price"
+              onChange={(e) => {
+                setPrice(e.target.value.replace(/[^\d]/g, '').slice(0, 9))
+                action.setError(null)
+              }}
+              className={cx(inputClass(), 'h-12 tabular-nums rtl:text-right')}
+            />
+          )}
+        </Field>
+        <Field label={a.pages.offerEnds}>
+          {({ id }) => <input id={id} type="date" dir="ltr" required min={dayIn(0)} max={dayIn(365)} value={ends} data-qa="offer-ends" onChange={(e) => setEnds(e.target.value)} className={cx(inputClass(), 'h-12 rtl:text-right')} />}
+        </Field>
+      </div>
+      {pkg && !wrong && <OfferSummary price={pkg.price} sale={sale} perMonth={perMonthText(t, { ...pkg, salePrice: sale, saleEndsAt: null })} ends={ends} />}
+      <Field label={`${a.pages.offerNote} (${a.common.optional})`} hint={a.pages.offerNoteHint}>
+        {({ id, describedBy }) => (
+          <textarea
+            id={id}
+            dir="auto"
+            rows={2}
+            maxLength={300}
+            value={note}
+            aria-describedby={describedBy}
+            data-qa="offer-note"
+            onChange={(e) => setNote(e.target.value)}
+            className={cx(inputClass(), 'min-h-20 py-3')}
+          />
+        )}
+      </Field>
     </SubForm>
   )
 }

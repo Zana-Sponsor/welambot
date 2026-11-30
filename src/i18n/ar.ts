@@ -80,6 +80,8 @@ export const ar: Messages = {
     planActiveBody: (pkg, page, date) => `تم تفعيل خطة ${pkg} لصفحة ${page} وتستمر حتى ${date}.`,
     orderCancelled: 'تم رفض طلبك',
     orderCancelledBody: (pkg, page) => `تم رفض طلب خطة ${pkg} لصفحة ${page}؛ تواصل معنا لمزيد من المعلومات.`,
+    specialOffer: 'عرض خاص لك',
+    specialOfferBody: (pkg, page, price, date) => `${pkg} لصفحة ${page} بسعر ${price}، حتى ${date}.`,
     planEnded: 'انتهت خطتك',
     planEndedBody: (page, posts) =>
       posts > 0 ? `انتهت خطة ${page} وتوقف الرد في ${postsCount(posts)}؛ للمتابعة، اشترك في إحدى الخطط.` : `انتهت خطة ${page}؛ لمواصلة الرد التلقائي، اشترك في إحدى الخطط.`,
@@ -131,6 +133,7 @@ export const ar: Messages = {
     sale: (percent) => `خصم ${percent}%`,
     saleUntil: (date) => `العرض حتى ${date}`,
     was: 'السعر السابق',
+    special: 'عرض خاص',
   },
   home: {
     welcome: (name) => `مرحبًا بعودتك، ${name}`,

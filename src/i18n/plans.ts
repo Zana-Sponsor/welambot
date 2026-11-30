@@ -47,6 +47,20 @@ export interface PlansMessages {
     success: string
     successBody: (page: string, date: string) => string
   }
+  /** A special offer an admin sent this page: its card in Plans, and its lines in the order summary. */
+  offer: {
+    title: string
+    /** Until when it lasts (the date is formatted). */
+    until: (date: string) => string
+    /** While a plan runs: its months go on the end of it, so it then ends on this date. */
+    extends: (date: string) => string
+    take: string
+    /** The order summary: when the plan ends once the offer is paid; the note under it. */
+    planEnds: string
+    note: string
+    /** A purchase's summary: it was bought with a special offer. */
+    label: string
+  }
   receipt: {
     title: string
     number: string
@@ -91,6 +105,15 @@ const ckb: PlansMessages = {
     paying: 'پارەدان…',
     success: 'کڕین سەرکەوتوو بوو',
     successBody: (page, date) => `پلانی ${page} تا ${date} چالاکە.`,
+  },
+  offer: {
+    title: 'ئۆفەری تایبەت بۆ تۆ',
+    until: (date) => `ئۆفەرەکە تا ${date} بەردەوامە`,
+    extends: (date) => `مانگەکان دەخرێنە سەر کۆتایی پلانەکەت، تا ${date}`,
+    take: 'وەرگرتنی ئۆفەر',
+    planEnds: 'کۆتایی پلان',
+    note: 'دوای پارەدان، مانگەکان دەخرێنە سەر کۆتایی پلانە چالاکەکەت.',
+    label: 'ئۆفەر',
   },
   receipt: {
     title: 'پوختەی کڕین',
@@ -137,6 +160,15 @@ const ar: PlansMessages = {
     success: 'تم الشراء بنجاح',
     successBody: (page, date) => `خطة ${page} فعّالة حتى ${date}.`,
   },
+  offer: {
+    title: 'عرض خاص لك',
+    until: (date) => `العرض متاح حتى ${date}`,
+    extends: (date) => `تُضاف الأشهر إلى نهاية خطتك، حتى ${date}`,
+    take: 'احصل على العرض',
+    planEnds: 'نهاية الخطة',
+    note: 'بعد الدفع، تُضاف الأشهر إلى نهاية خطتك الحالية.',
+    label: 'العرض',
+  },
   receipt: {
     title: 'ملخص الشراء',
     number: 'رقم الطلب',
@@ -181,6 +213,15 @@ const en: PlansMessages = {
     paying: 'Paying…',
     success: 'Purchase complete',
     successBody: (page, date) => `${page}’s plan is active until ${date}.`,
+  },
+  offer: {
+    title: 'A special offer for you',
+    until: (date) => `The offer lasts until ${date}`,
+    extends: (date) => `The months go on the end of your plan, until ${date}`,
+    take: 'Take the offer',
+    planEnds: 'Plan ends',
+    note: 'Once paid, the months go on the end of your current plan.',
+    label: 'Offer',
   },
   receipt: {
     title: 'Purchase summary',

@@ -4,7 +4,8 @@ import { asObject, HOUR, iso, type Kit, onlyFields, signedIn } from './kit.ts'
 import { isPackageId } from './packages.ts'
 import { currentPrice } from './plans.ts'
 import { newId } from './security.ts'
-import { PAYMENT_METHODS, type LogEvent, type PaymentMethod, type Session } from './types.ts'
+import { usableOffer } from './special-offers.ts'
+import { PAYMENT_METHODS, type LogEvent, type Order, type PaymentMethod, type Session } from './types.ts'
 import { customerNoticeJson, customerOrderJson, pageJson, publicAppJson } from './views.ts'
 
 /*
@@ -133,8 +134,6 @@ export function customerRoutes(kit: Kit): void {
     if (page.status !== 'active') throw new HttpError(409, 'page_blocked')
     // Plans paused by an admin (being worked on): no orders until it is back.
     if ((await kit.appSettings()).paused.some((entry) => entry.screen === 'plans')) throw new HttpError(409, 'screen_paused', { extra: { screen: 'plans' } })
-    // A page whose plan is still running buys nothing until it ends: nothing is renewed or replaced early.
-    if (page.plan && page.plan.endsAt > context.now) throw new HttpError(409, 'plan_running', { extra: { endsAt: iso(page.plan.endsAt) } })
     const packageId = typeof body.packageId === 'string' && isPackageId(body.packageId) ? body.packageId : null
     const pkg = packageId ? await store.findPackage(packageId) : null
     if (!pkg) throw new HttpError(400, 'invalid', { field: 'packageId' })
@@ -145,23 +144,41 @@ export function customerRoutes(kit: Kit): void {
     const pending = await store.listOrders({ limit: PENDING_MAX, userId: user.id, status: 'pending' })
     if (pending.length >= PENDING_MAX) throw new HttpError(409, 'too_many_pending')
 
-    const order = {
-      id: newId('ord'),
+    const id = newId('ord')
+    const running = Boolean(page.plan && page.plan.endsAt > context.now)
+    // The special offer an admin sent this page, for this package, while it lasts: taken once (a second order
+    // at the same moment does without it).
+    const [sent] = await store.openSpecialOffers([page.id])
+    const usable = usableOffer(sent, pkg, context.now)
+    const offer = usable ? await store.updateSpecialOffer(usable.id, { status: 'used', orderId: id }, context.now, 'open') : null
+    // A page whose plan is still running buys nothing until it ends (nothing is renewed or replaced early),
+    // except with its special offer: once paid, its months go on the end of that plan.
+    if (running && !offer) throw new HttpError(409, 'plan_running', { extra: { endsAt: iso(page.plan?.endsAt) } })
+
+    const order: Order = {
+      id,
       userId: user.id,
       pageId: page.id,
       packageId: pkg.id,
       months: pkg.months,
-      amount: currentPrice(pkg, context.now),
-      status: 'pending' as const,
+      amount: offer ? offer.price : currentPrice(pkg, context.now),
+      status: 'pending',
       method: body.method as PaymentMethod,
       note: '',
       createdAt: context.now,
       updatedAt: context.now,
       paidAt: null,
       createdBy: user.id,
+      specialOfferId: offer?.id ?? null,
     }
-    await store.createOrder(order)
-    event(context, 'activity', 'order.created', { details: { orderId: order.id, pageId: page.id, packageId: pkg.id, amount: order.amount } })
+    try {
+      await store.createOrder(order)
+    } catch (error) {
+      // Not ordered: the offer is still there.
+      if (offer) await store.updateSpecialOffer(offer.id, { status: 'open', orderId: null }, context.now, 'used')
+      throw error
+    }
+    event(context, 'activity', 'order.created', { details: { orderId: order.id, pageId: page.id, packageId: pkg.id, amount: order.amount, ...(offer ? { specialOfferId: offer.id } : {}) } })
     return { status: 201, body: { order: customerOrderJson(order) } }
   })
 }

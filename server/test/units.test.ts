@@ -6,6 +6,8 @@ import { RateLimiter } from '../src/http.ts'
 import { KeyedLock } from '../src/kit.ts'
 import { checkPackageChange, startingPackages, UNLIMITED_POSTS } from '../src/packages.ts'
 import { currentPrice, daysLeft, freePlan, freeProblem, grantPlan, planAfterRefund } from '../src/plans.ts'
+import { usableOffer } from '../src/special-offers.ts'
+import type { SpecialOffer } from '../src/types.ts'
 import { BusyError, Gate, hashPassword, needsRehash, newToken, normaliseEmail, passwordProblem, tokenId, verifyPassword } from '../src/security.ts'
 import { addMonths, erbilDay, startOfErbilDay, startOfErbilMonth } from '../src/time.ts'
 import { COST } from './helpers.ts'
@@ -171,6 +173,42 @@ describe('plans', () => {
     assert.equal(expired.startsAt.toISOString(), later.toISOString())
     assert.equal(daysLeft(first, now), 30)
     assert.equal(daysLeft(first, later), 0)
+  })
+
+  test('an order made with a special offer adds to a running plan whatever its package; without one, another package starts now', () => {
+    const running = grantPlan(null, { pkg: basic as never, months: 1, source: 'admin', orderId: null, now })
+    const extended = grantPlan(running, { pkg: pro3 as never, months: 3, source: 'order', orderId: 'ord_1', now, extend: true })
+    assert.equal(extended.packageId, 'pro3')
+    assert.equal(extended.postLimit, UNLIMITED_POSTS)
+    assert.equal(extended.startsAt.toISOString(), running.startsAt.toISOString())
+    assert.equal(extended.endsAt.toISOString(), '2027-03-28T10:00:00.000Z')
+    assert.equal(grantPlan(running, { pkg: pro3 as never, months: 3, source: 'order', orderId: 'ord_1', now }).endsAt.toISOString(), '2027-02-28T10:00:00.000Z')
+    // Nothing running: from now either way.
+    assert.equal(grantPlan(null, { pkg: pro3 as never, months: 3, source: 'order', orderId: 'ord_1', now, extend: true }).endsAt.toISOString(), '2027-02-28T10:00:00.000Z')
+  })
+
+  test('a special offer serves its package while it is open, lasts, and is below today’s price', () => {
+    const offer: SpecialOffer = {
+      id: 'spo_1',
+      pageId: 'pag_1',
+      userId: 'usr_1',
+      packageId: 'pro3',
+      price: 25000,
+      note: '',
+      endsAt: new Date('2026-11-30T20:59:59Z'),
+      status: 'open',
+      orderId: null,
+      noticeId: null,
+      createdAt: now,
+      createdBy: 'usr_admin',
+      updatedAt: now,
+    }
+    assert.equal(usableOffer(offer, pro3!, now)?.id, 'spo_1')
+    assert.equal(usableOffer(offer, basic!, now), null, 'another package')
+    assert.equal(usableOffer({ ...offer, status: 'used' }, pro3!, now), null, 'used')
+    assert.equal(usableOffer(offer, pro3!, new Date('2026-12-01T00:00:00Z')), null, 'over')
+    assert.equal(usableOffer(offer, { ...pro3!, salePrice: 24000, saleEndsAt: null }, now), null, 'an offer for everyone is lower')
+    assert.equal(usableOffer(null, pro3!, now), null)
   })
 
   test('a refund takes its months off; nothing left removes the plan; another package is not touched', () => {

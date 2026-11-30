@@ -1,6 +1,6 @@
 import { ApiError, apiCall, apiUpload, API_URL } from './api'
 import { isPackageId, type PackageId } from './catalog'
-import type { Notice, Page, Post, Purchase, Template, TemplateImage } from './demo'
+import type { Notice, Page, Post, Purchase, SpecialOffer, Template, TemplateImage } from './demo'
 import type { AppState } from './store'
 
 /*
@@ -52,13 +52,23 @@ interface ApiOrder {
   method?: string
   createdAt: string
   paidAt: string | null
+  /** Ordered with a special offer (older servers send nothing). */
+  special?: boolean
+}
+interface ApiOffer {
+  id: string
+  pageId: string
+  packageId: string
+  price: number
+  note: string
+  endsAt: string
 }
 interface ApiNotice {
   id: string
   /** 'message': an admin's words; the others are about a page's plan and are worded here. */
   kind?: string
   pageId?: string | null
-  data?: { packageId?: string; endsAt?: string; posts?: number; pageName?: string }
+  data?: { packageId?: string; endsAt?: string; posts?: number; pageName?: string; price?: number; note?: string }
   title: string
   body: string
   createdAt: string
@@ -83,6 +93,8 @@ interface ApiState {
   templates: ApiTemplate[]
   orders: ApiOrder[]
   notices: ApiNotice[]
+  /** Special offers admins sent these pages, while they last (older servers send none). */
+  offers?: ApiOffer[]
 }
 
 const PAGE_KEY = 'welambot.live.page'
@@ -156,9 +168,16 @@ function toPurchases(orders: ApiOrder[]): Purchase[] {
         paidAt: order.paidAt,
         months: order.months,
         method: order.method,
+        ...(order.special ? { special: true } : {}),
       },
     ]
   })
+}
+
+function toOffers(offers: ApiOffer[] | undefined): SpecialOffer[] {
+  return (offers ?? []).flatMap((offer) =>
+    isPackageId(offer.packageId) ? [{ id: offer.id, pageId: offer.pageId, packageId: offer.packageId, price: offer.price, note: offer.note ?? '', endsAt: offer.endsAt }] : [],
+  )
 }
 
 function toPost(pageId: string, post: ApiPost): Post {
@@ -186,7 +205,7 @@ function readIds(): Set<string> {
 }
 
 /** The server's notice kinds about a page's plan, as the app names them. */
-const PLAN_NOTICES: Record<string, Notice['kind']> = { plan_active: 'planActive', order_cancelled: 'orderCancelled', plan_ended: 'planEnded' }
+const PLAN_NOTICES: Record<string, Notice['kind']> = { plan_active: 'planActive', order_cancelled: 'orderCancelled', plan_ended: 'planEnded', special_offer: 'specialOffer' }
 
 function toNotices(notices: ApiNotice[], read: Set<string>): Notice[] {
   return notices.map((notice) => {
@@ -202,6 +221,8 @@ function toNotices(notices: ApiNotice[], read: Set<string>): Notice[] {
       ...(data.endsAt ? { endsAt: erbilDay(data.endsAt) } : {}),
       ...(typeof data.posts === 'number' ? { count: data.posts } : {}),
       ...(data.pageName ? { pageName: data.pageName } : {}),
+      ...(typeof data.price === 'number' ? { price: data.price } : {}),
+      ...(data.note ? { note: data.note } : {}),
     }
   })
 }
@@ -249,6 +270,7 @@ export function createLive(host: LiveHost) {
       templates: data.templates.map(toTemplate),
       purchases: toPurchases(data.orders),
       notices: toNotices(data.notices, readIds()),
+      offers: toOffers(data.offers),
       instagram: data.facebook?.instagram === true,
     })
     if (selectedPageId) void loadPosts(selectedPageId)
@@ -351,7 +373,8 @@ export function createLive(host: LiveHost) {
     try {
       const { order: made } = await apiCall<{ order: ApiOrder }>('/v1/my/orders', { method: 'POST', body: { pageId, packageId, method: 'transfer' } })
       const [purchase] = toPurchases([made])
-      if (purchase) host.set({ purchases: [purchase, ...host.get().purchases] })
+      // Ordered with the page's special offer: it is used.
+      if (purchase) host.set({ purchases: [purchase, ...host.get().purchases], ...(made.special ? { offers: host.get().offers.filter((offer) => offer.pageId !== pageId) } : {}) })
       return purchase ?? null
     } catch (error) {
       fail(error)

@@ -78,6 +78,8 @@ export const ckb: Messages = {
     planActiveBody: (pkg, page, date) => `پلانی ${pkg} بۆ ${page} چالاک کرا و تا ${date} بەردەوام دەبێت.`,
     orderCancelled: 'داواکارییەکەت ڕەتکرایەوە',
     orderCancelledBody: (pkg, page) => `داواکاریی پلانی ${pkg} بۆ ${page} ڕەتکرایەوە؛ بۆ زانیاری زیاتر پەیوەندیمان پێوە بکە.`,
+    specialOffer: 'ئۆفەرێکی تایبەت بۆ تۆ',
+    specialOfferBody: (pkg, page, price, date) => `${pkg} بۆ ${page} بە ${price}، تا ${date}.`,
     planEnded: 'پلانەکەت کۆتایی هات',
     planEndedBody: (page, posts) =>
       posts > 0
@@ -129,6 +131,7 @@ export const ckb: Messages = {
     sale: (percent) => `داشکاندنی ${percent}%`,
     saleUntil: (date) => `ئۆفەر تا ${date}`,
     was: 'نرخی پێشوو',
+    special: 'ئۆفەری تایبەت',
     worksOn: 'لەسەر فەیسبووک',
     transfer: 'دەگوازرێتەوە بۆ پەیجێکی تر',
   },

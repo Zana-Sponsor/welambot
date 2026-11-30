@@ -12,6 +12,7 @@ import {
   type PageQuery,
   type PlanState,
   type ReplyJobPatch,
+  type SpecialOfferPatch,
   type Store,
   type UserPatch,
   type UserQuery,
@@ -40,6 +41,8 @@ import type {
   ReplyStatRow,
   Role,
   Session,
+  SpecialOffer,
+  SpecialOfferStatus,
   Template,
   User,
   UserStatus,
@@ -66,6 +69,7 @@ type PostSettingDoc = Doc<PostSetting>
 type ReplyJobDoc = Doc<ReplyJob>
 type MediaDoc = Doc<Media>
 type OfferDoc = Doc<ImageOffer>
+type SpecialOfferDoc = Doc<SpecialOffer>
 interface SettingsDoc extends AppSettings {
   _id: 'app'
 }
@@ -170,6 +174,7 @@ export class MongoStore implements Store {
   private readonly replyJobs: Collection<ReplyJobDoc>
   private readonly media: Collection<MediaDoc>
   private readonly offers: Collection<OfferDoc>
+  private readonly specialOffers: Collection<SpecialOfferDoc>
 
   constructor(client: MongoClient) {
     this.client = client
@@ -189,6 +194,7 @@ export class MongoStore implements Store {
     this.replyJobs = this.db.collection<ReplyJobDoc>('reply_jobs')
     this.media = this.db.collection<MediaDoc>('media')
     this.offers = this.db.collection<OfferDoc>('image_offers')
+    this.specialOffers = this.db.collection<SpecialOfferDoc>('special_offers')
   }
 
   /** Indexes (unique e-mails, records that remove themselves after a while) and the starting packages. */
@@ -227,6 +233,7 @@ export class MongoStore implements Store {
     await this.offers.createIndex({ createdAt: 1 }, { expireAfterSeconds: OFFERS_KEEP_SECONDS })
     await this.offers.createIndex({ status: 1, images: 1 })
     await this.offers.createIndex({ status: 1, updatedAt: 1 })
+    await this.specialOffers.createIndex({ pageId: 1, status: 1, createdAt: -1 })
     // The 2-month package arrives with the unlimited plans: when it is not there yet, the packages saved
     // before become those plans (once).
     const unlimitedBefore = Boolean(await this.packages.findOne({ _id: 'pro2' }))
@@ -473,6 +480,34 @@ export class MongoStore implements Store {
       .aggregate<{ count: number; amount: number }>([{ $match: { status: 'paid' } }, { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$amount' } } }])
       .toArray()
     return { count: row?.count ?? 0, amount: row?.amount ?? 0 }
+  }
+
+  // ---------------------------------------------------------------- special offers
+  async createSpecialOffer(offer: SpecialOffer): Promise<void> {
+    await this.specialOffers.insertOne(toDoc(offer))
+  }
+
+  async findSpecialOffer(id: string): Promise<SpecialOffer | null> {
+    const doc = await this.specialOffers.findOne({ _id: id })
+    return doc ? fromDoc<SpecialOffer>(doc) : null
+  }
+
+  async openSpecialOffers(pageIds: readonly string[]): Promise<SpecialOffer[]> {
+    if (pageIds.length === 0) return []
+    const docs = await this.specialOffers
+      .find(where<SpecialOfferDoc>({ pageId: { $in: [...pageIds] }, status: 'open' }))
+      .sort({ createdAt: -1 })
+      .toArray()
+    // The newest of each page (sending another replaces one, so there is rarely more).
+    const newest = new Map<string, SpecialOffer>()
+    for (const doc of docs) if (!newest.has(doc.pageId)) newest.set(doc.pageId, fromDoc<SpecialOffer>(doc))
+    return [...newest.values()]
+  }
+
+  async updateSpecialOffer(id: string, patch: SpecialOfferPatch, now: Date, whenStatus?: SpecialOfferStatus): Promise<SpecialOffer | null> {
+    const filter = where<SpecialOfferDoc>(whenStatus ? { _id: id, status: whenStatus } : { _id: id })
+    const doc = await this.specialOffers.findOneAndUpdate(filter, { $set: { ...defined(patch), updatedAt: now } }, { returnDocument: 'after' })
+    return doc ? fromDoc<SpecialOffer>(doc) : null
   }
 
   // ---------------------------------------------------------------- notices
