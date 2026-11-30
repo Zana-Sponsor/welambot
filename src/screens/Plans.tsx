@@ -4,7 +4,7 @@ import { useSettings } from '../app/settings'
 import { ChevronRight, Clock, Info, Receipt, Send } from '../components/icons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
 import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, RadioMark, ScreenHeader, Tabs, toast } from '../components/ui'
-import { findPackage, freeOffer, paidPackages, priceOf, saleOf, TELEGRAM_URL, usePackages, type Package, type PackageId } from '../data/catalog'
+import { findPackage, freeOffer, onSale, paidPackages, priceOf, saleOf, TELEGRAM_URL, usePackages, type Package, type PackageId } from '../data/catalog'
 import { canBuyFor, canStartFree, pendingOrder, placeOrder, planInfo, selectedPage, startFreePlan, useApp, type Page, type PlanInfo, type Purchase } from '../data/store'
 import { formatNumber, parseDate } from '../i18n'
 import { liveText } from '../i18n/live'
@@ -12,7 +12,7 @@ import { plansText, type PurchaseStatus } from '../i18n/plans'
 import { PendingOrder } from './LiveBits'
 import { cx } from '../lib/cx'
 import { freeMessage, PlanCard } from './Home'
-import { badgeOf, lengthOf, PackageBadge, PackageIcon, PackageIncludes, PackageTag, perPeriod, WasPrice, type BadgeKind } from './packages'
+import { badgeOf, lengthOf, limitText, limitValue, PackageBadge, PackageIcon, PackageIncludes, PackageTag, perMonthText, perPeriod, WasPrice, type BadgeKind } from './packages'
 
 /**
  * Plans for the selected page. While its plan runs: the plan and a short note, nothing to buy (a new
@@ -94,7 +94,7 @@ function PlanRunning({ page, info }: { page: Page; info: PlanInfo }) {
 function PackageOption({ pkg, badge, selected, onSelect }: { pkg: Package; badge: BadgeKind | null; selected: boolean; onSelect: () => void }) {
   const { t } = useSettings()
   const sale = saleOf(pkg)
-  const monthly = !pkg.free && pkg.months > 1 ? Math.round(priceOf(pkg) / pkg.months) : null
+  const monthly = perMonthText(t, pkg)
   return (
     <button
       type="button"
@@ -118,7 +118,7 @@ function PackageOption({ pkg, badge, selected, onSelect }: { pkg: Package; badge
           {badge && <PackageBadge kind={badge} t={t} small />}
         </span>
         <span className="mt-0.5 block text-caption text-fg-3">
-          {t.packages.postLimit(pkg.postLimit)} · {lengthOf(t, pkg)}
+          {limitText(t, pkg.postLimit)} · {lengthOf(t, pkg)}
         </span>
       </span>
       {/* The price over its period; a longer package: what it comes to a month; an offer: the old price crossed out. */}
@@ -128,7 +128,7 @@ function PackageOption({ pkg, badge, selected, onSelect }: { pkg: Package; badge
           <WasPrice pkg={pkg} t={t} className="block text-caption" />
         ) : monthly !== null ? (
           <span data-qa="per-month" className="block text-caption text-accent-text tabular-nums">
-            {t.common.price(formatNumber(monthly))}/{t.plans.month}
+            {monthly}
           </span>
         ) : (
           <span className="block text-caption text-fg-3">{perPeriod(t, pkg)}</span>
@@ -152,11 +152,13 @@ function ChoosePackage({ page, info }: { page: Page; info: PlanInfo }) {
   // The free plan is a choice while an admin offers it and this page has never had it.
   const free = canStartFree(page) ? freeOffer(packages) : null
   const options = free ? [free, ...paid] : paid
-  // The package chosen on the landing page (?package=pro) comes first; then the recommended one.
+  // The package chosen on the landing page (?package=pro3) comes first, while it is one of the choices; then
+  // the recommended one.
   const [choice, setChoice] = useState<PackageId>(() => {
     const asked = new URLSearchParams(window.location.search).get('package')
-    if (asked && findPackage(asked) && (asked !== 'free' || free)) return asked as PackageId
-    return paid.find((p) => p.recommended)?.id ?? 'basic'
+    const listed = options.find((p) => p.id === asked)
+    if (listed) return listed.id
+    return paid.find((p) => p.recommended)?.id ?? paid[0]?.id ?? 'basic'
   })
   const chosen = options.find((p) => p.id === choice)
   const [starting, setStarting] = useState(false)
@@ -340,12 +342,15 @@ function CheckoutScreen({ page, packageId }: { page: Page; packageId: string }) 
   const pkg = findPackage(packageId)
   const { packages } = usePackages()
   const badge = pkg ? badgeOf(pkg, paidPackages(packages)) : null
-  const allowed = Boolean(pkg && !pkg.free && canBuyFor(page) && !(__LIVE__ && pendingOrder(app, page.id)))
+  // A package taken off sale cannot be ordered, even from an old link.
+  const allowed = Boolean(pkg && onSale(pkg) && canBuyFor(page) && !(__LIVE__ && pendingOrder(app, page.id)))
 
   useEffect(() => {
     if (!allowed && !placed.current) navigate('/plans', { replace: true })
   }, [allowed, navigate])
   if (!pkg || !allowed) return null
+  // A longer package: what it comes to a month, under the total.
+  const monthly = perMonthText(t, pkg)
 
   // Live, this sends an order that Welambot activates once paid; the demo pays at once.
   const words = __LIVE__
@@ -386,7 +391,7 @@ function CheckoutScreen({ page, packageId }: { page: Page; packageId: string }) 
             rows={[
               [w.checkout.page, page.name],
               [w.checkout.duration, t.common.months(pkg.months)],
-              [w.checkout.limit, formatNumber(pkg.postLimit)],
+              [w.checkout.limit, limitValue(t, pkg.postLimit)],
             ]}
           />
           <div data-qa="checkout-total" className="flex items-center justify-between gap-3 border-t border-line bg-subtle px-4 py-3.5">
@@ -396,6 +401,11 @@ function CheckoutScreen({ page, packageId }: { page: Page; packageId: string }) 
                 <bdi>{t.common.price(formatNumber(priceOf(pkg)))}</bdi>
               </span>
               <WasPrice pkg={pkg} t={t} className="block text-caption" />
+              {monthly && (
+                <span data-qa="per-month" className="block text-caption text-accent-text tabular-nums">
+                  {monthly}
+                </span>
+              )}
             </dd>
           </div>
         </dl>
@@ -462,7 +472,7 @@ function ReceiptScreen({ id }: { id: string }) {
     [w.checkout.page, page?.name ?? '—'],
     [w.checkout.package, t.packages[purchase.packageId]],
     [w.checkout.duration, t.common.months(purchase.months ?? pkg?.months ?? 1)],
-    ...(pkg ? ([[w.checkout.limit, formatNumber(pkg.postLimit)]] as [string, string][]) : []),
+    ...(pkg ? ([[w.checkout.limit, limitValue(t, pkg.postLimit)]] as [string, string][]) : []),
     ...(purchase.method ? ([[w.receipt.method, w.receipt.methods[purchase.method] ?? purchase.method]] as [string, string][]) : []),
   ]
 

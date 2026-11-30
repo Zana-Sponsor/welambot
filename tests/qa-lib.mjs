@@ -225,11 +225,15 @@ export async function signIn(page, pageId = 'p1') {
 // package at most is recommended. The real server keeps the sign-in in an HttpOnly cookie; the stand-in
 // remembers it per browser. Rows are kept in the panel's shape (post_limit, sale_price, ...).
 export const API_URL = 'https://api.welambot.com'
+/** "Unlimited" posts: the same number as the server's and the site's. */
+export const UNLIMITED = 1_000_000
+// As the server starts them: the free plan; unlimited posts for 1, 2 and 3 months; the old Pro off sale.
 export const DEFAULT_ROWS = [
   { id: 'free', price: 0, months: 1, post_limit: 10, recommended: false, enabled: true, days: 30, sale_price: null, sale_ends_at: null, sort: 0 },
-  { id: 'basic', price: 15000, months: 1, post_limit: 50, recommended: false, enabled: true, days: null, sale_price: null, sale_ends_at: null, sort: 1 },
-  { id: 'pro', price: 30000, months: 1, post_limit: 150, recommended: true, enabled: true, days: null, sale_price: null, sale_ends_at: null, sort: 2 },
-  { id: 'pro3', price: 80000, months: 3, post_limit: 150, recommended: false, enabled: true, days: null, sale_price: null, sale_ends_at: null, sort: 3 },
+  { id: 'basic', price: 15000, months: 1, post_limit: UNLIMITED, recommended: false, enabled: true, days: null, sale_price: null, sale_ends_at: null, sort: 1 },
+  { id: 'pro2', price: 25000, months: 2, post_limit: UNLIMITED, recommended: false, enabled: true, days: null, sale_price: null, sale_ends_at: null, sort: 2 },
+  { id: 'pro3', price: 35000, months: 3, post_limit: UNLIMITED, recommended: true, enabled: true, days: null, sale_price: null, sale_ends_at: null, sort: 3 },
+  { id: 'pro', price: 30000, months: 1, post_limit: 150, recommended: false, enabled: false, days: null, sale_price: null, sale_ends_at: null, sort: 4 },
 ]
 export const QA_ADMIN = { email: 'admin@welambot.com', password: 'qa-only-password' }
 
@@ -290,8 +294,8 @@ export async function standInDatabase(
       const body = JSON.parse(request.postData() ?? '{}')
       for (const [key, value] of Object.entries(body)) {
         if (!(key in API_FIELDS)) return json(400, { error: 'unknown_field', field: key })
-        // The server's rules: the free plan is switched and counted in days; the others in months.
-        if ((key === 'enabled' || key === 'days') && row.id !== 'free') return json(400, { error: 'free_only', field: key })
+        // The server's rules: the free plan is counted in days, the others in months; any package is switched.
+        if (key === 'days' && row.id !== 'free') return json(400, { error: 'free_only', field: key })
         if (key === 'months' && row.id === 'free') return json(400, { error: 'free_uses_days', field: key })
         row[API_FIELDS[key]] = value
       }

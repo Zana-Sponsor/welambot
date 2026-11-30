@@ -4,6 +4,7 @@ import { ScreenLoader } from '../../components/Loader'
 import { ExternalLink, Plus } from '../../components/icons'
 import { buttonClass, Field, inputClass, Segmented, toast } from '../../components/ui'
 import { cx } from '../../lib/cx'
+import { getPackages, isUnlimited, onSale } from '../../data/catalog'
 import { admin, PACKAGE_IDS, type AdminPage, type AdminUser, type PackageId, type Platform, type PlanState } from './api'
 import {
   AccountPicker,
@@ -223,7 +224,7 @@ function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null;
             {page.plan && (
               <>
                 <Fact label={a.pages.plan}>
-                  {t.packages[page.plan.packageId]} · {a.pages.posts(page.plan.postLimit)}
+                  {t.packages[page.plan.packageId]} · {isUnlimited(page.plan.postLimit) ? t.packages.unlimitedShort : a.pages.posts(page.plan.postLimit)}
                 </Fact>
                 <Fact label={page.plan.state === 'active' ? a.pages.daysLeft(page.plan.daysLeft) : a.status.expired}>
                   {page.plan.state === 'active' ? a.pages.until(dates.day(page.plan.endsAt)) : a.pages.endedOn(dates.day(page.plan.endsAt))}
@@ -382,11 +383,16 @@ function useSubmit<T>(work: () => Promise<T>, onDone: (value: T) => void) {
   return { busy, error, submit, setError }
 }
 
+/** A package's own length in months (one, two or three), as the form starts with it. */
+const monthsOf = (id: PackageId) => getPackages().find((pkg) => pkg.id === id)?.months ?? 1
+
 function ActivatePlan({ page, onCancel, onDone }: { page: AdminPage; onCancel: () => void; onDone: (page: AdminPage) => void }) {
   const { t } = useSettings()
   const a = useAdminText()
   const [packageId, setPackageId] = useState<PackageId>(page.plan?.packageId ?? 'basic')
-  const [months, setMonths] = useState(packageId === 'pro3' ? '3' : '1')
+  const [months, setMonths] = useState(String(monthsOf(packageId)))
+  // What can be given: the packages on sale and the free plan (and the page's own package, if no longer sold).
+  const choices = PACKAGE_IDS.filter((id) => id === 'free' || id === page.plan?.packageId || getPackages().some((pkg) => pkg.id === id && onSale(pkg)))
   const [endsAt, setEndsAt] = useState('')
   // The free plan lasts the days set under Packages (or until the date given here).
   const free = packageId === 'free'
@@ -404,9 +410,9 @@ function ActivatePlan({ page, onCancel, onDone }: { page: AdminPage; onCancel: (
         qa="activate-package"
         onChange={(value) => {
           setPackageId(value)
-          setMonths(value === 'pro3' ? '3' : '1')
+          setMonths(String(monthsOf(value)))
         }}
-        options={PACKAGE_IDS.map((id) => ({ value: id, label: t.packages[id] }))}
+        options={choices.map((id) => ({ value: id, label: t.packages[id] }))}
       />
       <div className={cx('grid gap-4', !free && 'sm:grid-cols-2')}>
         {!free && (

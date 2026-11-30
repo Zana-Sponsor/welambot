@@ -39,7 +39,12 @@ export interface Session {
   userAgent: string
 }
 
-export const PACKAGE_IDS = ['free', 'basic', 'pro', 'pro3'] as const
+/**
+ * The packages: the free plan, then one plan with unlimited posts in three lengths (basic: 1 month, pro2: 2
+ * months, pro3: 3 months). `pro` (1 month, 150 posts) is no longer sold; it stays for the plans and orders
+ * made with it.
+ */
+export const PACKAGE_IDS = ['free', 'basic', 'pro', 'pro2', 'pro3'] as const
 export type PackageId = (typeof PACKAGE_IDS)[number]
 
 export interface Package {
@@ -51,8 +56,8 @@ export interface Package {
   postLimit: number
   recommended: boolean
   /**
-   * The free plan only: whether customers can start it (an admin turns it on and off). The paid packages are
-   * always on sale.
+   * Whether customers can have it: start the free plan, or buy a paid package (an admin turns each on and off;
+   * one that is off stays for the plans and orders made with it).
    */
   enabled: boolean
   /** The free plan only: how many days it lasts (set by an admin); null for the paid packages (they use `months`). */

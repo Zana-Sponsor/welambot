@@ -656,7 +656,8 @@ async function homeFlows() {
       return { text: card.innerText, status: card.querySelector('[data-qa=plan-status]')?.innerText, tick: Boolean(card.querySelector('[data-qa=plan-status] [data-qa=check]')), usage: card.querySelector('[data-qa=plan-usage]')?.innerText }
     })
     // 7 live posts are on, plus one scheduled post that is on (it holds its place for when it goes live).
-    check('Plan card: plan, ✓ status, end date and active posts', plan.tick && plan.text.includes('پلەس') && /8/.test(plan.usage) && /50/.test(plan.usage) && /2026|2027/.test(plan.text), `${plan.status} · ${plan.usage}`)
+    // The one-month plan has no limit on posts: the count, and "unlimited" under it.
+    check('Plan card: plan, ✓ status, end date and active posts (unlimited)', plan.tick && plan.text.includes('یەک مانگ') && plan.usage === '8' && plan.text.includes('بێ سنوور') && /2026|2027/.test(plan.text), `${plan.status} · ${plan.usage}`)
     const latestPosts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.post))
     check('Latest shows published posts only (scheduled ones wait in Posts)', latestPosts.length === 3 && latestPosts.every((id) => /^p1-post-\d+$/.test(id)), latestPosts.join(', '))
     await page.click('[data-qa=home-tabs] [data-value=reel]')
@@ -794,7 +795,7 @@ async function homeFlows() {
     check('No free button, and buying is the main button again', state.free === 0 && state.buy.includes('bg-accent'), JSON.stringify(state))
     await go(page, '/plans', '[data-qa=plans-screen]')
     const ids = await page.evaluate(() => [...document.querySelectorAll('[data-qa=package-option]')].map((b) => b.dataset.package))
-    check('Plans lists only the paid packages', ids.join() === 'basic,pro,pro3', ids.join())
+    check('Plans lists only the paid packages on sale (1, 2 and 3 months)', ids.join() === 'basic,pro2,pro3', ids.join())
     await context.close()
   })
 }
@@ -1073,7 +1074,7 @@ async function planFlows() {
       buy: document.querySelectorAll('[data-qa=buy]').length,
       plan: document.querySelector('[data-qa=plan-card]')?.innerText ?? '',
     }))
-    check('Plus runs on this page: the plan and a note with the end date; no packages and no buy button', state.note.includes('2026') && state.options === 0 && state.buy === 0 && state.plan.includes('پلەس'), state.note.replace(/\s+/g, ' '))
+    check('One month runs on this page: the plan and a note with the end date; no packages and no buy button', state.note.includes('2026') && state.options === 0 && state.buy === 0 && state.plan.includes('یەک مانگ'), state.note.replace(/\s+/g, ' '))
     await page.click('[data-qa=plans-tabs] [data-value=history]')
     await page.waitForURL('**/plans/history')
     check('Purchase history is still there', (await count(page, '[data-qa=history-row]')) === 2)
@@ -1082,15 +1083,22 @@ async function planFlows() {
 
   await step('Buy and history (a page without a plan)', async () => {
     const { context, page } = await openPage({ width: 390, route: '/plans', session: true, pageId: 'p3', waitFor: '[data-qa=plans-screen]' })
-    const radios = await page.evaluate(() => [...document.querySelectorAll('[data-qa=package-option]')].map((b) => ({ id: b.dataset.package, checked: b.getAttribute('aria-checked'), badge: b.querySelector('[data-qa=package-badge]')?.dataset.badge ?? '', height: Math.round(b.getBoundingClientRect().height) })))
+    const radios = await page.evaluate(() => [...document.querySelectorAll('[data-qa=package-option]')].map((b) => ({ id: b.dataset.package, checked: b.getAttribute('aria-checked'), badge: b.querySelector('[data-qa=package-badge]')?.dataset.badge ?? '', height: Math.round(b.getBoundingClientRect().height), text: b.innerText.replace(/\s+/g, ' ') })))
     check(
-      'A new page: the free plan first, then the three paid packages; the best package (Pro) is chosen',
-      radios.map((r) => r.id).join() === 'free,basic,pro,pro3' && radios.find((r) => r.checked === 'true')?.id === 'pro',
+      'A new page: the free plan first, then 1, 2 and 3 months; the best package (3 months) is chosen',
+      radios.map((r) => r.id).join() === 'free,basic,pro2,pro3' && radios.find((r) => r.checked === 'true')?.id === 'pro3',
       JSON.stringify(radios.map(({ id, checked }) => [id, checked])),
     )
-    check('Badges as the world’s apps show them: “best package” on Pro, “lowest price” on Pro · 3 months', radios.map((r) => r.badge).join() === ',,best,lowest', radios.map((r) => r.badge).join())
+    check('Every paid package: unlimited posts and reels', radios.filter((r) => r.id !== 'free').every((r) => r.text.includes('پۆست و ڕیڵی بێ سنوور')), radios.map((r) => r.text).join(' | '))
+    // The 3 months is the best package and also the lowest price a month: one badge, "best package".
+    check('Badges as the world’s apps show them: “best package” on the 3 months', radios.map((r) => r.badge).join() === ',,,best', radios.map((r) => r.badge).join())
     check('Every row the same height', new Set(radios.map((r) => r.height)).size === 1, radios.map((r) => r.height).join(' '))
-    check('A longer package shows what one month comes to', (await text(page, '[data-package=pro3] [data-qa=per-month]')).includes('26,667'))
+    const perMonth = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-qa=package-option]')].map((b) => [b.dataset.package, b.querySelector('[data-qa=per-month]')?.textContent ?? ''])))
+    check(
+      'The 2 and 3 months say what a month comes to (to the nearest hundred): 12,500 and 11,700',
+      perMonth.pro2 === 'مانگانە 12,500 د.ع' && perMonth.pro3 === 'مانگانە 11,700 د.ع' && !perMonth.basic && !perMonth.free,
+      JSON.stringify(perMonth),
+    )
     check('Shared features are listed once under the cards', (await count(page, '[data-qa=plans-screen] li')) >= 4)
     await page.click('[data-qa=package-option][data-package=basic]')
     check('Choosing another package moves the ✓', (await page.getAttribute('[data-package=basic]', 'aria-checked')) === 'true' && (await count(page, '[data-package=basic] [data-qa=selected]')) === 1 && (await count(page, '[data-qa=plans-screen] [data-qa=selected]')) === 1)
@@ -1116,7 +1124,7 @@ async function planFlows() {
     await page.waitForURL('**/plans/checkout/basic')
     await page.locator('[data-qa=checkout]').waitFor()
     const summary = await text(page, '[data-qa=checkout]')
-    check('Order summary at its own address (/plans/checkout/basic): package, page, months, limit and price', summary.includes('پلەس') && summary.includes('جوانکاری لانا') && summary.includes('50') && summary.includes('15,000'), summary.replace(/\s+/g, ' ').slice(0, 90))
+    check('Order summary at its own address (/plans/checkout/basic): package, page, months, unlimited posts and price', summary.includes('یەک مانگ') && summary.includes('جوانکاری لانا') && summary.includes('بێ سنوور') && summary.includes('15,000') && (await count(page, '[data-qa=checkout] [data-qa=per-month]')) === 0, summary.replace(/\s+/g, ' ').slice(0, 90))
     await page.reload()
     await page.locator('[data-qa=checkout]').waitFor()
     check('The order summary survives a reload', (await text(page, '[data-qa=checkout-total]')).includes('15,000'))
@@ -1136,7 +1144,7 @@ async function planFlows() {
     await page.waitForURL('**/plans/history')
     const rows = await page.evaluate(() => [...document.querySelectorAll('[data-qa=history-row]')].map((r) => r.innerText.replace(/\s+/g, ' ')))
     const total = (await text(page, '[data-qa=history-summary]')).replace(/\s+/g, ' ')
-    check('This page’s history: one purchase, with the summary (count and total paid)', rows.length === 1 && rows[0].includes('پلەس') && rows[0].includes('15,000') && total.includes('15,000'), `${rows.join(' | ')} — ${total}`)
+    check('This page’s history: one purchase, with the summary (count and total paid)', rows.length === 1 && rows[0].includes('یەک مانگ') && rows[0].includes('15,000') && total.includes('15,000'), `${rows.join(' | ')} — ${total}`)
     await page.click('[data-qa=history-row]')
     await page.waitForURL(/\/plans\/history\/o[a-z0-9]+$/)
     check('A row opens that purchase’s summary; the result shows only right after buying', (await count(page, '[data-qa=receipt]')) === 1 && (await count(page, '[data-qa=checkout-success]')) === 0)
@@ -1149,9 +1157,20 @@ async function planFlows() {
       running: Boolean(document.querySelector('[data-qa=plans-running]')),
       buy: document.querySelectorAll('[data-qa=buy]').length,
     }))
-    check('After paying: Plus runs, and the screen now says a new plan waits for this one to end', after.plan.includes('پلەس') && after.running && after.buy === 0, after.plan.replace(/\s+/g, ' ').slice(0, 80))
-    await go(page, '/plans/checkout/pro', '[data-qa=plans-screen]')
+    check('After paying: one month runs, and the screen now says a new plan waits for this one to end', after.plan.includes('یەک مانگ') && after.running && after.buy === 0, after.plan.replace(/\s+/g, ' ').slice(0, 80))
+    await go(page, '/plans/checkout/pro3', '[data-qa=plans-screen]')
     check('A page whose plan runs cannot open an order summary: back to Plans', new URL(page.url()).pathname === '/plans')
+    await context.close()
+  })
+
+  await step('A package off sale cannot be ordered; the 3 months’ summary says what a month comes to', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/plans/checkout/pro', session: true, pageId: 'p3', waitFor: '[data-qa=plans-screen]' })
+    check('An old link to the old Pro’s order summary: back to Plans', new URL(page.url()).pathname === '/plans' && (await count(page, '[data-qa=checkout]')) === 0, page.url())
+    await go(page, '/plans?package=pro', '[data-qa=package-option]')
+    check('Asked for the old Pro (an old link): the best package is chosen instead', (await page.getAttribute('[data-qa=package-option][data-package=pro3]', 'aria-checked')) === 'true' && (await count(page, '[data-qa=package-option][data-package=pro]')) === 0)
+    await go(page, '/plans/checkout/pro3', '[data-qa=checkout]')
+    const total = (await text(page, '[data-qa=checkout-total]')).replace(/\s+/g, ' ')
+    check('The 3 months’ order summary: 35,000, and 11,700 a month', total.includes('35,000') && total.includes('مانگانە 11,700 د.ع'), total)
     await context.close()
   })
 
@@ -1517,7 +1536,7 @@ async function profileFlows() {
     await page.click('[data-qa=page-option][data-page=p3]')
     await go(page, '/home', '[data-qa=home]')
     const status = await page.evaluate(() => document.querySelector('[data-qa=plan-card]').innerText)
-    check('The other page now has the plan with the same end date', status.includes('پلەس') && status.includes('چالاک'), status.replace(/\s+/g, ' ').slice(0, 80))
+    check('The other page now has the plan with the same end date', status.includes('یەک مانگ') && status.includes('چالاک'), status.replace(/\s+/g, ' ').slice(0, 80))
     await context.close()
   })
 
@@ -1774,12 +1793,28 @@ async function databaseFlows() {
       }),
     )
     check(
-      'Badges on the cards’ top edge, centred: “best package” on Pro, “lowest price” on Pro · 3 months',
-      badges.map((b) => `${b.id}:${b.kind}`).join() === 'pro:best,pro3:lowest' && badges.every((b) => b.centred && b.onEdge),
+      'Badges on the cards’ top edge, centred: “best package” on the 3 months (also the lowest price a month)',
+      badges.map((b) => `${b.id}:${b.kind}`).join() === 'pro3:best' && badges.every((b) => b.centred && b.onEdge),
       JSON.stringify(badges),
     )
     const level = await page.evaluate(() => [...document.querySelectorAll('[data-qa=landing-package]')].map((card) => Math.round(card.querySelector('[data-qa=package-features]').getBoundingClientRect().top)))
     check('With an offer on one card, the feature lines still start level on every card', new Set(level).size === 1, level.join(' '))
+    // Under the price of the 2 and 3 months: what a month comes to, level on every card (an empty line on the
+    // others keeps its room), in the person's language.
+    const months = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-qa=landing-package]')].map((card) => {
+        const line = card.querySelector('[data-qa=per-month]')
+        return { id: card.dataset.package, text: line?.textContent ?? null, top: line ? Math.round(line.getBoundingClientRect().top) : null }
+      }),
+    )
+    const byId = Object.fromEntries(months.map((m) => [m.id, m.text]))
+    check(
+      'The 2 and 3 months say “مانگانە 12,500 د.ع” and “مانگانە 11,700 د.ع” under the price, level across the row',
+      byId.pro2 === 'مانگانە 12,500 د.ع' && byId.pro3 === 'مانگانە 11,700 د.ع' && byId.basic === '' && byId.free === '' && new Set(months.map((m) => m.top)).size === 1,
+      JSON.stringify(months),
+    )
+    const unlimited = await page.evaluate(() => [...document.querySelectorAll('[data-qa=landing-package]')].filter((card) => card.dataset.package !== 'free').every((card) => card.querySelector('[data-qa=package-features]').innerText.includes('پۆست و ڕیڵی بێ سنوور')))
+    check('Every paid card: unlimited posts and reels', unlimited)
     const title = await page.evaluate(() => document.getElementById('packages-title').textContent)
     const cdp = await context.newCDPSession(page)
     await cdp.send('DOM.enable')
@@ -1818,7 +1853,7 @@ async function databaseFlows() {
     const off = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]', db: { offline: true } })
     await off.page.locator('[data-qa=landing-package]').first().waitFor({ timeout: 10000 })
     const shown = await off.page.evaluate(() => [...document.querySelectorAll('[data-qa=landing-package]')].map((card) => card.dataset.package))
-    check('Database out of reach: the built-in prices show, the page never breaks', shown.join() === 'free,basic,pro,pro3', shown.join())
+    check('Database out of reach: the built-in prices show, the page never breaks', shown.join() === 'free,basic,pro2,pro3', shown.join())
     await off.context.close()
   })
 
@@ -1847,7 +1882,8 @@ async function databaseFlows() {
     await page.fill('[data-qa=admin-sign-in] input[type=password]', QA_ADMIN.password)
     await page.click('[data-qa=admin-sign-in-button]')
     await page.locator('[data-qa=price-editor]').waitFor()
-    check('An admin sees every package to edit, with a preview of the cards', (await count(page, '[data-qa=package-editor]')) === 4 && (await count(page, '[data-qa=preview-package]')) === 4)
+    // Five to edit (the old Pro, off sale, last); four cards in the preview, as on the site.
+    check('An admin sees every package to edit, with a preview of the cards', (await count(page, '[data-qa=package-editor]')) === 5 && (await count(page, '[data-qa=preview-package]')) === 4)
     const basic = '[data-qa=package-editor][data-package=basic]'
     await page.fill(`${basic} [data-qa=admin-price]`, '20000')
     await page.click(`${basic} [data-qa=admin-offer]`)
@@ -1856,21 +1892,22 @@ async function databaseFlows() {
     await page.fill(`${basic} [data-qa=admin-sale-price]`, '16000')
     const preview = (await text(page, '[data-qa=preview-package][data-package=basic]')).replace(/\s+/g, ' ')
     check('The preview shows the card as visitors will see it, while typing', preview.includes('16,000') && preview.includes('20,000') && preview.includes('20%'), preview.slice(0, 100))
-    await page.click('[data-qa=package-editor][data-package=pro3] [data-qa=admin-recommended]')
+    await page.click('[data-qa=package-editor][data-package=pro2] [data-qa=admin-recommended]')
     await page.click('[data-qa=admin-save]')
     const toast = await toastText(page)
     const saved = db.rows.find((row) => row.id === 'basic')
     const recommended = db.rows.filter((row) => row.recommended).map((row) => row.id)
     check(
       'Saved to the database: the new price, the offer, and one recommended package',
-      saved.price === 20000 && saved.sale_price === 16000 && recommended.join() === 'pro3' && toast.length > 0,
+      saved.price === 20000 && saved.sale_price === 16000 && recommended.join() === 'pro2' && toast.length > 0,
       `${JSON.stringify({ price: saved.price, sale: saved.sale_price, recommended })} · ${toast}`,
     )
     await go(page, '/', '[data-qa=landing]')
     await page.locator('[data-qa=landing-package]').first().waitFor()
     const card = (await text(page, '[data-qa=landing-package][data-package=basic]')).replace(/\s+/g, ' ')
     const badges = await page.evaluate(() => [...document.querySelectorAll('[data-qa=landing-package] [data-qa=package-badge]')].map((badge) => `${badge.closest('[data-qa=landing-package]').dataset.package}:${badge.dataset.badge}`))
-    check('…and the landing page shows them', card.includes('16,000') && badges.join() === 'pro3:best', `${card.slice(0, 80)} · ${badges.join()}`)
+    // The 2 months recommended now; the 3 months still the lowest a month.
+    check('…and the landing page shows them', card.includes('16,000') && badges.join() === 'pro2:best,pro3:lowest', `${card.slice(0, 80)} · ${badges.join()}`)
     await context.close()
   })
 
@@ -1900,7 +1937,63 @@ async function databaseFlows() {
     await go(page, '/', '[data-qa=landing]')
     await page.locator('[data-qa=landing-package]').first().waitFor()
     const after = await page.evaluate(() => ({ cards: [...document.querySelectorAll('[data-qa=landing-package]')].map((card) => card.dataset.package), note: document.querySelectorAll('[data-qa=free-note]').length }))
-    check('The landing page: three cards, no free card, no note', after.cards.join() === 'basic,pro,pro3' && after.note === 0, JSON.stringify(after))
+    check('The landing page: three cards, no free card, no note', after.cards.join() === 'basic,pro2,pro3' && after.note === 0, JSON.stringify(after))
+    await context.close()
+  })
+
+  await step('The price panel: a discount in one tap, a package off sale, unlimited posts', async () => {
+    const { context, page, db } = await openPage({ width: 390, route: '/admin/packages', waitFor: '[data-qa=admin]' })
+    await page.fill('[data-qa=admin-sign-in] input[type=email]', QA_ADMIN.email)
+    await page.fill('[data-qa=admin-sign-in] input[type=password]', QA_ADMIN.password)
+    await page.click('[data-qa=admin-sign-in-button]')
+    await page.locator('[data-qa=price-editor]').waitFor()
+    // The old Pro: off sale, nothing else to set until it is turned on.
+    const pro = '[data-qa=package-editor][data-package=pro]'
+    check(
+      'The old Pro: off sale, only its switch (no prices, no offer, not recommendable)',
+      (await page.getAttribute(`${pro} [data-qa=admin-available]`, 'aria-checked')) === 'false' && (await count(page, `${pro} input, ${pro} [data-qa=admin-offer], ${pro} [data-qa=admin-recommended]`)) === 0,
+    )
+    // The 3 months: the offer's quick choices, and "for the price of 2 months" (2 × 15,000).
+    const pro3 = '[data-qa=package-editor][data-package=pro3]'
+    await page.click(`${pro3} [data-qa=admin-offer]`)
+    const quick = await page.evaluate((sel) => [...document.querySelectorAll(`${sel} [data-qa=admin-quick]`)].map((b) => `${b.textContent}=${b.dataset.value}`), pro3)
+    check('Quick discounts: 10–25% off (to a quarter thousand), and the 3 months for the price of 2', quick.join() === '10%=31500,15%=29750,20%=28000,25%=26250,بە نرخی 2 مانگ=30000', quick.join())
+    await page.click(`${pro3} [data-qa=admin-quick][data-value="30000"]`)
+    const summary = (await text(page, `${pro3} [data-qa=admin-offer-summary]`)).replace(/\s+/g, ' ')
+    check(
+      'One tap fills the offer price and says what it comes to: 14% off, 5,000 less, 10,000 a month',
+      (await page.inputValue(`${pro3} [data-qa=admin-sale-price]`)) === '30000' && (await page.getAttribute(`${pro3} [data-qa=admin-quick][data-value="30000"]`, 'aria-pressed')) === 'true' && summary.includes('14%') && summary.includes('5,000') && summary.includes('مانگانە 10,000 د.ع'),
+      summary,
+    )
+    // The 2 months off sale: out of the preview; the recommended one cannot be taken off without its badge.
+    await page.click('[data-qa=package-editor][data-package=pro2] [data-qa=admin-available]')
+    check('Off sale: the card leaves the preview', (await count(page, '[data-qa=preview-package][data-package=pro2]')) === 0 && (await count(page, '[data-qa=preview-package]')) === 3)
+    // Every paid package off: refused before saving.
+    await page.click('[data-qa=package-editor][data-package=basic] [data-qa=admin-available]')
+    await page.click(`${pro3} [data-qa=admin-available]`)
+    check('Every package off sale is stopped before saving: something stays on sale', (await count(page, '[data-qa=admin-general-error]')) === 1 && (await page.isDisabled('[data-qa=admin-save]')))
+    await page.click('[data-qa=package-editor][data-package=basic] [data-qa=admin-available]')
+    await page.click(`${pro3} [data-qa=admin-available]`)
+    check('On again, without the recommendation (taken with it)', (await page.getAttribute(`${pro3} [data-qa=admin-recommended]`, 'aria-checked')) === 'false')
+    await page.click(`${pro3} [data-qa=admin-recommended]`)
+    // Unlimited off on the 1 month: the limit field comes back, and must be filled.
+    const basic = '[data-qa=package-editor][data-package=basic]'
+    await page.click(`${basic} [data-qa=admin-unlimited]`)
+    check('Unlimited off: the limit field shows, and an empty one is stopped', (await count(page, `${basic} [data-qa=admin-limit]`)) === 1 && (await count(page, `${basic} [data-qa=admin-error]`)) === 1)
+    await page.click(`${basic} [data-qa=admin-unlimited]`)
+    await page.click('[data-qa=admin-save]')
+    await toastText(page)
+    const rows = Object.fromEntries(db.rows.map((row) => [row.id, row]))
+    check(
+      'Saved: the 3 months at 30,000 (still recommended), the 2 months off sale, the 1 month still unlimited',
+      rows.pro3.sale_price === 30000 && rows.pro3.recommended && rows.pro2.enabled === false && rows.basic.post_limit === 1_000_000 && rows.basic.enabled,
+      JSON.stringify({ pro3: [rows.pro3.sale_price, rows.pro3.recommended], pro2: rows.pro2.enabled, basic: rows.basic.post_limit }),
+    )
+    await go(page, '/', '[data-qa=landing]')
+    await page.locator('[data-qa=landing-package]').first().waitFor()
+    const cards = await page.evaluate(() => [...document.querySelectorAll('[data-qa=landing-package]')].map((card) => card.dataset.package))
+    const three = (await text(page, '[data-qa=landing-package][data-package=pro3]')).replace(/\s+/g, ' ')
+    check('The landing page: no 2 months; the 3 months at 30,000, 10,000 a month', cards.join() === 'free,basic,pro3' && three.includes('30,000') && three.includes('مانگانە 10,000 د.ع') && three.includes('35,000'), `${cards.join()} · ${three.slice(0, 120)}`)
     await context.close()
   })
 

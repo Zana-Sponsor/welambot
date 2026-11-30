@@ -1,6 +1,6 @@
-import { MongoClient, MongoServerError, type Collection, type Db, type Filter } from 'mongodb'
+import { MongoClient, MongoServerError, type Collection, type Db, type Filter, type UpdateFilter } from 'mongodb'
 import type { Logger } from './log.ts'
-import { DEFAULT_PACKAGES, freeDaysOf } from './packages.ts'
+import { DEFAULT_PACKAGES, freeDaysOf, UNLIMITED_PLANS_UPDATE, UNLIMITED_POSTS } from './packages.ts'
 import {
   ConflictError,
   defined,
@@ -227,10 +227,30 @@ export class MongoStore implements Store {
     await this.offers.createIndex({ createdAt: 1 }, { expireAfterSeconds: OFFERS_KEEP_SECONDS })
     await this.offers.createIndex({ status: 1, images: 1 })
     await this.offers.createIndex({ status: 1, updatedAt: 1 })
+    // The 2-month package arrives with the unlimited plans: when it is not there yet, the packages saved
+    // before become those plans (once).
+    const unlimitedBefore = Boolean(await this.packages.findOne({ _id: 'pro2' }))
     for (const { id, ...pkg } of DEFAULT_PACKAGES) {
       await this.packages.updateOne({ _id: id }, { $setOnInsert: { ...pkg, updatedAt: now, updatedBy: null } }, { upsert: true })
     }
+    if (!unlimitedBefore) await this.unlimitedPlans(now)
     await this.migrate()
+  }
+
+  /**
+   * One plan with unlimited posts in three lengths (1, 2, 3 months), the 3 months recommended, the old Pro no
+   * longer sold (it stays for its plans and orders); offers cleared, as the prices are new. Plans running now
+   * get unlimited posts too (the free plan keeps its limit).
+   */
+  private async unlimitedPlans(now: Date): Promise<void> {
+    for (const { id, ...pkg } of UNLIMITED_PLANS_UPDATE) {
+      await this.packages.updateOne({ _id: id }, { $set: { ...pkg, salePrice: null, saleEndsAt: null, updatedAt: now, updatedBy: null } })
+    }
+    await this.pages.updateMany(
+      where<PageDoc>({ 'plan.packageId': { $in: ['basic', 'pro', 'pro2', 'pro3'] }, 'plan.endsAt': { $gt: now } }),
+      // A dotted path again (see where): the driver's type cannot follow it.
+      { $set: { 'plan.postLimit': UNLIMITED_POSTS } } as unknown as UpdateFilter<PageDoc>,
+    )
   }
 
   /**

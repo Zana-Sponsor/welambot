@@ -99,8 +99,14 @@ export interface Messages {
     startFree: string
     startingFree: string
   }
-  packages: Record<'free' | 'basic' | 'pro' | 'pro3', string> & {
+  /** Names: the free plan; basic, pro2, pro3: the unlimited plan for 1, 2, 3 months; pro: the old Pro, no longer sold. */
+  packages: Record<'free' | 'basic' | 'pro' | 'pro2' | 'pro3', string> & {
     postLimit: N
+    /** A package with no limit on posts: "Unlimited posts and reels"; short, as a value: "Unlimited". */
+    unlimited: string
+    unlimitedShort: string
+    /** Under a longer package's price: what it comes to a month (amount includes the currency). */
+    perMonth: (amount: string) => string
     features: string[]
     /** Heading for the features every package has. */
     includes: string
@@ -158,6 +164,8 @@ export interface Messages {
   }
   media: {
     usage: (used: string, limit: string) => string
+    /** The same with no limit on posts. */
+    usageUnlimited: (used: string) => string
     all: string
     active: string
     scheduled: string

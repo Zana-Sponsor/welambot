@@ -3,6 +3,7 @@ import { useSettings } from '../../app/settings'
 import { Plus } from '../../components/icons'
 import { buttonClass, Field, inputClass, Switch, toast } from '../../components/ui'
 import { fetchPackageRows, type PackageRow } from '../../data/api'
+import { getPackages, paidPackages } from '../../data/catalog'
 import { cx } from '../../lib/cx'
 import { OrderStatusPill } from './Accounts'
 import { admin, PAYMENT_METHODS, type AdminPage, type Order, type OrderStatus, type PackageId, type PageNames, type PaymentMethod, type People } from './api'
@@ -44,14 +45,18 @@ const initialFilter = (): Filter => {
   return status === 'pending' || status === 'paid' || status === 'cancelled' || status === 'refunded' ? status : 'all'
 }
 
-const PAID_FOR: readonly PackageId[] = ['basic', 'pro', 'pro3']
+/** The packages an order can be added for: the paid ones on sale (the old Pro only while an admin sells it). */
+const paidFor = (): PackageId[] => paidPackages(getPackages()).map((pkg) => pkg.id)
 
-/** "Pro", or "Plus · 2 months" when more than one period was bought (Pro · 3 months says its length already). */
+/** The months a package's name already says (two months, three months); the others: one. */
+const NAMED_MONTHS: Partial<Record<PackageId, number>> = { pro2: 2, pro3: 3 }
+
+/** "3 months", or "1 month · 2 months" when more than one period was bought. */
 function useOrderName() {
   const { t } = useSettings()
   const a = useAdminText()
   return (order: Pick<Order, 'packageId' | 'months'>) => {
-    const base = order.packageId === 'pro3' ? 3 : 1
+    const base = NAMED_MONTHS[order.packageId] ?? 1
     return order.months === base ? t.packages[order.packageId] : `${t.packages[order.packageId]} · ${a.orders.months(order.months)}`
   }
 }
@@ -285,7 +290,8 @@ function NewOrderDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
   const problem = useProblem()
   const packages = useLoad(() => (open ? fetchPackageRows() : Promise.resolve([] as PackageRow[])), open ? 'open' : 'closed')
   const [page, setPage] = useState<AdminPage | null>(null)
-  const [packageId, setPackageId] = useState<PackageId>('basic')
+  // The first package on sale (the one-month one, unless an admin took it off).
+  const [packageId, setPackageId] = useState<PackageId>(() => paidFor()[0] ?? 'basic')
   const [quantity, setQuantity] = useState('1')
   const [amount, setAmount] = useState('')
   const [method, setMethod] = useState<PaymentMethod>('fib')
@@ -300,7 +306,7 @@ function NewOrderDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
 
   const reset = () => {
     setPage(null)
-    setPackageId('basic')
+    setPackageId(paidFor()[0] ?? 'basic')
     setQuantity('1')
     setAmount('')
     setMethod('fib')
@@ -361,7 +367,7 @@ function NewOrderDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
       <form id={formId} onSubmit={submit} className="flex flex-col gap-4">
         <PagePicker label={a.orders.page} value={page} onChange={setPage} qa="new-order-page" />
         <div className="grid gap-4 sm:grid-cols-2">
-          <SelectField label={a.orders.package} value={packageId} onChange={setPackageId} qa="new-order-package" options={PAID_FOR.map((id) => ({ value: id, label: t.packages[id] }))} />
+          <SelectField label={a.orders.package} value={packageId} onChange={setPackageId} qa="new-order-package" options={paidFor().map((id) => ({ value: id, label: t.packages[id] }))} />
           <Field label={a.orders.quantity}>
             {({ id }) => (
               <input

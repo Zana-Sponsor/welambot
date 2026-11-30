@@ -4,14 +4,16 @@ import { loadConfig } from '../src/config.ts'
 import { deviceOf, maskIp, publicDeviceId } from '../src/devices.ts'
 import { RateLimiter } from '../src/http.ts'
 import { KeyedLock } from '../src/kit.ts'
-import { checkPackageChange, startingPackages } from '../src/packages.ts'
+import { checkPackageChange, startingPackages, UNLIMITED_POSTS } from '../src/packages.ts'
 import { currentPrice, daysLeft, freePlan, freeProblem, grantPlan, planAfterRefund } from '../src/plans.ts'
 import { BusyError, Gate, hashPassword, needsRehash, newToken, normaliseEmail, passwordProblem, tokenId, verifyPassword } from '../src/security.ts'
 import { addMonths, erbilDay, startOfErbilDay, startOfErbilMonth } from '../src/time.ts'
 import { COST } from './helpers.ts'
 
 const now = new Date('2026-11-28T10:00:00Z')
-const [free, basic, pro] = startingPackages(now)
+const starting = startingPackages(now)
+const byId = (id: string) => starting.find((pkg) => pkg.id === id)
+const [free, basic, pro, pro3] = [byId('free'), byId('basic'), byId('pro'), byId('pro3')]
 
 describe('passwords', () => {
   test('hash and check; the same password hashes differently each time', async () => {
@@ -92,7 +94,29 @@ describe('package rules', () => {
     assert.deepEqual(checkPackageChange(free!, { enabled: 'no' }, now), { ok: false, error: 'invalid', field: 'enabled' })
     assert.deepEqual(checkPackageChange(free!, { months: 2 }, now), { ok: false, error: 'free_uses_days', field: 'months' })
     assert.deepEqual(checkPackageChange(basic!, { days: 10 }, now), { ok: false, error: 'free_only', field: 'days' })
-    assert.deepEqual(checkPackageChange(basic!, { enabled: false }, now), { ok: false, error: 'free_only', field: 'enabled' })
+  })
+
+  test('any package can be taken off sale (and back); the recommended one stays on sale', () => {
+    assert.deepEqual(checkPackageChange(basic!, { enabled: false }, now), { ok: true, changes: { enabled: false } })
+    assert.deepEqual(checkPackageChange(pro!, { enabled: true }, now), { ok: true, changes: { enabled: true } })
+    assert.deepEqual(checkPackageChange(pro3!, { enabled: false }, now), { ok: false, error: 'recommended_off', field: 'recommended' })
+    assert.deepEqual(checkPackageChange(pro3!, { enabled: false, recommended: false }, now), { ok: true, changes: { recommended: false, enabled: false } })
+    assert.deepEqual(checkPackageChange(pro!, { recommended: true }, now), { ok: false, error: 'recommended_off', field: 'recommended' })
+  })
+
+  test('the packages on sale: unlimited posts for 1, 2 and 3 months, the longer the cheaper a month; the old Pro off sale', () => {
+    const sold = starting.filter((pkg) => pkg.id !== 'free' && pkg.enabled)
+    assert.deepEqual(
+      sold.map((pkg) => [pkg.id, pkg.months, pkg.price, pkg.postLimit, pkg.recommended]),
+      [
+        ['basic', 1, 15000, UNLIMITED_POSTS, false],
+        ['pro2', 2, 25000, UNLIMITED_POSTS, false],
+        ['pro3', 3, 35000, UNLIMITED_POSTS, true],
+      ],
+    )
+    assert.equal(byId('pro')?.enabled, false)
+    // "Unlimited" is the most a package can have.
+    assert.deepEqual(checkPackageChange(basic!, { postLimit: UNLIMITED_POSTS + 1 }, now), { ok: false, error: 'invalid', field: 'postLimit' })
   })
 
   test('unknown fields and non-objects are refused', () => {

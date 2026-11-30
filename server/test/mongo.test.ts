@@ -124,6 +124,55 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
     }
   })
 
+  test('packages saved before the unlimited plans become them once: 1, 2 and 3 months, the old Pro off sale; running plans get unlimited posts', async () => {
+    const { connectMongo } = await import('../src/mongo.ts')
+    const { MongoClient } = await import('mongodb')
+    const { UNLIMITED_POSTS } = await import('../src/packages.ts')
+    const name = `welambot_test_${randomBytes(4).toString('hex')}`
+    const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
+    const raw = new MongoClient(`${URL}/${name}`)
+    try {
+      const at = new Date('2026-11-01T10:00:00Z')
+      const now = new Date('2026-11-28T10:00:00Z')
+      // As the version before saved them: no 2-month package, Plus 50 posts, Pro 150, three months of Pro for
+      // 80,000 with an offer, Pro recommended.
+      const packages = raw.db().collection('packages')
+      await packages.deleteOne({ _id: 'pro2' })
+      await packages.updateOne({ _id: 'basic' }, { $set: { price: 15000, months: 1, postLimit: 50, recommended: false, enabled: true, sort: 1 } })
+      await packages.updateOne({ _id: 'pro' }, { $set: { price: 30000, months: 1, postLimit: 150, recommended: true, enabled: true, sort: 2 } })
+      await packages.updateOne({ _id: 'pro3' }, { $set: { price: 80000, months: 3, postLimit: 150, recommended: false, enabled: true, sort: 3, salePrice: 70000, saleEndsAt: new Date('2026-12-31T00:00:00Z') } })
+      const running = { packageId: 'pro', postLimit: 150, startsAt: at, endsAt: new Date('2026-12-10T10:00:00Z'), orderId: null, source: 'order', closedAt: null }
+      const ended = { packageId: 'basic', postLimit: 50, startsAt: at, endsAt: new Date('2026-11-20T10:00:00Z'), orderId: null, source: 'order', closedAt: null }
+      const free = { packageId: 'free', postLimit: 10, startsAt: at, endsAt: new Date('2026-12-01T10:00:00Z'), orderId: null, source: 'free', closedAt: null }
+      for (const [id, plan] of [['pg_running', running], ['pg_ended', ended], ['pg_free', free]] as const) {
+        await store.createPage({ id, ownerId: 'usr_1', platform: 'facebook', externalId: null, name: id, url: null, status: 'active', plan, freeTrialAt: null, createdAt: at, updatedAt: at } as never)
+      }
+      await store.prepare(now)
+      const list = await store.listPackages()
+      assert.deepEqual(
+        list.map((pkg) => [pkg.id, pkg.price, pkg.months, pkg.postLimit, pkg.enabled, pkg.recommended, pkg.salePrice]),
+        [
+          ['free', 0, 1, 10, true, false, null],
+          ['basic', 15000, 1, UNLIMITED_POSTS, true, false, null],
+          ['pro2', 25000, 2, UNLIMITED_POSTS, true, false, null],
+          ['pro3', 35000, 3, UNLIMITED_POSTS, true, true, null],
+          ['pro', 30000, 1, 150, false, false, null],
+        ],
+      )
+      assert.equal((await store.findPage('pg_running'))?.plan?.postLimit, UNLIMITED_POSTS, 'a running paid plan: unlimited')
+      assert.equal((await store.findPage('pg_ended'))?.plan?.postLimit, 50, 'an ended plan stays as it was')
+      assert.equal((await store.findPage('pg_free'))?.plan?.postLimit, 10, 'the free plan keeps its limit')
+      // Once only: what an admin sets afterwards stays.
+      await store.updatePackage('pro3', { price: 36000 }, 'usr_admin', now)
+      await store.prepare(now)
+      assert.equal((await store.findPackage('pro3'))?.price, 36000)
+    } finally {
+      await raw.close()
+      await store.dropDatabaseForTests()
+      await store.close()
+    }
+  })
+
   test('pictures come back as the bytes that went in; what templates and waiting offers use is kept; an offer is taken once', async () => {
     const { connectMongo } = await import('../src/mongo.ts')
     const name = `welambot_test_${randomBytes(4).toString('hex')}`

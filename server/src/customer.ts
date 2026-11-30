@@ -139,6 +139,8 @@ export function customerRoutes(kit: Kit): void {
     const pkg = packageId ? await store.findPackage(packageId) : null
     if (!pkg) throw new HttpError(400, 'invalid', { field: 'packageId' })
     if (pkg.id === 'free') throw new HttpError(400, 'free_not_for_sale', { field: 'packageId' })
+    // A package an admin took off sale (it stays for the plans and orders made with it).
+    if (!pkg.enabled) throw new HttpError(409, 'package_off', { field: 'packageId' })
     if (!(CUSTOMER_METHODS as readonly unknown[]).includes(body.method)) throw new HttpError(400, 'invalid', { field: 'method' })
     const pending = await store.listOrders({ limit: PENDING_MAX, userId: user.id, status: 'pending' })
     if (pending.length >= PENDING_MAX) throw new HttpError(409, 'too_many_pending')

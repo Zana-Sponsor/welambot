@@ -8,9 +8,20 @@ import { fetchCatalog, type AppStatus, type PackageRow } from './api'
  * database cannot be reached.
  */
 
-export type PackageId = 'free' | 'basic' | 'pro' | 'pro3'
+/**
+ * The free plan, then one plan with unlimited posts in three lengths: basic (1 month), pro2 (2 months), pro3
+ * (3 months). `pro` (1 month, 150 posts) is no longer sold; it stays for the plans and orders made with it.
+ */
+export type PackageId = 'free' | 'basic' | 'pro' | 'pro2' | 'pro3'
 
-export const isPackageId = (value: unknown): value is PackageId => value === 'free' || value === 'basic' || value === 'pro' || value === 'pro3'
+const IDS: readonly PackageId[] = ['free', 'basic', 'pro', 'pro2', 'pro3']
+
+export const isPackageId = (value: unknown): value is PackageId => typeof value === 'string' && (IDS as readonly string[]).includes(value)
+
+/** A post limit this high means no limit (the same number as the server's): the site says "unlimited". */
+export const UNLIMITED_POSTS = 1_000_000
+
+export const isUnlimited = (postLimit: number) => postLimit >= UNLIMITED_POSTS
 
 export interface Package {
   id: PackageId
@@ -22,7 +33,10 @@ export interface Package {
   price: number
   /** The free plan: started once per page with a button (an admin offers it or not), cannot be bought or moved. */
   free: boolean
-  /** The free plan: whether an admin offers it now (the paid packages are always on sale). */
+  /**
+   * Whether customers can have it now: start the free plan, or buy a paid package (an admin turns each on and
+   * off; a package that is off stays for the plans and orders made with it). Unset: on.
+   */
   enabled?: boolean
   /** The free plan's length in days, set by an admin (the paid packages count `months`). */
   days?: number | null
@@ -34,17 +48,20 @@ export interface Package {
   saleEndsAt?: string | null
 }
 
-/** The packages as they were when this version was built (the same as the database's first rows). */
+/**
+ * The packages as they were when this version was built (the same as the database's first rows): unlimited
+ * posts for 1, 2 or 3 months, the longer the cheaper each month.
+ */
 export const DEFAULT_PACKAGES: readonly Package[] = [
   { id: 'free', months: 1, postLimit: 10, price: 0, free: true, enabled: true, days: 30 },
-  { id: 'basic', months: 1, postLimit: 50, price: 15000, free: false },
-  { id: 'pro', months: 1, postLimit: 150, price: 30000, free: false, recommended: true },
-  { id: 'pro3', months: 3, postLimit: 150, price: 80000, free: false },
+  { id: 'basic', months: 1, postLimit: UNLIMITED_POSTS, price: 15000, free: false, enabled: true },
+  { id: 'pro2', months: 2, postLimit: UNLIMITED_POSTS, price: 25000, free: false, enabled: true },
+  { id: 'pro3', months: 3, postLimit: UNLIMITED_POSTS, price: 35000, free: false, enabled: true, recommended: true },
+  { id: 'pro', months: 1, postLimit: 150, price: 30000, free: false, enabled: false },
 ]
 
-const IDS: readonly PackageId[] = ['free', 'basic', 'pro', 'pro3']
-// v2: packages carry the free plan's switch and days.
-const CACHE_KEY = 'welambot.packages.v2'
+// v3: the unlimited plans (a list saved before them is not shown again).
+const CACHE_KEY = 'welambot.packages.v3'
 
 export function packageFromRow(row: PackageRow): Package | null {
   if (!IDS.includes(row.id as PackageId)) return null
@@ -156,8 +173,12 @@ export function getPackages(): readonly Package[] {
   return state.packages
 }
 
+/** A paid package customers can buy now (an admin has not taken it off sale). */
+export const onSale = (pkg: Package) => !pkg.free && pkg.enabled !== false
+
+/** The paid packages customers can buy now. */
 export function paidPackages(packages: readonly Package[] = state.packages): Package[] {
-  return packages.filter((p) => !p.free)
+  return packages.filter(onSale)
 }
 
 /** The free plan while an admin offers it (with its days), or null. */
@@ -185,23 +206,35 @@ export function priceOf(pkg: Package): number {
 }
 
 /**
- * The package with the lowest price for what it gives (today's price per month, per post that can reply), the
- * way the world's apps mark their best deal; ties go to the longer package. Null when there is no paid package.
+ * What a longer package comes to a month at today's price (its offer price while an offer runs), rounded to
+ * the nearest hundred dinars as prices are said (35,000 for 3 months: 11,700). Null for a one-month package and
+ * the free plan.
+ */
+export function perMonthOf(pkg: Package): number | null {
+  if (pkg.free || pkg.months <= 1) return null
+  const monthly = priceOf(pkg) / pkg.months
+  return monthly >= 1000 ? Math.round(monthly / 100) * 100 : Math.round(monthly)
+}
+
+/**
+ * The package on sale with the lowest price for what it gives (today's price per month, per post that can
+ * reply), the way the world's apps mark their best deal; ties go to the longer package. Null when there is no
+ * paid package on sale.
  */
 export function lowestPriceId(packages: readonly Package[] = state.packages): PackageId | null {
   let best: { id: PackageId; unit: number; months: number } | null = null
   for (const pkg of packages) {
-    if (pkg.free || pkg.months < 1 || pkg.postLimit < 1) continue
+    if (!onSale(pkg) || pkg.months < 1 || pkg.postLimit < 1) continue
     const unit = priceOf(pkg) / pkg.months / pkg.postLimit
     if (!best || unit < best.unit - 1e-9 || (Math.abs(unit - best.unit) <= 1e-9 && pkg.months > best.months)) best = { id: pkg.id, unit, months: pkg.months }
   }
   return best?.id ?? null
 }
 
-/** What a longer package saves against the one-month package with the same limit, paid month by month. */
+/** What a longer package saves against the one-month package on sale with the same limit, paid month by month. */
 export function packageSaving(pkg: Package, packages: readonly Package[] = state.packages): number {
   if (pkg.free || pkg.months <= 1) return 0
-  const monthly = packages.find((p) => !p.free && p.months === 1 && p.postLimit === pkg.postLimit)
+  const monthly = packages.find((p) => onSale(p) && p.months === 1 && p.postLimit === pkg.postLimit)
   return monthly ? Math.max(0, priceOf(monthly) * pkg.months - priceOf(pkg)) : 0
 }
 

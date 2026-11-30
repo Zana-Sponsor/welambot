@@ -13,8 +13,9 @@ export interface PackageRow {
   months: number
   post_limit: number
   recommended: boolean
-  /** The free plan: offered or not, and its days (both set by an admin). */
+  /** Whether customers can have it: the free plan offered, a paid package available to buy (set by an admin). */
   enabled: boolean
+  /** The free plan's days (set by an admin). */
   days: number | null
   sale_price: number | null
   sale_ends_at: string | null

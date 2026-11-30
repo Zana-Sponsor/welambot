@@ -5,7 +5,7 @@ import { BrandMark } from '../components/BrandMark'
 import { DemoVideo } from '../components/DemoVideo'
 import { LogIn } from '../components/icons'
 import { buttonClass, CARD_PRESS } from '../components/ui'
-import { CONTACT, freeOffer, TELEGRAM_URL, usePackages, type Package } from '../data/catalog'
+import { CONTACT, freeOffer, onSale, TELEGRAM_URL, usePackages, type Package } from '../data/catalog'
 import { ScreenLoader } from '../components/Loader'
 import { useApp } from '../data/store'
 import { cx } from '../lib/cx'
@@ -148,9 +148,10 @@ export function LandingScreen() {
   const signedIn = Boolean(app.session)
   const start = signedIn ? '/home' : '/login'
   const { packages: all, status } = usePackages()
-  // The free plan shows while an admin offers it; its note says for how many days.
+  // The free plan shows while an admin offers it (its note says for how many days); the paid packages while
+  // they are on sale.
   const free = freeOffer(all)
-  const packages = all.filter((pkg) => !pkg.free || free)
+  const packages = all.filter((pkg) => (pkg.free ? Boolean(free) : onSale(pkg)))
   const lines = cardLines(packages)
   // "Get started" goes straight to sign-in; then Plans opens with that package chosen (signed in: at once):
   // a paid one goes on to its order summary, the free plan starts with one more tap.

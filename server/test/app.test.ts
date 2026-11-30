@@ -80,9 +80,11 @@ describe('packages', () => {
     assert.equal(answer.status, 200)
     assert.deepEqual(
       answer.body.packages.map((p: { id: string }) => p.id),
-      ['free', 'basic', 'pro', 'pro3'],
+      ['free', 'basic', 'pro2', 'pro3', 'pro'],
     )
-    assert.equal(answer.body.packages[2].recommended, true)
+    // The 3 months recommended; the old Pro listed (for its plans) but not on sale.
+    assert.equal(answer.body.packages[3].recommended, true)
+    assert.equal(answer.body.packages[4].enabled, false)
     assert.equal(answer.headers.get('cache-control'), 'public, max-age=30')
   })
 })
@@ -241,9 +243,9 @@ describe('package rules on the server', () => {
     const missing = await call(app.base, 'PATCH', '/v1/admin/packages/gold', { cookie: admin, body: { price: 1 } })
     assert.equal(missing.status, 404)
 
-    const offer = await call(app.base, 'PATCH', '/v1/admin/packages/pro3', { cookie: admin, body: { salePrice: 70000, saleEndsAt: '2026-12-31T20:59:59.000Z' } })
+    const offer = await call(app.base, 'PATCH', '/v1/admin/packages/pro3', { cookie: admin, body: { salePrice: 30000, saleEndsAt: '2026-12-31T20:59:59.000Z' } })
     assert.equal(offer.status, 200)
-    assert.equal(offer.body.package.salePrice, 70000)
+    assert.equal(offer.body.package.salePrice, 30000)
     assert.equal(offer.body.package.saleEndsAt, '2026-12-31T20:59:59.000Z')
     const off = await call(app.base, 'PATCH', '/v1/admin/packages/pro3', { cookie: admin, body: { salePrice: null } })
     assert.equal(off.body.package.saleEndsAt, null)
@@ -255,6 +257,26 @@ describe('package rules on the server', () => {
       listed.filter((p) => p.recommended).map((p) => p.id),
       ['basic'],
     )
+  })
+
+  test('a package off sale: not recommended, and the last one on sale stays on', async () => {
+    const admin = await signIn(app.base, ADMIN.email, ADMIN.password)
+    const patch = (id: string, body: object) => call(app.base, 'PATCH', `/v1/admin/packages/${id}`, { cookie: admin, body })
+    assert.equal((await patch('pro', { recommended: true })).body.error, 'recommended_off')
+    assert.equal((await patch('pro2', { enabled: false })).status, 200)
+    assert.equal((await patch('pro3', { enabled: false, recommended: false })).status, 200)
+    const last = await patch('basic', { enabled: false, recommended: false })
+    assert.equal(last.status, 409)
+    assert.equal(last.body.error, 'last_package')
+    // Another one on first, then it can go.
+    assert.equal((await patch('pro', { enabled: true })).status, 200)
+    assert.equal((await patch('basic', { enabled: false, recommended: false })).status, 200)
+    const onSale = ((await call(app.base, 'GET', '/v1/packages')).body.packages as Array<{ id: string; enabled: boolean }>).filter((p) => p.id !== 'free' && p.enabled)
+    assert.deepEqual(onSale.map((p) => p.id), ['pro'])
+    // Back as they were.
+    for (const id of ['basic', 'pro2', 'pro3']) assert.equal((await patch(id, { enabled: true })).status, 200)
+    assert.equal((await patch('pro', { enabled: false })).status, 200)
+    assert.equal((await patch('pro3', { recommended: true })).status, 200)
   })
 })
 

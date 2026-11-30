@@ -680,6 +680,10 @@ export function adminRoutes(kit: Kit): void {
     const check = checkPackageChange(current, await readJson(context.request, BODY_LIMIT), context.now)
     if (!check.ok) throw new HttpError(400, check.error, check.field ? { field: check.field } : {})
     if (Object.keys(check.changes).length === 0) return { status: 200, body: { package: packageJson(current) } }
+    // Something stays on sale: the last paid package customers can buy is not taken off.
+    if (check.changes.enabled === false && id !== 'free' && !(await store.listPackages()).some((pkg) => pkg.id !== 'free' && pkg.id !== id && pkg.enabled)) {
+      throw new HttpError(409, 'last_package', { field: 'enabled' })
+    }
     // At most one package is recommended: recommending this one takes it off the others.
     if (check.changes.recommended === true) await store.clearRecommended(id, user.id, context.now)
     const saved = await store.updatePackage(id, check.changes, user.id, context.now)

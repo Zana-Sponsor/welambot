@@ -11,13 +11,14 @@ export type Platform = 'facebook' | 'instagram'
 export type PageStatus = 'active' | 'blocked'
 export type PlanState = 'active' | 'expired' | 'none'
 export type PlanSource = 'order' | 'admin' | 'free' | 'transfer'
-export type PackageId = 'free' | 'basic' | 'pro' | 'pro3'
+export type PackageId = 'free' | 'basic' | 'pro' | 'pro2' | 'pro3'
 export type OrderStatus = 'pending' | 'paid' | 'cancelled' | 'refunded'
 export type PaymentMethod = 'cash' | 'transfer' | 'fib' | 'fastpay' | 'zaincash' | 'card' | 'gift'
 export type EventKind = 'error' | 'activity' | 'security'
 
 export const PAYMENT_METHODS: readonly PaymentMethod[] = ['fib', 'fastpay', 'zaincash', 'cash', 'transfer', 'card', 'gift']
-export const PACKAGE_IDS: readonly PackageId[] = ['free', 'basic', 'pro', 'pro3']
+/** Every package, in the order the site lists them (the old Pro, no longer sold, last). */
+export const PACKAGE_IDS: readonly PackageId[] = ['free', 'basic', 'pro2', 'pro3', 'pro']
 
 export interface AdminUser {
   id: string

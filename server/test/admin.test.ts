@@ -378,7 +378,7 @@ describe('orders and sales', () => {
     assert.deepEqual(report.body.totals.last7, { count: 3, amount: 60000 })
     assert.deepEqual(report.body.totals.thisMonth, { count: 3, amount: 60000 })
     assert.deepEqual(report.body.totals.all, { count: 3, amount: 60000 })
-    assert.deepEqual(report.body.pending, { count: 1, amount: 80000 })
+    assert.deepEqual(report.body.pending, { count: 1, amount: 35000 })
     assert.equal(report.body.byDay.length, 7)
     assert.deepEqual(report.body.byDay.at(-1), { day: '2026-11-29', count: 1, amount: 15000 })
     assert.deepEqual(report.body.byDay.at(-2), { day: '2026-11-28', count: 2, amount: 45000 })
@@ -404,11 +404,16 @@ describe('customers order, admins activate', () => {
     const customer = await signIn(app.base, CUSTOMER.email, CUSTOMER.password)
     const mine = await call(app.base, 'GET', '/v1/my/pages', { cookie: customer })
     assert.equal(mine.body.pages.length, 1)
-    assert.equal((await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: strangerPage.id, packageId: 'pro', method: 'fib' } })).status, 404)
-    assert.equal((await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId: 'pro', method: 'gift' } })).body.field, 'method')
-    const order = await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId: 'pro', method: 'fib' } })
+    assert.equal((await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: strangerPage.id, packageId: 'pro2', method: 'fib' } })).status, 404)
+    assert.equal((await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId: 'pro2', method: 'gift' } })).body.field, 'method')
+    // The old Pro is no longer sold.
+    const retired = await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId: 'pro', method: 'fib' } })
+    assert.equal(retired.status, 409)
+    assert.equal(retired.body.error, 'package_off')
+    const order = await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId: 'pro2', method: 'fib' } })
     assert.equal(order.status, 201)
-    assert.equal(order.body.order.amount, 30000)
+    assert.equal(order.body.order.amount, 25000)
+    assert.equal(order.body.order.months, 2)
     const activity = await app.store.listEvents({ limit: 10, kind: 'activity' })
     assert.deepEqual(
       activity.map((event) => event.action),
@@ -416,7 +421,7 @@ describe('customers order, admins activate', () => {
     )
     await as(admin).post(`/v1/admin/orders/${order.body.order.id}/status`, { status: 'paid' })
     const after = await call(app.base, 'GET', '/v1/my/pages', { cookie: customer })
-    assert.equal(after.body.pages[0].plan.packageId, 'pro')
+    assert.equal(after.body.pages[0].plan.packageId, 'pro2')
     const ownOrders = (await call(app.base, 'GET', '/v1/my/orders', { cookie: customer })).body.orders
     assert.equal(ownOrders[0].status, 'paid')
     // The customer's own view of an order: what was bought and when, no admin's note or staff and account ids.
@@ -428,7 +433,7 @@ describe('customers order, admins activate', () => {
     const customer = await signIn(app.base, CUSTOMER.email, CUSTOMER.password)
     const order = await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId: 'basic', method: 'fib' } })
     await as(admin).post(`/v1/admin/orders/${order.body.order.id}/status`, { status: 'paid' })
-    for (const packageId of ['basic', 'pro']) {
+    for (const packageId of ['basic', 'pro3']) {
       const again = await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId, method: 'fib' } })
       assert.equal(again.status, 409)
       assert.equal(again.body.error, 'plan_running')
@@ -504,7 +509,7 @@ describe('pausing screens', () => {
     ])
     assert.deepEqual((await call(app.base, 'GET', '/v1/packages')).body.app.paused.map((entry: { screen: string }) => entry.screen), ['plans', 'stats'])
     assert.deepEqual((await call(app.base, 'GET', '/v1/status')).body.paused[0], { screen: 'plans', message: 'New prices tonight', until: null })
-    const refused = await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId: 'pro', method: 'fib' } })
+    const refused = await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId: 'pro2', method: 'fib' } })
     assert.equal(refused.status, 409)
     assert.equal(refused.body.error, 'screen_paused')
     // The rest of the app works.
@@ -517,7 +522,7 @@ describe('pausing screens', () => {
     assert.equal((await as(admin).get('/v1/admin/app')).body.app.paused.length, 2)
 
     await as(admin).put('/v1/admin/app', { open: true, paused: [] })
-    const order = await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId: 'pro', method: 'fib' } })
+    const order = await call(app.base, 'POST', '/v1/my/orders', { cookie: customer, body: { pageId: page.id, packageId: 'pro2', method: 'fib' } })
     assert.equal(order.status, 201)
 
     for (const bad of [[{ screen: 'admin' }], [{ screen: 'plans' }, { screen: 'plans' }], [{ screen: 'home', message: 'x'.repeat(301) }], 'plans', [{ screen: 'home', message: 7 }]]) {

@@ -4,6 +4,7 @@ import { GraphError, type Graph, type GraphComment, type MetaPlatform, type Priv
 import { KeyedLock } from './kit.ts'
 import type { Logger } from './log.ts'
 import { BUTTON_MAX, canLike, canMessage, IMAGE_PAYLOAD_PREFIX, INSTAGRAM_TEXT_BYTES, instagramUsername, mediaUrl, truncateBytes } from './meta.ts'
+import { UNLIMITED_POSTS } from './packages.ts'
 import { newId } from './security.ts'
 import type { Store } from './store.ts'
 import { TEMPLATE_IMAGES_MAX, type ImageOffer, type Page, type PageLink, type PostSetting, type ReplyJob, type Template } from './types.ts'
@@ -263,10 +264,10 @@ export class Replier {
     return 'job'
   }
 
-  /** A smaller plan than the posts switched on: the earliest switched on keep answering. */
+  /** A smaller plan than the posts switched on: the earliest switched on keep answering (no limit: all of them). */
   private async withinLimit(page: Page, setting: PostSetting): Promise<boolean> {
     const limit = page.plan?.postLimit ?? 0
-    if (!setting.activatedAt) return true
+    if (!setting.activatedAt || limit >= UNLIMITED_POSTS) return true
     return (await this.options.store.countActivatedBefore(page.id, setting.activatedAt)) < limit
   }
 

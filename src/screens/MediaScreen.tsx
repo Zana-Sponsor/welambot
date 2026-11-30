@@ -4,6 +4,7 @@ import { useSettings } from '../app/settings'
 import { Clapperboard, FileText, Search } from '../components/icons'
 import { buttonClass, EmptyState, inputClass, ScreenHeader, Tabs } from '../components/ui'
 import { planInfo, postsState, selectedPage, useApp, type MediaType, type Post } from '../data/store'
+import { isUnlimited } from '../data/catalog'
 import { formatNumber } from '../i18n'
 import { cx } from '../lib/cx'
 import { sortNewest } from './Home'
@@ -42,7 +43,10 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
   const title = type === 'post' ? t.nav.posts : t.nav.reels
   return (
     <div data-qa={`${type}s-screen`}>
-      <ScreenHeader title={title} sub={<span className="tabular-nums">{t.media.usage(formatNumber(info.used), formatNumber(info.limit))}</span>} />
+      <ScreenHeader
+        title={title}
+        sub={<span className="tabular-nums">{isUnlimited(info.limit) ? t.media.usageUnlimited(formatNumber(info.used)) : t.media.usage(formatNumber(info.used), formatNumber(info.limit))}</span>}
+      />
       {__LIVE__ && <Reconnect page={page} />}
       <input
         type="search"

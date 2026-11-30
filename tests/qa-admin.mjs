@@ -238,15 +238,19 @@ export async function adminConsoleFlows() {
       await openRow(page, 'pag_qa_zin')
       await waitOpen(page, 'admin-page')
       await page.click(`${dialog('admin-page')} [data-qa=page-activate]`)
-      await page.selectOption('[data-qa=activate-package]', 'pro')
-      await page.fill('[data-qa=activate-months]', '2')
+      // The packages on sale and the free plan to choose from (the old Pro is no longer sold); the 2 months
+      // starts at its own 2 months.
+      const offered = await page.evaluate(() => [...document.querySelectorAll('[data-qa=activate-package] option')].map((o) => o.value))
+      check('Activate: the free plan and the packages on sale', offered.join() === 'free,basic,pro2,pro3', offered.join())
+      await page.selectOption('[data-qa=activate-package]', 'pro2')
+      check('The 2 months starts at 2 months', (await page.inputValue('[data-qa=activate-months]')) === '2')
       await page.click('[data-qa=activate-form-submit]')
       await toastText(page)
       let zin = await api.store.findPage('pag_qa_zin')
       const days = Math.round((zin.plan.endsAt - Date.now()) / DAY)
-      check('Activate Pro for 2 months: stored, from now', zin.plan?.packageId === 'pro' && days >= 58 && days <= 62 && zin.plan.source === 'admin', `${zin.plan?.packageId} ${days} days`)
+      check('Activate 2 months: stored, from now, with unlimited posts', zin.plan?.packageId === 'pro2' && days >= 58 && days <= 62 && zin.plan.source === 'admin' && zin.plan.postLimit === 1_000_000, `${zin.plan?.packageId} ${days} days`)
       await page.click(`${dialog('admin-page')} [data-qa=page-activate]`)
-      await page.selectOption('[data-qa=activate-package]', 'pro')
+      await page.selectOption('[data-qa=activate-package]', 'pro2')
       await page.fill('[data-qa=activate-months]', '1')
       await page.click('[data-qa=activate-form-submit]')
       await toastText(page)
@@ -262,7 +266,7 @@ export async function adminConsoleFlows() {
       await toastText(page)
       const from = await api.store.findPage('pag_qa_zin')
       const to = await api.store.findPage('pag_qa_baghdad')
-      check('Move a plan to another page: the same end date, gone from the first', from.plan === null && to.plan?.packageId === 'pro' && to.plan.source === 'transfer' && to.plan.endsAt.getTime() === zin.plan.endsAt.getTime())
+      check('Move a plan to another page: the same end date, gone from the first', from.plan === null && to.plan?.packageId === 'pro2' && to.plan.source === 'transfer' && to.plan.endsAt.getTime() === zin.plan.endsAt.getTime())
       await page.locator(`${dialog('admin-page')} [data-qa=page-remove-plan]`).waitFor()
       // Both pages have a plan at some point, so the button alone does not say which page shows: wait for its name.
       const moved = await page

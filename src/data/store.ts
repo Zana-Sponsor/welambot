@@ -1,6 +1,6 @@
 import { useCallback, useState, useSyncExternalStore } from 'react'
 import { parseDate } from '../i18n'
-import { findPackage, freeOffer, priceOf, type Package, type PackageId } from './catalog'
+import { findPackage, freeOffer, onSale, priceOf, type Package, type PackageId } from './catalog'
 import {
   isoInDays,
   seedNotices,
@@ -475,7 +475,8 @@ export async function placeOrder(packageId: PackageId, pageId: string): Promise<
 export function buyPackage(packageId: PackageId, pageId: string): Purchase | null {
   const pkg = findPackage(packageId)
   const page = state.pages.find((p) => p.id === pageId)
-  if (!pkg || pkg.free || !page || !canBuyFor(page)) return null
+  // Only a package on sale is bought.
+  if (!pkg || !onSale(pkg) || !page || !canBuyFor(page)) return null
   // Only a page without a running plan buys, so the new plan starts today.
   const endsAt = isoInDays(pkg.months * 30)
   // The price paid: the offer price while an offer runs.

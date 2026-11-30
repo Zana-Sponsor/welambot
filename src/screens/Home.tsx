@@ -5,7 +5,7 @@ import { ChevronDown, Clock, Crown, Hourglass } from '../components/icons'
 import { LoaderMark } from '../components/Loader'
 import { buttonClass, CheckBadge, PRESS, ScreenHeader, SectionTitle, Tabs, toast } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
-import { freeOffer, usePackages } from '../data/catalog'
+import { freeOffer, isUnlimited, usePackages } from '../data/catalog'
 import { canBuyFor, planInfo, postsState, selectedPage, startFreePlan, useApp, type FreeResult, type MediaType, type Page, type PlanInfo } from '../data/store'
 import { formatNumber, parseDate, type Messages } from '../i18n'
 import { cx } from '../lib/cx'
@@ -48,16 +48,19 @@ function Meter({ value, tone = 'accent' }: { value: number; tone?: 'accent' | 'w
   )
 }
 
-/** One of the plan's two figures: a label, the number, its bar, and a line under it. */
-function PlanFigure({ label, value, meter, foot, qa, tone, className }: { label: string; value: string; meter: number; foot: string; qa: string; tone?: 'accent' | 'warn'; className?: string }) {
+/**
+ * One of the plan's two figures: a label, the number, its bar, and a line under it. No bar (`meter` null, posts
+ * without a limit): its room stays, so the two figures stay level.
+ */
+function PlanFigure({ label, value, meter, foot, qa, tone, className }: { label: string; value: string; meter: number | null; foot: string; qa: string; tone?: 'accent' | 'warn'; className?: string }) {
   return (
     <div className={cx('min-w-0 p-4', className)}>
       <dt className="text-caption text-fg-2">{label}</dt>
       <dd data-qa={qa} className="mt-1 text-title text-fg tabular-nums">
         {value}
       </dd>
-      <dd className="mt-3">
-        <Meter value={meter} tone={tone} />
+      <dd aria-hidden={meter === null || undefined} className="mt-3 h-1.5">
+        {meter !== null && <Meter value={meter} tone={tone} />}
       </dd>
       <dd className="mt-2 text-caption text-fg-3">{foot}</dd>
     </div>
@@ -107,6 +110,7 @@ export function PlanCard({ page, info, showAction = true }: { page: Page; info: 
   if (running && info.pkg && info.endsAt) {
     const period = Math.max(1, info.pkg.months * 30)
     const ending = info.status === 'ending'
+    const unlimited = isUnlimited(info.limit)
     return (
       <section data-qa="plan-card" data-status={info.status} className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
         {/* The sign, the name and the state on one line, all three on its middle. */}
@@ -129,11 +133,12 @@ export function PlanCard({ page, info, showAction = true }: { page: Page; info: 
             qa="plan-days"
             tone={ending ? 'warn' : 'accent'}
           />
+          {/* Posts without a limit: how many reply now, and "Unlimited" under it. */}
           <PlanFigure
             label={t.plan.activePosts}
-            value={t.common.usage(formatNumber(info.used), formatNumber(info.limit))}
-            meter={info.limit > 0 ? info.used / info.limit : 0}
-            foot={t.plan.postsLeft(Math.max(0, info.limit - info.used))}
+            value={unlimited ? formatNumber(info.used) : t.common.usage(formatNumber(info.used), formatNumber(info.limit))}
+            meter={unlimited ? null : info.limit > 0 ? info.used / info.limit : 0}
+            foot={unlimited ? t.packages.unlimitedShort : t.plan.postsLeft(Math.max(0, info.limit - info.used))}
             qa="plan-usage"
             className="border-s border-line"
           />

@@ -3,16 +3,32 @@ import { PACKAGE_IDS, type Package, type PackageChanges, type PackageId } from '
 /*
  * The packages and the rules for changing them. Every change is checked here, on the server, whatever the
  * panel already checked: the free plan stays free (an admin turns it on or off and sets its days), an offer is
- * always below the price, at most one package is recommended.
+ * always below the price, at most one package is recommended, and only a package on sale can be.
  */
 
-/** The starting packages (the same as the site's built-in ones). */
+/** A post limit this high means no limit: the site says "unlimited" (it is also the most a package can have). */
+export const UNLIMITED_POSTS = 1_000_000
+
+/**
+ * The starting packages (the same as the site's built-in ones): the free plan, then unlimited posts for 1, 2
+ * or 3 months, the longer the cheaper each month (15,000; 25,000 = 12,500 a month; 35,000 ≈ 11,700 a month).
+ * The 1-month Pro with 150 posts is no longer sold.
+ */
 export const DEFAULT_PACKAGES: ReadonlyArray<Omit<Package, 'updatedAt' | 'updatedBy'>> = [
   { id: 'free', price: 0, months: 1, postLimit: 10, recommended: false, enabled: true, days: 30, salePrice: null, saleEndsAt: null, sort: 0 },
-  { id: 'basic', price: 15000, months: 1, postLimit: 50, recommended: false, enabled: true, days: null, salePrice: null, saleEndsAt: null, sort: 1 },
-  { id: 'pro', price: 30000, months: 1, postLimit: 150, recommended: true, enabled: true, days: null, salePrice: null, saleEndsAt: null, sort: 2 },
-  { id: 'pro3', price: 80000, months: 3, postLimit: 150, recommended: false, enabled: true, days: null, salePrice: null, saleEndsAt: null, sort: 3 },
+  { id: 'basic', price: 15000, months: 1, postLimit: UNLIMITED_POSTS, recommended: false, enabled: true, days: null, salePrice: null, saleEndsAt: null, sort: 1 },
+  { id: 'pro2', price: 25000, months: 2, postLimit: UNLIMITED_POSTS, recommended: false, enabled: true, days: null, salePrice: null, saleEndsAt: null, sort: 2 },
+  { id: 'pro3', price: 35000, months: 3, postLimit: UNLIMITED_POSTS, recommended: true, enabled: true, days: null, salePrice: null, saleEndsAt: null, sort: 3 },
+  { id: 'pro', price: 30000, months: 1, postLimit: 150, recommended: false, enabled: false, days: null, salePrice: null, saleEndsAt: null, sort: 4 },
 ]
+
+/**
+ * What the packages saved by earlier versions become once (server/src/mongo.ts): unlimited posts for 1, 2 and
+ * 3 months at the prices above, the 3 months recommended, the old Pro no longer sold; offers cleared.
+ */
+export const UNLIMITED_PLANS_UPDATE: ReadonlyArray<Pick<Package, 'id' | 'price' | 'months' | 'postLimit' | 'recommended' | 'enabled' | 'sort'>> = DEFAULT_PACKAGES.filter(
+  (pkg) => pkg.id !== 'free',
+).map(({ id, price, months, postLimit, recommended, enabled, sort }) => ({ id, price, months, postLimit, recommended, enabled, sort }))
 
 /** The free plan's days, kept for packages saved before an admin could set them (a month each). */
 export const freeDaysOf = (months: number) => Math.max(1, Math.round(months * 30))
@@ -57,7 +73,7 @@ export function packageJson(pkg: Package): PackageJson {
 }
 
 const PRICE_MAX = 999_999_999
-const POST_LIMIT_MAX = 1_000_000
+const POST_LIMIT_MAX = UNLIMITED_POSTS
 const MONTHS_MAX = 24
 /** The free plan lasts at most a year. */
 export const FREE_DAYS_MAX = 365
@@ -94,7 +110,6 @@ export function checkPackageChange(current: Package, input: unknown, now: Date):
     next.months = body.months
   }
   if ('enabled' in body) {
-    if (!free) return { ok: false, error: 'free_only', field: 'enabled' }
     if (typeof body.enabled !== 'boolean') return { ok: false, error: 'invalid', field: 'enabled' }
     next.enabled = body.enabled
   }
@@ -133,6 +148,8 @@ export function checkPackageChange(current: Package, input: unknown, now: Date):
     return { ok: false, error: 'invalid', field: 'price' }
   }
   if (next.salePrice !== null && next.salePrice >= next.price) return { ok: false, error: 'sale_too_high', field: 'salePrice' }
+  // The recommended package is one customers can buy.
+  if (next.recommended && !next.enabled) return { ok: false, error: 'recommended_off', field: 'recommended' }
   if (next.salePrice === null) next.saleEndsAt = null
 
   const changes: PackageChanges = {}
