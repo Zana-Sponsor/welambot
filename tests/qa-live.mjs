@@ -476,6 +476,7 @@ async function main() {
         await page.click('[data-qa=facebook-login]')
         await page.waitForURL(`${ctx.BASE}/home`)
         await page.locator('[data-qa=home]').waitFor()
+        await page.locator('[data-qa=post-card]').first().waitFor()
         const owner = await paying.store.findPageByExternalId('facebook', PAGE_FB)
         const pageId = owner?.id ?? ''
         const until = (selector, what) =>
@@ -543,7 +544,8 @@ async function main() {
         await until('[data-qa=checkout-success]', 'the order sent')
         const other = (await paying.store.listOrders({ limit: 10, pageId, status: 'pending' }))[0]
         check('Another way: the order is sent (no FastPay), and its summary still offers to pay it online', other?.method === 'transfer' && !other.fastpay && (await page.locator('[data-qa=receipt] [data-qa=fastpay-pay]').count()) === 1 && (await page.innerText('[data-qa=checkout-success]')).includes('داواکارییەکە نێردرا'), JSON.stringify(other && { method: other.method, fastpay: other.fastpay }))
-        const bad = unexpected(log)
+        // Pictures still on their way when the page moves on (to Plans, to FastPay's page) are dropped by the browser.
+        const bad = unexpected(log, [/\.jpg: net::ERR_ABORTED/])
         check('FastPay: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
         await context.close()
 
