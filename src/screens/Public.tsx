@@ -4,7 +4,7 @@ import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
 import { ChevronRight, LogIn } from '../components/icons'
 import { Logo } from '../components/Logo'
-import { buttonClass, CARD_PRESS, CheckBadge, PRESS, ROW_GRID } from '../components/ui'
+import { buttonClass, CARD_PRESS, CheckBadge, PRESS } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
 import { cx } from '../lib/cx'
 import { connectInstagram, planInfo, selectPage, startSignIn, useApp } from '../data/store'
@@ -25,7 +25,7 @@ function LoginError() {
   if (!code) return null
   const { loginErrors, sync } = liveText[lang]
   return (
-    <p role="alert" data-qa="login-error" className="mt-5 rounded-control bg-danger-tint px-4 py-3 text-center text-label text-danger">
+    <p role="alert" data-qa="login-error" className="mt-5 rounded-control bg-danger-tint px-4 py-3 text-label text-danger">
       {loginErrors[code] ?? sync.failed}
     </p>
   )
@@ -75,17 +75,14 @@ export function LoginScreen() {
             {__LIVE__ && leaving ? liveText[lang].opening : t.login.facebook}
           </button>
           <p className="mt-3 text-center text-caption text-fg-3">{t.login.adminNote}</p>
-          {/* The points as one block in the middle of the card, their ✓ marks in a line. */}
-          <div className="mt-6 border-t border-line pt-6">
-            <ul data-qa="login-points" className="mx-auto flex w-fit max-w-full flex-col gap-3">
-              {t.login.points.map((point) => (
-                <li key={point} className="flex items-start gap-3 text-label text-fg-2">
-                  <CheckBadge size={18} className="mt-0.5" />
-                  <span>{point}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <ul data-qa="login-points" className="mt-6 flex flex-col gap-3 border-t border-line pt-6">
+            {t.login.points.map((point) => (
+              <li key={point} className="flex items-start gap-3 text-label text-fg-2">
+                <CheckBadge size={18} className="mt-0.5" />
+                <span>{point}</span>
+              </li>
+            ))}
+          </ul>
           <p className="mt-6 text-center text-caption text-fg-3">
             {t.login.agreePrefix}{' '}
             <Link to="/terms" className="text-accent-text underline underline-offset-2">
@@ -137,17 +134,16 @@ export function SelectPageScreen() {
                       selectPage(page.id)
                       navigate(safeNext() ?? '/home', { replace: true })
                     }}
-                    // The page's picture at the start, its name and plan in the middle, ✓ or the arrow at the end.
-                    className={cx('min-h-[72px] w-full px-4 py-3 hover:bg-subtle active:bg-tint', ROW_GRID, CARD_PRESS)}
+                    className={cx('flex min-h-[72px] w-full items-center gap-3 px-4 py-3 text-start hover:bg-subtle active:bg-tint', CARD_PRESS)}
                   >
-                    <PageAvatar page={page} size={44} className="justify-self-center" />
-                    <span className="min-w-0">
+                    <PageAvatar page={page} size={44} />
+                    <span className="min-w-0 flex-1">
                       <span className="block break-words text-body text-fg">
                         <bdi>{page.name}</bdi>
                       </span>
                       <span className="block text-caption text-fg-2">{planLine(planInfo(app, page), t)}</span>
                     </span>
-                    {current ? <CheckBadge qa="selected" size={22} className="justify-self-center" /> : <ChevronRight size={20} className="justify-self-center text-icon rtl:rotate-180" />}
+                    {current ? <CheckBadge qa="selected" size={22} /> : <ChevronRight size={20} className="shrink-0 text-icon rtl:rotate-180" />}
                   </button>
                 </li>
               )
@@ -168,10 +164,10 @@ function NoPages() {
   const app = useApp()
   const l = liveText[lang]
   return (
-    <div data-qa="no-pages" className="mt-6 rounded-card border border-line bg-surface p-5 text-center shadow-card">
+    <div data-qa="no-pages" className="mt-6 rounded-card border border-line bg-surface p-5 shadow-card">
       <p className="text-body text-fg">{l.noPages}</p>
-      <p className="mx-auto mt-1 max-w-prose text-label text-fg-2">{l.noPagesBody}</p>
-      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:justify-center">
+      <p className="mt-1 text-label text-fg-2">{l.noPagesBody}</p>
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row">
         <button type="button" onClick={() => startSignIn('/home')} className={buttonClass('primary')}>
           {l.connectPages}
         </button>

@@ -51,9 +51,7 @@ import { adminConsoleFlows, adminLayout } from './qa-admin.mjs'
 
 const MOBILE_WIDTHS = [320, 360, 390, 414, 768]
 const DESKTOP_WIDTHS = [1024, 1280, 1440, 1920]
-// Phones: caption 13/20, label 15/24, body 16/26, titles 18/28, 20/30, 26/36, 30/40, 40/52 (and the count on the
-// bell, 11/14). From 1024px the titles grow: 20/30, 24/34, 32/44, 40/52, 56/68 (index.css).
-const TYPE_SCALE = new Set(['11/14', '13/20', '15/24', '16/26', '18/28', '20/30', '24/34', '26/36', '30/40', '32/44', '40/52', '56/68'])
+const TYPE_SCALE = new Set(['11/14', '12/18', '14/22', '16/24', '18/28', '20/30', '24/34', '30/40', '40/52'])
 const CLIPS = ['hero', 'step-1', 'step-2', 'step-3']
 
 const SCREENS = [
@@ -251,9 +249,6 @@ async function layoutMatrix() {
       note(s, 'sizes only from the type scale', offScale.length === 0, label, offScale.map((k) => `${k} ${a.typeScale[k].sample[0]}`).join('; '))
       note(s, 'one font family (Rabar; for Kurdish and Arabic with its baseline lifted to centre)', a.families.length === 1 && a.families[0] === RABAR[lang], label, a.families.join(', '))
       note(s, 'corners from the radius scale (6, 12, 16, 24 px or pill)', a.rounded.length === 0, label, a.rounded.slice(0, 2).join('; '))
-      note(s, 'words in the middle of every button, tab, segment and row (within 3px)', a.offCentre.length === 0, label, a.offCentre.slice(0, 3).join('; '))
-      note(s, 'titles in the middle of their card or section', a.titlesOffCentre.length === 0, label, a.titlesOffCentre.slice(0, 3).join('; '))
-      note(s, 'every control gives way under the finger (a press style)', a.noPress.length === 0, label, a.noPress.slice(0, 3).join('; '))
       note(s, 'colours only from the palette (one blue)', a.offPalette.length === 0, label, a.offPalette.slice(0, 2).join('; '))
       note(
         s,
@@ -1273,9 +1268,7 @@ async function pictureFlows() {
     const expected = Math.min(56, Math.max(20, Math.round(late['p1-post-1'].boxWidth * 0.3)))
     check('The mark is the same size in every box: 30% of it, 20 to 56px', ids.every((id) => Math.abs(late[id]?.markWidth - expected) <= 1), `${ids.map((id) => late[id]?.markWidth).join(',')} for ${late['p1-post-1'].boxWidth}px boxes`)
     const shift = await page.evaluate(() => window.__shift)
-    // A 16:9 box can be a fraction of a pixel tall (356px wide: 200.25px); read to 0.1px, a 1/64px rounding of the
-    // layout can turn 200.25 into 200.2 or 200.3, so heights agree within 0.1px. Movement itself is the shift (CLS).
-    check('Nothing moves: boxes keep their height, no layout shift', ids.every((id) => Math.abs(early[id]?.height - late[id]?.height) <= 0.1) && shift === 0, `shift ${shift}; ${ids.map((id) => `${early[id]?.height}->${late[id]?.height}`).join(' ')}`)
+    check('Nothing moves: boxes keep their height, no layout shift', ids.every((id) => early[id]?.height === late[id]?.height) && shift === 0, `shift ${shift}; ${ids.map((id) => `${early[id]?.height}->${late[id]?.height}`).join(' ')}`)
     // The picture seen once shows at once next time, without the fade (moving inside the app, as a person does).
     const move = (path) => page.evaluate((path) => {
       history.pushState(null, '', path)
@@ -1314,7 +1307,7 @@ async function pausedFlows() {
       if (reducedMotion === 'no-preference') {
         check('Return time shown, formatted, with the exact time in datetime', Boolean(notice.until) && notice.time === ahead && /کاتی گەڕانەوە/.test(notice.until), JSON.stringify(notice))
         check('Two gears that turn (gear-turn)', notice.gears.length === 2 && notice.gears.every((name) => name === 'gear-turn'), notice.gears.join())
-        check('Standard sizes on a phone: 48px buttons, 26px title', notice.button === 48 && notice.title === 26, `${notice.button} ${notice.title}`)
+        check('Standard sizes: 44px buttons, 24px title', notice.button === 44 && notice.title === 24, `${notice.button} ${notice.title}`)
         await go(page, '/plans', '[data-qa=paused-screen]')
         check('A return time already past is not shown', (await count(page, '[data-qa=paused-until]')) === 0)
         await go(page, '/home', '[data-qa=home]')
@@ -1412,7 +1405,7 @@ async function profileFlows() {
   await step('Profile: the title keeps its 20px; cards 16px apart', async () => {
     const { context, page } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=account-card]' })
     const gaps = await page.evaluate(() => {
-      const title = document.querySelector('[data-qa=screen-header]').getBoundingClientRect()
+      const title = document.getElementById('screen-title').closest('div.mb-5').getBoundingClientRect()
       const cards = [...document.querySelectorAll('[data-qa=profile-screen] section[data-qa$=-card]')].map((card) => card.getBoundingClientRect())
       return { title: Math.round(cards[0].top - title.bottom), between: cards.slice(1).map((card, i) => Math.round(card.top - cards[i].bottom)) }
     })

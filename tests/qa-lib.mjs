@@ -547,18 +547,7 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
   }
   const background = (el) => {
     const layers = []
-    // The chosen part of a segmented control or tab bar sits on its sliding thumb (a sibling under it).
-    const track = el.closest('[data-qa=segmented], [role=tablist]')
-    const thumb = track?.querySelector(':scope > [data-qa=thumb]')
-    if (thumb && !invisible(thumb)) {
-      const t = rectOf(thumb)
-      const r = rectOf(el)
-      const x = (r.left + r.right) / 2
-      const y = (r.top + r.bottom) / 2
-      const c = parse(style(thumb).backgroundColor)
-      if (c && c.a > 0 && x > t.left && x < t.right && y > t.top && y < t.bottom) layers.push(c)
-    }
-    for (let n = el; n && !(layers.length && layers[layers.length - 1].a >= 1); n = n.parentElement) {
+    for (let n = el; n; n = n.parentElement) {
       const c = parse(style(n).backgroundColor)
       if (c && c.a > 0) {
         layers.push(c)
@@ -688,69 +677,9 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
     const el = document.querySelector(sel)
     return el && !invisible(el) ? el.getBoundingClientRect().toJSON() : null
   }
-  // Words in the middle of every button, tab, segment and row: the centre of its words, or of its icon and words
-  // together, within 3px of its own centre, horizontally. What leads a row (an avatar, an icon) and what ends
-  // it (a ✓, a chevron) sit in slots of one width, so the words alone are measured. The bell's count is a badge
-  // over its corner, not part of what is centred. Controls whose content fills them (a field, a long label) pass.
-  const boxOf = () => {
-    let l = Infinity
-    let r = -Infinity
-    const add = (rect) => {
-      if (rect.width < 0.5 || rect.height < 0.5) return
-      l = Math.min(l, rect.left)
-      r = Math.max(r, rect.right)
-    }
-    return { add, get: () => (l === Infinity ? null : { l, r }) }
-  }
-  const wordsAndMarks = (el) => {
-    const words = boxOf()
-    const all = boxOf()
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const parent = n.parentElement
-      if (!n.textContent?.trim() || !parent || srOnly(parent) || invisible(parent) || parent.closest('[data-qa=badge]')) continue
-      const range = document.createRange()
-      range.selectNodeContents(n)
-      for (const rect of range.getClientRects()) {
-        all.add(rect)
-        if (!parent.closest('[data-round]')) words.add(rect)
-      }
-    }
-    for (const mark of el.querySelectorAll('svg, img, [data-round]')) {
-      if (!invisible(mark) && !mark.closest('[data-qa=badge]')) all.add(mark.getBoundingClientRect())
-    }
-    return { words: words.get(), all: all.get() }
-  }
-  const offCentre = interactive
-    .filter((el) => !el.matches('input, select, textarea') && !(el.matches('a') && (el.closest('p, li > p') || style(el).display === 'inline')))
-    .flatMap((el) => {
-      const box = rectOf(el)
-      if (box.width < 20 || box.height < 20) return []
-      const { words, all } = wordsAndMarks(el)
-      const middle = (box.left + box.right) / 2
-      const shift = (b) => (b ? Math.abs((b.l + b.r) / 2 - middle) : Infinity)
-      const fills = all ? (all.r - all.l) / box.width >= 0.92 : true
-      // Centred: the words alone (a row's avatar and ✓ in slots of one width), or the icon and words together.
-      if (fills || shift(words) <= 3 || shift(all) <= 3) return []
-      return [`${describe(el)} ${Math.round(Math.min(shift(words), shift(all)))}px`]
-    })
-  // Every control gives way under the finger: a press style (Tailwind active:) on it or on what it draws.
-  const noPress = interactive
-    .filter((el) => !el.matches('input:not([type=radio]), select, textarea') && !(el.matches('a') && el.closest('p')) && !el.matches(':disabled'))
-    .filter((el) => ![el, ...el.querySelectorAll('*'), el.closest('label')].some((node) => node && typeof node.className === 'string' && /(^|\s)(group-)?active:/.test(node.className)))
-    .map((el) => describe(el))
-  // Titles in the middle of their card or section (the reply's preview copies a Facebook conversation, and the
-  // landing's "how it works" title sits beside its recording on wide screens).
-  const titlesOffCentre = [...document.querySelectorAll('main h2, main h3, [role=dialog] h2, [role=dialog] h3')]
-    .filter((h) => !invisible(h) && !srOnly(h) && !h.closest('[data-qa=reply-preview], [data-qa=legal-section], [data-qa=landing] footer') && h.id !== 'how-title')
-    .filter((h) => style(h).textAlign !== 'center' && !(h.closest('[class*=text-center]') && style(h).textAlign === 'center'))
-    .map((h) => `${describe(h)} (${style(h).textAlign})`)
   const appBar = document.querySelector('[data-qa=app-bar]')
   const sidebar = document.querySelector('[data-qa=sidebar]')
   return {
-    offCentre,
-    noPress,
-    titlesOffCentre,
     dir: document.documentElement.dir,
     lang: document.documentElement.lang,
     dark: document.documentElement.classList.contains('dark'),

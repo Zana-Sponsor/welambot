@@ -27,10 +27,10 @@ export function LegalScreen({ doc }: { doc: 'privacy' | 'terms' }) {
       {/* Back to where the policy was opened from (sign-in, the landing page); the landing page if nowhere. */}
       <PublicHeader back={{ label: t.common.back, onClick: () => back('/') }} />
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[760px] flex-1 px-4 py-8 outline-none lg:py-14">
-        <h1 id="screen-title" tabIndex={-1} className="text-center text-display-sm text-fg outline-none lg:text-display">
+        <h1 id="screen-title" tabIndex={-1} className="text-display-sm text-fg outline-none lg:text-display">
           {title}
         </h1>
-        <p className="mt-2 text-center text-label text-fg-3">{t.legal.updated(t.formatDate(parseDate(LEGAL_UPDATED)))}</p>
+        <p className="mt-2 text-label text-fg-3">{t.legal.updated(t.formatDate(parseDate(LEGAL_UPDATED)))}</p>
         <p className="mt-6 border-s-2 border-accent ps-4 text-title-sm text-fg-2">{intro}</p>
         <div className="mt-10 flex flex-col">
           {sections.map((section, index) => (

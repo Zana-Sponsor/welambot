@@ -49,11 +49,11 @@ export function Reconnect({ page }: { page: Page }) {
   const title = noComments ? l.noComments : instagram ? l.notConnectedInstagram : l.notConnected
   const body = noComments ? l.noCommentsBody : instagram ? l.notConnectedInstagramBody : l.notConnectedBody
   return (
-    <section data-qa="reconnect" data-platform={instagram ? 'instagram' : 'facebook'} role="status" className="mb-4 flex flex-col items-center gap-3 rounded-card border border-line bg-warn-tint p-5 text-center">
+    <section data-qa="reconnect" data-platform={instagram ? 'instagram' : 'facebook'} role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-line bg-warn-tint p-4">
       <span className="flex size-11 shrink-0 items-center justify-center rounded-control bg-surface text-warn">
         <RefreshCw size={22} />
       </span>
-      <span className="min-w-0 max-w-prose">
+      <span className="min-w-0 flex-1">
         <span className="block text-body text-fg">{title}</span>
         <span className="block text-label text-fg-2">{body}</span>
       </span>
@@ -69,11 +69,11 @@ export function PendingOrder({ order }: { order: Purchase }) {
   const { t, lang } = useSettings()
   const l = liveText[lang]
   return (
-    <div data-qa="plans-pending" role="note" className="flex flex-col items-center gap-3 rounded-card border border-line bg-surface p-5 text-center shadow-card">
+    <div data-qa="plans-pending" role="note" className="flex gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
       <span className="flex size-11 shrink-0 items-center justify-center rounded-control bg-warn-tint text-warn">
         <Clock size={22} />
       </span>
-      <div className="flex min-w-0 max-w-prose flex-col items-center">
+      <div className="min-w-0 flex-1">
         {/* Which package and what it costs, above the title (as the plan card names its page). */}
         <p data-qa="pending-order-package" className="text-caption text-fg-3">
           {t.packages[order.packageId]} · <bdi className="tabular-nums">{t.common.price(formatNumber(order.amount))}</bdi>

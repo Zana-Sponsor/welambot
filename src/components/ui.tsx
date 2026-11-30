@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type Ref } from 'react'
+import { useId, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { cx } from '../lib/cx'
 import { ArrowLeft, Check, type IconComponent } from './icons'
 import { Picture } from './Picture'
@@ -22,25 +22,6 @@ export const PRESS =
  */
 export const CARD_PRESS = 'transition-[background-color,border-color,box-shadow] duration-150 ease-soft active:duration-75'
 
-/**
- * The press for rows (a page in the list, a section in the menu, a link that reads as a row): the colour answers
- * under the finger and the row gives way a little (1.5%), like a button.
- */
-export const ROW_PRESS =
-  'transition-[background-color,color,border-color,transform] duration-150 ease-soft active:scale-[0.985] active:duration-75 motion-reduce:active:scale-100'
-
-/** The colour a row that is not the chosen one takes under the pointer and the finger (the chosen one stays tinted). */
-export const ROW_TINT = 'hover:bg-subtle active:bg-tint'
-
-/**
- * A row keeps its words in the middle: what leads (an avatar, an icon) and what ends it (a ✓, a chevron, or
- * nothing) sit in slots of the same width, so the text is centred on the row instead of pushed to one side.
- */
-export const ROW_GRID = 'grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-3 text-center'
-
-/** A sheet's or a panel's header: the title in the middle, an action at the start, the close button at the end. */
-export const HEADER_GRID = 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2'
-
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'destructive'
 
 /*
@@ -59,8 +40,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
 /** Class names for anything that looks like a button, links included. */
 export function buttonClass(variant: ButtonVariant = 'primary', extra?: string): string {
   return cx(
-    // 48px with 16px words on phones (as in the leading phone apps), 44px with 15px words from 1024px.
-    'inline-flex h-12 shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-control px-4 text-center text-body lg:h-11 lg:text-label',
+    'inline-flex h-11 shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-control px-4 text-label',
     PRESS,
     'disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none',
     VARIANTS[variant],
@@ -145,12 +125,10 @@ interface SwitchProps {
   label: string
   disabled?: boolean
   qa?: string
-  /** At the end of a row (the default), the track lines up with the row's edge; in a centred group it does not. */
-  edge?: boolean
 }
 
 /** One-click on/off. The visible pill sits inside a 44px target. */
-export function Switch({ checked, onChange, label, disabled, qa, edge = true }: SwitchProps) {
+export function Switch({ checked, onChange, label, disabled, qa }: SwitchProps) {
   return (
     <button
       type="button"
@@ -162,20 +140,19 @@ export function Switch({ checked, onChange, label, disabled, qa, edge = true }: 
       data-qa={qa}
       // The 56×44 touch area is wider than the 46px track; pulling the end edge in by the difference
       // lines the track up with the content edge of the row it ends.
-      className={cx('group inline-flex h-11 w-14 shrink-0 items-center justify-center disabled:opacity-45', edge && '-me-[5px]')}
+      className="group -me-[5px] inline-flex h-11 w-14 shrink-0 items-center justify-center disabled:opacity-45"
     >
       <span
         data-round=""
         className={cx(
-          'relative inline-flex h-[26px] w-[46px] items-center rounded-full border-2 transition-colors duration-200 ease-soft',
+          'relative inline-flex h-[26px] w-[46px] items-center rounded-full border-2 transition-colors duration-150',
           checked ? 'border-accent bg-accent' : 'border-switch-off bg-surface',
         )}
       >
-        {/* The knob slides across, and stretches a little towards where it goes while pressed. */}
         <span
           className={cx(
-            'absolute start-[3px] h-4 w-4 rounded-full transition-[transform,width,background-color] duration-200 ease-soft group-active:w-5',
-            checked ? 'bg-on-accent ltr:translate-x-5 rtl:-translate-x-5 group-active:ltr:translate-x-4 group-active:rtl:-translate-x-4' : 'bg-switch-off',
+            'absolute start-[3px] size-4 rounded-full transition-transform duration-150 ease-soft',
+            checked ? 'bg-on-accent ltr:translate-x-5 rtl:-translate-x-5' : 'bg-switch-off',
           )}
         />
       </span>
@@ -222,23 +199,22 @@ export function Card({ children, className, qa }: { children: ReactNode; classNa
 }
 
 /**
- * A screen's title in the middle of the screen, what goes under it (centred too), and its action under them.
- * `back`: a screen opened from another one (an editor, a detail) has the way back at the start of the title's
- * line, pointing the way the text reads back, with an empty place of the same width at the end, so the title
- * stays in the middle.
+ * A screen's title, with what goes under it and its action. `back`: a screen opened from another one (an
+ * editor, a detail) has the way back at the start of its title, pointing the way the text reads back.
  */
 export function ScreenHeader({ title, action, sub, back }: { title: string; action?: ReactNode; sub?: ReactNode; back?: { label: string; onClick: () => void } }) {
   return (
-    <div data-qa="screen-header" className="mb-5 flex flex-col items-center gap-3 text-center lg:mb-8">
-      <div className="grid w-full grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2">
-        <span className="flex justify-self-start">{back && <BackButton label={back.label} onClick={back.onClick} />}</span>
-        <h1 id="screen-title" tabIndex={-1} className="text-balance text-display-sm text-fg outline-none">
-          {title}
-        </h1>
-        <span />
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+      <div className="flex min-w-0 items-center gap-1.5">
+        {back && <BackButton label={back.label} onClick={back.onClick} className="-ms-2.5" />}
+        <div className="min-w-0">
+          <h1 id="screen-title" tabIndex={-1} className="text-balance text-display-sm text-fg outline-none">
+            {title}
+          </h1>
+          {sub && <div className="mt-1 text-label text-fg-2">{sub}</div>}
+        </div>
       </div>
-      {sub && <div className="-mt-1.5 flex max-w-full justify-center text-label text-fg-2">{sub}</div>}
-      {action && <div className="flex flex-wrap items-center justify-center gap-2">{action}</div>}
+      {action}
     </div>
   )
 }
@@ -248,15 +224,13 @@ export function BackButton({ label, onClick, className }: { label: string; onCli
   return <IconButton label={label} icon={ArrowLeft} iconClassName="rtl:rotate-180" onClick={onClick} data-qa="back" className={className} />
 }
 
-/** A section's title in the middle; its action (a "see all") at the end, an empty place as wide at the start. */
 export function SectionTitle({ children, action, id }: { children: ReactNode; action?: ReactNode; id?: string }) {
   return (
-    <div className={cx('mb-3 min-h-11', HEADER_GRID)}>
-      <span />
-      <h2 id={id} className="text-center text-title-sm text-fg">
+    <div className="mb-3 flex min-h-11 items-center justify-between gap-3">
+      <h2 id={id} className="text-title-sm text-fg">
         {children}
       </h2>
-      <div className="flex justify-self-end">{action}</div>
+      {action}
     </div>
   )
 }
@@ -309,13 +283,6 @@ interface Option<T extends string> {
   lang?: string
 }
 
-/**
- * The chosen part of a segmented control or a tab bar is a thumb that slides to it (index.css .wb-thumb, 280 ms),
- * the way it does in a phone's own controls; the parts are of equal width, so every label sits in the middle of
- * its part and the thumb moves by whole steps. `--n` parts, `--i` the chosen one.
- */
-const thumbVars = (count: number, index: number) => ({ '--n': count, '--i': Math.max(0, index) }) as CSSProperties
-
 export function Segmented<T extends string>({
   name,
   value,
@@ -329,16 +296,10 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void
   legend: string
 }) {
-  const index = options.findIndex((option) => option.value === value)
   return (
     <fieldset>
-      <legend className="mb-2 w-full text-center text-label text-fg">{legend}</legend>
-      <div
-        data-qa="segmented"
-        className="relative grid gap-1 rounded-control bg-subtle p-1"
-        style={{ ...thumbVars(options.length, index), gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
-      >
-        <span aria-hidden="true" data-qa="thumb" className={cx('wb-thumb rounded-control bg-accent shadow-card', index < 0 && 'opacity-0')} />
+      <legend className="mb-2 text-label text-fg">{legend}</legend>
+      <div className="grid gap-1 rounded-control bg-subtle p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
         {options.map((option) => (
           <label key={option.value} className="relative block">
             <input
@@ -353,9 +314,8 @@ export function Segmented<T extends string>({
               lang={option.lang}
               data-qa="segment"
               className={cx(
-                'flex h-11 cursor-pointer select-none items-center justify-center rounded-control px-2 text-center text-label text-fg-2',
-                'transition-[color,transform] duration-200 ease-soft active:scale-[0.96] active:duration-75 motion-reduce:active:scale-100',
-                'hover:text-fg peer-checked:text-on-accent',
+                'flex h-11 cursor-pointer items-center justify-center rounded-control px-2 text-label text-fg-2 transition-colors duration-100',
+                'hover:text-fg peer-checked:bg-accent peer-checked:text-on-accent peer-checked:shadow-card',
                 'peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-4 peer-focus-visible:outline-on-accent',
               )}
             >
@@ -368,12 +328,7 @@ export function Segmented<T extends string>({
   )
 }
 
-/**
- * Tabs that switch content in place (no page change): a rounded track whose chosen part is a lifted thumb that
- * slides (and widens or narrows) to the tab chosen. Tabs share the track equally and never cut their words: on a
- * narrow phone a long set scrolls sideways. The thumb is placed from the chosen tab's own box, without
- * sliding the first time (index.css .wb-tab-thumb).
- */
+/** Tabs that switch content in place (no page change): a rounded track with the chosen part lifted. */
 export function Tabs<T extends string>({
   value,
   options,
@@ -387,38 +342,13 @@ export function Tabs<T extends string>({
   label: string
   qa?: string
 }) {
-  const index = options.findIndex((option) => option.value === value)
-  const listRef = useRef<HTMLDivElement>(null)
-  const thumbRef = useRef<HTMLSpanElement>(null)
-  useLayoutEffect(() => {
-    const list = listRef.current
-    const thumb = thumbRef.current
-    if (!list || !thumb) return
-    const place = () => {
-      const tab = list.querySelectorAll<HTMLElement>('[role=tab]')[index]
-      thumb.style.opacity = tab ? '1' : '0'
-      if (!tab) return
-      thumb.style.width = `${tab.offsetWidth}px`
-      thumb.style.transform = `translateX(${tab.offsetLeft}px)`
-    }
-    place()
-    const frame = requestAnimationFrame(() => (thumb.dataset.placed = ''))
-    const observer = new ResizeObserver(place)
-    observer.observe(list)
-    return () => {
-      cancelAnimationFrame(frame)
-      observer.disconnect()
-    }
-  }, [index, options.length])
   return (
     <div
-      ref={listRef}
       role="tablist"
       aria-label={label}
       data-qa={qa}
-      className="relative mx-auto flex w-full gap-1 overflow-x-auto rounded-card bg-line p-1 [scrollbar-width:none] sm:w-fit dark:bg-subtle"
+      className="flex w-full gap-1 overflow-x-auto rounded-card bg-line p-1 [scrollbar-width:none] sm:w-fit dark:bg-subtle"
     >
-      <span ref={thumbRef} aria-hidden="true" data-qa="thumb" className="wb-tab-thumb rounded-control bg-surface opacity-0 shadow-card dark:bg-line-strong" />
       {options.map((option) => {
         const selected = option.value === value
         return (
@@ -430,9 +360,8 @@ export function Tabs<T extends string>({
             data-value={option.value}
             onClick={() => onChange(option.value)}
             className={cx(
-              'relative h-11 min-w-fit flex-1 shrink-0 basis-0 select-none whitespace-nowrap rounded-control px-3.5 text-center text-label sm:px-7',
-              'transition-[color,transform] duration-200 ease-soft active:scale-[0.96] active:duration-75 motion-reduce:active:scale-100',
-              selected ? 'text-fg' : 'text-fg-2 hover:text-fg',
+              'h-11 min-w-11 flex-1 shrink-0 rounded-control px-4 text-label transition-[background-color,color,box-shadow] duration-150 ease-soft sm:flex-none sm:px-6',
+              selected ? 'bg-surface text-fg shadow-card dark:bg-line-strong' : 'text-fg-2 hover:text-fg',
             )}
           >
             {option.label}
@@ -513,7 +442,7 @@ export function Toaster() {
     >
       {items.map((item) =>
         item.action ? (
-          <div key={item.id} data-qa="toast" className="pointer-events-auto flex animate-toast-in items-center gap-2 rounded-control bg-fg py-1 pe-1 ps-4 text-center text-label text-bg shadow-overlay">
+          <div key={item.id} data-qa="toast" className="pointer-events-auto flex animate-toast-in items-center gap-2 rounded-control bg-fg py-1 pe-1 ps-4 text-label text-bg shadow-overlay">
             <span className="py-2">{item.text}</span>
             <button
               type="button"
@@ -522,13 +451,13 @@ export function Toaster() {
                 dismiss(item.id)
                 item.action?.run()
               }}
-              className="h-11 rounded-control px-3 text-label text-bg underline underline-offset-4 transition-[opacity,transform] duration-150 ease-soft hover:opacity-80 active:scale-[0.96] active:duration-75 motion-reduce:active:scale-100"
+              className="h-11 px-3 text-label text-bg underline underline-offset-4 hover:opacity-80"
             >
               {item.action.label}
             </button>
           </div>
         ) : (
-          <p key={item.id} data-qa="toast" className="animate-toast-in rounded-control bg-fg px-4 py-3 text-center text-label text-bg shadow-overlay">
+          <p key={item.id} data-qa="toast" className="animate-toast-in rounded-control bg-fg px-4 py-3 text-label text-bg shadow-overlay">
             {item.text}
           </p>
         ),

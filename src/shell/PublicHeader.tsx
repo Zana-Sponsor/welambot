@@ -3,7 +3,7 @@ import { Link } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ChevronDown } from '../components/icons'
 import { Logo } from '../components/Logo'
-import { BackButton, PRESS } from '../components/ui'
+import { BackButton } from '../components/ui'
 import { useScrolled } from '../lib/hooks'
 import { cx } from '../lib/cx'
 import { LANG_NAMES, LANGS, type Lang } from '../i18n'
@@ -17,7 +17,7 @@ export function LanguageSelect({ className }: { className?: string }) {
         value={lang}
         onChange={(e) => setLang(e.target.value as Lang)}
         data-qa="language-select"
-        className="h-11 cursor-pointer appearance-none rounded-control border border-line-strong bg-surface pe-9 ps-3.5 text-label text-fg transition-[background-color,transform] duration-150 ease-soft hover:bg-subtle focus:border-accent focus:outline-none active:scale-[0.97] active:bg-tint"
+        className="h-11 cursor-pointer appearance-none rounded-control border border-line-strong bg-surface pe-9 ps-3.5 text-label text-fg hover:bg-subtle focus:border-accent focus:outline-none"
       >
         {LANGS.map((code) => (
           <option key={code} value={code} lang={code}>
@@ -52,7 +52,7 @@ export function PublicHeader({
     <header className={cx('sticky top-0 z-30 transition-[border-color] duration-150', canvas ? 'bg-canvas' : 'bg-bg', scrolled ? 'border-b border-line' : 'border-b border-transparent')}>
       <div className={cx('mx-auto flex h-16 max-w-[1200px] items-center gap-3 lg:px-8', back ? 'pe-4 ps-1.5' : 'px-4')}>
         {back && <BackButton label={back.label} onClick={back.onClick} className="-me-2" />}
-        <Link to="/" aria-label={`Welambot, ${t.legal.backHome}`} className={cx('flex h-11 min-w-11 shrink-0 items-center justify-center rounded-control', PRESS)}>
+        <Link to="/" aria-label={`Welambot, ${t.legal.backHome}`} className="flex h-11 min-w-11 shrink-0 items-center justify-center">
           {/* The mark alone on narrow phones, so language and sign-in still fit beside it. */}
           <Logo variant="mark" height={30} decorative className="min-[420px]:hidden" />
           <Logo height={26} decorative className="max-[419px]:hidden" />
