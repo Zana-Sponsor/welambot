@@ -39,6 +39,12 @@ services:
       SITE_URL: https://welambot.com
       API_URL: https://api.welambot.com
       OPS_DIR: /ops
+      # FastPay (customers paying online): the store's id and password come from .env (bin/fastpay-secret.sh,
+      # from GitHub's FASTPAY_ secrets); FASTPAY_ENVIRONMENT: production, or staging to test. Without both keys,
+      # paying online is off and orders are paid as before (through support).
+      FASTPAY_STORE_ID: ${FASTPAY_STORE_ID:-}
+      FASTPAY_STORE_PASSWORD: ${FASTPAY_STORE_PASSWORD:-}
+      FASTPAY_ENVIRONMENT: ${FASTPAY_ENVIRONMENT:-production}
     # The admin console's backups and full images: the API leaves a request in requests/ for bin/ops.py (root,
     # on the server) and reads what it reports in state/. Nothing else of the server is reachable from here.
     volumes:

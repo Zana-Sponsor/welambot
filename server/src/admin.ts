@@ -15,6 +15,7 @@ import {
 } from './kit.ts'
 import { changesForAudit, checkPackageChange, isPackageId, packageJson } from './packages.ts'
 import { planNotice, sendNotice } from './notices.ts'
+import { applyPaidOrder as applyPaid, tellPlanActive } from './orders.ts'
 import { currentPrice, grantPlan, planAfterRefund, transferProblem } from './plans.ts'
 import { OFFER_NOTE_MAX, offerNotice, specialOfferJson } from './special-offers.ts'
 import { hashPassword, newId, normaliseEmail, passwordProblem } from './security.ts'
@@ -148,8 +149,7 @@ export function adminRoutes(kit: Kit): void {
   const { store, config, route, audit, pageLock } = kit
 
   /** Tells the page's owner their plan is active (an order paid, a plan given or moved to the page). */
-  const planActive = (context: Context, page: Page | null) =>
-    page?.plan ? sendNotice(store, context.log, planNotice('plan_active', page, { packageId: page.plan.packageId, endsAt: page.plan.endsAt.toISOString() }, context.now)) : Promise.resolve()
+  const planActive = (context: Context, page: Page | null) => tellPlanActive(store, context.log, page, context.now)
 
   const body = async (context: Context, fields: readonly string[]) => {
     const value = asObject(await readJson(context.request, BODY_LIMIT))
@@ -660,14 +660,7 @@ export function adminRoutes(kit: Kit): void {
   })
 
   /** Activates (or adds to) the page's plan for a paid order; returns the page as it is after. */
-  async function applyPaidOrder(order: Order, now: Date): Promise<{ page: Page | null; before: PagePlan | null }> {
-    const page = await store.findPage(order.pageId)
-    const pkg = await store.findPackage(order.packageId)
-    if (!page || !pkg) return { page, before: null }
-    // Ordered with a special offer: its months go on the end of the plan running then, whatever its package.
-    const plan = grantPlan(page.plan, { pkg, months: order.months, source: 'order', orderId: order.id, now, extend: Boolean(order.specialOfferId) })
-    return { page: await store.updatePage(page.id, { plan }, now), before: page.plan }
-  }
+  const applyPaidOrder = (order: Order, now: Date) => applyPaid(store, order, now)
 
   route('POST', '/v1/admin/orders', 'super_admin', async (context) => {
     const { user: admin } = signedIn(context)

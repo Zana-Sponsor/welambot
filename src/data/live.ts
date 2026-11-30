@@ -95,6 +95,8 @@ interface ApiState {
   notices: ApiNotice[]
   /** Special offers admins sent these pages, while they last (older servers send none). */
   offers?: ApiOffer[]
+  /** How orders can be paid in the app: online with FastPay once its keys are set (older servers: no word). */
+  payments?: { fastpay?: boolean }
 }
 
 const PAGE_KEY = 'welambot.live.page'
@@ -272,6 +274,7 @@ export function createLive(host: LiveHost) {
       notices: toNotices(data.notices, readIds()),
       offers: toOffers(data.offers),
       instagram: data.facebook?.instagram === true,
+      fastpay: data.payments?.fastpay === true,
     })
     if (selectedPageId) void loadPosts(selectedPageId)
   }
@@ -368,14 +371,57 @@ export function createLive(host: LiveHost) {
     apiCall(`/v1/my/pages/${encodeURIComponent(pageId)}/posts/off`, { method: 'POST' }).catch(fail)
   }
 
-  /** An order for the page: it waits until Welambot confirms the payment, then the plan starts. */
-  async function order(packageId: PackageId, pageId: string): Promise<Purchase | null> {
+  /**
+   * An order for the page: it waits until its payment is confirmed (FastPay's, or Welambot's for another way),
+   * then the plan starts.
+   */
+  async function order(packageId: PackageId, pageId: string, method: 'fastpay' | 'transfer'): Promise<Purchase | null> {
     try {
-      const { order: made } = await apiCall<{ order: ApiOrder }>('/v1/my/orders', { method: 'POST', body: { pageId, packageId, method: 'transfer' } })
+      const { order: made } = await apiCall<{ order: ApiOrder }>('/v1/my/orders', { method: 'POST', body: { pageId, packageId, method } })
       const [purchase] = toPurchases([made])
       // Ordered with the page's special offer: it is used.
       if (purchase) host.set({ purchases: [purchase, ...host.get().purchases], ...(made.special ? { offers: host.get().offers.filter((offer) => offer.pageId !== pageId) } : {}) })
       return purchase ?? null
+    } catch (error) {
+      fail(error)
+      return null
+    }
+  }
+
+  /**
+   * Pays the order online: the server asks FastPay for a payment page, and the browser goes there. FastPay
+   * brings the customer back to the order's summary (fastpay=done or cancel), which asks the server whether it
+   * was paid. False (and the reason, in a message) if the page could not be opened; the order still waits.
+   */
+  async function payOnline(orderId: string): Promise<boolean> {
+    try {
+      const { url } = await apiCall<{ url: string }>(`/v1/my/orders/${encodeURIComponent(orderId)}/pay`, { method: 'POST', timeout: 30000 })
+      // Only FastPay's own pages, on its domains (the server checks this too).
+      const page = new URL(url)
+      const fastpays = ['fast-pay.iq', 'fast-pay.cash']
+      if (page.protocol !== 'https:' || !fastpays.some((domain) => page.hostname === domain || page.hostname.endsWith(`.${domain}`))) throw new ApiError(502, 'payment_unavailable')
+      window.location.assign(page.href)
+      return true
+    } catch (error) {
+      fail(error)
+      return false
+    }
+  }
+
+  /**
+   * Back from FastPay: the server asks FastPay whether the order was paid. Paid, everything is read again (the
+   * page's plan, the bell's notice); otherwise the order as it is. Null if the server could not be asked.
+   */
+  async function checkPayment(orderId: string): Promise<'paid' | 'pending' | null> {
+    try {
+      const { order: now } = await apiCall<{ order: ApiOrder }>(`/v1/my/orders/${encodeURIComponent(orderId)}/check`, { method: 'POST', timeout: 30000 })
+      if (now.status === 'paid') {
+        await boot()
+        return 'paid'
+      }
+      const [purchase] = toPurchases([now])
+      host.set({ purchases: host.get().purchases.flatMap((p) => (p.id !== orderId ? [p] : purchase ? [purchase] : [])) })
+      return now.status === 'pending' ? 'pending' : null
     } catch (error) {
       fail(error)
       return null
@@ -432,6 +478,8 @@ export function createLive(host: LiveHost) {
     deleteTemplate,
     pageOff,
     order,
+    payOnline,
+    checkPayment,
     startFree,
     transfer,
     markRead,

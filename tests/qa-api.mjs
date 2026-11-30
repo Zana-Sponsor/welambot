@@ -56,7 +56,7 @@ export const redirectPage = (location) => `<!doctype html><meta http-equiv="refr
  * `opsDir`: where the server's backup helper takes requests and reports (tests/qa-admin.mjs runs the real
  * helper there, with Contabo and the server's scripts stood in for); none: backups are off.
  */
-export async function startRealApi({ facebook = {}, graph = null, opsDir = null } = {}) {
+export async function startRealApi({ facebook = {}, graph = null, opsDir = null, fastpay = null } = {}) {
   const { createApp } = await import('../server/src/app.ts')
   const { MemoryStore } = await import('../server/src/store.ts')
   const { startingPackages } = await import('../server/src/packages.ts')
@@ -154,8 +154,10 @@ export async function startRealApi({ facebook = {}, graph = null, opsDir = null 
     passwordCost: 10,
     facebook: { appId: '1873196597026505', appSecret: '', configId: '', graphVersion: 'v27.0', siteUrl: 'https://welambot.com', apiUrl: API_URL, tokenKey: null, ...facebook },
     opsDir,
+    fastpay: null,
   }
-  const app = createApp({ store, config, log: silentLogger, graph, random: () => 0 })
+  // `fastpay`: FastPay stood in for (server/test/fake-fastpay.ts); none: paying online is off.
+  const app = createApp({ store, config, log: silentLogger, graph, random: () => 0, fastpay })
   const server = createServer(app.handle)
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${server.address().port}`

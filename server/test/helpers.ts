@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { type App, createApp } from '../src/app.ts'
 import type { Graph } from '../src/graph.ts'
+import type { Fastpay } from '../src/fastpay.ts'
 import type { Config, FacebookConfig } from '../src/config.ts'
 import { silentLogger } from '../src/log.ts'
 import { startingPackages } from '../src/packages.ts'
@@ -51,6 +52,8 @@ export interface StartOptions {
   random?: () => number
   /** Where the backup helper's requests and report live (a temporary folder in the tests); none: off. */
   opsDir?: string | null
+  /** FastPay as the tests stand it in (fake-fastpay.ts); none: paying online is off. */
+  fastpay?: Fastpay | null
 }
 
 export async function startApp(options: StartOptions = {}): Promise<Running> {
@@ -66,8 +69,9 @@ export async function startApp(options: StartOptions = {}): Promise<Running> {
     passwordCost: COST,
     facebook: { ...FACEBOOK_OFF, ...options.facebook },
     opsDir: options.opsDir ?? null,
+    fastpay: null,
   }
-  const app = createApp({ store, config, log: silentLogger, now: clock.now, graph: options.graph ?? null, random: options.random })
+  const app = createApp({ store, config, log: silentLogger, now: clock.now, graph: options.graph ?? null, random: options.random, fastpay: options.fastpay ?? null })
   const server = createServer(app.handle)
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address() as AddressInfo

@@ -23,7 +23,7 @@ async function main(): Promise<void> {
   server.maxRequestsPerSocket = 1000
 
   await new Promise<void>((resolve) => server.listen(config.port, '0.0.0.0', resolve))
-  log.info('api.started', { port: config.port, release: config.release, facebook: facebookReady(config.facebook) })
+  log.info('api.started', { port: config.port, release: config.release, facebook: facebookReady(config.facebook), fastpay: config.fastpay?.environment ?? 'off' })
 
   if (facebookReady(config.facebook)) {
     // Comments a restart interrupted are answered now; then Facebook is told (again) where to send them. It

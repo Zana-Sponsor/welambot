@@ -73,6 +73,11 @@ export interface Order {
   createdBy: string | null
   /** Ordered with a special offer an admin sent the page (older orders: none). */
   specialOfferId?: string | null
+  /**
+   * Paid (or tried) online with FastPay: its ids for the order there, one per try (the newest last), the one
+   * paid, and FastPay's transaction id; orders paid otherwise have none.
+   */
+  fastpay?: { attempts: string[]; paidId: string | null; transactionId: string | null } | null
 }
 
 /** A special offer an admin sent one page: a package at its own price until a moment, used once. */

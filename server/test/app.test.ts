@@ -42,7 +42,7 @@ describe('health', () => {
   test('up, and 503 when the database is down', async () => {
     const up = await call(app.base, 'GET', '/health')
     assert.equal(up.status, 200)
-    assert.deepEqual(up.body, { ok: true, release: 'test', db: 'up' })
+    assert.deepEqual(up.body, { ok: true, release: 'test', db: 'up', fastpay: 'off' })
     app.store.down = true
     const down = await call(app.base, 'GET', '/health')
     assert.equal(down.status, 503)

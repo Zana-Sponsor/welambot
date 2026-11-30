@@ -8,6 +8,7 @@ import type {
   Notice,
   NoticeKind,
   Order,
+  OrderPayment,
   OrderStatus,
   Package,
   PackageChanges,
@@ -16,6 +17,7 @@ import type {
   PageLink,
   PagePlan,
   PageStatus,
+  PaymentMethod,
   Platform,
   PostSetting,
   ReplyJob,
@@ -85,6 +87,8 @@ export interface OrderPatch {
   status?: OrderStatus
   paidAt?: Date | null
   note?: string
+  method?: PaymentMethod
+  fastpay?: OrderPayment
 }
 
 export type SpecialOfferPatch = Partial<Pick<SpecialOffer, 'status' | 'orderId'>>
@@ -144,6 +148,8 @@ export interface Store {
   findOrder(id: string): Promise<Order | null>
   /** With `whenStatus`: only while the order still has that status (null otherwise), so a change applies once. */
   updateOrder(id: string, patch: OrderPatch, now: Date, whenStatus?: OrderStatus): Promise<Order | null>
+  /** The order one of whose FastPay ids this is (see OrderPayment), or null. */
+  findOrderByFastpayId(fastpayId: string): Promise<Order | null>
   /** Newest first. */
   listOrders(query: OrderQuery): Promise<Order[]>
   countOrders(filter: { status?: OrderStatus }): Promise<number>
@@ -486,6 +492,11 @@ export class MemoryStore implements Store {
     if (!order || (whenStatus && order.status !== whenStatus)) return null
     Object.assign(order, copy(defined(patch)), { updatedAt: now })
     return copy(order)
+  }
+
+  async findOrderByFastpayId(fastpayId: string): Promise<Order | null> {
+    for (const order of this.orders.values()) if (order.fastpay?.attempts.includes(fastpayId)) return copy(order)
+    return null
   }
 
   async listOrders({ limit, before, status, userId, pageId }: OrderQuery): Promise<Order[]> {

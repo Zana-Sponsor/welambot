@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { describe, test } from 'node:test'
 import { silentLogger } from '../src/log.ts'
 import { MemoryStore } from '../src/store.ts'
-import type { ReplyJob, ReplyStatRow } from '../src/types.ts'
+import type { Order, ReplyJob, ReplyStatRow } from '../src/types.ts'
 
 /*
  * The MongoDB store against a real MongoDB (CI starts one: MONGO_TEST_URL), for what the in-memory store
@@ -314,6 +314,30 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       const until = new Date('2026-12-01T14:00:00Z')
       await store.saveAppSettings({ ...old, open: true, paused: [{ screen: 'stats', message: '', until }] })
       assert.deepEqual((await store.getAppSettings()).paused, [{ screen: 'stats', message: '', until }])
+    } finally {
+      await store.dropDatabaseForTests()
+      await store.close()
+    }
+  })
+
+  test('an order is found by any of its FastPay ids; paying it online is kept with it', async () => {
+    const { connectMongo } = await import('../src/mongo.ts')
+    const name = `welambot_test_${randomBytes(4).toString('hex')}`
+    const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
+    try {
+      const at = new Date('2026-12-01T10:00:00Z')
+      const order = (id: string): Order => ({ id, userId: 'usr_1', pageId: 'pag_a', packageId: 'pro3', months: 3, amount: 35000, status: 'pending' as const, method: 'fastpay' as const, note: '', createdAt: at, updatedAt: at, paidAt: null, createdBy: 'usr_1' })
+      await store.createOrder(order('ord_a'))
+      await store.createOrder(order('ord_b'))
+      assert.equal(await store.findOrderByFastpayId('WBfirst12345'), null, 'orders without FastPay ids')
+      await store.updateOrder('ord_a', { fastpay: { attempts: ['WBfirst12345', 'WBsecond1234'], paidId: null, transactionId: null } }, at, 'pending')
+      assert.equal((await store.findOrderByFastpayId('WBfirst12345'))?.id, 'ord_a')
+      assert.equal((await store.findOrderByFastpayId('WBsecond1234'))?.id, 'ord_a')
+      assert.equal(await store.findOrderByFastpayId('WBother12345'), null)
+      const paid = await store.updateOrder('ord_a', { status: 'paid', paidAt: at, fastpay: { attempts: ['WBfirst12345', 'WBsecond1234'], paidId: 'WBsecond1234', transactionId: 'GW123' } }, at, 'pending')
+      assert.deepEqual(paid?.fastpay, { attempts: ['WBfirst12345', 'WBsecond1234'], paidId: 'WBsecond1234', transactionId: 'GW123' })
+      assert.equal(await store.updateOrder('ord_a', { status: 'paid' }, at, 'pending'), null, 'once')
+      assert.equal((await store.findOrder('ord_b'))?.fastpay, undefined)
     } finally {
       await store.dropDatabaseForTests()
       await store.close()

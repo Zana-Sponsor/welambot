@@ -216,6 +216,19 @@ function OrderDialog({ order, names, onClose, onChanged }: { order: Order | null
             <Fact label={a.orders.recordedBy}>
               <bdi>{order.createdBy === order.userId ? a.orders.customer : personName(names.people, order.createdBy, a)}</bdi>
             </Fact>
+            {/* Paid (or tried) online: what to look for in FastPay's merchant panel (a refund is made there). */}
+            {order.fastpay && order.fastpay.attempts.length > 0 && (
+              <div className="col-span-2">
+                <Fact label={a.orders.fastpay}>
+                  <span data-qa="order-fastpay" className="block break-all">
+                    <bdi>{order.fastpay.transactionId ?? order.fastpay.paidId ?? order.fastpay.attempts.at(-1)}</bdi>
+                  </span>
+                  <span className="block text-caption text-fg-3">
+                    {order.fastpay.paidId ? a.orders.fastpayPaid(order.fastpay.paidId) : a.orders.fastpayTried(order.fastpay.attempts.length)}
+                  </span>
+                </Fact>
+              </div>
+            )}
             {order.note && (
               <div className="col-span-2">
                 <Fact label={a.orders.note}>

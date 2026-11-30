@@ -212,6 +212,8 @@ export class MongoStore implements Store {
     await this.orders.createIndex({ status: 1, paidAt: 1 })
     await this.orders.createIndex({ userId: 1 })
     await this.orders.createIndex({ pageId: 1 })
+    // An order is found from FastPay's id for it (its notice of a payment); only orders paid that way have one.
+    await this.orders.createIndex({ 'fastpay.attempts': 1 }, { partialFilterExpression: { 'fastpay.attempts': { $exists: true } } })
     await this.notices.createIndex({ createdAt: -1 })
     await this.notices.createIndex({ userId: 1 })
     await this.events.createIndex({ at: 1 }, { expireAfterSeconds: EVENTS_KEEP_SECONDS })
@@ -456,6 +458,11 @@ export class MongoStore implements Store {
   async updateOrder(id: string, patch: OrderPatch, now: Date, whenStatus?: OrderStatus): Promise<Order | null> {
     const filter = where<OrderDoc>(whenStatus ? { _id: id, status: whenStatus } : { _id: id })
     const doc = await this.orders.findOneAndUpdate(filter, { $set: { ...defined(patch), updatedAt: now } }, { returnDocument: 'after' })
+    return doc ? fromDoc<Order>(doc) : null
+  }
+
+  async findOrderByFastpayId(fastpayId: string): Promise<Order | null> {
+    const doc = await this.orders.findOne(where<OrderDoc>({ 'fastpay.attempts': fastpayId }))
     return doc ? fromDoc<Order>(doc) : null
   }
 

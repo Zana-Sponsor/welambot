@@ -177,6 +177,24 @@ jobs:
               step 'Contabo keys' remote 'bash /opt/welambot/bin/contabo-secret.sh'
           fi
 
+      - name: FastPay keys (customers paying online)
+        env:
+          FASTPAY_STORE_ID: ${{ secrets.FASTPAY_STORE_ID }}
+          FASTPAY_STORE_PASSWORD: ${{ secrets.FASTPAY_STORE_PASSWORD }}
+          # production, or staging to test with FastPay's test store (a secret or a variable; left out: production).
+          FASTPAY_ENVIRONMENT: ${{ secrets.FASTPAY_ENVIRONMENT || vars.FASTPAY_ENVIRONMENT }}
+        run: |
+          . .github/scripts/server-ssh.sh
+          if [[ -z $FASTPAY_STORE_ID || -z $FASTPAY_STORE_PASSWORD ]]; then
+            echo "::warning title=Paying online is off::Add the FASTPAY_STORE_ID and FASTPAY_STORE_PASSWORD secrets (FastPay's merchant panel), then deploy again."
+            # Nothing on stdin: keys kept on the server before are removed, and paying online is off.
+            step 'FastPay keys' remote 'bash /opt/welambot/bin/fastpay-secret.sh' </dev/null
+          else
+            # On stdin (printf is part of bash: no command line holds them); root only on the server.
+            printf 'FASTPAY_STORE_ID=%s\nFASTPAY_STORE_PASSWORD=%s\nFASTPAY_ENVIRONMENT=%s\n' "$FASTPAY_STORE_ID" "$FASTPAY_STORE_PASSWORD" "$FASTPAY_ENVIRONMENT" |
+              step 'FastPay keys' remote 'bash /opt/welambot/bin/fastpay-secret.sh'
+          fi
+
       - name: Copy the image to the server
         run: |
           . .github/scripts/server-ssh.sh

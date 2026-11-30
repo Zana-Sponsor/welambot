@@ -31,8 +31,33 @@ last super admin cannot be made a customer or blocked.
 | Backups | `GET/POST /v1/admin/backups`, `POST /v1/admin/backups/restore` | the data backups and full images as the server's helper reports them; a data backup or a full image now (a few images an hour at most); the data back to a backup, or the whole server back to a full image, only with `confirm: "YES"`; one at a time. The API only leaves a request file for the helper (below) |
 
 Customers: `GET /v1/notifications`, `GET /v1/my/pages`, `GET/POST /v1/my/orders` (an order for their own page,
-at its special offer's price if the page has one for that package; an admin marks it paid). `GET /v1/my/state`
-also lists their pages' special offers while they last.
+at its special offer's price if the page has one for that package; paid online with FastPay, below, or an admin
+marks it paid), `POST /v1/my/orders/:id/pay` and `…/check`. `GET /v1/my/state` also lists their pages' special
+offers while they last, and whether orders can be paid online (`payments.fastpay`).
+
+## Paying online (FastPay)
+
+With the `FASTPAY_STORE_ID` and `FASTPAY_STORE_PASSWORD` secrets set, customers pay their orders online with
+FastPay (`src/fastpay.ts`, `src/payments.ts`); without them, orders are paid as before (through support, and an
+admin marks them paid). `GET /health` says which: `"fastpay":"production"`, `"staging"` or `"off"`.
+
+1. The customer orders a package in the app and taps **Pay with FastPay**: the server asks FastPay for a payment
+   page (`POST /v1/my/orders/:id/pay`) under a new FastPay order id for that order (`WB…`, kept on the order
+   before FastPay is asked), and the browser goes there (FastPay's own pages only).
+2. FastPay brings the customer back to the order's summary on the site, which asks the server to check
+   (`POST /v1/my/orders/:id/check`); FastPay also tells the server of a successful payment (its IPN, to
+   `https://api.welambot.com/v1/fastpay/ipn`).
+3. Either way the server asks FastPay itself (its validate call) and takes nothing else as proof: a payment in
+   dinars of at least the order's amount makes the order paid, once. The plan starts (with a special offer, its
+   months go on the end of the running plan), the customer is told in the bell, and the audit record says
+   FastPay paid it. A payment that does not cover the order, or comes for an order no longer waiting, is left
+   in the log (errors) for an admin.
+
+In FastPay's merchant panel, set the IPN address to `https://api.welambot.com/v1/fastpay/ipn`. To try it with
+FastPay's test store, add `FASTPAY_ENVIRONMENT` = `staging` (a secret or a variable); without it, production.
+Refunds are made in FastPay's merchant panel (the console's refund takes the months off the plan); the console's
+order details show FastPay's transaction id and the order's id there. At most 10 tries to pay one order, and 20
+an hour per customer.
 
 ## Security
 
@@ -42,7 +67,8 @@ also lists their pages' special offers while they last.
 - Wrong passwords: 5 per account per 15 minutes, 20 sign-ins per address per 15 minutes; a wrong e-mail
   and a wrong password look the same and take as long.
 - Changes are accepted only from welambot.com (Origin and Sec-Fetch-Site checks, CORS for the site only,
-  JSON bodies only, 16 KB at most).
+  JSON bodies only, 16 KB at most). FastPay's notice of a payment comes from FastPay's server (no cookie); it
+  changes nothing by itself: the payment is checked with FastPay first.
 - Every change by an admin goes into the audit record (kept 400 days). Errors, security events (wrong
   passwords, floods, refused requests) and customers' activity go into the log (90 days), a few lines a
   minute at most per kind and address, so a flood cannot fill the database.
@@ -74,6 +100,8 @@ also lists their pages' special offers while they last.
 | `ADMIN_PASSWORD` | the super admin's first password (at least 12 characters) |
 | `CONTABO_CLIENT_ID`, `CONTABO_CLIENT_SECRET` | Contabo Customer Control Panel, API |
 | `CONTABO_API_USER`, `CONTABO_API_PASSWORD` | the Contabo account's e-mail, and the API password set from that page (all four also go to the server, root only, for the console's full images) |
+| `FASTPAY_STORE_ID`, `FASTPAY_STORE_PASSWORD` | FastPay's merchant panel: the store's id and password, for paying online (sent to the server's `.env`, root only; removed there when the secrets are) |
+| `FASTPAY_ENVIRONMENT` | optional: `staging` to try paying online with FastPay's test store; otherwise production |
 
 ## Deploys
 

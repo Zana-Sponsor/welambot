@@ -261,6 +261,10 @@ export interface AdminText {
     byAdmin: string
     byCustomer: string
     recordedBy: string
+    /** Paid (or tried) online: FastPay's transaction id, and the order's id there (or how many tries). */
+    fastpay: string
+    fastpayPaid: (id: string) => string
+    fastpayTried: N
   }
   sales: {
     range: string
@@ -691,6 +695,9 @@ const ckb: AdminText = {
     byAdmin: 'لەلایەن ئادمینەوە',
     byCustomer: 'لەلایەن کڕیارەوە',
     recordedBy: 'تۆمارکراوە لەلایەن',
+    fastpay: 'FastPay',
+    fastpayPaid: (id) => `پارەدراوە · ئۆردەر لە FastPay: ${id}`,
+    fastpayTried: (n) => `${n} هەوڵ، هێشتا پارە نەدراوە`,
   },
   sales: {
     range: 'ماوە',
@@ -900,6 +907,12 @@ const ckb: AdminText = {
     'order.paid': 'ئۆردەر پارەدرا',
     'order.cancelled': 'ئۆردەر هەڵوەشایەوە',
     'order.refunded': 'پارەی ئۆردەر گەڕێنرایەوە',
+    'fastpay.started': 'کڕیار دەستی بە پارەدان بە FastPay کرد',
+    'fastpay.start_failed': 'FastPay پارەدانەکەی دەست پێنەکرد',
+    'fastpay.check_failed': 'پشکنینی پارەدان لە FastPay سەرکەوتوو نەبوو',
+    'fastpay.amount_mismatch': 'بڕی پارەدانی FastPay لەگەڵ ئۆردەرەکە یەک ناگرێتەوە',
+    'fastpay.paid_not_waiting': 'لە FastPay پارە درا بۆ ئۆردەرێک کە چاوەڕێی پارە نەبوو',
+    'fastpay.unknown_order': 'ئاگاداری FastPay بۆ ئۆردەرێکی نەناسراو',
     'user.created': 'هەژماری نوێ',
     'user.updated': 'هەژمار گۆڕدرا',
     'user.blocked': 'هەژمار بلۆک کرا',
@@ -1003,6 +1016,7 @@ const arCount = (n: number, forms: { one: string; two: string; few: string; many
 }
 const arDays = (n: number) => arCount(n, { one: 'يوم واحد', two: 'يومان', few: '{n} أيام', many: '{n} يومًا', other: '{n} يوم' })
 const arMonths = (n: number) => arCount(n, { one: 'شهر واحد', two: 'شهران', few: '{n} أشهر', many: '{n} شهرًا', other: '{n} شهر' })
+const arTries = (n: number) => arCount(n, { one: 'محاولة واحدة', two: 'محاولتان', few: '{n} محاولات', many: '{n} محاولة', other: '{n} محاولة' })
 const arOrders = (n: number) => arCount(n, { one: 'طلب واحد', two: 'طلبان', few: '{n} طلبات', many: '{n} طلبًا', other: '{n} طلب' })
 
 const ar: AdminText = {
@@ -1268,6 +1282,9 @@ const ar: AdminText = {
     byAdmin: 'من الإدارة',
     byCustomer: 'من العميل',
     recordedBy: 'سُجّل بواسطة',
+    fastpay: 'FastPay',
+    fastpayPaid: (id) => `مدفوع · رقم الطلب في FastPay: ${id}`,
+    fastpayTried: (n) => `${arTries(n)}، لم يُدفع بعد`,
   },
   sales: {
     range: 'المدة',
@@ -1472,6 +1489,12 @@ const ar: AdminText = {
     'order.paid': 'دُفع الطلب',
     'order.cancelled': 'أُلغي الطلب',
     'order.refunded': 'استُرد مبلغ الطلب',
+    'fastpay.started': 'بدأ العميل الدفع عبر FastPay',
+    'fastpay.start_failed': 'لم يبدأ FastPay عملية الدفع',
+    'fastpay.check_failed': 'تعذّر التحقق من الدفع لدى FastPay',
+    'fastpay.amount_mismatch': 'مبلغ دفعة FastPay لا يطابق الطلب',
+    'fastpay.paid_not_waiting': 'دُفع عبر FastPay لطلب لم يكن بانتظار الدفع',
+    'fastpay.unknown_order': 'إشعار FastPay لطلب غير معروف',
     'user.created': 'حساب جديد',
     'user.updated': 'تعديل حساب',
     'user.blocked': 'حظر حساب',
@@ -1832,6 +1855,9 @@ const en: AdminText = {
     byAdmin: 'by an admin',
     byCustomer: 'by the customer',
     recordedBy: 'Recorded by',
+    fastpay: 'FastPay',
+    fastpayPaid: (id) => `Paid · order at FastPay: ${id}`,
+    fastpayTried: (n) => `${s(n, 'try', 'tries')}, not paid yet`,
   },
   sales: {
     range: 'Period',
@@ -2036,6 +2062,12 @@ const en: AdminText = {
     'order.paid': 'Order paid',
     'order.cancelled': 'Order cancelled',
     'order.refunded': 'Order refunded',
+    'fastpay.started': 'Customer started paying with FastPay',
+    'fastpay.start_failed': 'FastPay did not start the payment',
+    'fastpay.check_failed': 'Checking the payment with FastPay failed',
+    'fastpay.amount_mismatch': 'FastPay payment does not match the order’s amount',
+    'fastpay.paid_not_waiting': 'Paid on FastPay for an order that was not waiting',
+    'fastpay.unknown_order': 'FastPay notice for an unknown order',
     'user.created': 'New account',
     'user.updated': 'Account changed',
     'user.blocked': 'Account blocked',

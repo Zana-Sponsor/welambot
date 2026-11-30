@@ -4,15 +4,16 @@
 // switched on; a comment is answered, and a tap on the message's button sends the pictures; a change the
 // server refuses is undone with the reason; an order waits for its payment; a plan that ends switches the
 // posts off and says so in the bell; an Instagram account is connected through Unified Login and answered
-// like a page; a sign-in error is explained; signing out ends it. Run after the production build:
+// like a page; an order is paid online with FastPay (stood in for) and checked on the way back; a sign-in error
+// is explained; signing out ends it. Run after the production build:
 // node tests/qa-live.mjs
 import { createHmac, randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { chromium } from 'playwright'
-import { redirectPage, startRealApi } from './qa-api.mjs'
-import { check, ctx, dialog, group, OUT, openPage, results, SHOTS, startServer, step, unexpected, waitClosed, waitOpen } from './qa-lib.mjs'
+import { QA_ADMIN, redirectPage, startRealApi } from './qa-api.mjs'
+import { check, ctx, dialog, group, OUT, openPage, results, settle, SHOTS, startServer, step, unexpected, waitClosed, waitOpen } from './qa-lib.mjs'
 
 const SECRET = 'qa-live-app-secret'
 const PAGE_FB = '777001'
@@ -453,6 +454,116 @@ async function main() {
       const bad = unexpected(log)
       check('Instagram: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
       await context.close()
+    })
+
+    await step('FastPay: an order paid online from the app, checked with FastPay on the way back', async () => {
+      // A server of its own, with FastPay stood in for (server/test/fake-fastpay.ts): the same customer and page.
+      const { FakeFastpay } = await import('../server/test/fake-fastpay.ts')
+      const fastpay = new FakeFastpay()
+      const paying = await startRealApi({ facebook: { appSecret: SECRET, tokenKey: randomBytes(32), siteUrl: ctx.BASE, igConfigId: IG_CONFIG }, graph: new FakeGraph(), fastpay })
+      try {
+        const { context, page, log } = await openPage({ width: 390, route: '/login', api: paying, waitFor: '[data-qa=login]' })
+        await standInFacebook(context)
+        // FastPay's payment page, stood in for: the customer pays there, or cancels; FastPay brings them back.
+        let choice = 'cancel'
+        await context.route('https://*.fast-pay.iq/**', (route) => {
+          const id = new URL(route.request().url()).pathname.split('/').pop()
+          const sent = fastpay.started.find((item) => item.orderId === id)
+          if (!sent) return route.fulfill({ status: 404, contentType: 'text/plain', body: 'unknown payment' })
+          if (choice === 'pay') fastpay.pay(sent.orderId, sent.amount)
+          return route.fulfill({ status: 200, contentType: 'text/html', body: redirectPage(choice === 'pay' ? sent.successUrl : sent.cancelUrl) })
+        })
+        await page.click('[data-qa=facebook-login]')
+        await page.waitForURL(`${ctx.BASE}/home`)
+        await page.locator('[data-qa=home]').waitFor()
+        const owner = await paying.store.findPageByExternalId('facebook', PAGE_FB)
+        const pageId = owner?.id ?? ''
+        const until = (selector, what) =>
+          page.locator(selector).first().waitFor({ timeout: 15000 }).catch(async (error) => {
+            const state = await page.evaluate(() => ({ path: location.pathname + location.search, main: (document.querySelector('main') ?? document.body).innerText.replace(/\s+/g, ' ').slice(0, 300) })).catch(() => ({}))
+            throw new Error(`${error.message.split('\n')[0]} waiting for ${what} — at ${state.path}: ${state.main} | errors: ${[...log.errors, ...log.failed].slice(-3).join(' | ')}`)
+          })
+
+        await page.goto(`${ctx.BASE}/plans`)
+        await until('[data-qa=package-option]', 'the packages')
+        await page.click('[data-qa=package-option][data-package=basic]')
+        await page.click('[data-qa=buy]')
+        await page.waitForURL('**/plans/checkout/basic')
+        await until('[data-qa=checkout]', 'the order summary')
+        const checkout = await page.evaluate(() => ({ text: document.querySelector('[data-qa=checkout]')?.innerText ?? '', pay: document.querySelector('[data-qa=pay]')?.innerText ?? '', other: document.querySelector('[data-qa=pay-other-way]')?.innerText ?? '' }))
+        check('With FastPay, the checkout pays online (its main button) and says how; the order can still be paid another way', checkout.pay.includes('پارەدان بە FastPay') && checkout.text.includes('پەڕەی پارێزراوی FastPay') && checkout.other.includes('ڕێگایەکی تر'), JSON.stringify(checkout).slice(0, 200))
+        await shot(page, 'checkout-fastpay')
+
+        // Paid online, then cancelled on FastPay's page: back on the order's summary, still waiting.
+        await page.click('[data-qa=pay]')
+        await until('[data-qa=fastpay-result][data-state=cancelled]', 'back from FastPay, cancelled')
+        const [first] = await paying.store.listOrders({ limit: 10, pageId })
+        const sent = fastpay.started[0]
+        check(
+          'The order is placed for FastPay, and its summary opens FastPay’s page for its amount, coming back to it',
+          first?.status === 'pending' && first.method === 'fastpay' && first.fastpay?.attempts.length === 1 && sent?.amount === 15000 && sent.successUrl === `${ctx.BASE}/plans/history/${first.id}?fastpay=done` && sent.cancelUrl === `${ctx.BASE}/plans/history/${first.id}?fastpay=cancel`,
+          JSON.stringify({ status: first?.status, method: first?.method, sent }).slice(0, 240),
+        )
+        const cancelled = await page.evaluate(() => ({ path: location.pathname + location.search, text: document.querySelector('[data-qa=fastpay-result]')?.innerText ?? '', status: document.querySelector('[data-qa=receipt] [data-qa=order-status]')?.dataset.status, pay: document.querySelectorAll('[data-qa=receipt] [data-qa=fastpay-pay]').length }))
+        check('Cancelled there: the summary says it was not completed, the order waits with the button to pay it, the address loses the note', cancelled.text.includes('تەواو نەبوو') && cancelled.status === 'pending' && cancelled.pay === 1 && cancelled.path === `/plans/history/${first?.id}`, JSON.stringify(cancelled).slice(0, 200))
+        await shot(page, 'fastpay-cancelled')
+
+        // Plans shows the order waiting, with FastPay's button: paid this time.
+        await page.goto(`${ctx.BASE}/plans`)
+        await until('[data-qa=plans-pending] [data-qa=fastpay-pay]', 'the waiting order with its FastPay button')
+        check('Plans: the waiting order says it can be paid with FastPay now', (await page.innerText('[data-qa=plans-pending]')).includes('بە FastPay پارەکەی بدە'))
+        await shot(page, 'plans-pending-fastpay')
+        choice = 'pay'
+        await page.click('[data-qa=plans-pending] [data-qa=fastpay-pay]')
+        await until('[data-qa=fastpay-result][data-state=paid]', 'back from FastPay, paid')
+        const paid = await paying.store.findOrder(first?.id ?? '')
+        const stored = await paying.store.findPage(pageId)
+        check(
+          'Paid on FastPay: the server checks it with FastPay itself; the order is paid online once, the plan started',
+          paid?.status === 'paid' && paid.method === 'fastpay' && paid.fastpay?.attempts.length === 2 && paid.fastpay.paidId === paid.fastpay.attempts[1] && Boolean(paid.fastpay.transactionId) && stored?.plan?.packageId === 'basic' && stored.plan.orderId === paid.id,
+          JSON.stringify({ status: paid?.status, method: paid?.method, fastpay: paid?.fastpay, plan: stored?.plan?.packageId }).slice(0, 240),
+        )
+        const receipt = await page.evaluate(() => ({ text: document.querySelector('[data-qa=fastpay-result]')?.innerText ?? '', status: document.querySelector('[data-qa=receipt] [data-qa=order-status]')?.dataset.status, pay: document.querySelectorAll('[data-qa=fastpay-pay]').length, method: document.querySelector('[data-qa=receipt]')?.innerText.includes('FastPay') }))
+        check('…and the summary says the payment was received, with the page and its plan’s end; nothing more to pay', receipt.text.includes('پارەکە وەرگیرا') && receipt.text.includes('شیلان شۆپ') && receipt.status === 'paid' && receipt.pay === 0 && receipt.method, JSON.stringify(receipt).slice(0, 200))
+        const notices = await paying.store.listNotices({ limit: 10, userId: paid?.userId, kind: 'plan_active' })
+        check('Its owner is told in the bell, once', notices.length === 1)
+        await shot(page, 'fastpay-paid')
+        await page.goto(`${ctx.BASE}/home`)
+        await page.waitForFunction(() => document.querySelector('[data-qa=plan-card]')?.dataset.status === 'active', null, { timeout: 8000 })
+        check('Home shows the plan running', true)
+
+        // The plan ended: the order sent to be paid another way (through support), as before.
+        await paying.store.updatePage(pageId, { plan: { ...stored.plan, startsAt: new Date(Date.now() - 40 * DAY), endsAt: new Date(Date.now() - DAY) } }, new Date())
+        await page.goto(`${ctx.BASE}/plans`)
+        await until('[data-qa=package-option]', 'the packages again')
+        await page.click('[data-qa=package-option][data-package=basic]')
+        await page.click('[data-qa=buy]')
+        await until('[data-qa=pay-other-way]', 'the order summary again')
+        await page.click('[data-qa=pay-other-way]')
+        await until('[data-qa=checkout-success]', 'the order sent')
+        const other = (await paying.store.listOrders({ limit: 10, pageId, status: 'pending' }))[0]
+        check('Another way: the order is sent (no FastPay), and its summary still offers to pay it online', other?.method === 'transfer' && !other.fastpay && (await page.locator('[data-qa=receipt] [data-qa=fastpay-pay]').count()) === 1 && (await page.innerText('[data-qa=checkout-success]')).includes('داواکارییەکە نێردرا'), JSON.stringify(other && { method: other.method, fastpay: other.fastpay }))
+        const bad = unexpected(log)
+        check('FastPay: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
+        await context.close()
+
+        // The console: the order paid online shows what to look for in FastPay's merchant panel.
+        const consoleTab = await openPage({ width: 1280, route: '/admin/orders', api: paying, waitFor: '[data-qa=admin]' })
+        await consoleTab.page.locator('[data-qa=admin-sign-in]').waitFor()
+        await consoleTab.page.fill('[data-qa=admin-sign-in] input[type=email]', QA_ADMIN.email)
+        await consoleTab.page.fill('[data-qa=admin-sign-in] input[type=password]', QA_ADMIN.password)
+        await consoleTab.page.click('[data-qa=admin-sign-in-button]')
+        await consoleTab.page.click(`[data-qa=admin-row][data-id="${paid?.id}"] [data-qa=admin-row-open]`)
+        await waitOpen(consoleTab.page, 'admin-order')
+        await consoleTab.page.locator('[data-qa=order-fastpay]').waitFor({ timeout: 10000 })
+        const facts = (await consoleTab.page.innerText('[data-qa=admin-order]')).replace(/\s+/g, ' ')
+        check('The console’s order details show FastPay’s transaction id and the order’s id there', facts.includes(paid?.fastpay?.transactionId ?? '?') && facts.includes(paid?.fastpay?.paidId ?? '?'), facts.slice(0, 240))
+        await settle(consoleTab.page)
+        await consoleTab.page.screenshot({ path: path.join(SHOTS, 'live-console-order-fastpay.jpg'), type: 'jpeg', quality: 80 })
+        await consoleTab.context.close()
+      } finally {
+        await paying.close()
+      }
     })
 
     await step('A sign-in that came back without signing in says why', async () => {

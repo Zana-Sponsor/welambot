@@ -1,3 +1,4 @@
+import type { FastpayConfig } from './fastpay.ts'
 import { DEFAULT_PASSWORD_COST } from './security.ts'
 
 /** Settings, from the environment (the server's .env, written once at setup and never in the repository). */
@@ -42,6 +43,11 @@ export interface Config {
    * deploy/docker-compose.yml); null: backups and full images cannot be run from the console here.
    */
   opsDir: string | null
+  /**
+   * Paying online with FastPay: the store's id and password (FASTPAY_STORE_ID, FASTPAY_STORE_PASSWORD, from
+   * GitHub's secrets) and FASTPAY_ENVIRONMENT (production, or staging to test); null until both are set.
+   */
+  fastpay: FastpayConfig | null
 }
 
 /** Whether Facebook sign-in and replies can work (the secrets are there). */
@@ -87,6 +93,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const apiUrl = (env.API_URL ?? 'https://api.welambot.com').replace(/\/+$/, '')
   const opsDir = (env.OPS_DIR ?? '').trim()
   if (opsDir && !opsDir.startsWith('/')) throw new ConfigError('OPS_DIR must be a full path')
+  const storeId = (env.FASTPAY_STORE_ID ?? '').trim()
+  const storePassword = (env.FASTPAY_STORE_PASSWORD ?? '').trim()
+  const fastpayEnvironment = (env.FASTPAY_ENVIRONMENT ?? '').trim() || 'production'
+  if (fastpayEnvironment !== 'production' && fastpayEnvironment !== 'staging') throw new ConfigError('FASTPAY_ENVIRONMENT must be production or staging')
   for (const [name, value] of [['SITE_URL', siteUrl], ['API_URL', apiUrl]]) {
     if (!/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(value as string)) throw new ConfigError(`${name} must be an origin`)
   }
@@ -109,5 +119,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       tokenKey: rawKey ? Buffer.from(rawKey, 'hex') : null,
     },
     opsDir: opsDir || null,
+    fastpay: storeId && storePassword ? { storeId, storePassword, environment: fastpayEnvironment } : null,
   }
 }

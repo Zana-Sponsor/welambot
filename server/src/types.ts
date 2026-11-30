@@ -155,6 +155,17 @@ export interface Order {
    * of the plan running then. Orders from before special offers have none.
    */
   specialOfferId?: string | null
+  /** Paid (or being paid) online with FastPay (see fastpay.ts); orders paid otherwise have none. */
+  fastpay?: OrderPayment | null
+}
+
+/** An order's payment with FastPay. */
+export interface OrderPayment {
+  /** The order's ids at FastPay, one for each time its customer started paying (the newest last). */
+  attempts: string[]
+  /** The one that was paid, and FastPay's id for that transaction. */
+  paidId: string | null
+  transactionId: string | null
 }
 
 /**

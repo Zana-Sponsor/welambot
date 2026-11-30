@@ -55,12 +55,14 @@ export interface AppState {
   syncError: { code: string; at: number } | null
   /** Whether this account is offered to connect Instagram accounts (live: the server says; the demo: always). */
   instagram: boolean
+  /** Live: orders can be paid online with FastPay (the server says, once its keys are set); the demo pays at once. */
+  fastpay: boolean
 }
 
 const STORAGE_KEY = 'welambot.demo.v5'
 const DAY_MS = 86_400_000
 
-const LOCAL = { status: 'ready', postsFor: {}, syncError: null, instagram: true } as const
+const LOCAL = { status: 'ready', postsFor: {}, syncError: null, instagram: true, fastpay: false } as const
 
 function seed(): AppState {
   return {
@@ -77,7 +79,7 @@ function seed(): AppState {
 }
 
 /** Live, before the server has answered: nothing yet. */
-const EMPTY: AppState = { session: null, selectedPageId: null, pages: [], posts: [], templates: [], purchases: [], notices: [], offers: [], status: 'loading', postsFor: {}, syncError: null, instagram: false }
+const EMPTY: AppState = { session: null, selectedPageId: null, pages: [], posts: [], templates: [], purchases: [], notices: [], offers: [], status: 'loading', postsFor: {}, syncError: null, instagram: false, fastpay: false }
 
 /** As the server does when a plan ends: a page without a running plan has its posts off (each keeps its template). */
 function stopEnded(pages: readonly Page[], posts: Post[]): Post[] {
@@ -489,17 +491,28 @@ export function paymentProvider(): Promise<void> {
 }
 
 /**
- * Buying a package for a page. Live: an order Welambot activates once paid (it waits as "pending"); the
- * demo pays at once (after the stand-in payment's moment) and starts the plan.
+ * Buying a package for a page. Live: an order Welambot activates once paid (it waits as "pending"), to be paid
+ * online with FastPay (`online`) or another way through support; the demo pays at once (after the stand-in
+ * payment's moment) and starts the plan.
  */
-export async function placeOrder(packageId: PackageId, pageId: string): Promise<Purchase | null> {
+export async function placeOrder(packageId: PackageId, pageId: string, online = false): Promise<Purchase | null> {
   if (live) {
     const page = state.pages.find((p) => p.id === pageId)
     if (!page || !canBuyWith(state, page, findPackage(packageId)) || pendingOrder(state, pageId)) return null
-    return live.order(packageId, pageId)
+    return live.order(packageId, pageId, online ? 'fastpay' : 'transfer')
   }
   await paymentProvider()
   return buyPackage(packageId, pageId)
+}
+
+/** Live: opens FastPay's page to pay the order (the browser goes there); false if it could not be opened. */
+export function payOnline(orderId: string): Promise<boolean> {
+  return live ? live.payOnline(orderId) : Promise.resolve(false)
+}
+
+/** Live, back from FastPay: whether the order is paid now (the server asks FastPay); null if it could not ask. */
+export function checkPayment(orderId: string): Promise<'paid' | 'pending' | null> {
+  return live ? live.checkPayment(orderId) : Promise.resolve(null)
 }
 
 export function buyPackage(packageId: PackageId, pageId: string): Purchase | null {

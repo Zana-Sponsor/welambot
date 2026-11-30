@@ -233,6 +233,8 @@ export function contentRoutes(kit: Kit): void {
         notices: notices.map(customerNoticeJson),
         // Special offers an admin sent these pages, while they last.
         offers: offers.filter((offer) => offer.endsAt > context.now).map(customerOfferJson),
+        // How orders can be paid in the app: online with FastPay once its keys are set.
+        payments: { fastpay: Boolean(kit.fastpay) },
       },
     }
   })

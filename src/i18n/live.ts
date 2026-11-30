@@ -37,6 +37,22 @@ export interface LiveMessages {
   contact: string
   pending: string
   refunded: string
+  /** Paying an order online with FastPay (once the server has its keys), and coming back from its page. */
+  fastpay: {
+    note: string
+    pay: string
+    opening: string
+    otherWay: string
+    pendingBody: string
+    checking: string
+    paid: string
+    paidBody: (page: string, date: string) => string
+    cancelled: string
+    cancelledBody: string
+    unconfirmed: string
+    unconfirmedBody: string
+    checkAgain: string
+  }
 }
 
 const ckb: LiveMessages = {
@@ -56,6 +72,10 @@ const ckb: LiveMessages = {
       plan_running: 'ئەم پەیجە پلانێکی چالاکی هەیە.',
       package_off: 'ئەم پاکێجە ئێستا بۆ کڕین بەردەست نییە.',
       too_many_pending: 'چەند داواکارییەکت هێشتا چاوەڕێی پارەدانن.',
+      payments_off: 'پارەدانی ئۆنلاین ئێستا بەردەست نییە؛ بۆ پارەدان پەیوەندیمان پێوە بکە.',
+      payment_unavailable: 'FastPay ئێستا وەڵام ناداتەوە؛ کەمێکی تر هەوڵ بدەوە.',
+      too_many_attempts: 'هەوڵی زۆر بۆ پارەدانی ئەم داواکارییە درا؛ پەیوەندیمان پێوە بکە.',
+      order_not_waiting: 'ئەم داواکارییە چاوەڕێی پارەدان نییە.',
       too_many_templates: 'گەیشتوویتە زۆرترین ژمارەی قاڵبەکان.',
       not_found: 'ئەمە نەدۆزرایەوە؛ لاپەڕەکە نوێ بکەوە.',
       like_unavailable: 'ئینستاگرام ڕێگەی لایککردنی بۆ ئەم هەژمارە نەداوە.',
@@ -104,6 +124,21 @@ const ckb: LiveMessages = {
   contact: 'پەیوەندی لە تێلێگرام',
   pending: 'چاوەڕێی پارەدان',
   refunded: 'گەڕێندرایەوە',
+  fastpay: {
+    note: 'پارەدان لە پەڕەی پارێزراوی FastPay دەکرێت؛ پلانەکەت یەکسەر دوای پارەدان چالاک دەبێت.',
+    pay: 'پارەدان بە FastPay',
+    opening: 'FastPay دەکرێتەوە…',
+    otherWay: 'ناردنی داواکاری و پارەدان بە ڕێگایەکی تر',
+    pendingBody: 'بە FastPay پارەکەی بدە تا پلانەکەت یەکسەر چالاک بێت، یان بۆ ڕێگایەکی تری پارەدان پەیوەندیمان پێوە بکە.',
+    checking: 'پارەدانەکەت لە FastPay دەپشکنرێت…',
+    paid: 'پارەکە وەرگیرا',
+    paidBody: (page, date) => `سوپاس! پلانی ${page} چالاکە تا ${date}.`,
+    cancelled: 'پارەدانەکە تەواو نەبوو',
+    cancelledBody: 'داواکارییەکەت چاوەڕێی پارەدانە؛ دەتوانیت ئێستا پارەکەی بدەیت.',
+    unconfirmed: 'پارەدانەکە هێشتا پشتڕاست نەکراوەتەوە',
+    unconfirmedBody: 'ئەگەر پارەت داوە، هەر کە FastPay پشتڕاستی بکاتەوە پلانەکەت چالاک دەبێت.',
+    checkAgain: 'دووبارە پشکنینەوە',
+  },
 }
 
 const ar: LiveMessages = {
@@ -123,6 +158,10 @@ const ar: LiveMessages = {
       plan_running: 'لهذه الصفحة خطة نشطة.',
       package_off: 'هذه الباقة غير متاحة للشراء الآن.',
       too_many_pending: 'لديك عدة طلبات ما زالت بانتظار الدفع.',
+      payments_off: 'الدفع الإلكتروني غير متاح الآن؛ تواصل معنا للدفع.',
+      payment_unavailable: 'لا يستجيب FastPay الآن؛ حاول بعد قليل.',
+      too_many_attempts: 'جرت محاولات دفع كثيرة لهذا الطلب؛ تواصل معنا.',
+      order_not_waiting: 'هذا الطلب ليس بانتظار الدفع.',
       too_many_templates: 'بلغ عدد القوالب الحد الأقصى.',
       not_found: 'لم يُعثر على هذا؛ حدّث الصفحة.',
       like_unavailable: 'لم يسمح إنستغرام بالإعجاب لهذا الحساب.',
@@ -171,6 +210,21 @@ const ar: LiveMessages = {
   contact: 'تواصل على تيليجرام',
   pending: 'بانتظار الدفع',
   refunded: 'مُسترد',
+  fastpay: {
+    note: 'يتم الدفع في صفحة FastPay الآمنة؛ وتُفعَّل خطتك فور الدفع.',
+    pay: 'الدفع عبر FastPay',
+    opening: 'جارٍ فتح FastPay…',
+    otherWay: 'إرسال الطلب والدفع بطريقة أخرى',
+    pendingBody: 'ادفع عبر FastPay لتُفعَّل خطتك فورًا، أو تواصل معنا للدفع بطريقة أخرى.',
+    checking: 'جارٍ التحقق من دفعتك لدى FastPay…',
+    paid: 'تم استلام الدفعة',
+    paidBody: (page, date) => `شكرًا لك! خطة ${page} فعّالة حتى ${date}.`,
+    cancelled: 'لم يكتمل الدفع',
+    cancelledBody: 'طلبك بانتظار الدفع؛ يمكنك الدفع الآن.',
+    unconfirmed: 'لم يتم تأكيد الدفع بعد',
+    unconfirmedBody: 'إن كنت قد دفعت، تُفعَّل خطتك فور تأكيد FastPay للدفعة.',
+    checkAgain: 'التحقق مجددًا',
+  },
 }
 
 const en: LiveMessages = {
@@ -190,6 +244,10 @@ const en: LiveMessages = {
       plan_running: 'This page already has an active plan.',
       package_off: 'This package is not available to buy right now.',
       too_many_pending: 'You have several orders waiting for payment.',
+      payments_off: "Paying online isn't available right now; contact us to pay.",
+      payment_unavailable: "FastPay isn't answering right now; try again in a moment.",
+      too_many_attempts: 'This order has had too many payment attempts; contact us.',
+      order_not_waiting: "This order isn't waiting for payment.",
       too_many_templates: 'You have the most templates allowed.',
       not_found: "That wasn't found; reload the page.",
       like_unavailable: "Instagram hasn't allowed likes for this account.",
@@ -238,6 +296,21 @@ const en: LiveMessages = {
   contact: 'Message on Telegram',
   pending: 'Waiting for payment',
   refunded: 'Refunded',
+  fastpay: {
+    note: "You pay on FastPay's secure page; your plan starts as soon as the payment goes through.",
+    pay: 'Pay with FastPay',
+    opening: 'Opening FastPay…',
+    otherWay: 'Send the order and pay another way',
+    pendingBody: 'Pay with FastPay and your plan starts at once, or contact us to pay another way.',
+    checking: 'Checking your payment with FastPay…',
+    paid: 'Payment received',
+    paidBody: (page, date) => `Thank you! ${page}'s plan is active until ${date}.`,
+    cancelled: "The payment wasn't completed",
+    cancelledBody: 'Your order is waiting for payment; you can pay it now.',
+    unconfirmed: "The payment isn't confirmed yet",
+    unconfirmedBody: 'If you paid, your plan starts as soon as FastPay confirms it.',
+    checkAgain: 'Check again',
+  },
 }
 
 export const liveText: Record<Lang, LiveMessages> = { ckb, ar, en }

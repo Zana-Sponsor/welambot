@@ -6,11 +6,13 @@ import { facebookReady, type Config } from './config.ts'
 import { contentRoutes } from './content.ts'
 import { customerRoutes } from './customer.ts'
 import { facebookRoutes, type FacebookApi } from './facebook.ts'
+import { createFastpay, type Fastpay } from './fastpay.ts'
 import { createGraph, type Graph } from './graph.ts'
 import { clientIp, HttpError, parseCookies, RateLimiter, readJson, Router, sessionCookie, type Reply } from './http.ts'
 import { type Access, asObject, type Context, DAY, type EventFields, header, HOUR, type Kit, KeyedLock, MINUTE, onlyFields, signedIn } from './kit.ts'
 import type { Logger } from './log.ts'
 import { packageJson } from './packages.ts'
+import { paymentRoutes } from './payments.ts'
 import { Replier } from './replies.ts'
 import { publicDeviceId } from './devices.ts'
 import { createPlanSweep, type PlanSweep } from './sweep.ts'
@@ -71,6 +73,8 @@ export interface AppOptions {
   now?: () => Date
   /** Facebook's API; by default the real one once the secrets are set (the tests pass a fake). */
   graph?: Graph | null
+  /** FastPay; by default the real one once its keys are set (the tests pass a stand-in). */
+  fastpay?: Fastpay | null
   /** Picks among reply texts (the tests fix it). */
   random?: () => number
 }
@@ -97,7 +101,8 @@ function errorSummary(error: unknown): { message: string; details: Record<string
   return { message: String(error).slice(0, 500), details: {} }
 }
 
-export function createApp({ store, config, log, now = () => new Date(), graph: givenGraph, random }: AppOptions): App {
+export function createApp({ store, config, log, now = () => new Date(), graph: givenGraph, random, fastpay: givenFastpay }: AppOptions): App {
+  const fastpay = givenFastpay !== undefined ? givenFastpay : config.fastpay ? createFastpay(config.fastpay) : null
   const graph =
     givenGraph !== undefined
       ? givenGraph
@@ -157,6 +162,7 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
     store,
     config,
     graph,
+    fastpay,
     replier,
     pageLock,
     route(method, path, access, handler) {
@@ -255,7 +261,8 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
   // ------------------------------------------------------------------ health
   route('GET', '/health', 'public', async () => {
     const up = await store.ping().catch(() => false)
-    return { status: up ? 200 : 503, body: { ok: up, release: config.release, db: up ? 'up' : 'down' } }
+    // `fastpay`: whether customers can pay online (production, staging), or off until its keys are set.
+    return { status: up ? 200 : 503, body: { ok: up, release: config.release, db: up ? 'up' : 'down', fastpay: fastpay ? (config.fastpay?.environment ?? 'on') : 'off' } }
   })
 
   // ------------------------------------------------------------------ packages (public)
@@ -349,6 +356,7 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
   const facebook = facebookRoutes(kit)
   adminRoutes(kit)
   backupRoutes(kit)
+  paymentRoutes(kit)
 
   // ------------------------------------------------------------------ every request
   async function dispatch(request: IncomingMessage, context: Context, allowedOrigin: string | null): Promise<Reply> {

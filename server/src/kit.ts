@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http'
 import type { Config } from './config.ts'
 import type { Graph } from './graph.ts'
+import type { Fastpay } from './fastpay.ts'
 import { HttpError, type Reply } from './http.ts'
 import type { Logger } from './log.ts'
 import type { Replier } from './replies.ts'
@@ -48,6 +49,8 @@ export interface Kit {
   config: Config
   /** Facebook's API, or null until the app secret and the token key are set. */
   graph: Graph | null
+  /** FastPay (paying online), or null until its keys are set. */
+  fastpay: Fastpay | null
   /** Answers comments in the background (see replies.ts). */
   replier: Replier
   route(method: string, path: string, access: Access, handler: (context: Context) => Promise<Reply>): void
