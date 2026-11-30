@@ -80,7 +80,7 @@ const toUser = (doc: UserDoc): User => ({ ...fromDoc<User>(doc), phone: doc.phon
 
 /** Packages saved before the free plan could be turned off and counted in days: on, a month's days. */
 const toPackage = (doc: PackageDoc): Package => {
-  const pkg = toPackage(doc)
+  const pkg = fromDoc<Package>(doc)
   return { ...pkg, enabled: pkg.enabled ?? true, days: pkg.days !== undefined ? pkg.days : pkg.id === 'free' ? freeDaysOf(pkg.months) : null }
 }
 
@@ -89,14 +89,14 @@ const toPackage = (doc: PackageDoc): Package => {
  * free month then; a page an admin made (`pag_…`) never had one. Plans saved before the sweep have no closedAt.
  */
 const toPage = (doc: PageDoc): Page => {
-  const page = toPage(doc)
+  const page = fromDoc<Page>(doc)
   const freeTrialAt = page.freeTrialAt !== undefined ? page.freeTrialAt : page.id.startsWith('pg_') ? page.createdAt : null
   return { ...page, freeTrialAt, plan: page.plan ? { ...page.plan, closedAt: page.plan.closedAt ?? null } : null }
 }
 
 /** Notices saved before the app wrote its own: an admin's message. */
 const toNotice = (doc: NoticeDoc): Notice => {
-  const notice = toNotice(doc)
+  const notice = fromDoc<Notice>(doc)
   return { ...notice, kind: notice.kind ?? 'message', pageId: notice.pageId ?? null, data: notice.data ?? {} }
 }
 
