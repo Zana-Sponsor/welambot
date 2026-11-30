@@ -1,0 +1,9 @@
+[Unit]
+Description=Welambot: the list of backups and full images for the admin console
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/welambot/bin/ops.py refresh
+TimeoutStartSec=5min

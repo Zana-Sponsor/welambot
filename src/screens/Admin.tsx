@@ -5,6 +5,7 @@ import { LoaderMark, ScreenLoader } from '../components/Loader'
 import { Drawer } from '../components/Overlay'
 import {
   ChartColumn,
+  DatabaseBackup,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -27,6 +28,7 @@ import { useIsDesktop, useScrolled } from '../lib/hooks'
 import { LanguageSelect, PublicHeader } from '../shell/PublicHeader'
 import { AccountsSection } from './admin/Accounts'
 import { AppSection } from './admin/AppStatus'
+import { BackupsSection } from './admin/Backups'
 import { ConsoleContext, type ConsoleValue } from './admin/kit'
 import { LogsSection } from './admin/Logs'
 import { MeSection } from './admin/Me'
@@ -42,7 +44,7 @@ import { useAdminText, type AdminText } from './admin/text'
 /*
  * The admin console (welambot.com/admin). A super admin signs in with e-mail and password and runs
  * Welambot from here: accounts, pages and plans, orders and sales, prices and offers, notices, opening and
- * closing the app, and the logs. The server refuses anything from anyone who is not a super admin,
+ * closing the app, backups and full images of the server (and putting them back), and the logs. The server refuses anything from anyone who is not a super admin,
  * whatever this page does; the sign-in is a cookie no script can read, so this page only asks the server
  * who is signed in.
  */
@@ -218,6 +220,7 @@ const NAV: readonly { group: keyof AdminText['groups'] | null; items: readonly N
     group: 'system',
     items: [
       { section: 'app', icon: Power },
+      { section: 'backups', icon: DatabaseBackup },
       { section: 'logs', icon: ScrollText },
       { section: 'me', icon: KeyRound },
     ],
@@ -301,6 +304,8 @@ function SectionContent({ section }: { section: AdminSection }): ReactNode {
       return <NoticesSection />
     case 'app':
       return <AppSection />
+    case 'backups':
+      return <BackupsSection />
     case 'logs':
       return <LogsSection />
     case 'me':

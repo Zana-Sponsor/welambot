@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { adminRoutes } from './admin.ts'
+import { backupRoutes } from './backups.ts'
 import { facebookReady, type Config } from './config.ts'
 import { contentRoutes } from './content.ts'
 import { customerRoutes } from './customer.ts'
@@ -347,6 +348,7 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
   contentRoutes(kit)
   const facebook = facebookRoutes(kit)
   adminRoutes(kit)
+  backupRoutes(kit)
 
   // ------------------------------------------------------------------ every request
   async function dispatch(request: IncomingMessage, context: Context, allowedOrigin: string | null): Promise<Reply> {

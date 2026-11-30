@@ -1,6 +1,11 @@
 // QA for the admin console (welambot.com/admin): every section's flows against the real server code
 // (tests/qa-api.mjs), and the design rules on every section × width × language × theme.
+import { spawn } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   CONTENT_ICONS,
   FONTS_PRESENT,
@@ -24,12 +29,14 @@ import {
 } from './qa-lib.mjs'
 import { QA_ADMIN, QA_CUSTOMER, SEED, startRealApi } from './qa-api.mjs'
 
-const SECTIONS = ['overview', 'accounts', 'pages', 'orders', 'sales', 'packages', 'notices', 'app', 'logs', 'me']
+const SECTIONS = ['overview', 'accounts', 'pages', 'orders', 'sales', 'packages', 'notices', 'app', 'backups', 'logs', 'me']
 const pathOf = (section) => (section === 'overview' ? '/admin' : `/admin/${section}`)
 // The console's own icons in its content: status marks, the section actions, the log kinds.
 const ADMIN_ICONS = ['user-plus', 'search', 'circle-check', 'hourglass', 'ban', 'power', 'server', 'trash-2', 'external-link', 'bug', 'shield-alert', 'activity', 'user-round',
   // the customer app's screens, each with its menu icon, where they are paused and resumed
-  'house', 'clapperboard', 'layout-template', 'chart-column']
+  'house', 'clapperboard', 'layout-template', 'chart-column',
+  // backups and full images: take one, put one back
+  'database-backup', 'database', 'rotate-ccw']
 const TYPE_SCALE = new Set(['11/14', '12/18', '14/22', '16/24', '18/28', '20/30', '24/34', '30/40', '40/52'])
 const DAY = 24 * 60 * 60 * 1000
 const ERBIL = 3 * 60 * 60 * 1000
@@ -505,12 +512,226 @@ export async function adminConsoleFlows() {
   } finally {
     await api.close()
   }
+  await backupsFlows()
+}
+
+// ---------------------------------------------------------------- the server's backup helper, stood around
+const OPS = fileURLToPath(new URL('../server/deploy/bin/ops.py', import.meta.url))
+const HOUR = 60 * 60 * 1000
+
+/**
+ * The server's backup helper (server/deploy/bin/ops.py) as it runs on the server: started the moment a request
+ * file appears (systemd's path unit, stood in for), with the server's backup and restore scripts as small
+ * fakes and Contabo as a local server holding two nightly images. `serve: false` only writes its first report.
+ */
+async function opsWorld({ serve = true } = {}) {
+  const root = mkdtempSync(path.join(tmpdir(), 'welambot-ops-qa-'))
+  const ops = path.join(root, 'ops')
+  const backups = path.join(root, 'backups')
+  const bin = path.join(root, 'bin')
+  for (const dir of [path.join(ops, 'requests'), path.join(ops, 'state'), backups, bin]) mkdirSync(dir, { recursive: true })
+  const stamp = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+  for (let i = 0; i < 10; i += 1) writeFileSync(path.join(backups, `daily-${stamp(Date.now() - (i + 1) * DAY)}.archive.gz`), Buffer.alloc(180_000 * (i + 1)))
+  writeFileSync(path.join(backups, `pre-deploy-${stamp(Date.now() - 3 * HOUR)}.archive.gz`), Buffer.alloc(900_000))
+  writeFileSync(path.join(bin, 'backup.sh'), `#!/usr/bin/env bash\nset -e\nf="${backups}/$1-$(date -u +%Y%m%d-%H%M%S).archive.gz"\nhead -c 1200000 /dev/zero >"$f"\necho "backup: $(basename "$f")"\n`)
+  writeFileSync(path.join(bin, 'restore.sh'), `#!/usr/bin/env bash\nset -e\necho "$1" >>"${root}/restored"\necho "restore: the database is back to $1"\n`)
+  chmodSync(path.join(bin, 'backup.sh'), 0o755)
+  chmodSync(path.join(bin, 'restore.sh'), 0o755)
+
+  const iso = (ms) => new Date(ms).toISOString()
+  const contabo = {
+    images: [
+      { snapshotId: 'snap1001', name: 'auto-20261129-0445', createdDate: iso(Date.now() - 2 * DAY), autoDeleteDate: iso(Date.now() + 28 * DAY) },
+      { snapshotId: 'snap1002', name: 'auto-20261130-0445', createdDate: iso(Date.now() - DAY), autoDeleteDate: iso(Date.now() + 29 * DAY) },
+    ],
+    calls: [],
+  }
+  const server = createServer((request, response) => {
+    let body = ''
+    request.on('data', (chunk) => (body += chunk))
+    request.on('end', () => {
+      const reply = (status, json = {}) => {
+        response.writeHead(status, { 'content-type': 'application/json' })
+        response.end(JSON.stringify(json))
+      }
+      const url = request.url ?? ''
+      contabo.calls.push(`${request.method} ${url}`)
+      if (url === '/token') return reply(200, { access_token: 'qa-token' })
+      if (request.headers.authorization !== 'Bearer qa-token') return reply(401)
+      if (request.method === 'GET' && url.startsWith('/v1/compute/instances?')) return reply(200, { data: [{ instanceId: 4242, ipConfig: { v4: { ip: '203.0.113.7' } } }] })
+      if (request.method === 'GET' && url === '/v1/compute/instances/4242') return reply(200, { data: [{ instanceId: 4242, status: 'running' }] })
+      if (request.method === 'GET' && url.startsWith('/v1/compute/instances/4242/snapshots')) return reply(200, { data: contabo.images })
+      if (request.method === 'POST' && url === '/v1/compute/instances/4242/snapshots') {
+        if (contabo.images.length >= 2) return reply(409, { message: 'no free slot' })
+        const { name } = JSON.parse(body)
+        contabo.images.push({ snapshotId: `snap${1000 + contabo.calls.length}`, name, createdDate: iso(Date.now()), autoDeleteDate: iso(Date.now() + 30 * DAY) })
+        return reply(201, { data: [contabo.images.at(-1)] })
+      }
+      if (request.method === 'DELETE') {
+        contabo.images = contabo.images.filter((image) => !url.endsWith(`/${image.snapshotId}`))
+        return reply(204)
+      }
+      if (request.method === 'POST' && url.endsWith('/rollback')) return reply(200, { data: [] })
+      return reply(404)
+    })
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const url = `http://127.0.0.1:${server.address().port}`
+  writeFileSync(path.join(root, 'contabo.env'), 'CONTABO_CLIENT_ID=qa\nCONTABO_CLIENT_SECRET=qa\nCONTABO_API_USER=qa@example.com\nCONTABO_API_PASSWORD=qa\nVPS_HOST=203.0.113.7\n')
+  const env = {
+    ...process.env,
+    WELAMBOT_OPS_ROOT: ops,
+    WELAMBOT_BACKUPS: backups,
+    WELAMBOT_BIN: bin,
+    WELAMBOT_CONTABO_ENV: path.join(root, 'contabo.env'),
+    CONTABO_AUTH_URL: `${url}/token`,
+    CONTABO_API_URL: url,
+  }
+  const runs = []
+  const run = (command) =>
+    new Promise((resolve) => {
+      const child = spawn('python3', [OPS, command], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+      let out = ''
+      child.stdout.on('data', (chunk) => (out += chunk))
+      child.stderr.on('data', (chunk) => (out += chunk))
+      child.on('exit', (code) => {
+        runs.push({ command, code, out })
+        resolve(code)
+      })
+    })
+  await run('refresh')
+  let working = false
+  const timer = serve
+    ? setInterval(async () => {
+        if (working || !readdirSync(path.join(ops, 'requests')).some((name) => name.endsWith('.json'))) return
+        working = true
+        await run('run')
+        working = false
+      }, 150)
+    : null
+  return {
+    ops,
+    contabo,
+    runs,
+    restored: () => (existsSync(path.join(root, 'restored')) ? readFileSync(path.join(root, 'restored'), 'utf8').split('\n').filter(Boolean) : []),
+    close: async () => {
+      if (timer) clearInterval(timer)
+      while (working) await new Promise((resolve) => setTimeout(resolve, 100))
+      server.closeAllConnections()
+      server.close()
+      rmSync(root, { recursive: true, force: true })
+    },
+  }
+}
+
+async function backupsFlows() {
+  const world = await opsWorld()
+  const api = await startRealApi({ opsDir: world.ops })
+  try {
+    await step('Backups and restore: a data backup and a full image with one click; each put back with YES', async () => {
+      const { context, page, log } = await openConsole(api, { width: 1280, section: 'backups' })
+      await page.locator('[data-qa=admin-backups]').waitFor()
+      const images = () => page.locator('[data-qa=backup-image]').evaluateAll((rows) => rows.map((row) => ({ id: row.dataset.id, kind: row.dataset.kind, text: row.innerText })))
+      const data = () => page.locator('[data-qa=backup-data]').evaluateAll((rows) => rows.map((row) => ({ name: row.dataset.name, kind: row.dataset.kind })))
+      const lastDone = async (action) => {
+        const last = page.locator(`[data-qa=backups-last][data-action=${action}]`)
+        await last.waitFor({ timeout: 20000 })
+        return last.getAttribute('data-ok')
+      }
+      const first = await images()
+      check('The two nightly full images are listed, newest first, with when they were taken', first.length === 2 && first[0].id === 'snap1002' && first.every((row) => row.kind === 'auto' && /auto-2026/.test(row.text)), JSON.stringify(first.map((row) => row.id)))
+      const shown = await data()
+      check('Data backups, newest first: 8 shown, then all of them', shown.length === 8 && shown[0].kind === 'pre-deploy', JSON.stringify(shown.slice(0, 2)))
+      await page.click('[data-qa=backups-show-all]')
+      check('“Show all” lists every backup (10 daily, 1 before an update)', (await data()).length === 11)
+      check('The server’s start time and the free space are shown', /\d/.test(await text(page, '[data-qa=backups-status]')) && (await text(page, '[data-qa=backups-data]')).includes('GB'))
+
+      // One click: a data backup now.
+      await page.click('[data-qa=backups-take-backup]')
+      check('A data backup now: done by the server’s helper within seconds', (await lastDone('backup')) === 'true')
+      const after = await data()
+      check('…and it is the newest in the list, taken from the console', after.length === 12 && after[0].kind === 'manual', JSON.stringify(after[0]))
+
+      // One click (and a question, since the oldest image goes): a full image now.
+      await page.click('[data-qa=backups-take-image]')
+      await waitOpen(page, 'admin-confirm')
+      const replaces = await text(page, '[data-qa=backups-replaces]')
+      check('Before a full image the console says which old image makes room for it', replaces.includes('auto-20261129-0445'), replaces)
+      await page.click(`${dialog('admin-confirm')} [data-qa=admin-confirm-button]`)
+      check('A full image now: asked of Contabo by the helper', (await lastDone('image')) === 'true')
+      await page.waitForFunction(() => document.querySelector('[data-qa=backup-image]')?.dataset.kind === 'admin', null, { timeout: 10000 })
+      const swapped = await images()
+      check('The new image comes first (from the console), the oldest nightly one is gone; two kept', swapped.length === 2 && swapped[0].kind === 'admin' && swapped[1].id === 'snap1002', JSON.stringify(swapped.map((row) => `${row.id}:${row.kind}`)))
+      check('Contabo was asked to delete the oldest, then to take the new one', world.contabo.calls.some((call) => call === 'DELETE /v1/compute/instances/4242/snapshots/snap1001') && world.contabo.calls.some((call) => call === 'POST /v1/compute/instances/4242/snapshots'))
+
+      // A restore of the data: the word YES first.
+      const target = (await data()).find((row) => row.kind === 'daily')
+      await page.locator(`[data-qa=backup-data][data-name="${target.name}"] [data-qa=backup-data-restore]`).click()
+      await waitOpen(page, 'backups-restore')
+      const button = page.locator('[data-qa=backups-restore-confirm]')
+      const disabledAtFirst = await button.isDisabled()
+      await page.fill('[data-qa=backups-restore-word]', 'yes')
+      const disabledLower = await button.isDisabled()
+      await page.fill('[data-qa=backups-restore-word]', 'YES')
+      check('The restore button waits for YES (in capitals)', disabledAtFirst && disabledLower && !(await button.isDisabled()))
+      await button.click()
+      check('The data goes back to the chosen backup (the server’s restore script, with its name)', (await lastDone('restore-backup')) === 'true' && world.restored().includes(target.name), world.restored().join())
+      const audit = await api.store.listAudit(20)
+      check('Each request is in the audit record, with who asked', ['backup.requested', 'image.requested', 'backup.restore_requested'].every((action) => audit.some((entry) => entry.action === action && entry.actorId === api.ids.users.admin)))
+
+      // The whole server back to an image: the console waits for the server to stop and come back.
+      const image = (await images())[1]
+      await page.locator(`[data-qa=backup-image][data-id="${image.id}"] [data-qa=backup-image-restore]`).click()
+      await waitOpen(page, 'backups-restore')
+      await page.fill('[data-qa=backups-restore-word]', 'YES')
+      await page.click('[data-qa=backups-restore-confirm]')
+      await page.locator('[data-qa=backups-returning]').waitFor()
+      check('Restoring the whole server: the console says so and waits for the server', (await page.locator('[data-qa=backups-returning] [data-phase]').getAttribute('data-phase')) === 'asked')
+      const start = Date.now()
+      while (!world.contabo.calls.some((call) => call.endsWith(`/snapshots/${image.id}/rollback`)) && Date.now() - start < 10000) await page.waitForTimeout(200)
+      check('Contabo is asked to put the whole server back to that image', world.contabo.calls.some((call) => call === `POST /v1/compute/instances/4242/snapshots/${image.id}/rollback`))
+      // The server goes away for a while (Contabo restores it), then answers again: the page opens again by itself.
+      const away = (route) => route.abort('connectionrefused')
+      await page.route('**/v1/admin/backups', away)
+      await page.locator('[data-qa=backups-returning] [data-phase=down]').waitFor({ timeout: 10000 })
+      await page.unroute('**/v1/admin/backups', away)
+      await page.waitForEvent('load', { timeout: 15000 })
+      await page.locator('[data-qa=admin-backups]').waitFor({ timeout: 15000 })
+      check('…and when the server is back, the console opens again by itself', (await count(page, '[data-qa=backups-returning]')) === 0)
+
+      const bad = unexpected(log, [...EXPECTED, /failed \/v1\/admin\/backups: net::ERR_CONNECTION_REFUSED/])
+      check('No console errors or failed requests (but the server stopped on purpose)', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+      check('The helper never failed and never printed a secret', world.runs.every((run) => run.code === 0 && !run.out.includes('CONTABO_CLIENT_SECRET')), world.runs.filter((run) => run.code !== 0).map((run) => run.out.slice(-200)).join(' | '))
+      await shot(page, 'admin-backups-1280-ckb')
+      await context.close()
+    })
+
+    await step('Backups on a phone: the same, one column; a restore can be cancelled', async () => {
+      const { context, page } = await openConsole(api, { width: 390, lang: 'en', section: 'backups' })
+      await page.locator('[data-qa=admin-backups]').waitFor()
+      await page.locator('[data-qa=backup-data-restore]').first().click()
+      await waitOpen(page, 'backups-restore')
+      await page.click(`${dialog('backups-restore')} button:has-text("Cancel")`)
+      await page.locator(dialog('backups-restore')).waitFor({ state: 'hidden' })
+      const restoredBefore = world.restored().length
+      await page.waitForTimeout(600)
+      check('Cancelled: nothing is restored', world.restored().length === restoredBefore)
+      const tooWide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      check('No sideways scrolling at 390px', tooWide <= 0, `${tooWide}px`)
+      await shot(page, 'admin-backups-390-en')
+      await context.close()
+    })
+  } finally {
+    await api.close()
+    await world.close()
+  }
 }
 
 // ---------------------------------------------------------------- design rules, every section
 export async function adminLayout() {
   group('Admin console: design rules (every section × width × language × theme)')
-  const api = await startRealApi()
+  const world = await opsWorld({ serve: false })
+  const api = await startRealApi({ opsDir: world.ops })
   const tally = new Map()
   const note = (screen, name, ok, label, detail) => {
     const key = `${screen}|${name}`
@@ -570,6 +791,7 @@ export async function adminLayout() {
     }
   } finally {
     await api.close()
+    await world.close()
   }
   for (const entry of tally.values()) {
     const detail = entry.fails.length ? `${entry.fails.length}/${entry.runs} failed — ${entry.fails.slice(0, 3).join(' · ')}` : `${entry.runs} checks`

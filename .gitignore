@@ -6,3 +6,4 @@ qa-report
 .env.*.local
 .vercel
 .DS_Store
+__pycache__/

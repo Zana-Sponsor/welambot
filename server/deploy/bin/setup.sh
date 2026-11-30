@@ -199,10 +199,20 @@ install -d -m 755 "$HOME_DIR/mongo"
 install -m 644 "$INCOMING/mongo/Dockerfile" "$HOME_DIR/mongo/Dockerfile"
 install -m 644 "$INCOMING/Caddyfile" "$HOME_DIR/Caddyfile"
 install -m 644 "$INCOMING/mongo-init.js" "$HOME_DIR/mongo-init.js"
-install -m 700 "$INCOMING"/bin/*.sh "$HOME_DIR/bin/"
+install -m 700 "$INCOMING"/bin/*.sh "$INCOMING"/bin/ops.py "$HOME_DIR/bin/"
 install -m 644 "$INCOMING"/systemd/welambot-backup.service "$INCOMING"/systemd/welambot-backup.timer "$INCOMING"/systemd/welambot.service /etc/systemd/system/
+# The admin console's backups and full images: the API (user "node", uid 1000, in its container) may only
+# leave request files in requests/; bin/ops.py (root) does the work and writes what there is to state/,
+# which the API reads. Python comes with Ubuntu; installed here if it is ever missing.
+command -v python3 >/dev/null || apt-get -y -q -o DPkg::Lock::Timeout=600 install python3
+install -d -m 755 -o root -g root /var/lib/welambot-ops /var/lib/welambot-ops/state
+install -d -m 700 -o 1000 -g 1000 /var/lib/welambot-ops/requests
+install -m 644 "$INCOMING"/systemd/welambot-ops.path "$INCOMING"/systemd/welambot-ops.service "$INCOMING"/systemd/welambot-ops-refresh.service "$INCOMING"/systemd/welambot-ops-refresh.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now welambot-backup.timer >/dev/null
+systemctl enable --now welambot-ops.path welambot-ops-refresh.timer >/dev/null
+# The lists are made at once (the timer's first run is a minute after a start).
+systemctl start --no-block welambot-ops-refresh.service || true
 # At every boot (also after a restore from a full image), whatever is not running is started again.
 systemctl enable welambot.service >/dev/null 2>&1
 echo "setup: files installed"

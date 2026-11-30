@@ -457,8 +457,8 @@ export const PALETTE = {
 }
 // Icons: the water blue, the logo blue when a nav item is current, white on blue or on artwork.
 export const ICON_COLORS = { light: ['#3a8dff', '#0866ff', '#005aee', '#0757d9', '#ffffff'], dark: ['#6aa6ff', '#7db1ff', '#0866ff', '#005aee', '#ffffff'] }
-// The font family per language: the same Rabar files; Kurdish and Arabic under names whose metrics lift the
-// baseline so their letters centre (index.css).
+// The font family per language: Rabar; Kurdish and Arabic under names whose files draw their letters higher,
+// so they sit in the middle (index.css).
 export const RABAR = { ckb: 'Rabar Sorani', ar: 'Rabar Arabic', en: 'Rabar' }
 // Icons allowed inside the content area: ticks, remove, add, add image, back, play, retry,
 // the three reply extras (tag, private message, images) in the reply editor,

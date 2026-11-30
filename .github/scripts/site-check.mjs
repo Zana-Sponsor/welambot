@@ -4,8 +4,10 @@
 import { chromium } from 'playwright'
 
 const SITE = 'https://welambot.com'
-const SECTIONS = ['overview', 'accounts', 'pages', 'orders', 'sales', 'packages', 'notices', 'app', 'logs', 'me']
+const SECTIONS = ['overview', 'accounts', 'pages', 'orders', 'sales', 'packages', 'notices', 'app', 'backups', 'logs', 'me']
 const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password } = process.env
+/** none | backup | backup-and-image: what the desktop run also takes from the Backups section. */
+const TAKE = process.env.TAKE_BACKUPS ?? 'none'
 let failed = false
 const note = (title, text) => console.log(`::notice title=${title}::${text}`)
 const fail = (title, text) => {
@@ -15,6 +17,47 @@ const fail = (title, text) => {
 if (!email || !password) {
   fail('Site check', 'the ADMIN_EMAIL and ADMIN_PASSWORD secrets are needed')
   process.exit(1)
+}
+
+/**
+ * The Backups section: the server's helper has reported its lists (images from Contabo, data backups on the
+ * server). On request, the desktop run takes a data backup (and a full image) and waits for the report.
+ */
+async function backups(page, device) {
+  const section = page.locator('[data-qa=admin-backups]')
+  try {
+    await section.waitFor({ timeout: 20000 })
+  } catch {
+    const shown = await page.locator('[data-qa=backups-unavailable], [data-qa=backups-preparing]').first().innerText().catch(() => 'nothing')
+    fail(`Console · ${device} · backups`, `no lists: ${shown.slice(0, 160)}`)
+    return
+  }
+  const count = (qa) => page.locator(`[data-qa=${qa}]`).count()
+  const imagesOff = await page.locator('[data-qa=backups-take-image]').count() === 0
+  if (imagesOff) fail(`Console · ${device} · backups`, 'full images are off: Contabo’s keys are not on the server')
+  note(`Backups · ${device}`, `${await count('backup-image')} full images, ${await count('backup-data')} data backups shown`)
+  if (device !== 'desktop' || TAKE === 'none') return
+  const done = async (action, timeout) => {
+    const last = page.locator(`[data-qa=backups-last][data-action=${action}]`)
+    await last.waitFor({ timeout })
+    return { ok: (await last.getAttribute('data-ok')) === 'true', text: (await last.innerText()).replace(/\s+/g, ' ').slice(0, 200) }
+  }
+  let started = Date.now()
+  await page.click('[data-qa=backups-take-backup]')
+  const backup = await done('backup', 120000)
+  if (backup.ok) note('Backups · data backup from the console', `done in ${Math.round((Date.now() - started) / 1000)} s: ${backup.text}`)
+  else fail('Backups · data backup from the console', backup.text)
+  if (TAKE !== 'backup-and-image' || imagesOff) return
+  started = Date.now()
+  await page.click('[data-qa=backups-take-image]')
+  await page.locator('[role=dialog][data-qa="admin-confirm"][data-state=open]').first().waitFor({ state: 'attached', timeout: 5000 })
+  await page.click('[data-qa=admin-confirm-button]')
+  const image = await done('image', 180000)
+  if (image.ok) note('Backups · full image from the console', `asked of Contabo in ${Math.round((Date.now() - started) / 1000)} s: ${image.text}`)
+  else fail('Backups · full image from the console', image.text)
+  await page.waitForFunction(() => document.querySelector('[data-qa=backup-image]')?.dataset.kind === 'admin', null, { timeout: 60000 }).catch(() => undefined)
+  const first = await page.locator('[data-qa=backup-image]').first().getAttribute('data-kind').catch(() => null)
+  if (first !== 'admin') fail('Backups · full image from the console', 'the new image is not first in the list')
 }
 
 const browser = await chromium.launch()
@@ -70,6 +113,7 @@ for (const [device, viewport] of [['desktop', { width: 1280, height: 900 }], ['p
       const broken = await page.locator('[data-qa=admin-load-failed]').count()
       if (broken) fail(`Console · ${device} · ${name}`, (await page.locator('[data-qa=admin-load-failed]').first().innerText()).slice(0, 200))
       else opened.push(`${name} ${Date.now() - started} ms`)
+      if (name === 'backups' && !broken) await backups(page, device)
     }
 
     // Signing out ends the session: a reload shows the sign-in again.

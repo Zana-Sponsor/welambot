@@ -1,0 +1,10 @@
+[Unit]
+Description=Welambot: backups and full images asked for in the admin console (bin/ops.py)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/welambot/bin/ops.py run
+# A restore of a large database takes a while; a full image is only a request to Contabo.
+TimeoutStartSec=2h

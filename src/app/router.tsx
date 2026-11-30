@@ -61,7 +61,7 @@ export type Route =
   | { name: 'notFound' }
 
 /** The admin console's sections; the overview is /admin itself. */
-export const ADMIN_SECTIONS = ['overview', 'accounts', 'pages', 'orders', 'sales', 'packages', 'notices', 'app', 'logs', 'me'] as const
+export const ADMIN_SECTIONS = ['overview', 'accounts', 'pages', 'orders', 'sales', 'packages', 'notices', 'app', 'backups', 'logs', 'me'] as const
 export type AdminSection = (typeof ADMIN_SECTIONS)[number]
 
 export const adminPath = (section: AdminSection) => (section === 'overview' ? '/admin' : `/admin/${section}`)

@@ -38,6 +38,12 @@ services:
       TOKEN_KEY: ${TOKEN_KEY:-}
       SITE_URL: https://welambot.com
       API_URL: https://api.welambot.com
+      OPS_DIR: /ops
+    # The admin console's backups and full images: the API leaves a request in requests/ for bin/ops.py (root,
+    # on the server) and reads what it reports in state/. Nothing else of the server is reachable from here.
+    volumes:
+      - /var/lib/welambot-ops/requests:/ops/requests
+      - /var/lib/welambot-ops/state:/ops/state:ro
     depends_on:
       mongo:
         condition: service_healthy

@@ -37,6 +37,11 @@ export interface Config {
   /** scrypt cost (log2 N) for new password hashes. */
   passwordCost: number
   facebook: FacebookConfig
+  /**
+   * Where the server's backup helper takes requests and reports (OPS_DIR; on the server /ops, see
+   * deploy/docker-compose.yml); null: backups and full images cannot be run from the console here.
+   */
+  opsDir: string | null
 }
 
 /** Whether Facebook sign-in and replies can work (the secrets are there). */
@@ -80,6 +85,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (rawKey && !/^[0-9a-f]{64}$/i.test(rawKey)) throw new ConfigError('TOKEN_KEY must be 64 hex characters')
   const siteUrl = (env.SITE_URL ?? 'https://welambot.com').replace(/\/+$/, '')
   const apiUrl = (env.API_URL ?? 'https://api.welambot.com').replace(/\/+$/, '')
+  const opsDir = (env.OPS_DIR ?? '').trim()
+  if (opsDir && !opsDir.startsWith('/')) throw new ConfigError('OPS_DIR must be a full path')
   for (const [name, value] of [['SITE_URL', siteUrl], ['API_URL', apiUrl]]) {
     if (!/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(value as string)) throw new ConfigError(`${name} must be an origin`)
   }
@@ -101,5 +108,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       apiUrl,
       tokenKey: rawKey ? Buffer.from(rawKey, 'hex') : null,
     },
+    opsDir: opsDir || null,
   }
 }

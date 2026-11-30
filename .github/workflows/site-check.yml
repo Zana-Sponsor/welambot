@@ -3,9 +3,17 @@ name: Site check
 # The published site (welambot.com) in a real browser, on a desktop and a phone: the landing page, then the
 # admin console signed in as the super admin: every section opens with its data (read only, nothing is
 # changed), then signs out. Actions, Site check, Run workflow (or repository_dispatch site-check).
+# On request (input "backups"), the desktop run also takes a data backup, or a data backup and a full image,
+# from the console's Backups section and waits until the server reports them done (nothing is restored).
 
 on:
   workflow_dispatch:
+    inputs:
+      backups:
+        description: 'Also take, from the console: none, a data backup, or a data backup and a full image'
+        type: choice
+        default: none
+        options: [none, backup, backup-and-image]
   repository_dispatch:
     types: [site-check]
 
@@ -34,4 +42,5 @@ jobs:
         env:
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          TAKE_BACKUPS: ${{ inputs.backups || 'none' }}
         run: node .github/scripts/site-check.mjs

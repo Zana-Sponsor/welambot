@@ -169,6 +169,58 @@ export interface FacebookStatus {
   instagram?: { ready: boolean; configId: string | null; accounts: { connected: number; total: number; problems: Record<string, number>; messages: number } }
 }
 
+/** Backups and full images (server/src/backups.ts): what the server's helper reports. */
+export type BackupKind = 'daily' | 'pre-deploy' | 'pre-restore' | 'manual'
+export type ImageKind = 'auto' | 'admin' | 'manual'
+export type OpsAction = 'backup' | 'image' | 'restore-backup' | 'restore-image' | 'refresh'
+export interface BackupItem {
+  name: string
+  kind: BackupKind | string
+  at: string
+  bytes: number
+}
+export interface ImageItem {
+  id: string
+  name: string
+  kind: ImageKind
+  at: string | null
+  expiresAt: string | null
+}
+export interface OpsTask {
+  id: string
+  action: OpsAction | string
+  target: string | null
+  by: string | null
+  startedAt: string | null
+}
+export interface OpsDone extends OpsTask {
+  finishedAt: string | null
+  ok: boolean
+  result: string | null
+  removed: string[]
+  error: string | null
+  detail: string | null
+}
+export interface OpsState {
+  updatedAt: string | null
+  bootedAt: string | null
+  backups: BackupItem[]
+  images: { ready: boolean; problem: string | null; slots: number; server: string | null; items: ImageItem[] }
+  disk: { free: number; total: number } | null
+  running: OpsTask | null
+  last: OpsDone | null
+}
+export interface Backups {
+  /** False where the API has no helper (a local run). */
+  available: boolean
+  /** Null until the helper has reported once (a minute after the server starts). */
+  state: OpsState | null
+  /** Requests the helper has not taken yet. */
+  waiting: { action: OpsAction | string; target: string | null; at: string }[]
+  schedule: { backupAt: string; backupsKept: number; imageAt: string }
+  people: People
+}
+
 const query = (params: Record<string, string | number | null | undefined>) => {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== null && value !== '') search.set(key, String(value))
@@ -225,6 +277,13 @@ export const admin = {
 
   logs: (kind: EventKind, before?: string | null) => apiCall<{ events: LogEvent[]; people: People } & Paged>(`/v1/admin/logs${query({ kind, before })}`),
   audit: (before?: string | null) => apiCall<{ entries: AuditEntry[]; people: People } & Paged>(`/v1/admin/audit${query({ before })}`),
+
+  backups: () => apiCall<Backups>('/v1/admin/backups'),
+  /** A data backup or a full image now, or the lists again; the server's helper does it within seconds. */
+  takeBackup: (action: 'backup' | 'image' | 'refresh') => apiCall<{ ok: boolean; id?: string }>('/v1/admin/backups', { method: 'POST', body: { action } }),
+  /** The data back to a backup, or the whole server back to a full image: the server wants the word YES. */
+  restoreBackup: (kind: 'backup' | 'image', backupId: string, confirm: string) =>
+    apiCall<{ ok: boolean }>('/v1/admin/backups/restore', { method: 'POST', body: { kind, id: backupId, confirm } }),
 
   changeMyPassword: (current: string, next: string) => apiCall<null>('/v1/auth/password', { method: 'POST', body: { current, next } }),
 }

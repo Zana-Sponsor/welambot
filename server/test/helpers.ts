@@ -49,6 +49,8 @@ export interface StartOptions {
   facebook?: Partial<FacebookConfig>
   graph?: Graph | null
   random?: () => number
+  /** Where the backup helper's requests and report live (a temporary folder in the tests); none: off. */
+  opsDir?: string | null
 }
 
 export async function startApp(options: StartOptions = {}): Promise<Running> {
@@ -63,6 +65,7 @@ export async function startApp(options: StartOptions = {}): Promise<Running> {
     release: 'test',
     passwordCost: COST,
     facebook: { ...FACEBOOK_OFF, ...options.facebook },
+    opsDir: options.opsDir ?? null,
   }
   const app = createApp({ store, config, log: silentLogger, now: clock.now, graph: options.graph ?? null, random: options.random })
   const server = createServer(app.handle)

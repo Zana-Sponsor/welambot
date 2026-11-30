@@ -27,6 +27,7 @@ last super admin cannot be made a customer or blocked.
 | Notices | `GET/POST /v1/admin/notifications`, `DELETE …/:id` | to every customer or to one; take one back |
 | App | `GET/PUT /v1/admin/app` | open or close the app, with a message. Closed: customers' routes and sign-ins answer 503 with the message; super admins carry on; `GET /v1/status` and the prices say so |
 | Logs | `GET /v1/admin/logs?kind=error\|security\|activity`, `GET /v1/admin/audit` | server errors (with the request id), security events, customers' activity (90 days); every admin change with what it changed (400 days) |
+| Backups | `GET/POST /v1/admin/backups`, `POST /v1/admin/backups/restore` | the data backups and full images as the server's helper reports them; a data backup or a full image now (a few images an hour at most); the data back to a backup, or the whole server back to a full image, only with `confirm: "YES"`; one at a time. The API only leaves a request file for the helper (below) |
 
 Customers: `GET /v1/notifications`, `GET /v1/my/pages`, `GET/POST /v1/my/orders` (an order for their own page;
 an admin marks it paid).
@@ -70,7 +71,7 @@ an admin marks it paid).
 | `ADMIN_EMAIL` | the super admin's e-mail |
 | `ADMIN_PASSWORD` | the super admin's first password (at least 12 characters) |
 | `CONTABO_CLIENT_ID`, `CONTABO_CLIENT_SECRET` | Contabo Customer Control Panel, API |
-| `CONTABO_API_USER`, `CONTABO_API_PASSWORD` | the Contabo account's e-mail, and the API password set from that page |
+| `CONTABO_API_USER`, `CONTABO_API_PASSWORD` | the Contabo account's e-mail, and the API password set from that page (all four also go to the server, root only, for the console's full images) |
 
 ## Deploys
 
@@ -122,6 +123,17 @@ console (root password), then `bash /opt/welambot/bin/ssh-keys-only.sh unlock` a
   the live one, the previous release and back, and a full image taken and restored, each checked.
 - Off the server: Contabo's Auto Backup add-on (Customer Control Panel, Servers & Hosting, VPS Auto Backup):
   a daily image stored on other machines, 10 days, restore with two clicks.
+- **From the admin console** (welambot.com/admin, Backups and restore): a data backup or a full image with
+  one click, and either put back with one click and the word YES. The API cannot touch the server: it leaves
+  a request file in `/var/lib/welambot-ops/requests` (the only server folder it can write), and systemd starts
+  `bin/ops.py` (root) for it at once (`welambot-ops.path`). The helper checks each request again, uses
+  `bin/backup.sh` and `bin/restore.sh`, and Contabo's API for images, with the keys in
+  `/opt/welambot/contabo.env` (root only, sent by the deploy from the `CONTABO_` secrets; the API never sees
+  them), and writes what there is and what happened to `/var/lib/welambot-ops/state/state.json`, which the API
+  reads (also every 15 minutes and after every start). Images taken from the console are named `admin-…` and
+  take turns with the nightly `auto-…` ones (the two newest are kept); images made by hand in Contabo's panel
+  are never removed. Log: `journalctl -u welambot-ops`. Tests: `python3 test/ops_test.py` (Contabo and the
+  scripts stood in for) and the console's QA, which runs the helper behind the real API.
 
 ## The images' findings
 

@@ -52,7 +52,11 @@ export const redirectPage = (location) => `<!doctype html><meta http-equiv="refr
  * `facebook`: settings over the "off" ones (an app secret and a token key turn Facebook on), with `graph`,
  * a stand-in for Facebook's API (tests/qa-live.mjs).
  */
-export async function startRealApi({ facebook = {}, graph = null } = {}) {
+/**
+ * `opsDir`: where the server's backup helper takes requests and reports (tests/qa-admin.mjs runs the real
+ * helper there, with Contabo and the server's scripts stood in for); none: backups are off.
+ */
+export async function startRealApi({ facebook = {}, graph = null, opsDir = null } = {}) {
   const { createApp } = await import('../server/src/app.ts')
   const { MemoryStore } = await import('../server/src/store.ts')
   const { startingPackages } = await import('../server/src/packages.ts')
@@ -149,6 +153,7 @@ export async function startRealApi({ facebook = {}, graph = null } = {}) {
     release: 'qa1234567',
     passwordCost: 10,
     facebook: { appId: '1873196597026505', appSecret: '', configId: '', graphVersion: 'v27.0', siteUrl: 'https://welambot.com', apiUrl: API_URL, tokenKey: null, ...facebook },
+    opsDir,
   }
   const app = createApp({ store, config, log: silentLogger, graph, random: () => 0 })
   const server = createServer(app.handle)

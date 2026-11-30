@@ -1,13 +1,13 @@
 import { useSettings } from '../../app/settings'
 import type { Lang } from '../../i18n'
-import type { EventKind, OrderStatus, PaymentMethod, PlanSource, Platform, Role } from './api'
+import type { EventKind, ImageKind, OrderStatus, PaymentMethod, PlanSource, Platform, Role } from './api'
 
 /*
  * The admin console's words, in Kurdish (Sorani), Arabic and English. They live with the console (loaded
  * only on /admin), not in the site's main messages. Numbers use Western digits in all three, as agreed.
  */
 
-export type Section = 'overview' | 'accounts' | 'pages' | 'orders' | 'sales' | 'packages' | 'notices' | 'app' | 'logs' | 'me'
+export type Section = 'overview' | 'accounts' | 'pages' | 'orders' | 'sales' | 'packages' | 'notices' | 'app' | 'backups' | 'logs' | 'me'
 export type LogTab = EventKind | 'admin'
 
 type N = (n: number) => string
@@ -347,6 +347,60 @@ export interface AdminText {
     change: string
     changed: string
   }
+  /** Backups and full images of the server, and putting either back. */
+  backups: {
+    intro: string
+    imageTitle: string
+    imageText: (at: string, kept: number) => string
+    dataTitle: string
+    dataText: (at: string, kept: number) => string
+    takeImage: string
+    takeBackup: string
+    restore: string
+    imageKinds: Record<ImageKind, string>
+    backupKinds: Record<string, string>
+    noImages: string
+    noBackups: string
+    imagesOff: string
+    imagesProblem: string
+    expires: (date: string) => string
+    showAll: (count: number) => string
+    free: (free: string, total: string) => string
+    serverUp: (date: string) => string
+    updated: (when: string) => string
+    unavailable: string
+    preparing: string
+    imageAsked: string
+    backupAsked: string
+    restoreAsked: string
+    takeImageTitle: string
+    takeImageBody: string
+    takeImageReplaces: (name: string, date: string) => string
+    restoreImageTitle: string
+    restoreImageBody: (date: string) => string
+    restoreDataTitle: string
+    restoreDataBody: (date: string) => string
+    typeYes: string
+    typeYesHint: string
+    restoreNow: string
+    /** What the server's helper is doing now. */
+    running: Record<'backup' | 'image' | 'restore-backup' | 'restore-image' | 'refresh', string>
+    waiting: string
+    done: Record<'backup' | 'image' | 'restore-backup' | 'restore-image', string>
+    failed: Record<'backup' | 'image' | 'restore-backup' | 'restore-image', string>
+    /** Why the helper could not do it (its codes). */
+    problems: Record<string, string>
+    removedOld: (name: string) => string
+    reconnecting: string
+    /** The whole server going back to an image: the page waits for it and opens again by itself. */
+    returnTitle: string
+    returnText: string
+    returnAsked: string
+    returnDown: string
+    returnUp: string
+    returnSlow: string
+    reload: string
+  }
   actions: Record<string, string>
   /** By the server's error code; `error` when there is no better word. */
   errors: Record<string, string> & { error: string; offline: string; signed_out: string }
@@ -365,6 +419,7 @@ const ckb: AdminText = {
     packages: 'پاکێج و نرخەکان',
     notices: 'ئاگادارییەکان',
     app: 'دۆخی ئەپ',
+    backups: 'باکئەپ و گەڕاندنەوە',
     logs: 'لۆگەکان',
     me: 'هەژماری من',
   },
@@ -713,6 +768,85 @@ const ckb: AdminText = {
     change: 'گۆڕینی وشەی نهێنی',
     changed: 'وشەی نهێنی گۆڕدرا. ئامێرەکانی تر دەرکران.',
   },
+  backups: {
+    intro: 'هەموو شتێک پارێزراو دەبێت: وێنەی تەواوی سێرڤەر و باکئەپی داتا. هەر یەکێکیان بە یەک کلیک دەگیرێت و بە یەک کلیک دەگەڕێتەوە.',
+    imageTitle: 'وێنەی تەواوی سێرڤەر',
+    imageText: (at, kept) => `هەموو شتێک پێکەوە: سیستەم، داتا و وێنەکان. هەموو شەوێک کاتژمێر ${at} خۆکارانە دەگیرێت؛ ${kept} نوێترینیان هەڵدەگیرێن.`,
+    dataTitle: 'باکئەپی داتا',
+    dataText: (at, kept) => `داتای هەموو کڕیاران و وێنەکانیان. هەموو ڕۆژێک کاتژمێر ${at}، پێش هەموو نوێکردنەوەیەک و پێش هەموو گەڕاندنەوەیەک؛ باکئەپی ڕۆژانە ${kept} ڕۆژ دەمێنێتەوە.`,
+    takeImage: 'ئێستا وێنەی تەواو بگرە',
+    takeBackup: 'ئێستا باکئەپی داتا بگرە',
+    restore: 'گەڕاندنەوە',
+    imageKinds: { auto: 'شەوانە', admin: 'لە پانێڵەوە', manual: 'لە Contabo' },
+    backupKinds: { daily: 'ڕۆژانە', 'pre-deploy': 'پێش نوێکردنەوە', 'pre-restore': 'پێش گەڕاندنەوە', manual: 'لە پانێڵەوە' },
+    noImages: 'هێشتا هیچ وێنەیەکی تەواو نییە.',
+    noBackups: 'هێشتا هیچ باکئەپێک نییە.',
+    imagesOff: 'گرتنی وێنەی تەواو لێرەوە ئامادە نییە: کلیلەکانی Contabo لەسەر سێرڤەر دانەنراون.',
+    imagesProblem: 'ئێستا لیستی وێنەکان لە Contabo نەخوێندرایەوە؛ دوایین لیست پیشان دراوە.',
+    expires: (date) => `Contabo لە ${date} دەیسڕێتەوە`,
+    showAll: (count) => `هەموویان پیشان بدە (${count})`,
+    free: (free, total) => `شوێنی بەتاڵی سێرڤەر: ${free} لە ${total}`,
+    serverUp: (date) => `دەستپێکردنی سێرڤەر: ${date}`,
+    updated: (when) => `دوایین نوێکردنەوە: ${when}`,
+    unavailable: 'باکئەپ و گەڕاندنەوە لەم سێرڤەرەدا ئامادە نییە.',
+    preparing: 'لیستەکان ئامادە دەکرێن؛ چەند چرکەیەکی تر نوێی بکەرەوە.',
+    imageAsked: 'وێنەی تەواو دەگیرێت. Contabo چەند خولەکێک دەیخایەنێت.',
+    backupAsked: 'باکئەپی داتا دەگیرێت…',
+    restoreAsked: 'گەڕاندنەوە دەستی پێکرد…',
+    takeImageTitle: 'وێنەیەکی تەواوی نوێ بگیرێت؟',
+    takeImageBody: 'وێنەیەکی تەواوی سێرڤەر دەگیرێت؛ سێرڤەر لەو کاتەدا وەک خۆی کار دەکات.',
+    takeImageReplaces: (name, date) => `جێگای وێنەکان پڕە، بۆیە کۆنترین وێنە دەسڕێتەوە: ${name}، ${date}.`,
+    restoreImageTitle: 'هەموو سێرڤەرەکە بگەڕێتەوە؟',
+    restoreImageBody: (date) =>
+      `هەموو سێرڤەرەکە، واتە سیستەم و داتا و وێنەکان، دەگەڕێتەوە بۆ دۆخی ${date}. هەر شتێک دوای ئەو کاتە زیادکراوە یان گۆڕدراوە نامێنێت. سێرڤەر چەند خولەکێک دەوەستێت و پاشان خۆی دەست پێدەکاتەوە؛ دوای ئەوە دووبارە دەچیتە ژوورەوە.`,
+    restoreDataTitle: 'داتاکان بگەڕێنرێنەوە؟',
+    restoreDataBody: (date) =>
+      `داتای هەموو کڕیاران و وێنەکانیان دەگەڕێنەوە بۆ دۆخی ${date}. پێشتر باکئەپێک لە داتای ئێستا دەگیرێت، بۆیە ئەم گەڕاندنەوەیەش دەگەڕێنرێتەوە. ئەپەکە نزیکەی خولەکێک دەوەستێت؛ لەوانەیە دووبارە بچیتە ژوورەوە.`,
+    typeYes: 'بۆ دڵنیابوون، YES بنووسە',
+    typeYesHint: 'بە پیتی گەورە، وەک خۆی: YES',
+    restoreNow: 'بیگەڕێنەوە',
+    running: {
+      backup: 'باکئەپی داتا دەگیرێت…',
+      image: 'وێنەی تەواو دەگیرێت…',
+      'restore-backup': 'داتاکان دەگەڕێنرێنەوە…',
+      'restore-image': 'سێرڤەر بۆ وێنەکە دەگەڕێتەوە…',
+      refresh: 'لیستەکان نوێ دەکرێنەوە…',
+    },
+    waiting: 'چاوەڕێی دەستپێکردن…',
+    done: {
+      backup: 'باکئەپی داتا گیرا',
+      image: 'وێنەی تەواو داواکرا؛ Contabo چەند خولەکێک دەیخایەنێت',
+      'restore-backup': 'داتاکان گەڕێنرانەوە',
+      'restore-image': 'سێرڤەر بۆ وێنەکە گەڕێنرایەوە',
+    },
+    failed: {
+      backup: 'باکئەپی داتا نەگیرا',
+      image: 'وێنەی تەواو نەگیرا',
+      'restore-backup': 'داتاکان نەگەڕێنرانەوە',
+      'restore-image': 'سێرڤەر نەگەڕێنرایەوە',
+    },
+    problems: {
+      failed: 'کارەکە لەسەر سێرڤەر سەرکەوتوو نەبوو.',
+      not_found: 'ئەو باکئەپ یان وێنەیە نەماوە.',
+      images_off: 'کلیلەکانی Contabo لەسەر سێرڤەر نین.',
+      slots_full: 'هەردوو جێگای وێنە بە وێنەی دەستی گیراون؛ یەکێکیان لە پانێڵی Contabo بسڕەوە.',
+      not_ready: 'وێنەکە هێشتا تەواو نەبووە؛ چەند خولەکێکی تر هەوڵبدەوە.',
+      contabo: 'Contabo وەڵامی نەدایەوە؛ دواتر هەوڵبدەوە.',
+      timeout: 'کارەکە زۆری خایاند و ڕاگیرا.',
+      interrupted: 'سێرڤەر لە ناوەڕاستی کارەکەدا دەستی پێکردەوە.',
+      stale: 'داواکارییەکە کۆن بوو؛ دووبارە هەوڵبدەوە.',
+      invalid: 'داواکارییەکە وەرنەگیرا؛ دووبارە هەوڵبدەوە.',
+    },
+    removedOld: (name) => `وێنەی کۆن سڕایەوە: ${name}`,
+    reconnecting: 'پەیوەندی بە سێرڤەرەوە دەکرێتەوە…',
+    returnTitle: 'سێرڤەر دەگەڕێتەوە بۆ وێنەکە',
+    returnText: 'چەند خولەکێک دەخایەنێت. ئەم پەڕەیە خۆی نوێ دەبێتەوە کاتێک سێرڤەر گەڕایەوە؛ پاشان دووبارە بچۆ ژوورەوە.',
+    returnAsked: 'Contabo داواکارییەکەی وەرگرت؛ چاوەڕێی وەستانی سێرڤەر…',
+    returnDown: 'سێرڤەر وەستا و دەگەڕێتەوە…',
+    returnUp: 'سێرڤەر گەڕایەوە. پەڕەکە نوێ دەبێتەوە…',
+    returnSlow: 'زیاتر لە چاوەڕوانکراو دەخایەنێت. دەتوانیت لە پانێڵی Contabo دۆخی سێرڤەر ببینیت.',
+    reload: 'نوێکردنەوەی پەڕە',
+  },
   actions: {
     'auth.login': 'چوونەژوورەوە',
     'auth.logout': 'چوونەدەرەوە',
@@ -751,6 +885,10 @@ const ckb: AdminText = {
     'app.opened': 'ئەپ کرایەوە',
     'app.closed': 'ئەپ داخرا',
     'app.message_changed': 'پەیامی ئەپ گۆڕدرا',
+    'backup.requested': 'داوای باکئەپی داتا کرا',
+    'backup.restore_requested': 'داوای گەڕاندنەوەی داتا کرا',
+    'image.requested': 'داوای وێنەی تەواوی سێرڤەر کرا',
+    'image.restore_requested': 'داوای گەڕاندنەوەی هەموو سێرڤەر کرا',
     'admin.created': 'سوپەر ئادمین دروستکرا (لە دیپلۆیەوە)',
     'admin.restored': 'ڕۆڵی سوپەر ئادمین گەڕێنرایەوە',
     'admin.password_reset': 'وشەی نهێنی سوپەر ئادمین نوێکرایەوە',
@@ -783,6 +921,10 @@ const ckb: AdminText = {
     order_changed: 'ئۆردەرەکە لە هەمان کاتدا گۆڕدرا. لیستەکە نوێ بکەرەوە.',
     months_or_end_date: 'یان ژمارەی مانگ یان بەرواری کۆتایی، نەک هەردووکیان.',
     app_closed: 'ئەپەکە داخراوە.',
+    backups_busy: 'کارێکی تری باکئەپ یان گەڕاندنەوە هێشتا تەواو نەبووە؛ کەمێک چاوەڕێ بکە.',
+    images_off: 'گرتنی وێنەی تەواو لێرەوە ئامادە نییە: کلیلەکانی Contabo لەسەر سێرڤەر دانەنراون.',
+    confirm_required: 'بۆ گەڕاندنەوە YES بنووسە.',
+    backups_unavailable: 'باکئەپ و گەڕاندنەوە لەم سێرڤەرەدا ئامادە نییە.',
     error: 'کارەکە سەرنەکەوت. دووبارە هەوڵبدەوە.',
   },
   fieldInvalid: (field) => `${field} دروست نییە.`,
@@ -832,6 +974,7 @@ const ar: AdminText = {
     packages: 'الباقات والأسعار',
     notices: 'الإشعارات',
     app: 'حالة التطبيق',
+    backups: 'النسخ الاحتياطي والاستعادة',
     logs: 'السجلات',
     me: 'حسابي',
   },
@@ -1175,6 +1318,85 @@ const ar: AdminText = {
     change: 'تغيير كلمة المرور',
     changed: 'تم تغيير كلمة المرور وتسجيل خروج الأجهزة الأخرى.',
   },
+  backups: {
+    intro: 'كل شيء محفوظ: صور كاملة للخادم ونسخ احتياطية للبيانات. تُؤخذ كلٌّ منها بنقرة واحدة وتُستعاد بنقرة واحدة.',
+    imageTitle: 'صورة كاملة للخادم',
+    imageText: (at, kept) => `كل شيء معًا: النظام والبيانات والصور. تُؤخذ تلقائيًا كل ليلة في الساعة ${at}، ويُحتفظ بأحدث ${kept}.`,
+    dataTitle: 'نسخ احتياطية للبيانات',
+    dataText: (at, kept) => `بيانات جميع العملاء وصورهم. كل يوم في الساعة ${at}، وقبل كل تحديث وقبل كل استعادة؛ وتبقى النسخ اليومية ${kept} يومًا.`,
+    takeImage: 'خذ صورة كاملة الآن',
+    takeBackup: 'خذ نسخة احتياطية الآن',
+    restore: 'استعادة',
+    imageKinds: { auto: 'ليلية', admin: 'من اللوحة', manual: 'من Contabo' },
+    backupKinds: { daily: 'يومية', 'pre-deploy': 'قبل التحديث', 'pre-restore': 'قبل الاستعادة', manual: 'من اللوحة' },
+    noImages: 'لا توجد صورة كاملة بعد.',
+    noBackups: 'لا توجد نسخة احتياطية بعد.',
+    imagesOff: 'أخذ الصور الكاملة من هنا غير متاح: مفاتيح Contabo غير موضوعة على الخادم.',
+    imagesProblem: 'تعذّرت قراءة قائمة الصور من Contabo الآن؛ تظهر آخر قائمة.',
+    expires: (date) => `يحذفها Contabo في ${date}`,
+    showAll: (count) => `عرض الكل (${count})`,
+    free: (free, total) => `المساحة الفارغة على الخادم: ${free} من ${total}`,
+    serverUp: (date) => `بدأ الخادم العمل: ${date}`,
+    updated: (when) => `آخر تحديث: ${when}`,
+    unavailable: 'النسخ الاحتياطي والاستعادة غير متاحين على هذا الخادم.',
+    preparing: 'تُجهَّز القوائم؛ حدِّث بعد بضع ثوانٍ.',
+    imageAsked: 'تُؤخذ صورة كاملة. يستغرق Contabo بضع دقائق.',
+    backupAsked: 'تُؤخذ نسخة احتياطية…',
+    restoreAsked: 'بدأت الاستعادة…',
+    takeImageTitle: 'أتُؤخذ صورة كاملة جديدة؟',
+    takeImageBody: 'تُؤخذ صورة كاملة للخادم، ويواصل الخادم عمله خلال ذلك.',
+    takeImageReplaces: (name, date) => `أماكن الصور ممتلئة، لذا تُحذف أقدم صورة: ${name}، ${date}.`,
+    restoreImageTitle: 'أيعود الخادم كله؟',
+    restoreImageBody: (date) =>
+      `يعود الخادم كله، أي النظام والبيانات والصور، إلى حالته في ${date}. لا يبقى شيء أُضيف أو تغيّر بعد ذلك الوقت. يتوقف الخادم بضع دقائق ثم يعمل من تلقاء نفسه؛ وبعدها تسجّل الدخول من جديد.`,
+    restoreDataTitle: 'أتُستعاد البيانات؟',
+    restoreDataBody: (date) =>
+      `تعود بيانات جميع العملاء وصورهم إلى حالتها في ${date}. تُؤخذ قبل ذلك نسخة من البيانات الحالية، فيمكن التراجع عن هذه الاستعادة أيضًا. يتوقف التطبيق نحو دقيقة؛ وقد تحتاج إلى تسجيل الدخول من جديد.`,
+    typeYes: 'للتأكيد، اكتب YES',
+    typeYesHint: 'بأحرف كبيرة كما هي: YES',
+    restoreNow: 'استعِد',
+    running: {
+      backup: 'تُؤخذ نسخة احتياطية…',
+      image: 'تُؤخذ صورة كاملة…',
+      'restore-backup': 'تُستعاد البيانات…',
+      'restore-image': 'يعود الخادم إلى الصورة…',
+      refresh: 'تُحدَّث القوائم…',
+    },
+    waiting: 'بانتظار البدء…',
+    done: {
+      backup: 'أُخذت النسخة الاحتياطية',
+      image: 'طُلبت الصورة الكاملة؛ يستغرق Contabo بضع دقائق',
+      'restore-backup': 'استُعيدت البيانات',
+      'restore-image': 'أُعيد الخادم إلى الصورة',
+    },
+    failed: {
+      backup: 'لم تُؤخذ النسخة الاحتياطية',
+      image: 'لم تُؤخذ الصورة الكاملة',
+      'restore-backup': 'لم تُستعد البيانات',
+      'restore-image': 'لم يُعَد الخادم',
+    },
+    problems: {
+      failed: 'لم ينجح العمل على الخادم.',
+      not_found: 'لم تعد تلك النسخة أو الصورة موجودة.',
+      images_off: 'مفاتيح Contabo غير موجودة على الخادم.',
+      slots_full: 'مكانا الصور مشغولان بصورتين يدويتين؛ احذف إحداهما من لوحة Contabo.',
+      not_ready: 'لم تكتمل الصورة بعد؛ حاول بعد بضع دقائق.',
+      contabo: 'لم يستجب Contabo؛ حاول لاحقًا.',
+      timeout: 'استغرق العمل وقتًا طويلًا فأُوقف.',
+      interrupted: 'أُعيد تشغيل الخادم في أثناء العمل.',
+      stale: 'كان الطلب قديمًا؛ حاول مرة أخرى.',
+      invalid: 'لم يُقبل الطلب؛ حاول مرة أخرى.',
+    },
+    removedOld: (name) => `حُذفت صورة قديمة: ${name}`,
+    reconnecting: 'يُعاد الاتصال بالخادم…',
+    returnTitle: 'الخادم يعود إلى الصورة',
+    returnText: 'يستغرق ذلك بضع دقائق. تتحدّث هذه الصفحة من تلقاء نفسها عند عودة الخادم؛ ثم سجّل الدخول من جديد.',
+    returnAsked: 'استلم Contabo الطلب؛ بانتظار توقف الخادم…',
+    returnDown: 'توقف الخادم وهو يعود…',
+    returnUp: 'عاد الخادم. تُحدَّث الصفحة…',
+    returnSlow: 'يستغرق الأمر أطول من المتوقع. يمكنك رؤية حالة الخادم في لوحة Contabo.',
+    reload: 'تحديث الصفحة',
+  },
   actions: {
     'auth.login': 'تسجيل دخول',
     'auth.logout': 'تسجيل خروج',
@@ -1213,6 +1435,10 @@ const ar: AdminText = {
     'app.opened': 'فتح التطبيق',
     'app.closed': 'إغلاق التطبيق',
     'app.message_changed': 'تغيير رسالة التطبيق',
+    'backup.requested': 'طُلبت نسخة احتياطية للبيانات',
+    'backup.restore_requested': 'طُلبت استعادة البيانات',
+    'image.requested': 'طُلبت صورة كاملة للخادم',
+    'image.restore_requested': 'طُلبت إعادة الخادم كله',
     'admin.created': 'إنشاء مدير عام (من النشر)',
     'admin.restored': 'استعادة دور المدير العام',
     'admin.password_reset': 'إعادة تعيين كلمة مرور المدير العام',
@@ -1245,6 +1471,10 @@ const ar: AdminText = {
     order_changed: 'تغيّر الطلب في الوقت نفسه. حدّث القائمة.',
     months_or_end_date: 'إما عدد الأشهر أو تاريخ الانتهاء، لا كلاهما.',
     app_closed: 'التطبيق مغلق.',
+    backups_busy: 'لم ينتهِ عمل آخر للنسخ أو الاستعادة بعد؛ انتظر قليلًا.',
+    images_off: 'أخذ الصور الكاملة من هنا غير متاح: مفاتيح Contabo غير موضوعة على الخادم.',
+    confirm_required: 'للاستعادة اكتب YES.',
+    backups_unavailable: 'النسخ الاحتياطي والاستعادة غير متاحين على هذا الخادم.',
     error: 'لم ينجح الإجراء. حاول مرة أخرى.',
   },
   fieldInvalid: (field) => `${field} غير صحيح.`,
@@ -1286,6 +1516,7 @@ const en: AdminText = {
     packages: 'Packages & prices',
     notices: 'Notices',
     app: 'App status',
+    backups: 'Backups and restore',
     logs: 'Logs',
     me: 'My account',
   },
@@ -1629,6 +1860,85 @@ const en: AdminText = {
     change: 'Change password',
     changed: 'Password changed; your other devices are signed out.',
   },
+  backups: {
+    intro: 'Everything kept safe: full images of the server and backups of the data. Each is taken with one click and put back with one click.',
+    imageTitle: 'Full server image',
+    imageText: (at, kept) => `Everything together: the system, the data and the pictures. Taken by itself every night at ${at}; the ${kept} newest are kept.`,
+    dataTitle: 'Data backups',
+    dataText: (at, kept) => `Every customer’s data and pictures. Every day at ${at}, before every update and before every restore; daily backups are kept ${kept} days.`,
+    takeImage: 'Take a full image now',
+    takeBackup: 'Back up the data now',
+    restore: 'Restore',
+    imageKinds: { auto: 'Nightly', admin: 'From the console', manual: 'In Contabo' },
+    backupKinds: { daily: 'Daily', 'pre-deploy': 'Before an update', 'pre-restore': 'Before a restore', manual: 'From the console' },
+    noImages: 'No full image yet.',
+    noBackups: 'No backup yet.',
+    imagesOff: 'Full images cannot be taken from here: Contabo’s keys are not on the server.',
+    imagesProblem: 'Contabo’s list of images could not be read just now; the last list is shown.',
+    expires: (date) => `Contabo deletes it on ${date}`,
+    showAll: (count) => `Show all (${count})`,
+    free: (free, total) => `Free space on the server: ${free} of ${total}`,
+    serverUp: (date) => `Server started: ${date}`,
+    updated: (when) => `Updated ${when}`,
+    unavailable: 'Backups and restore are not available on this server.',
+    preparing: 'The lists are being prepared; refresh in a few seconds.',
+    imageAsked: 'A full image is being taken. Contabo needs a few minutes.',
+    backupAsked: 'Backing up the data…',
+    restoreAsked: 'The restore has started…',
+    takeImageTitle: 'Take a new full image?',
+    takeImageBody: 'A full image of the server is taken; the server keeps working meanwhile.',
+    takeImageReplaces: (name, date) => `The image slots are full, so the oldest image is deleted: ${name}, ${date}.`,
+    restoreImageTitle: 'Put the whole server back?',
+    restoreImageBody: (date) =>
+      `The whole server, meaning the system, the data and the pictures, goes back to how it was on ${date}. Anything added or changed after that is gone. The server stops for a few minutes and starts again by itself; then sign in again.`,
+    restoreDataTitle: 'Put the data back?',
+    restoreDataBody: (date) =>
+      `Every customer’s data and pictures go back to how they were on ${date}. The current data is backed up first, so this restore can be undone too. The app stops for about a minute; you may need to sign in again.`,
+    typeYes: 'To confirm, type YES',
+    typeYesHint: 'In capitals, exactly: YES',
+    restoreNow: 'Restore',
+    running: {
+      backup: 'Backing up the data…',
+      image: 'Taking a full image…',
+      'restore-backup': 'Putting the data back…',
+      'restore-image': 'The server is going back to the image…',
+      refresh: 'Updating the lists…',
+    },
+    waiting: 'Waiting to start…',
+    done: {
+      backup: 'Data backed up',
+      image: 'Full image asked for; Contabo needs a few minutes',
+      'restore-backup': 'Data put back',
+      'restore-image': 'Server put back to the image',
+    },
+    failed: {
+      backup: 'The data was not backed up',
+      image: 'The full image was not taken',
+      'restore-backup': 'The data was not put back',
+      'restore-image': 'The server was not put back',
+    },
+    problems: {
+      failed: 'The work did not succeed on the server.',
+      not_found: 'That backup or image is no longer there.',
+      images_off: 'Contabo’s keys are not on the server.',
+      slots_full: 'Both image slots hold images made by hand; delete one in Contabo’s panel.',
+      not_ready: 'The image is not complete yet; try again in a few minutes.',
+      contabo: 'Contabo did not answer; try again later.',
+      timeout: 'The work took too long and was stopped.',
+      interrupted: 'The server restarted in the middle of the work.',
+      stale: 'The request was too old; try again.',
+      invalid: 'The request was not accepted; try again.',
+    },
+    removedOld: (name) => `Old image deleted: ${name}`,
+    reconnecting: 'Reconnecting to the server…',
+    returnTitle: 'The server is going back to the image',
+    returnText: 'This takes a few minutes. This page opens again by itself when the server is back; then sign in again.',
+    returnAsked: 'Contabo has the request; waiting for the server to stop…',
+    returnDown: 'The server has stopped and is going back…',
+    returnUp: 'The server is back. Opening the page again…',
+    returnSlow: 'This is taking longer than expected. Contabo’s panel shows the server’s state.',
+    reload: 'Reload the page',
+  },
   actions: {
     'auth.login': 'Signed in',
     'auth.logout': 'Signed out',
@@ -1667,6 +1977,10 @@ const en: AdminText = {
     'app.opened': 'App opened',
     'app.closed': 'App closed',
     'app.message_changed': 'App message changed',
+    'backup.requested': 'Data backup asked for',
+    'backup.restore_requested': 'Data restore asked for',
+    'image.requested': 'Full server image asked for',
+    'image.restore_requested': 'Whole server restore asked for',
     'admin.created': 'Super admin created (by a deploy)',
     'admin.restored': 'Super admin role restored',
     'admin.password_reset': 'Super admin password reset',
@@ -1699,6 +2013,10 @@ const en: AdminText = {
     order_changed: 'The order changed at the same moment. Refresh the list.',
     months_or_end_date: 'Months or an end date, not both.',
     app_closed: 'The app is closed.',
+    backups_busy: 'Another backup or restore has not finished yet; wait a little.',
+    images_off: 'Full images cannot be taken from here: Contabo’s keys are not on the server.',
+    confirm_required: 'Type YES to restore.',
+    backups_unavailable: 'Backups and restore are not available on this server.',
     error: 'That did not work. Try again.',
   },
   fieldInvalid: (field) => `${field} is not valid.`,

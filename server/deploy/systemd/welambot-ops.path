@@ -1,0 +1,9 @@
+[Unit]
+Description=Welambot: backups and full images asked for in the admin console (a request file starts the work)
+
+[Path]
+PathExistsGlob=/var/lib/welambot-ops/requests/*.json
+Unit=welambot-ops.service
+
+[Install]
+WantedBy=paths.target

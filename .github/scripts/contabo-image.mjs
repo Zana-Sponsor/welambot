@@ -18,6 +18,8 @@ const API_URL = process.env.CONTABO_API_URL ?? 'https://api.contabo.com'
 /** How many images the plan keeps (Cloud VPS 6: 2). */
 const SLOTS = Number(process.env.CONTABO_SNAPSHOT_SLOTS ?? 2)
 const AUTO = 'auto-'
+/** Images taken from the admin console (server/deploy/bin/ops.py): made by Welambot too, so they take turns. */
+const ADMIN = 'admin-'
 
 const notice = (title, message) => console.log(`::notice title=${title}::${message}`)
 const fail = (message) => {
@@ -154,9 +156,12 @@ async function main() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** Takes an image, first removing the oldest automatic one if the plan's slots are full. Returns its name. */
+/**
+ * Takes an image, first removing the oldest one Welambot made (nightly or from the console) if the plan's
+ * slots are full; images made by hand in Contabo's panel are never removed. Returns its name.
+ */
 async function snapshot(call, instanceId, images) {
-  const auto = images.filter((image) => String(image.name).startsWith(AUTO))
+  const auto = images.filter((image) => String(image.name).startsWith(AUTO) || String(image.name).startsWith(ADMIN))
   let free = SLOTS - images.length
   while (free < 1 && auto.length) {
     const oldest = auto.shift()
