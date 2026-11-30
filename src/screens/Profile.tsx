@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CirclePause } from '../components/icons'
+import { ArrowLeftRight, CirclePause } from '../components/icons'
 import { usePanel, useRouterActions } from '../app/router'
 import { useSettings, type ThemePref } from '../app/settings'
 import { Modal, PanelHeader } from '../components/Overlay'
@@ -95,18 +95,22 @@ export function ProfileScreen() {
 
         <DevicesCard />
 
-        <Card qa="transfer-card" className="flex flex-col gap-4 p-4 sm:p-5">
-          <CardTitle title={w.profile.transferTitle} body={w.profile.transferBody} />
-          <p className="text-label text-fg">
-            <bdi>{page.name}</bdi> · <span className="text-fg-2">{planLine(planInfo(app, page), t)}</span>
-          </p>
-          {transferNote && <p className="rounded-control bg-subtle px-3.5 py-2.5 text-label text-fg-2">{transferNote}</p>}
-          <div>
-            <button type="button" disabled={!transferable} onClick={() => openOverlay('transfer')} data-qa="transfer-open" className={buttonClass('secondary')}>
+        <ActionCard
+          qa="transfer-card"
+          icon={ArrowLeftRight}
+          title={w.profile.transferTitle}
+          body={w.profile.transferBody}
+          action={
+            <button type="button" disabled={!transferable} onClick={() => openOverlay('transfer')} data-qa="transfer-open" className={buttonClass('secondary', 'sm:min-w-40')}>
               {w.profile.transferButton}
             </button>
-          </div>
-        </Card>
+          }
+        >
+          <p className="mt-3 text-label text-fg">
+            <bdi>{page.name}</bdi> · <span className="text-fg-2">{planLine(planInfo(app, page), t)}</span>
+          </p>
+          {transferNote && <p className="mt-3 rounded-control bg-subtle px-3.5 py-2.5 text-label text-fg-2">{transferNote}</p>}
+        </ActionCard>
 
         <ActionCard
           qa="deactivate-card"

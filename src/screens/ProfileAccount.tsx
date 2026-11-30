@@ -60,15 +60,16 @@ function CardHead({ title, body, children }: { title: string; body?: string; chi
 }
 
 /** A setting that is one action: its mark, title and line, and the button (under them on phones, beside from 640px). */
-export function ActionCard({ qa, icon, title, body, action }: { qa: string; icon: IconComponent; title: string; body: string; action: ReactNode }) {
+export function ActionCard({ qa, icon, title, body, action, children }: { qa: string; icon: IconComponent; title: string; body: string; action: ReactNode; children?: ReactNode }) {
   return (
     <Card qa={qa} className="p-4 sm:p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
         <div className="flex min-w-0 flex-1 items-start gap-3">
           <Mark icon={icon} />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h2 className="text-title-sm text-fg">{title}</h2>
             <p className="mt-1 text-label text-fg-2">{body}</p>
+            {children}
           </div>
         </div>
         <div className="shrink-0 [&>*]:w-full sm:[&>*]:w-auto">{action}</div>

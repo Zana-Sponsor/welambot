@@ -71,11 +71,12 @@ export function PackageFeatures({ pkg, t, className }: { pkg: Package; t: Messag
 }
 
 /** What every package has, listed once under the package choice. `plain`: no box. */
+/** Under the landing's four cards (columns=4) the shared features sit on one row from lg, spread across the card. */
 export function PackageIncludes({ t, className, plain = false, columns = 2 }: { t: Messages; className?: string; plain?: boolean; columns?: 2 | 4 }) {
   return (
     <div data-qa="package-includes" className={cx(!plain && 'rounded-card border border-line bg-surface p-5 shadow-card lg:p-6', className)}>
       <p className={plain ? 'text-label text-fg' : 'text-title-sm text-fg'}>{t.packages.includes}</p>
-      <DotList items={[t.packages.worksOn, ...t.packages.features]} className={cx('grid gap-x-8 gap-y-3 sm:grid-cols-2', columns === 4 && 'lg:grid-cols-3', plain ? 'mt-3' : 'mt-4')} />
+      <DotList items={[t.packages.worksOn, ...t.packages.features]} className={cx('grid gap-x-8 gap-y-3 sm:grid-cols-2', columns === 4 && 'lg:grid-flow-col lg:grid-cols-none lg:justify-between lg:gap-x-6', plain ? 'mt-3' : 'mt-4')} />
     </div>
   )
 }

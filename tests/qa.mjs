@@ -394,6 +394,8 @@ async function landingFlows() {
     await page.waitForFunction(() => /step-2-ckb\.mp4$/.test(document.querySelector('#how [data-qa=demo-video]').currentSrc), null, { timeout: 4000 })
     await page.waitForFunction(() => !document.querySelector('#how [data-qa=demo-video]').paused, null, { timeout: 4000 })
     check('A tap on a step shows and plays its recording', (await page.getAttribute('[data-qa=how-step][data-step="2"]', 'aria-current')) === 'step')
+    // Playing starts before the length is known on a busy machine: wait for it, then jump to the end.
+    await page.waitForFunction(() => Number.isFinite(document.querySelector('#how [data-qa=demo-video]').duration), null, { timeout: 5000 })
     await page.evaluate(() => {
       const video = document.querySelector('#how [data-qa=demo-video]')
       video.currentTime = Math.max(0, video.duration - 0.05)
