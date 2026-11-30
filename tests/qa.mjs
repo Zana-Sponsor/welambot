@@ -1273,7 +1273,9 @@ async function pictureFlows() {
     const expected = Math.min(56, Math.max(20, Math.round(late['p1-post-1'].boxWidth * 0.3)))
     check('The mark is the same size in every box: 30% of it, 20 to 56px', ids.every((id) => Math.abs(late[id]?.markWidth - expected) <= 1), `${ids.map((id) => late[id]?.markWidth).join(',')} for ${late['p1-post-1'].boxWidth}px boxes`)
     const shift = await page.evaluate(() => window.__shift)
-    check('Nothing moves: boxes keep their height, no layout shift', ids.every((id) => early[id]?.height === late[id]?.height) && shift === 0, `shift ${shift}; ${ids.map((id) => `${early[id]?.height}->${late[id]?.height}`).join(' ')}`)
+    // A 16:9 box can be a fraction of a pixel tall (356px wide: 200.25px); read to 0.1px, a 1/64px rounding of the
+    // layout can turn 200.25 into 200.2 or 200.3, so heights agree within 0.1px. Movement itself is the shift (CLS).
+    check('Nothing moves: boxes keep their height, no layout shift', ids.every((id) => Math.abs(early[id]?.height - late[id]?.height) <= 0.1) && shift === 0, `shift ${shift}; ${ids.map((id) => `${early[id]?.height}->${late[id]?.height}`).join(' ')}`)
     // The picture seen once shows at once next time, without the fade (moving inside the app, as a person does).
     const move = (path) => page.evaluate((path) => {
       history.pushState(null, '', path)
