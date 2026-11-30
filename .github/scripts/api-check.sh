@@ -39,7 +39,8 @@ contains "health: database up" "$(body)" '"db":"up"'
 
 status=$(req GET /v1/packages -H "Origin: $SITE")
 expect "packages: anyone can read them" "$status" 200
-expect "packages: all four" "$(body | grep -o '"id":"[a-z0-9]*"' | tr -d '\n')" '"id":"free""id":"basic""id":"pro""id":"pro3"'
+# The free plan, unlimited posts for 1, 2 and 3 months, and the old Pro (no longer sold) last.
+expect "packages: all five, in order" "$(body | grep -o '"id":"[a-z0-9]*"' | tr -d '\n')" '"id":"free""id":"basic""id":"pro2""id":"pro3""id":"pro"'
 expect "packages: CORS for the site" "$(header access-control-allow-origin)" "$SITE"
 expect "packages: credentials allowed for the site" "$(header access-control-allow-credentials)" true
 expect "header: nosniff" "$(header x-content-type-options)" nosniff
