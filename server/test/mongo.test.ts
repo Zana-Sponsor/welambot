@@ -136,11 +136,12 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       const now = new Date('2026-11-28T10:00:00Z')
       // As the version before saved them: no 2-month package, Plus 50 posts, Pro 150, three months of Pro for
       // 80,000 with an offer, Pro recommended.
+      // (Ids here are words, not ObjectIds: `as never`, as below.)
       const packages = raw.db().collection('packages')
-      await packages.deleteOne({ _id: 'pro2' })
-      await packages.updateOne({ _id: 'basic' }, { $set: { price: 15000, months: 1, postLimit: 50, recommended: false, enabled: true, sort: 1 } })
-      await packages.updateOne({ _id: 'pro' }, { $set: { price: 30000, months: 1, postLimit: 150, recommended: true, enabled: true, sort: 2 } })
-      await packages.updateOne({ _id: 'pro3' }, { $set: { price: 80000, months: 3, postLimit: 150, recommended: false, enabled: true, sort: 3, salePrice: 70000, saleEndsAt: new Date('2026-12-31T00:00:00Z') } })
+      await packages.deleteOne({ _id: 'pro2' } as never)
+      await packages.updateOne({ _id: 'basic' } as never, { $set: { price: 15000, months: 1, postLimit: 50, recommended: false, enabled: true, sort: 1 } })
+      await packages.updateOne({ _id: 'pro' } as never, { $set: { price: 30000, months: 1, postLimit: 150, recommended: true, enabled: true, sort: 2 } })
+      await packages.updateOne({ _id: 'pro3' } as never, { $set: { price: 80000, months: 3, postLimit: 150, recommended: false, enabled: true, sort: 3, salePrice: 70000, saleEndsAt: new Date('2026-12-31T00:00:00Z') } })
       const running = { packageId: 'pro', postLimit: 150, startsAt: at, endsAt: new Date('2026-12-10T10:00:00Z'), orderId: null, source: 'order', closedAt: null }
       const ended = { packageId: 'basic', postLimit: 50, startsAt: at, endsAt: new Date('2026-11-20T10:00:00Z'), orderId: null, source: 'order', closedAt: null }
       const free = { packageId: 'free', postLimit: 10, startsAt: at, endsAt: new Date('2026-12-01T10:00:00Z'), orderId: null, source: 'free', closedAt: null }
