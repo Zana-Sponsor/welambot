@@ -85,6 +85,19 @@ for (const [device, viewport] of [['desktop', { width: 1280, height: 900 }], ['p
     const landing = await page.goto(`${SITE}/`, { waitUntil: 'networkidle' })
     if (landing.status() !== 200) fail(`Site · ${device}`, `the landing page answered ${landing.status()}`)
     const landingMs = Date.now() - started
+    // The package cards as visitors see them (prices from the database): each one's price, and what a longer
+    // one comes to a month.
+    await page.locator('[data-qa=landing-package]').first().waitFor({ timeout: 20000 })
+    const cards = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-qa=landing-package]')].map((card) => {
+        // The price follows the package's name.
+        const price = card.querySelector('h3 + p')?.textContent ?? ''
+        const month = card.querySelector('[data-qa=per-month]')?.textContent ?? ''
+        return `${card.dataset.package} ${price.replace(/\s+/g, ' ').trim()}${month ? ` (${month})` : ''}`
+      }),
+    )
+    if (cards.length === 0) fail(`Site · ${device}`, 'no package cards on the landing page')
+    else note(`Site · ${device} · packages`, cards.join('; '))
 
     // The console: its sign-in, kept out of search engines.
     const admin = await page.goto(`${SITE}/admin`, { waitUntil: 'networkidle' })
