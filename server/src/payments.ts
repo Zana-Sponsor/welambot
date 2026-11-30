@@ -167,6 +167,8 @@ export function paymentRoutes(kit: Kit): void {
       event(context, 'security', 'fastpay.unknown_order', { status: 200, details: { fastpayId } })
       return { status: 200, body: { ok: true } }
     }
+    // In the activity log, so an admin sees FastPay's notices arrive (the address in its merchant panel is right).
+    event(context, 'activity', 'fastpay.notice', { userId: order.userId, details: { orderId: order.id, fastpayId } })
     // Already paid under this id (FastPay sending its notice again): nothing to ask.
     if (order.status === 'paid' && order.fastpay?.paidId === fastpayId) return { status: 200, body: { ok: true } }
     try {

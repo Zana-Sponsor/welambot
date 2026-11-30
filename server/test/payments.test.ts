@@ -102,6 +102,7 @@ describe('paying online with FastPay', () => {
     const notices = await app.store.listNotices({ limit: 10, userId: paid?.userId, kind: 'plan_active' })
     assert.equal(notices.length, 1)
     const audit = (await app.store.listAudit(5)).find((entry) => entry.action === 'order.paid')
+    assert.ok((await app.store.listEvents({ limit: 10, kind: 'activity' })).some((event) => event.action === 'fastpay.notice' && event.details.orderId === made.id), 'the notice is in the activity log')
     assert.equal(audit?.actorId, null)
     assert.equal(audit?.details.by, 'fastpay')
     assert.equal(audit?.details.via, 'ipn')
