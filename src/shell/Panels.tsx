@@ -207,9 +207,9 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
                     {text.body && <span className="mt-0.5 block whitespace-pre-line text-label text-fg-2">{text.body}</span>}
                     <span className="mt-0.5 block text-caption text-fg-3">{timeAgo(notice.minutesAgo, t)}</span>
                   </span>
-                  {/* Unread: a round 8px dot on the title line's middle (Kurdish: on its ink's middle, 2px higher). */}
+                  {/* Unread: a round 8px dot on the title line's middle, where its letters' ink is. */}
                   {!notice.read && (
-                    <span data-round="" className="mt-[7px] size-2 shrink-0 rounded-pill bg-accent [&:lang(ckb)]:mt-[5px]">
+                    <span data-round="" className="mt-[7px] size-2 shrink-0 rounded-pill bg-accent">
                       <span className="sr-only">{t.notifications.unread}</span>
                     </span>
                   )}

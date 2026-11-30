@@ -49,11 +49,11 @@ export function DotList({ items, className, strongFirst = false }: { items: stri
     <ul className={cx('text-label', className)}>
       {items.map((text, index) => (
         <li key={text} className={cx('flex items-start gap-2.5', strongFirst && index === 0 ? 'text-fg' : 'text-fg-2')}>
-          {/* A 6px dot level with the middle of the words' ink, as the eye reads a line (measured on a 3x phone):
+          {/* A 6px dot level with the middle of the words' ink, as the eye reads a line (measured on a 2.75x phone):
               English's and Arabic's ink is centred on the 22px line; Kurdish carries more ink above the middle
-              (tall letters, the marks over them), so its dot rises 2px: a whole pixel on every screen, within
-              half a pixel of the ink's middle on the landing page's lists, words and numbers alike. */}
-          <span aria-hidden="true" data-qa="bullet" data-round="" className="mt-2 size-1.5 shrink-0 rounded-pill bg-accent dark:bg-icon [&:lang(ckb)]:mt-1.5" />
+              (tall letters, the marks over them), so its dot rises 1px: within half a pixel of the ink's middle
+              on the landing page's lists, words and numbers alike. */}
+          <span aria-hidden="true" data-qa="bullet" data-round="" className="mt-2 size-1.5 shrink-0 rounded-pill bg-accent dark:bg-icon [&:lang(ckb)]:mt-[7px]" />
           <span>{text}</span>
         </li>
       ))}

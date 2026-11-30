@@ -28,15 +28,16 @@
 
 /*
  * Rabar draws Arabic-script letters low in their line: a Sorani label measured 1.8px below the centre of a
- * 44px button (centroid of its ink; English 0.1px). Kurdish and Arabic pages use the same glyphs from files
- * whose ascent and descent lift the baseline (sum unchanged, so line heights stay): Sorani by 0.12em, Arabic by
- * 0.06em (public/fonts/*-ckb.woff2, *-ar.woff2; tools: patch-rabar.py). The metrics are in the files, not
- * in ascent-override, so Safari (which has no ascent-override) centres them too. The tallest letters (أ, ڵ:
- * 0.91em) stay inside the ascent.
+ * 44px button (centroid of its ink; English 0.1px). On Kurdish and Arabic pages the Kurdish and Arabic letters
+ * come from files with every glyph drawn higher (Sorani 0.10em, Arabic 0.05em; scripts/rabar-raise.py), while
+ * the line metrics stay those of English, so Latin letters and digits (one file for every language) sit as on
+ * English pages. Measured on the owner's phone (393px, 2.75x), words in buttons, tabs and chips sat 0.7px
+ * high and Latin names and digits 2.5px high when the baseline itself was lifted; with this, both are centred.
+ * The tallest letters (أ, ڵ) reach 1.01em above the baseline: inside a 14/22 label's line with 0.9px to spare.
  */
 @font-face {
   font-family: "Rabar Sorani";
-  src: url("/fonts/rabar-arabic-ckb.woff2") format("woff2");
+  src: url("/fonts/rabar-arabic-ckb-v2.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
   unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-2011;
@@ -44,7 +45,7 @@
 
 @font-face {
   font-family: "Rabar Sorani";
-  src: url("/fonts/rabar-latin-ckb.woff2") format("woff2");
+  src: url("/fonts/rabar-latin-v2.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-200B,
@@ -53,7 +54,7 @@
 
 @font-face {
   font-family: "Rabar Arabic";
-  src: url("/fonts/rabar-arabic-ar.woff2") format("woff2");
+  src: url("/fonts/rabar-arabic-ar-v2.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
   unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-2011;
@@ -61,7 +62,7 @@
 
 @font-face {
   font-family: "Rabar Arabic";
-  src: url("/fonts/rabar-latin-ar.woff2") format("woff2");
+  src: url("/fonts/rabar-latin-v2.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-200B,
@@ -345,7 +346,7 @@
     transition: none !important;
   }
 
-  /* Kurdish and Arabic pages use Rabar with the lifted baseline (the faces above); English keeps the original. */
+  /* Kurdish and Arabic pages use Rabar with their letters drawn higher (the faces above); English keeps the original. */
   :root:lang(ckb) {
     --font-sans: "Rabar Sorani", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
   }

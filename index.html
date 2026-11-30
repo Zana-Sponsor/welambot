@@ -20,15 +20,16 @@
           root.classList.toggle('dark', dark);
           root.style.colorScheme = dark ? 'dark' : 'light';
           if (dark) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0b111b');
-          // The Rabar files of this language, fetched at once (Kurdish and Arabic have their own, see index.css).
-          var files = lang === 'en' ? 'v2' : lang;
-          ['arabic', 'latin'].forEach(function (part) {
+          // This language's two Rabar files, fetched at once: one Latin file for every language, and Kurdish and
+          // Arabic letters from their own file, drawn higher (see index.css).
+          var arabic = lang === 'en' ? 'arabic-v2' : 'arabic-' + lang + '-v2';
+          [arabic, 'latin-v2'].forEach(function (name) {
             var link = document.createElement('link');
             link.rel = 'preload';
             link.as = 'font';
             link.type = 'font/woff2';
             link.crossOrigin = 'anonymous';
-            link.href = '/fonts/rabar-' + part + '-' + files + '.woff2';
+            link.href = '/fonts/rabar-' + name + '.woff2';
             document.head.appendChild(link);
           });
         } catch (error) {}

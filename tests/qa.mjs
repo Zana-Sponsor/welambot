@@ -170,7 +170,13 @@ async function staticChecks() {
   metrics.fontKB = fontKB
   warnIf('Font files present (public/fonts)', FONTS_PRESENT, FONTS_PRESENT ? `${fontKB} KB for the three languages (each page loads one pair)` : `add ${FONT_FILES.join(', ')} to public/fonts`)
   // The page's first script preloads its language's pair (it knows the language before anything else loads).
-  check('Fonts are preloaded, the pair of the page’s language', html.includes("link.rel = 'preload'") && html.includes("'/fonts/rabar-' + part + '-' + files + '.woff2'") && html.includes("lang === 'en' ? 'v2' : lang"))
+  check(
+    'Fonts are preloaded, the pair of the page’s language',
+    html.includes("link.rel = 'preload'") &&
+      html.includes("'/fonts/rabar-' + name + '.woff2'") &&
+      html.includes("lang === 'en' ? 'arabic-v2' : 'arabic-' + lang + '-v2'") &&
+      html.includes("[arabic, 'latin-v2']"),
+  )
   check('Theme colour is white (light) before the app starts', html.includes('<meta name="theme-color" content="#ffffff"'))
 
   const media = path.join(DIST, 'media')
@@ -247,7 +253,7 @@ async function layoutMatrix() {
       note(s, 'text contrast meets WCAG AA', a.contrastFails.length === 0, label, a.contrastFails.slice(0, 2).map((c) => `${c.el} ${c.ratio}:1`).join('; '))
       const offScale = Object.keys(a.typeScale).filter((k) => !TYPE_SCALE.has(k))
       note(s, 'sizes only from the type scale', offScale.length === 0, label, offScale.map((k) => `${k} ${a.typeScale[k].sample[0]}`).join('; '))
-      note(s, 'one font family (Rabar; for Kurdish and Arabic with its baseline lifted to centre)', a.families.length === 1 && a.families[0] === RABAR[lang], label, a.families.join(', '))
+      note(s, 'one font family (Rabar; for Kurdish and Arabic with their letters drawn higher, to the middle)', a.families.length === 1 && a.families[0] === RABAR[lang], label, a.families.join(', '))
       note(s, 'corners from the radius scale (6, 12, 16, 24 px or pill)', a.rounded.length === 0, label, a.rounded.slice(0, 2).join('; '))
       note(s, 'colours only from the palette (one blue)', a.offPalette.length === 0, label, a.offPalette.slice(0, 2).join('; '))
       note(

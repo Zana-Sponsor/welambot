@@ -14,7 +14,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 
 ## Rabar font
 
-`public/fonts/rabar-arabic-v2.woff2` and `public/fonts/rabar-latin-v2.woff2` are subsets of the Rabar font (Rabar_015) supplied by the project owner, stored as WOFF2 (same glyphs, smaller files). Confirm the font's licence allows web embedding before the site goes public.
+`public/fonts/rabar-arabic-v2.woff2` and `public/fonts/rabar-latin-v2.woff2` are subsets of the Rabar font (Rabar_015) supplied by the project owner, stored as WOFF2 (same glyphs, smaller files); `rabar-arabic-ckb-v2.woff2` and `rabar-arabic-ar-v2.woff2` are the same Arabic-script glyphs drawn higher (scripts/rabar-raise.py). Confirm the font's licence allows web embedding before the site goes public.
 
 ## Welambot logo
 

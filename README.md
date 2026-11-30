@@ -53,7 +53,7 @@ The app runs on demo data kept in the browser (`src/data/store.ts`), so every bu
 
 | File | What |
 | --- | --- |
-| `public/fonts/rabar-arabic-v2.woff2`, `public/fonts/rabar-latin-v2.woff2` | Rabar_015 subsets (included). If missing, the app falls back to the system font. |
+| `public/fonts/rabar-arabic-v2.woff2`, `public/fonts/rabar-latin-v2.woff2` | Rabar_015 subsets (included). If missing, the app falls back to the system font. Kurdish and Arabic pages use `rabar-arabic-ckb-v2.woff2` and `rabar-arabic-ar-v2.woff2`, made from the first by `scripts/rabar-raise.py`. |
 | `public/brand/facebook-logo.svg` | Official Facebook mark (blue), for the landing page |
 | `public/brand/facebook-logo-white.svg` | Official Facebook mark (white), for the "Continue with Facebook" button |
 | `public/brand/instagram-logo.svg` | Official Instagram mark |

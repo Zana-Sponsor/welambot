@@ -12,9 +12,8 @@ export const SHOTS = path.join(OUT, 'screenshots')
 export const LANGS = ['ckb', 'ar', 'en']
 // Shared CI machines are noisy: timing checks are strict locally and advisory on CI.
 export const ON_CI = process.env.CI === 'true'
-// Rabar per language: Kurdish and Arabic with the baseline lifted in the file (index.css), English as drawn.
-export const FONT_SETS = { ckb: 'ckb', ar: 'ar', en: 'v2' }
-export const FONT_FILES = Object.values(FONT_SETS).flatMap((set) => [`rabar-arabic-${set}.woff2`, `rabar-latin-${set}.woff2`])
+// Rabar: one Latin file for every language; Kurdish and Arabic letters drawn higher in their own files (index.css).
+export const FONT_FILES = ['rabar-latin-v2.woff2', 'rabar-arabic-v2.woff2', 'rabar-arabic-ckb-v2.woff2', 'rabar-arabic-ar-v2.woff2']
 export const FONTS_PRESENT = FONT_FILES.every((f) => existsSync(path.join(DIST, 'fonts', f)))
 
 // ---------------------------------------------------------------- results
