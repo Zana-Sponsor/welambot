@@ -2,7 +2,7 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
 import { AtSign, ImageIcon, ImagePlus, Plus, Send, X, type IconComponent } from '../components/icons'
 import { LoaderMark } from '../components/Loader'
-import { Avatar, buttonClass, Field, inputClass, Switch } from '../components/ui'
+import { Avatar, buttonClass, Field, inputClass, PRESS, Switch } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
 import { Picture } from '../components/Picture'
 import { keepTemplateImage, saveTemplate, selectedPage, useApp, type Template, type TemplateImage } from '../data/store'
@@ -40,13 +40,12 @@ function FormSection({ title, hint, aside, children }: { title: string; hint?: s
   const id = useId()
   return (
     <section aria-labelledby={id} className="border-b border-line py-6 first:pt-0 last:border-b-0 last:pb-0">
-      <div className="mb-4 flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 id={id} className="text-title-sm text-fg">
-            {title}
-          </h2>
-          {hint && <p className="mt-1 text-label text-fg-3">{hint}</p>}
-        </div>
+      {/* The part's title, what it is for, and its count, one under the other in the middle. */}
+      <div className="mb-4 flex flex-col items-center gap-1 text-center">
+        <h2 id={id} className="text-title-sm text-fg">
+          {title}
+        </h2>
+        {hint && <p className="max-w-prose text-label text-fg-3">{hint}</p>}
         {aside}
       </div>
       {children}
@@ -74,15 +73,18 @@ function OptionRow({
 }) {
   return (
     <li className="py-3.5">
-      <div className="flex items-center gap-3">
-        <Icon size={20} className="shrink-0 text-icon" />
-        <div className="min-w-0 flex-1">
+      {/* The icon at the start, what it does in the middle, its switch at the end (slots of one width). */}
+      <div className="grid grid-cols-[3.5rem_minmax(0,1fr)_3.5rem] items-center gap-2 text-center">
+        <Icon size={20} className="justify-self-center text-icon" />
+        <div className="min-w-0">
           <p className="text-body text-fg">{title}</p>
           <p className="text-caption text-fg-3">{hint}</p>
         </div>
-        <Switch checked={checked} onChange={onChange} label={title} qa={qa} />
+        <span className="justify-self-center">
+          <Switch checked={checked} onChange={onChange} label={title} qa={qa} edge={false} />
+        </span>
       </div>
-      {checked && children && <div className="mt-3 ps-8">{children}</div>}
+      {checked && children && <div className="mt-3">{children}</div>}
     </li>
   )
 }
@@ -122,10 +124,10 @@ function ReplyPreview({
   const bubble = 'min-w-0 rounded-bubble bg-surface px-3.5 py-2 shadow-card'
   return (
     <section aria-labelledby="preview-title" data-qa="reply-preview" className={cx('rounded-card border border-line bg-subtle p-4', className)}>
-      <h2 id="preview-title" className="text-label text-fg">
+      <h2 id="preview-title" className="text-center text-label text-fg">
         {t.editor.preview}
       </h2>
-      <p className="text-caption text-fg-3">{t.editor.previewHint}</p>
+      <p className="text-center text-caption text-fg-3">{t.editor.previewHint}</p>
       <div className="mt-4 flex flex-col gap-3">
         <div className="flex items-start gap-2.5">
           <Avatar name={t.editor.sampleName} size={32} tone={1} />
@@ -354,7 +356,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
             <FormSection
               title={t.editor.replies}
               hint={t.editor.repliesHint}
-              aside={<span className="shrink-0 pt-1 text-label text-fg-3 tabular-nums">{t.editor.count(filledReplies, MAX_REPLIES)}</span>}
+              aside={<span className="text-label text-fg-3 tabular-nums">{t.editor.count(filledReplies, MAX_REPLIES)}</span>}
             >
               <ol className="flex flex-col gap-2.5">
                 {replies.map((reply, index) => {
@@ -382,7 +384,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                           aria-label={t.editor.removeReply(index + 1)}
                           onClick={() => removeReply(index)}
                           data-qa="remove-reply"
-                          className="absolute end-0.5 top-0.5 inline-flex size-11 items-center justify-center rounded-control transition-colors duration-100 hover:bg-subtle"
+                          className={cx('absolute end-0.5 top-0.5 inline-flex size-11 items-center justify-center rounded-control hover:bg-subtle active:bg-tint', PRESS)}
                         >
                           <X size={18} className="text-icon" />
                         </button>
@@ -401,7 +403,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                 onClick={addReply}
                 disabled={replies.length >= MAX_REPLIES}
                 data-qa="add-reply"
-                className="-ms-2 mt-3 inline-flex h-11 items-center gap-2 rounded-control px-2 text-label text-accent-text transition-colors duration-100 hover:bg-tint disabled:pointer-events-none disabled:opacity-45"
+                className={cx('mx-auto mt-3 flex h-11 items-center justify-center gap-2 rounded-control px-3 text-label text-accent-text hover:bg-tint active:bg-tint disabled:pointer-events-none disabled:opacity-45', PRESS)}
               >
                 <Plus size={18} className="text-icon" />
                 {t.editor.addReply}
@@ -489,7 +491,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                         onClick={() => fileRef.current?.click()}
                         data-qa="add-images"
                         aria-invalid={Boolean(errors.images)}
-                        className="flex aspect-square flex-col items-center justify-center gap-1 rounded-control border border-dashed border-line-strong text-caption text-accent-text transition-colors duration-100 hover:border-accent hover:bg-tint"
+                        className={cx('flex aspect-square flex-col items-center justify-center gap-1 rounded-control border border-dashed border-line-strong text-caption text-accent-text hover:border-accent hover:bg-tint active:bg-tint', PRESS)}
                       >
                         <ImagePlus size={22} className="text-icon" />
                         {t.editor.addImages}

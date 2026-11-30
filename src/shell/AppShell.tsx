@@ -231,7 +231,8 @@ function AppBar({ isDesktop, bellRef }: { isDesktop: boolean; bellRef: RefObject
       data-qa="app-bar"
       className={cx('sticky top-0 z-20 bg-canvas pt-[env(safe-area-inset-top)] transition-[border-color] duration-150', scrolled ? 'border-b border-line' : 'border-b border-transparent')}
     >
-      <div className="mx-auto flex h-14 w-full max-w-[1040px] items-center justify-between px-1.5 lg:h-16 lg:px-5">
+      {/* Phones: the menu at the start, the bell at the end. Wide screens: the bell alone (the sidebar has the menu). */}
+      <div className="mx-auto flex h-14 w-full max-w-[1120px] items-center justify-between px-1.5 lg:h-16 lg:px-7">
       {isDesktop ? (
         <span />
       ) : (
@@ -244,6 +245,7 @@ function AppBar({ isDesktop, bellRef }: { isDesktop: boolean; bellRef: RefObject
           data-qa="menu-button"
         />
       )}
+
       <IconButton
         ref={bellRef}
         label={t.notifications.open(unread)}
@@ -343,7 +345,7 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
         </aside>
       )}
       <AppBar isDesktop={isDesktop} bellRef={bellRef} />
-      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1040px] px-4 pb-20 pt-2 outline-none lg:px-8">
+      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1120px] px-4 pb-20 pt-2 outline-none lg:px-10 lg:pb-24 lg:pt-4">
         <ErrorBoundary resetKey={`${path}|${pageId}`} onReset={qaDisarmCrash}>
           {/* A new page or screen starts fresh: scroll and the entry animation. Changing a filter or tab
               (its own address) keeps the screen, so a search typed there stays. The loading boundary sits

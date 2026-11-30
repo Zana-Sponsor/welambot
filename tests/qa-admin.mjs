@@ -30,7 +30,8 @@ const pathOf = (section) => (section === 'overview' ? '/admin' : `/admin/${secti
 const ADMIN_ICONS = ['user-plus', 'search', 'circle-check', 'hourglass', 'ban', 'power', 'server', 'trash-2', 'external-link', 'bug', 'shield-alert', 'activity', 'user-round',
   // the customer app's screens, each with its menu icon, where they are paused and resumed
   'house', 'clapperboard', 'layout-template', 'chart-column']
-const TYPE_SCALE = new Set(['11/14', '12/18', '14/22', '16/24', '18/28', '20/30', '24/34', '30/40', '40/52'])
+// The app's type scale (index.css): phones 13/20 to 40/52, the titles larger from 1024px.
+const TYPE_SCALE = new Set(['11/14', '13/20', '15/24', '16/26', '18/28', '20/30', '24/34', '26/36', '30/40', '32/44', '40/52', '56/68'])
 const DAY = 24 * 60 * 60 * 1000
 const ERBIL = 3 * 60 * 60 * 1000
 // A wrong password tried on purpose is answered 401 (asking who is signed in never is: /v1/auth/session).

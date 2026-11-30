@@ -12,6 +12,7 @@ import { useSettings } from '../app/settings'
 import { cx } from '../lib/cx'
 import { useMediaQuery } from '../lib/hooks'
 import { X } from './icons'
+import { HEADER_GRID, PRESS } from './ui'
 
 /**
  * Sheet (phones), Dialog (wider screens), Drawer (phone menu) and Popover (desktop menus).
@@ -257,12 +258,19 @@ export function Modal(props: BaseProps) {
 /** Title row with a close button, shared by every panel. */
 export function PanelHeader({ id, title, onClose, closeLabel, start }: { id: string; title: string; onClose: () => void; closeLabel: string; start?: ReactNode }) {
   return (
-    <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line pe-1.5 ps-4">
-      {start}
-      <h2 id={id} className="min-w-0 flex-1 truncate text-title-sm text-fg">
+    // The title in the middle; what comes before it (a way back) at the start, the close button at the end.
+    <div className={cx('min-h-14 shrink-0 border-b border-line px-1.5', HEADER_GRID)}>
+      <div className="flex min-w-0 justify-self-start">{start}</div>
+      <h2 id={id} className="min-w-0 truncate text-center text-title-sm text-fg">
         {title}
       </h2>
-      <button type="button" aria-label={closeLabel} onClick={onClose} data-qa="panel-close" className="inline-flex size-11 items-center justify-center rounded-control hover:bg-subtle">
+      <button
+        type="button"
+        aria-label={closeLabel}
+        onClick={onClose}
+        data-qa="panel-close"
+        className={cx('inline-flex size-11 items-center justify-center justify-self-end rounded-control hover:bg-subtle active:bg-tint', PRESS)}
+      >
         <X size={22} className="text-icon" />
       </button>
     </div>

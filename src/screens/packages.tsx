@@ -113,8 +113,16 @@ export function PackageBadge({ kind, t, small = false, className }: { kind: Badg
 export function PackageIncludes({ t, className, plain = false, columns = 2 }: { t: Messages; className?: string; plain?: boolean; columns?: 2 | 4 }) {
   return (
     <div data-qa="package-includes" className={cx(!plain && 'rounded-card border border-line bg-surface p-5 shadow-card lg:p-6', className)}>
-      <p className={cx('text-balance', plain ? 'text-label text-fg' : 'text-title-sm text-fg')}>{t.packages.includes}</p>
-      <DotList items={[t.packages.worksOn, ...t.packages.features]} className={cx('grid gap-x-8 gap-y-3 sm:grid-cols-2', columns === 4 && 'lg:grid-flow-col lg:grid-cols-none lg:justify-between lg:gap-x-6', plain ? 'mt-3' : 'mt-4')} />
+      <p className={cx('text-balance text-center', plain ? 'text-label text-fg' : 'text-title-sm text-fg')}>{t.packages.includes}</p>
+      {/* The list as one block in the middle of the card (its dots stay in a line, one under the other). */}
+      <DotList
+        items={[t.packages.worksOn, ...t.packages.features]}
+        className={cx(
+          'mx-auto grid w-fit max-w-full gap-x-10 gap-y-3 sm:grid-cols-2',
+          columns === 4 && 'lg:w-full lg:grid-flow-col lg:grid-cols-none lg:justify-between lg:gap-x-6',
+          plain ? 'mt-3' : 'mt-4',
+        )}
+      />
     </div>
   )
 }

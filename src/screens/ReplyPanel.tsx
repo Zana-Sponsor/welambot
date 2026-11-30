@@ -4,7 +4,7 @@ import { useSettings } from '../app/settings'
 import { ArrowLeft, Plus } from '../components/icons'
 import { MediaArt } from '../components/MediaArt'
 import { Modal, PanelHeader } from '../components/Overlay'
-import { buttonClass, RadioMark, toast } from '../components/ui'
+import { buttonClass, PRESS, RadioMark, ROW_GRID, ROW_PRESS, ROW_TINT, toast } from '../components/ui'
 import { assignTemplate, useApp, useFreezableApp, type Post } from '../data/store'
 import { cx } from '../lib/cx'
 import { TemplateEditor, templateSummary } from './TemplateEditor'
@@ -34,7 +34,7 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
           onClose={onDone}
           closeLabel={t.common.close}
           start={
-            <button type="button" aria-label={t.common.back} onClick={() => setMode('pick')} className="-ms-2 inline-flex size-11 items-center justify-center rounded-control hover:bg-subtle">
+            <button type="button" aria-label={t.common.back} onClick={() => setMode('pick')} className={cx('inline-flex size-11 items-center justify-center rounded-control hover:bg-subtle active:bg-tint', PRESS)}>
               <ArrowLeft size={22} className="text-icon rtl:rotate-180" />
             </button>
           }
@@ -66,16 +66,16 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
     <>
       <PanelHeader id={TITLE_ID} title={t.reply.title} onClose={onDone} closeLabel={t.common.close} />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
-        <div className="flex items-center gap-3 rounded-control bg-subtle p-2.5 pe-4">
+        <div className="grid grid-cols-[3rem_minmax(0,1fr)_3rem] items-center gap-3 rounded-control bg-subtle p-2.5 text-center">
           <div aria-hidden="true" className="w-12 shrink-0 overflow-hidden rounded-mark">
             <MediaArt type={post.type} label={post.caption} thumb src={post.image} />
           </div>
-          <p dir="auto" className="line-clamp-2 min-w-0 flex-1 text-start text-label text-fg-2">
+          <p dir="auto" className="line-clamp-2 min-w-0 text-center text-label text-fg-2">
             {post.caption}
           </p>
         </div>
         {activate && !post.templateId && <p className="mt-4 rounded-control bg-tint px-4 py-3 text-label text-fg">{t.reply.needTemplate}</p>}
-        <h3 id="reply-choose" className="mb-2.5 mt-5 text-label text-fg">
+        <h3 id="reply-choose" className="mb-2.5 mt-5 text-center text-label text-fg">
           {t.reply.choose}
         </h3>
         {/* The templates and "new template" as one rounded group. */}
@@ -95,13 +95,17 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
                     data-qa="template-option"
                     data-template={template.id}
                     onClick={() => setChoice(template.id)}
-                    className={cx('flex w-full items-center gap-3 p-4 text-start transition-colors duration-100', selected ? 'bg-tint' : 'bg-surface hover:bg-subtle')}
+                    // The choice mark at the start, the template's name and what it sends in the middle.
+                    className={cx('w-full p-4', ROW_GRID, ROW_PRESS, selected ? 'bg-tint' : cx('bg-surface', ROW_TINT))}
                   >
-                    <RadioMark selected={selected} />
-                    <span className="min-w-0 flex-1">
+                    <span className="justify-self-center">
+                      <RadioMark selected={selected} />
+                    </span>
+                    <span className="min-w-0">
                       <span className="block truncate text-body text-fg">{template.name}</span>
                       <span className="block text-caption text-fg-3">{templateSummary(template, t)}</span>
                     </span>
+                    <span />
                   </button>
                 )
               })}
@@ -111,7 +115,7 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
             type="button"
             onClick={() => setMode('create')}
             data-qa="new-template"
-            className="flex h-14 w-full items-center gap-3 border-t border-line bg-surface px-4 text-label text-accent-text transition-colors duration-100 hover:bg-tint"
+            className={cx('flex h-14 w-full items-center justify-center gap-2 border-t border-line bg-surface px-4 text-label text-accent-text', ROW_PRESS, ROW_TINT)}
           >
             <Plus size={20} className="text-icon" />
             {t.reply.newTemplate}
@@ -120,7 +124,7 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
         <button
           type="button"
           onClick={() => navigate('/templates')}
-          className="-ms-2 mt-2 inline-flex h-11 items-center rounded-control px-2 text-label text-accent-text transition-colors duration-100 hover:bg-tint"
+          className={cx('mx-auto mt-2 flex h-11 items-center justify-center rounded-control px-3 text-label text-accent-text hover:bg-tint active:bg-tint', PRESS)}
         >
           {t.reply.manage}
         </button>

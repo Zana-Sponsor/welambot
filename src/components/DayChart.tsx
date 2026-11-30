@@ -140,9 +140,17 @@ export function DayChart({ data, title, format, labels, extra, heading, qa }: Da
 
   return (
     <div data-qa={qa}>
-      <div className="mb-3 flex min-h-11 items-center justify-between gap-3">
-        {heading ?? <span />}
-        <button type="button" onClick={() => setTable((v) => !v)} aria-expanded={table} aria-controls={tableId} data-qa="chart-table-toggle" className="-me-2 h-11 shrink-0 px-2 text-label text-accent-text underline-offset-4 hover:underline">
+      {/* The chart's title in the middle; the table/chart switch under it, also in the middle. */}
+      <div className="mb-3 flex flex-col items-center gap-0.5 text-center">
+        {heading ?? null}
+        <button
+          type="button"
+          onClick={() => setTable((v) => !v)}
+          aria-expanded={table}
+          aria-controls={tableId}
+          data-qa="chart-table-toggle"
+          className="h-11 shrink-0 rounded-control px-3 text-label text-accent-text underline-offset-4 transition-[background-color,transform] duration-150 ease-soft hover:underline active:scale-[0.97] active:bg-tint active:duration-75 motion-reduce:active:scale-100"
+        >
           {table ? labels.showChart : labels.showTable}
         </button>
       </div>

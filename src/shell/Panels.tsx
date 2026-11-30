@@ -1,7 +1,7 @@
 import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
-import { CheckBadge, toast } from '../components/ui'
+import { buttonClass, CheckBadge, HEADER_GRID, PRESS, ROW_GRID, ROW_PRESS, ROW_TINT, toast } from '../components/ui'
 import { Plus, X } from '../components/icons'
 import { PageAvatar } from '../components/PageAvatar'
 import {
@@ -24,7 +24,7 @@ export const NOTIFICATIONS_TITLE_ID = 'notifications-title'
 
 function CloseButton({ onClose, label }: { onClose: () => void; label: string }) {
   return (
-    <button type="button" aria-label={label} onClick={onClose} data-qa="panel-close" className="inline-flex size-11 shrink-0 items-center justify-center rounded-control hover:bg-subtle">
+    <button type="button" aria-label={label} onClick={onClose} data-qa="panel-close" className={cx('inline-flex size-11 shrink-0 items-center justify-center justify-self-end rounded-control hover:bg-subtle active:bg-tint', PRESS)}>
       <X size={22} className="text-icon" />
     </button>
   )
@@ -38,11 +38,13 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-14 shrink-0 items-center gap-2 pe-1.5 ps-4">
-        <h2 id={PAGES_TITLE_ID} className="min-w-0 flex-1 truncate text-title-sm text-fg">
+      {/* The title in the middle; the close button at the end, an empty slot of the same width at the start. */}
+      <div className={cx('min-h-14 shrink-0 px-1.5', HEADER_GRID)}>
+        <span />
+        <h2 id={PAGES_TITLE_ID} className="min-w-0 truncate text-center text-title-sm text-fg">
           {t.pages.title}
         </h2>
-        {onClose && <CloseButton onClose={onClose} label={t.common.close} />}
+        {onClose ? <CloseButton onClose={onClose} label={t.common.close} /> : <span />}
       </div>
       <div role="radiogroup" aria-labelledby={PAGES_TITLE_ID} className="flex min-h-0 flex-col overflow-y-auto overscroll-contain">
         {app.pages.map((page) => {
@@ -62,56 +64,60 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
                 }
                 closeOverlay()
               }}
-              className={cx('flex min-h-16 items-center gap-3 border-t border-line px-4 py-2 text-start transition-colors duration-100', current ? 'bg-tint' : 'hover:bg-subtle')}
+              // The page's picture at the start, its name and plan in the middle, the ✓ (or its empty place) at the end.
+              className={cx('min-h-16 w-full border-t border-line px-4 py-2', ROW_GRID, ROW_PRESS, current ? 'bg-tint' : ROW_TINT)}
             >
-              <PageAvatar page={page} size={40} />
-              <span className="min-w-0 flex-1">
+              <PageAvatar page={page} size={40} className="justify-self-center" />
+              <span className="min-w-0">
                 <span className="block truncate text-body text-fg">
                   <bdi>{page.name}</bdi>
                   {page.platform === 'instagram' && <span className="sr-only">, {t.pages.platform.instagram}</span>}
                 </span>
                 <span className="block truncate text-caption text-fg-2">{planLine(planInfo(app, page), t)}</span>
               </span>
-              {current && <CheckBadge qa="selected" />}
+              {current ? <CheckBadge qa="selected" size={22} className="justify-self-center" /> : <span />}
             </button>
           )
         })}
       </div>
-      <button
-        type="button"
-        onClick={() => {
-          // Live, more pages come through Facebook's sign-in, where the person chooses them.
-          if (__LIVE__) {
-            startSignIn('/home')
-            return
-          }
-          closeOverlay()
-          toast(t.toast.reconnected)
-        }}
-        data-qa="add-page"
-        className={cx('flex h-12 shrink-0 items-center gap-2 border-t border-line px-4 text-label text-accent-text hover:bg-subtle', !app.instagram && 'pb-[env(safe-area-inset-bottom)]')}
-      >
-        <Plus size={18} className="text-icon" />
-        {t.pages.add}
-      </button>
-      {/* Instagram accounts come through Meta's Unified Login (with Instagram, or with Facebook for an
-          account linked to a page), when this account is offered it. */}
-      {app.instagram && (
+      {/* Adding: real buttons under the list, each with its network's mark beside its words in the middle. */}
+      <div className="flex shrink-0 flex-col gap-2 border-t border-line px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
         <button
           type="button"
-          data-qa="connect-instagram"
           onClick={() => {
-            if (connectInstagram(window.location.pathname)) {
-              closeOverlay()
-              toast(t.toast.instagramConnected)
+            // Live, more pages come through Facebook's sign-in, where the person chooses them.
+            if (__LIVE__) {
+              startSignIn('/home')
+              return
             }
+            closeOverlay()
+            toast(t.toast.reconnected)
           }}
-          className="flex h-12 shrink-0 items-center gap-2 border-t border-line px-4 pb-[env(safe-area-inset-bottom)] text-label text-accent-text hover:bg-subtle"
+          data-qa="add-page"
+          className={buttonClass('secondary', 'w-full')}
         >
-          <BrandMark brand="instagram" size={18} fallback={<Plus size={18} className="text-icon" />} />
-          {t.pages.addInstagram}
+          <BrandMark brand="facebook" size={20} fallback={<Plus size={18} className="text-icon" />} />
+          {t.pages.add}
         </button>
-      )}
+        {/* Instagram accounts come through Meta's Unified Login (with Instagram, or with Facebook for an
+            account linked to a page), when this account is offered it. */}
+        {app.instagram && (
+          <button
+            type="button"
+            data-qa="connect-instagram"
+            onClick={() => {
+              if (connectInstagram(window.location.pathname)) {
+                closeOverlay()
+                toast(t.toast.instagramConnected)
+              }
+            }}
+            className={buttonClass('secondary', 'w-full')}
+          >
+            <BrandMark brand="instagram" size={20} fallback={<Plus size={18} className="text-icon" />} />
+            {t.pages.addInstagram}
+          </button>
+        )}
+      </div>
     </div>
   )
 }
@@ -170,16 +176,24 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-14 shrink-0 items-center gap-2 pe-1.5 ps-4">
-        <h2 id={NOTIFICATIONS_TITLE_ID} className="min-w-0 flex-1 truncate text-title-sm text-fg">
-          {t.notifications.title}
-        </h2>
-        {unread > 0 && (
-          <button type="button" onClick={markAllNoticesRead} data-qa="mark-all-read" className="h-11 shrink-0 rounded-control px-3 text-label text-accent-text hover:bg-tint">
+      {/* The title in the middle: "mark all read" at the start, the close button at the end. */}
+      <div className={cx('min-h-14 shrink-0 px-1.5', HEADER_GRID)}>
+        {unread > 0 ? (
+          <button
+            type="button"
+            onClick={markAllNoticesRead}
+            data-qa="mark-all-read"
+            className={cx('h-11 min-w-0 justify-self-start truncate rounded-control px-2.5 text-label text-accent-text hover:bg-tint active:bg-tint', PRESS)}
+          >
             {t.notifications.markAllRead}
           </button>
+        ) : (
+          <span />
         )}
-        {onClose && <CloseButton onClose={onClose} label={t.common.close} />}
+        <h2 id={NOTIFICATIONS_TITLE_ID} className="min-w-0 truncate text-center text-title-sm text-fg">
+          {t.notifications.title}
+        </h2>
+        {onClose ? <CloseButton onClose={onClose} label={t.common.close} /> : <span />}
       </div>
       {app.notices.length === 0 ? (
         <p className="px-4 pb-8 pt-4 text-center text-label text-fg-2">{t.notifications.empty}</p>
@@ -200,16 +214,19 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
                     if (page && page.id !== app.selectedPageId) selectPage(page.id)
                     if (to) navigate(to)
                   }}
-                  className="flex w-full items-start gap-3 px-4 py-3 text-start transition-colors duration-100 hover:bg-subtle"
+                  // The words in the middle; unread: an 8px dot in the end slot, on the title line's middle.
+                  className={cx('grid w-full grid-cols-[0.5rem_minmax(0,1fr)_0.5rem] items-start gap-3 px-4 py-3 text-center', ROW_PRESS, ROW_TINT)}
                 >
-                  <span className="min-w-0 flex-1">
+                  <span />
+                  <span className="min-w-0">
                     <span className={cx('block text-label', notice.read ? 'text-fg-2' : 'text-fg')}>{text.title}</span>
                     {text.body && <span className="mt-0.5 block whitespace-pre-line text-label text-fg-2">{text.body}</span>}
                     <span className="mt-0.5 block text-caption text-fg-3">{timeAgo(notice.minutesAgo, t)}</span>
                   </span>
-                  {/* Unread: a round 8px dot on the title line's middle (Kurdish: on its ink's middle, 2px higher). */}
-                  {!notice.read && (
-                    <span data-round="" className="mt-[7px] size-2 shrink-0 rounded-pill bg-accent [&:lang(ckb)]:mt-[5px]">
+                  {notice.read ? (
+                    <span />
+                  ) : (
+                    <span data-round="" className="mt-[7px] size-2 rounded-pill bg-accent [&:lang(ckb)]:mt-[5px]">
                       <span className="sr-only">{t.notifications.unread}</span>
                     </span>
                   )}

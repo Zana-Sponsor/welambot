@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
 import { createIcon, LogOut, type IconComponent } from '../components/icons'
 import { LoaderMark } from '../components/Loader'
-import { buttonClass, Card, inputClass, toast } from '../components/ui'
+import { buttonClass, Card, inputClass, PRESS, toast } from '../components/ui'
 import { clearCache, loadActivity, loadDevices, signOutDevice, signOutOthers, type Activity, type Device } from '../data/account'
 import { accountText } from '../i18n/account'
 import { cx } from '../lib/cx'
@@ -52,30 +52,31 @@ function Mark({ icon: Icon, large = false }: { icon: IconComponent; large?: bool
 
 function CardHead({ title, body, children }: { title: string; body?: string; children?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    // The card's title and its line in the middle; what goes with them (a filter) under them, in the middle too.
+    <div className="flex flex-col items-center gap-3 text-center">
       <div className="min-w-0">
         <h2 className="text-title-sm text-fg">{title}</h2>
-        {body && <p className="mt-1 text-label text-fg-2">{body}</p>}
+        {body && <p className="mx-auto mt-1 max-w-prose text-label text-fg-2">{body}</p>}
       </div>
       {children}
     </div>
   )
 }
 
-/** A setting that is one action: its mark, title and line, and the button (under them on phones, beside from 640px). */
+/** A setting that is one action, all in the middle of its card: its mark, title and line, then its button. */
 export function ActionCard({ qa, icon, title, body, action, children }: { qa: string; icon: IconComponent; title: string; body: string; action: ReactNode; children?: ReactNode }) {
   return (
-    <Card qa={qa} className="p-4 sm:p-5">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
+    <Card qa={qa} className="p-4 sm:p-5 lg:p-6">
+      <div className="flex flex-col items-center gap-4 text-center">
+        <div className="flex min-w-0 flex-col items-center gap-2">
           <Mark icon={icon} large />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0">
             <h2 className="text-title-sm text-fg">{title}</h2>
-            <p className="mt-1 text-label text-fg-2">{body}</p>
+            <p className="mx-auto mt-1 max-w-prose text-label text-fg-2">{body}</p>
             {children}
           </div>
         </div>
-        <div className="shrink-0 [&>*]:w-full sm:[&>*]:w-auto">{action}</div>
+        <div className="w-full [&>*]:w-full sm:w-auto sm:[&>*]:w-auto">{action}</div>
       </div>
     </Card>
   )
@@ -183,7 +184,7 @@ export function DevicesCard() {
       <Card qa="devices-card" className="flex flex-col gap-4 p-4 sm:p-5">
         <CardHead title={a.devices.title} body={a.devices.body} />
         {failed ? (
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center justify-center gap-3 text-center">
             <p className="text-label text-fg-2">{a.devices.failed}</p>
             <button type="button" onClick={() => void load()} className={buttonClass('secondary')}>
               {a.devices.retry}
@@ -198,14 +199,18 @@ export function DevicesCard() {
             {devices.map((device) => {
               const name = deviceName(device, a.devices.other)
               return (
-                <li key={device.id} data-qa="device" data-current={device.current ? 'true' : 'false'} className="flex min-h-16 items-center gap-3 py-3 pe-2 ps-3">
-                  <Mark icon={KIND_ICON[device.kind]} />
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                // The kind of device at the start, its name and when it was last seen in the middle, its sign-out
+                // at the end (an empty place as wide on this device's own row).
+                <li key={device.id} data-qa="device" data-current={device.current ? 'true' : 'false'} className="grid min-h-16 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-3 px-2 py-3 text-center">
+                  <span className="justify-self-center">
+                    <Mark icon={KIND_ICON[device.kind]} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
                       <span className="text-label text-fg">{name}</span>
                       {device.current && <span className="inline-flex h-5 items-center rounded-pill bg-tint px-2 text-caption text-accent-text">{a.devices.current}</span>}
                     </p>
-                    <p className="flex flex-wrap gap-x-2 text-caption text-fg-3">
+                    <p className="flex flex-wrap justify-center gap-x-2 text-caption text-fg-3">
                       <span>{device.current ? a.activity.now : a.devices.lastSeen(when(device.lastSeenAt))}</span>
                       {device.ip && (
                         <bdi dir="ltr" className="tabular-nums">
@@ -214,7 +219,9 @@ export function DevicesCard() {
                       )}
                     </p>
                   </div>
-                  {!device.current && (
+                  {device.current ? (
+                    <span />
+                  ) : (
                     <button
                       type="button"
                       onClick={() => void signOut(device)}
@@ -223,7 +230,7 @@ export function DevicesCard() {
                       title={a.devices.signOut(name)}
                       data-qa="device-sign-out"
                       data-tone="bad"
-                      className="inline-flex size-11 shrink-0 items-center justify-center rounded-pill transition-colors duration-150 hover:bg-danger-tint active:bg-danger-tint disabled:opacity-45"
+                      className={cx('inline-flex size-11 shrink-0 items-center justify-center justify-self-center rounded-pill hover:bg-danger-tint active:bg-danger-tint disabled:opacity-45', PRESS)}
                     >
                       {busy === device.id ? <LoaderMark size={18} /> : <LogOut size={20} className="text-danger rtl:-scale-x-100" />}
                     </button>
@@ -235,9 +242,9 @@ export function DevicesCard() {
         )}
         {others.length > 0 &&
           (asking ? (
-            <div data-qa="devices-confirm" role="group" aria-label={a.devices.signOutOthers} className="flex flex-col gap-3 rounded-control bg-subtle p-3 sm:flex-row sm:items-center">
-              <p className="min-w-0 flex-1 text-label text-fg">{a.devices.confirmOthers(others.length)}</p>
-              <div className="flex gap-3">
+            <div data-qa="devices-confirm" role="group" aria-label={a.devices.signOutOthers} className="flex flex-col items-center gap-3 rounded-control bg-subtle p-4 text-center">
+              <p className="min-w-0 text-label text-fg">{a.devices.confirmOthers(others.length)}</p>
+              <div className="flex w-full gap-3 sm:w-auto">
                 <button type="button" onClick={() => void signOutAll()} aria-busy={busy === 'others'} data-qa="devices-confirm-yes" className={buttonClass('destructive', 'flex-1 sm:flex-none')}>
                   {busy === 'others' && <LoaderMark size={18} inverse />}
                   {a.devices.confirm}
@@ -248,7 +255,7 @@ export function DevicesCard() {
               </div>
             </div>
           ) : (
-            <button type="button" onClick={() => setAsking(true)} data-qa="devices-sign-out-others" className={buttonClass('danger', 'w-full sm:w-auto sm:self-start')}>
+            <button type="button" onClick={() => setAsking(true)} data-qa="devices-sign-out-others" className={buttonClass('danger', 'w-full sm:w-auto sm:self-center')}>
               {a.devices.signOutOthers}
             </button>
           ))}
@@ -290,18 +297,14 @@ export function DevicesCard() {
           <div data-qa="activity" className="flex flex-col gap-5">
             {days.map((day) => (
               <section key={day.label} aria-label={day.label}>
-                <h3 className="mb-2 text-caption text-fg-3">{day.label}</h3>
-                <ol className="flex flex-col">
-                  {day.items.map((item, index) => (
-                    <li key={item.id} data-qa="activity-item" data-action={item.action} className="flex gap-3 pb-4 last:pb-0">
-                      {/* The timeline: a 10px dot on the title's line (its centre 11px down), joined to the next by a 2px rule. */}
-                      <span aria-hidden="true" className="relative w-2.5 shrink-0">
-                        <span data-round="" className="absolute start-0 top-1.5 size-2.5 rounded-pill bg-accent" />
-                        {index < day.items.length - 1 && <span className="absolute -bottom-4 start-1 top-5 w-0.5 rounded-pill bg-line" />}
-                      </span>
-                      <div className="min-w-0 flex-1">
+                <h3 className="mb-2 text-center text-caption text-fg-3">{day.label}</h3>
+                {/* Each thing done in the middle of its row: what it was, then when and from which device. */}
+                <ol className="flex flex-col divide-y divide-line rounded-control border border-line">
+                  {day.items.map((item) => (
+                    <li key={item.id} data-qa="activity-item" data-action={item.action} className="px-3 py-2.5 text-center">
+                      <div className="min-w-0">
                         <p className="text-label text-fg">{a.activity.actions[item.action] ?? item.action}</p>
-                        <p className="flex flex-wrap gap-x-2 text-caption text-fg-3">
+                        <p className="flex flex-wrap justify-center gap-x-2 text-caption text-fg-3">
                           <time dateTime={item.at} className="tabular-nums">
                             {clock(new Date(item.at))}
                           </time>
@@ -314,7 +317,7 @@ export function DevicesCard() {
               </section>
             ))}
             {matching.length > shownCount && (
-              <button type="button" onClick={() => setShownCount((n) => n + 8)} data-qa="activity-more" className={buttonClass('secondary', 'w-full sm:w-auto sm:self-start')}>
+              <button type="button" onClick={() => setShownCount((n) => n + 8)} data-qa="activity-more" className={buttonClass('secondary', 'w-full sm:w-auto sm:self-center')}>
                 {a.activity.more}
               </button>
             )}

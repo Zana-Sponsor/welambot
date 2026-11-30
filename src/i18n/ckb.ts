@@ -60,7 +60,7 @@ export const ckb: Messages = {
   },
   pages: {
     title: 'پەیجەکان',
-    add: 'بەستنی پەیجی نوێ',
+    add: 'بەستنەوەی پەیجی نوێ',
     addInstagram: 'بەستنەوەی ئینستاگرام',
     switched: (name) => `ئێستا پەیجی ${name} بەڕێوە دەبەیت`,
     current: 'پەیجی ئێستا',

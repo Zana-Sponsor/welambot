@@ -3,7 +3,7 @@ import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ChevronRight, Clock, Info, Receipt, Send } from '../components/icons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
-import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, RadioMark, ScreenHeader, Tabs, toast } from '../components/ui'
+import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, RadioMark, ROW_GRID, ScreenHeader, Tabs, toast } from '../components/ui'
 import { findPackage, freeOffer, paidPackages, priceOf, saleOf, TELEGRAM_URL, usePackages, type Package, type PackageId } from '../data/catalog'
 import { canBuyFor, canStartFree, pendingOrder, placeOrder, planInfo, selectedPage, startFreePlan, useApp, type Page, type PlanInfo, type Purchase } from '../data/store'
 import { formatNumber, parseDate } from '../i18n'
@@ -35,7 +35,7 @@ export function PlansScreen({ tab, checkout, receipt }: { tab: 'packages' | 'his
 
   return (
     // As wide as Profile on large screens (720px): a list of choices and purchases reads best at that measure.
-    <div data-qa="plans-screen" className="max-w-[720px]">
+    <div data-qa="plans-screen" className="mx-auto max-w-[720px]">
       <ScreenHeader title={w.plans.title} />
       <Tabs
         value={tab}
@@ -73,11 +73,11 @@ function PlanRunning({ page, info }: { page: Page; info: PlanInfo }) {
       <section aria-label={w.plans.current(page.name)}>
         <PlanCard page={page} info={info} showAction={false} />
       </section>
-      <div data-qa="plans-running" role="note" className="flex items-start gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
+      <div data-qa="plans-running" role="note" className="flex flex-col items-center gap-2 rounded-card border border-line bg-surface p-5 text-center shadow-card">
         <span aria-hidden="true" className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-tint">
           <Clock size={22} className="text-icon" />
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 max-w-prose">
           <p className="text-body text-fg">{w.plans.runningTitle}</p>
           <p className="mt-0.5 text-label text-fg-2">{info.endsAt ? w.plans.runningBody(t.formatDate(parseDate(info.endsAt))) : ''}</p>
         </div>
@@ -87,9 +87,9 @@ function PlanRunning({ page, info }: { page: Page; info: PlanInfo }) {
 }
 
 /**
- * A package as one choice in the list, every row the same two lines: the radio; the name with its badge
- * (best package, lowest price) over its limit and length; and the price over what it comes to a month. The
- * package's sign joins in from tablet width, where the line has room for it.
+ * A package as one choice, a card with everything in its middle: the package's sign; the name with its badge
+ * (best package, lowest price); its limit and length; the price and what it comes to a month. The choice mark
+ * sits in the card's start corner. Every card the same height; two side by side from tablet width.
  */
 function PackageOption({ pkg, badge, selected, onSelect }: { pkg: Package; badge: BadgeKind | null; selected: boolean; onSelect: () => void }) {
   const { t } = useSettings()
@@ -104,25 +104,25 @@ function PackageOption({ pkg, badge, selected, onSelect }: { pkg: Package; badge
       data-package={pkg.id}
       onClick={onSelect}
       className={cx(
-        'flex min-h-[76px] w-full items-center gap-3 rounded-card border bg-surface px-4 py-3 text-start',
+        'relative flex h-full w-full flex-col items-center gap-1 rounded-card border bg-surface px-4 pb-4 pt-5 text-center',
         CARD_PRESS,
         // The chosen one: a 2px blue frame (1px border + 1px ring inside), so nothing shifts when it moves.
         selected ? 'border-accent ring-1 ring-inset ring-accent' : 'border-line shadow-card hover:border-line-strong active:bg-subtle',
       )}
     >
-      <RadioMark selected={selected} />
-      <PackageIcon pkg={{ ...pkg, recommended: selected || undefined }} size={40} className="max-sm:hidden" />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="truncate text-body text-fg">{t.packages[pkg.id]}</span>
-          {badge && <PackageBadge kind={badge} t={t} small />}
-        </span>
-        <span className="mt-0.5 block text-caption text-fg-3">
-          {t.packages.postLimit(pkg.postLimit)} · {lengthOf(t, pkg)}
-        </span>
+      <span className="absolute start-3.5 top-3.5">
+        <RadioMark selected={selected} />
+      </span>
+      <PackageIcon pkg={{ ...pkg, recommended: selected || undefined }} size={40} />
+      <span className="mt-1 flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1">
+        <span className="truncate text-body text-fg">{t.packages[pkg.id]}</span>
+        {badge && <PackageBadge kind={badge} t={t} small />}
+      </span>
+      <span className="block text-caption text-fg-3">
+        {t.packages.postLimit(pkg.postLimit)} · {lengthOf(t, pkg)}
       </span>
       {/* The price over its period; a longer package: what it comes to a month; an offer: the old price crossed out. */}
-      <span className="shrink-0 text-end">
+      <span className="mt-2 block">
         <span className="block text-title-sm text-fg tabular-nums">{formatNumber(priceOf(pkg))}</span>
         {sale ? (
           <WasPrice pkg={pkg} t={t} className="block text-caption" />
@@ -180,12 +180,12 @@ function ChoosePackage({ page, info }: { page: Page; info: PlanInfo }) {
         <PlanCard page={page} info={info} showAction={false} />
       </section>
       <section aria-labelledby="packages-title">
-        <h2 id="packages-title" className="mb-3 text-title-sm text-fg">
+        <h2 id="packages-title" className="mb-3 text-center text-title-sm text-fg">
           {w.plans.choose}
         </h2>
         {/* A first visit waits for the prices. */}
         {status === 'loading' && <ScreenLoader label={t.common.loading} className="rounded-card border border-line bg-surface py-10" />}
-        <div hidden={status === 'loading'} role="radiogroup" aria-labelledby="packages-title" className="flex flex-col gap-2.5">
+        <div hidden={status === 'loading'} role="radiogroup" aria-labelledby="packages-title" className="grid auto-rows-fr gap-3 sm:grid-cols-2">
           {options.map((pkg) => (
             <PackageOption key={pkg.id} pkg={pkg} badge={badgeOf(pkg, paid)} selected={pkg.id === choice} onSelect={() => setChoice(pkg.id)} />
           ))}
@@ -197,7 +197,7 @@ function ChoosePackage({ page, info }: { page: Page; info: PlanInfo }) {
           onClick={() => void next()}
           aria-busy={starting}
           data-qa="buy"
-          className={buttonClass('primary', 'mt-4 h-12 w-full text-body sm:w-auto sm:min-w-72')}
+          className={buttonClass('primary', 'mt-4 h-12 w-full text-body sm:mx-auto sm:flex sm:w-auto sm:min-w-72')}
         >
           {chosen?.free ? (
             <>
@@ -262,11 +262,11 @@ function History({ purchases }: { purchases: Purchase[] }) {
   return (
     <div className="mt-5 flex flex-col gap-4">
       <dl data-qa="history-summary" className="grid grid-cols-2 rounded-card border border-line bg-surface shadow-card">
-        <div className="p-4">
+        <div className="p-4 text-center lg:p-5">
           <dt className="text-caption text-fg-3">{w.history.count}</dt>
           <dd className="mt-1 text-title text-fg tabular-nums">{formatNumber(purchases.length)}</dd>
         </div>
-        <div className="border-s border-line p-4">
+        <div className="border-s border-line p-4 text-center lg:p-5">
           <dt className="text-caption text-fg-3">{w.history.total}</dt>
           <dd className="mt-1 text-title text-fg tabular-nums">
             <bdi>{t.common.price(formatNumber(paid.reduce((sum, purchase) => sum + purchase.amount, 0)))}</bdi>
@@ -283,20 +283,19 @@ function History({ purchases }: { purchases: Purchase[] }) {
                 to={`/plans/history/${purchase.id}`}
                 data-qa="history-row"
                 aria-label={w.history.open(name)}
-                className={cx('flex min-h-[72px] items-center gap-3 px-4 py-3 hover:bg-subtle active:bg-tint', CARD_PRESS)}
+                // The package's sign at the start, what was bought (when, for how much, its state) in the middle,
+                // the arrow at the end.
+                className={cx('min-h-[72px] px-4 py-3 hover:bg-subtle active:bg-tint', ROW_GRID, CARD_PRESS)}
               >
-                {pkg && <PackageIcon pkg={pkg} size={40} />}
-                <span className="min-w-0 flex-1">
+                {pkg ? <PackageIcon pkg={pkg} size={40} className="justify-self-center" /> : <span />}
+                <span className="flex min-w-0 flex-col items-center gap-1">
                   <span className="block break-words text-body text-fg">{name}</span>
-                  <span className="block text-caption text-fg-3">{t.formatDate(parseDate(purchase.date))}</span>
-                </span>
-                <span className="flex flex-col items-end gap-1">
-                  <span className="text-label text-fg tabular-nums">
-                    <bdi>{t.common.price(formatNumber(purchase.amount))}</bdi>
+                  <span className="block text-caption text-fg-3">
+                    {t.formatDate(parseDate(purchase.date))} · <bdi className="tabular-nums">{t.common.price(formatNumber(purchase.amount))}</bdi>
                   </span>
                   <StatusPill status={statusOf(purchase)} />
                 </span>
-                <ChevronRight size={18} className="shrink-0 text-icon rtl:rotate-180" />
+                <ChevronRight size={18} className="justify-self-center text-icon rtl:rotate-180" />
               </Link>
             </li>
           )
@@ -368,13 +367,13 @@ function CheckoutScreen({ page, packageId }: { page: Page; packageId: string }) 
   }
 
   return (
-    <div data-qa="checkout" className="max-w-[560px]">
+    <div data-qa="checkout" className="mx-auto max-w-[560px]">
       <ScreenHeader title={w.checkout.title} back={{ label: t.common.back, onClick: () => back('/plans') }} />
       <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
         {/* What is ordered: the package; its details and the total below. */}
-        <div className="flex items-center gap-3 p-4">
+        <div className="flex flex-col items-center gap-2 p-5 text-center">
           <PackageIcon pkg={pkg} size={48} />
-          <p className="min-w-0 flex-1 text-title-sm text-fg">
+          <p className="min-w-0 text-title-sm text-fg">
             <span className="sr-only">{w.checkout.package}: </span>
             {t.packages[pkg.id]}
           </p>
@@ -400,12 +399,12 @@ function CheckoutScreen({ page, packageId }: { page: Page; packageId: string }) 
           </div>
         </dl>
       </section>
-      <p className="mt-3 flex items-start gap-2.5 text-caption text-fg-2">
-        <Info size={16} className="mt-px shrink-0 text-icon" />
+      <p className="mx-auto mt-4 flex max-w-prose flex-col items-center gap-1.5 text-center text-caption text-fg-2">
+        <Info size={16} className="shrink-0 text-icon" />
         <span>{words.note}</span>
       </p>
       {/* The flow's main buttons are the size of the one that led here (Plans: 48px, 16px). */}
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
         <button type="button" onClick={pay} data-qa="pay" aria-busy={paying} className={buttonClass('primary', 'h-12 text-body sm:min-w-56')}>
           {paying && <LoaderMark size={22} inverse />}
           {paying ? words.paying : words.pay}
@@ -436,7 +435,7 @@ function ReceiptScreen({ id }: { id: string }) {
   const header = <ScreenHeader title={w.receipt.title} back={{ label: t.common.back, onClick: () => back('/plans/history') }} />
   if (!purchase) {
     return (
-      <div data-qa="receipt" className="max-w-[560px]">
+      <div data-qa="receipt" className="mx-auto max-w-[560px]">
         {header}
         <EmptyState
           icon={Receipt}
@@ -467,12 +466,12 @@ function ReceiptScreen({ id }: { id: string }) {
   ]
 
   return (
-    <div data-qa="receipt" className="max-w-[560px]">
+    <div data-qa="receipt" className="mx-auto max-w-[560px]">
       {header}
       {fresh && (
-        <div data-qa="checkout-success" role="status" className="mb-4 flex items-center gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
+        <div data-qa="checkout-success" role="status" className="mb-4 flex flex-col items-center gap-2 rounded-card border border-line bg-surface p-5 text-center shadow-card">
           <CheckBadge size={32} className="animate-pop" />
-          <div className="min-w-0">
+          <div className="min-w-0 max-w-prose">
             <p className="text-body text-fg">{__LIVE__ ? liveText[lang].ordered : w.checkout.success}</p>
             <p className="text-label text-fg-2">
               {__LIVE__ ? liveText[lang].orderedBody(page?.name ?? '') : page && info?.endsAt ? w.checkout.successBody(page.name, t.formatDate(parseDate(info.endsAt))) : ''}
@@ -493,7 +492,7 @@ function ReceiptScreen({ id }: { id: string }) {
         </dl>
       </section>
       {status === 'pending' && (
-        <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" data-qa="receipt-support" className={buttonClass('secondary', 'mt-6 w-full sm:w-auto sm:min-w-40')}>
+        <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" data-qa="receipt-support" className={buttonClass('secondary', 'mt-6 w-full sm:mx-auto sm:flex sm:w-auto sm:min-w-40')}>
           <Send size={18} className="text-icon" />
           {w.receipt.support}
         </a>

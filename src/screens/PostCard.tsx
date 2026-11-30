@@ -50,39 +50,38 @@ export const PostCard = memo(function PostCard({ post, templateName, canLike = t
       data-post={post.id}
       data-active={post.active}
       data-scheduled={post.scheduledAt ? 'true' : undefined}
-      className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4 shadow-card"
+      className="flex flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card"
     >
-      <header className="flex min-h-11 items-center gap-2">
-        <p className="flex min-w-0 flex-1 items-center gap-2 text-label">
-          {post.scheduledAt ? (
-            // Scheduled: the status and when it goes live on two lines, so the time is never cut off.
-            <>
-              <Clock size={18} className="shrink-0 text-icon" />
-              <span className="min-w-0">
-                <span className="block text-fg">{t.media.scheduled}</span>
-                <span className="block text-caption text-fg-3 tabular-nums">{when}</span>
-              </span>
-            </>
-          ) : (
-            <>
-              {post.active && <CheckBadge size={16} />}
-              {/* One run of text, so the space either side of the dot is the same. */}
-              <span className="min-w-0 truncate">
-                <span className={post.active ? 'text-accent-text' : 'text-fg-3'}>{post.active ? t.card.active : t.card.inactive}</span>
-                <span className="text-fg-3"> · {when}</span>
-              </span>
-            </>
-          )}
-        </p>
-        <Switch checked={post.active} onChange={onToggle} label={`${t.card.toggle}: ${post.caption}`} qa="post-switch" />
-      </header>
-      {/* A thumbnail beside the caption keeps the card short. */}
-      <div className="flex flex-1 gap-3">
-        <div className="w-[84px] shrink-0 self-start overflow-hidden rounded-control">
-          <MediaArt type={post.type} label={post.caption} src={post.image} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <p dir="auto" className="line-clamp-3 text-start text-body text-fg">
+      {/* The picture across the top, the same shape in every card; the rest in the middle under it. */}
+      <MediaArt type={post.type} label={post.caption} src={post.image} banner />
+      <div className="flex flex-1 flex-col items-center gap-3 p-4 text-center lg:p-5">
+        {/* On/off beside its state, together in the middle: the switch, then ✓ (or the clock) and the words. */}
+        <header className="flex min-h-11 max-w-full items-center justify-center gap-3">
+          <Switch checked={post.active} onChange={onToggle} label={`${t.card.toggle}: ${post.caption}`} qa="post-switch" edge={false} />
+          <p className="flex min-w-0 items-center gap-2 text-label">
+            {post.scheduledAt ? (
+              // Scheduled: the status and when it goes live on two lines, so the time is never cut off.
+              <>
+                <Clock size={18} className="shrink-0 text-icon" />
+                <span className="min-w-0 text-start">
+                  <span className="block text-fg">{t.media.scheduled}</span>
+                  <span className="block text-caption text-fg-3 tabular-nums">{when}</span>
+                </span>
+              </>
+            ) : (
+              <>
+                {post.active && <CheckBadge size={16} />}
+                {/* One run of text, so the space either side of the dot is the same. */}
+                <span className="min-w-0 truncate">
+                  <span className={post.active ? 'text-accent-text' : 'text-fg-3'}>{post.active ? t.card.active : t.card.inactive}</span>
+                  <span className="text-fg-3"> · {when}</span>
+                </span>
+              </>
+            )}
+          </p>
+        </header>
+        <div className="w-full flex-1">
+          <p dir="auto" className="line-clamp-2 text-center text-body text-fg">
             {post.caption}
           </p>
           <p className="mt-1 line-clamp-2 text-caption text-fg-3">
@@ -90,9 +89,10 @@ export const PostCard = memo(function PostCard({ post, templateName, canLike = t
             {post.scheduledAt && post.active && ` · ${t.card.startsOnPublish}`}
           </p>
         </div>
-      </div>
       {/* Off: an outline button and icon. On: a soft blue button, the icon solid. */}
-      <div className={cx('grid gap-2', canLike ? 'grid-cols-2' : 'grid-cols-1')}>
+      {/* Two actions side by side; in a narrow card (a phone under 360px, three cards across a desktop) each
+          shows its icon over its words, so no word is ever cut or wrapped. */}
+      <div className={cx('@container grid w-full gap-2', canLike ? 'grid-cols-2' : 'grid-cols-1')}>
         {canLike && (
         <button
           type="button"
@@ -100,7 +100,7 @@ export const PostCard = memo(function PostCard({ post, templateName, canLike = t
           onClick={() => setAutoLike(post.id, !post.autoLike)}
           data-qa="auto-like"
           className={cx(
-            'flex h-11 items-center justify-center gap-2 rounded-control border text-label',
+            'flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-control border px-2 text-center text-label @max-[20rem]:h-14 @max-[20rem]:flex-col @max-[20rem]:gap-0.5 @max-[20rem]:text-caption',
             PRESS,
             post.autoLike ? 'border-transparent bg-tint text-accent-text' : 'border-line text-fg hover:bg-subtle',
           )}
@@ -119,7 +119,7 @@ export const PostCard = memo(function PostCard({ post, templateName, canLike = t
           aria-haspopup="dialog"
           data-qa="reply-button"
           className={cx(
-            'flex h-11 items-center justify-center gap-2 rounded-control border text-label',
+            'flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-control border px-2 text-center text-label @max-[20rem]:h-14 @max-[20rem]:flex-col @max-[20rem]:gap-0.5 @max-[20rem]:text-caption',
             PRESS,
             post.active ? 'border-transparent bg-tint text-accent-text' : 'border-line text-fg hover:bg-subtle',
           )}
@@ -131,6 +131,7 @@ export const PostCard = memo(function PostCard({ post, templateName, canLike = t
           )}
           {t.card.reply}
         </button>
+      </div>
       </div>
     </article>
   )

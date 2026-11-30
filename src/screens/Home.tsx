@@ -51,7 +51,7 @@ function Meter({ value, tone = 'accent' }: { value: number; tone?: 'accent' | 'w
 /** One of the plan's two figures: a label, the number, its bar, and a line under it. */
 function PlanFigure({ label, value, meter, foot, qa, tone, className }: { label: string; value: string; meter: number; foot: string; qa: string; tone?: 'accent' | 'warn'; className?: string }) {
   return (
-    <div className={cx('min-w-0 p-4', className)}>
+    <div className={cx('min-w-0 p-4 text-center lg:p-5', className)}>
       <dt className="text-caption text-fg-2">{label}</dt>
       <dd data-qa={qa} className="mt-1 text-title text-fg tabular-nums">
         {value}
@@ -108,11 +108,16 @@ export function PlanCard({ page, info, showAction = true }: { page: Page; info: 
     const period = Math.max(1, info.pkg.months * 30)
     const ending = info.status === 'ending'
     return (
-      <section data-qa="plan-card" data-status={info.status} className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
-        {/* The sign, the name and the state on one line, all three on its middle. */}
-        <div className="flex items-center gap-3">
-          <PackageIcon pkg={info.pkg} size={44} />
-          <div className="min-w-0 flex-1">
+      <section
+        data-qa="plan-card"
+        data-status={info.status}
+        // Phones: one under the other. Wide screens: the plan and its two figures side by side, three equal parts.
+        className="rounded-card border border-line bg-surface p-4 text-center shadow-card sm:p-5 lg:grid lg:grid-cols-3 lg:items-center lg:gap-6 lg:p-6"
+      >
+        {/* The sign, the name and the state, one under the other in the middle of their part. */}
+        <div className="flex flex-col items-center gap-2">
+          <PackageIcon pkg={info.pkg} size={48} />
+          <div className="min-w-0">
             <p className="break-words text-caption text-fg-3">
               {t.plan.title} · <bdi>{page.name}</bdi>
             </p>
@@ -120,7 +125,7 @@ export function PlanCard({ page, info, showAction = true }: { page: Page; info: 
           </div>
           <StatusBadge info={info} />
         </div>
-        <dl className="mt-4 grid grid-cols-2 rounded-control border border-line">
+        <dl className="mt-5 grid grid-cols-2 rounded-control border border-line lg:col-span-2 lg:mt-0">
           <PlanFigure
             label={t.plan.timeLeft}
             value={info.daysLeft === 0 ? t.plan.today : t.plan.days(info.daysLeft)}
@@ -140,11 +145,11 @@ export function PlanCard({ page, info, showAction = true }: { page: Page; info: 
         </dl>
         {/* The last days: when it ends and what then stops, with the hourglass; calm, not an alarm. */}
         {ending && (
-          <div data-qa="plan-note" data-tone="warn" className="mt-3 flex items-center gap-3 rounded-control border border-line bg-subtle p-3">
+          <div data-qa="plan-note" data-tone="warn" className="mt-3 flex flex-col items-center gap-2 rounded-control border border-line bg-subtle p-4 text-center lg:col-span-3 lg:mt-0">
             <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-control bg-warn-tint">
               <Hourglass size={20} className="text-warn" />
             </span>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0">
               <p className="text-label text-fg">{t.plan.endsOn(info.daysLeft === 0 ? null : t.formatDay(parseDate(info.endsAt)))}</p>
               <p className="text-caption text-fg-2">{t.plan.endingText}</p>
             </div>
@@ -167,12 +172,12 @@ function NoPlanCard({ page, info, showAction }: { page: Page; info: PlanInfo; sh
   const expired = info.status === 'expired'
   const free = showAction && Boolean(freeOffer(packages)) && !page.freeUsed && canBuyFor(page)
   return (
-    <section data-qa="plan-card" data-status={info.status} className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
-      <div className="flex items-center gap-3">
-        <span aria-hidden="true" data-tone={expired ? 'bad' : 'neutral'} className={cx('inline-flex size-11 shrink-0 items-center justify-center rounded-control', expired ? 'bg-danger-tint' : 'bg-tint')}>
-          <Crown size={22} className={expired ? 'text-danger' : 'text-icon'} />
+    <section data-qa="plan-card" data-status={info.status} className="rounded-card border border-line bg-surface p-4 text-center shadow-card sm:p-5 lg:p-6">
+      <div className="flex flex-col items-center gap-2">
+        <span aria-hidden="true" data-tone={expired ? 'bad' : 'neutral'} className={cx('inline-flex size-12 shrink-0 items-center justify-center rounded-control', expired ? 'bg-danger-tint' : 'bg-tint')}>
+          <Crown size={24} className={expired ? 'text-danger' : 'text-icon'} />
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0">
           <p className="break-words text-caption text-fg-3">
             {t.plan.title} · <bdi>{page.name}</bdi>
           </p>
@@ -181,11 +186,11 @@ function NoPlanCard({ page, info, showAction }: { page: Page; info: PlanInfo; sh
           </p>
         </div>
       </div>
-      <p data-qa="plan-note" className="mt-3 text-balance text-label text-fg-2">
+      <p data-qa="plan-note" className="mx-auto mt-3 max-w-prose text-balance text-label text-fg-2">
         {expired ? t.plan.expiredText : t.plan.noneText}
       </p>
       {showAction && (
-        <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+        <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:justify-center">
           {free && <StartFree page={page} />}
           <Link to="/plans" data-qa="plan-action" className={buttonClass(free ? 'secondary' : 'primary', 'h-12 w-full text-body sm:w-auto sm:min-w-56')}>
             {t.plan.buy}
@@ -229,12 +234,15 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
             type="button"
             onClick={() => openOverlay('pages')}
             data-qa="home-page-switch"
-            className={cx('mt-1.5 inline-flex min-h-11 max-w-full items-center gap-2 rounded-pill border border-line bg-surface py-1 pe-3 ps-1 text-label text-fg shadow-card hover:border-line-strong', PRESS)}
+            // The page's picture at one end and the arrow in a place as wide at the other, so the name is centred.
+            className={cx('mt-1.5 inline-flex min-h-12 max-w-full items-center gap-2 rounded-pill border border-line bg-surface p-1 text-body text-fg shadow-card hover:border-line-strong active:bg-subtle', PRESS)}
           >
-            <PageAvatar page={page} size={34} />
-            <bdi className="min-w-0 break-words text-start">{page.name}</bdi>
+            <PageAvatar page={page} size={38} />
+            <bdi className="min-w-0 break-words px-1 text-center">{page.name}</bdi>
             <span className="sr-only">{t.menu.switchPage}</span>
-            <ChevronDown size={18} className="shrink-0 text-icon" />
+            <span aria-hidden="true" className="flex size-[38px] shrink-0 items-center justify-center">
+              <ChevronDown size={18} className="text-icon" />
+            </span>
           </button>
         }
       />
@@ -244,7 +252,7 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
         <SectionTitle
           id="latest-title"
           action={
-            <Link to={tab === 'post' ? '/posts' : '/reels'} data-qa="see-all" className="-me-2 inline-flex min-h-11 items-center rounded-control px-2 text-label text-accent-text hover:bg-tint">
+            <Link to={tab === 'post' ? '/posts' : '/reels'} data-qa="see-all" className={cx('-me-2 inline-flex min-h-11 items-center rounded-control px-2.5 text-label text-accent-text hover:bg-tint active:bg-tint', PRESS)}>
               {t.common.seeAll}
             </Link>
           }

@@ -21,14 +21,15 @@ const percent = (part: number, whole: number) => (whole > 0 ? formatNumber(Math.
 
 function Figure({ icon: Icon, label, value, foot, tone, qa }: { icon: IconComponent; label: string; value: string; foot: string; tone?: 'warn'; qa: string }) {
   return (
-    <div data-qa={qa} className="min-w-0 rounded-card border border-line bg-surface p-4 shadow-card">
-      <dt className="flex items-center gap-2.5 text-label text-fg-2">
-        <span aria-hidden="true" className="inline-flex size-8 shrink-0 items-center justify-center rounded-control bg-tint">
-          <Icon size={17} className="text-icon" />
+    // The sign, the figure's name, the number and its note, one under the other in the middle of the tile.
+    <div data-qa={qa} className="flex min-w-0 flex-col items-center rounded-card border border-line bg-surface p-4 text-center shadow-card lg:p-5">
+      <dt className="flex flex-col items-center gap-2 text-label text-fg-2">
+        <span aria-hidden="true" className="inline-flex size-9 shrink-0 items-center justify-center rounded-control bg-tint">
+          <Icon size={18} className="text-icon" />
         </span>
         <span className="min-w-0 break-words">{label}</span>
       </dt>
-      <dd data-qa="figure-value" className="mt-3 text-display-sm text-fg tabular-nums">
+      <dd data-qa="figure-value" className="mt-2 text-display-sm text-fg tabular-nums">
         {value}
       </dd>
       <dd data-tone={tone} className={cx('mt-0.5 text-caption', tone === 'warn' ? 'text-warn' : 'text-fg-3')}>
@@ -45,22 +46,26 @@ function TopPosts({ stats, posts }: { stats: PageStats; posts: readonly Post[] }
   if (stats.posts.length === 0) return null
   return (
     <section aria-labelledby="top-posts-title" className="rounded-card border border-line bg-surface shadow-card">
-      <h2 id="top-posts-title" className="flex min-h-14 items-center border-b border-line px-4 text-title-sm text-fg sm:px-5">
+      <h2 id="top-posts-title" className="flex min-h-14 items-center justify-center border-b border-line px-4 text-center text-title-sm text-fg sm:px-5">
         {w.topPosts}
       </h2>
       <ol data-qa="stats-posts" className="divide-y divide-line">
         {stats.posts.map((row, index) => {
           const post = byId.get(row.postId)
           return (
-            <li key={row.postId} data-qa="stats-post" className="flex items-center gap-3 px-4 py-3 sm:px-5">
-              <span className="w-6 shrink-0 text-center text-label text-fg-3 tabular-nums">{formatNumber(index + 1)}</span>
-              <div className="w-12 shrink-0 overflow-hidden rounded-mark">
-                <MediaArt type={post?.type ?? 'post'} label={post?.caption ?? w.post} src={post?.image} thumb />
-              </div>
-              <p dir="auto" className="line-clamp-2 min-w-0 flex-1 text-start text-label text-fg">
+            // Its place and picture at the start, its words in the middle, its replies at the end: the two sides
+            // are as wide, so the words sit in the row's middle.
+            <li key={row.postId} data-qa="stats-post" className="grid grid-cols-[5.25rem_minmax(0,1fr)_5.25rem] items-center gap-3 px-4 py-3 sm:px-5">
+              <span className="flex items-center gap-2">
+                <span className="w-6 shrink-0 text-center text-label text-fg-3 tabular-nums">{formatNumber(index + 1)}</span>
+                <span className="block w-12 shrink-0 overflow-hidden rounded-mark">
+                  <MediaArt type={post?.type ?? 'post'} label={post?.caption ?? w.post} src={post?.image} thumb />
+                </span>
+              </span>
+              <p dir="auto" className="line-clamp-2 min-w-0 text-center text-label text-fg">
                 {post?.caption || w.post}
               </p>
-              <p className="shrink-0 text-end">
+              <p className="text-center">
                 <span className="block text-body text-fg tabular-nums">{formatNumber(row.replied)}</span>
                 <span className="block text-caption text-fg-3">{w.replied}</span>
               </p>
@@ -93,9 +98,9 @@ function StatsBody({ stats }: { stats: PageStats }) {
         />
       </dl>
       {totals.notMessaged > 0 && (
-        <p data-qa="stats-message-note" className="flex items-start gap-2.5 rounded-card border border-line bg-surface px-4 py-3 text-label text-fg-2">
-          <Info size={18} className="mt-0.5 shrink-0 text-icon" />
-          <span>{w.messageNote}</span>
+        <p data-qa="stats-message-note" className="flex flex-col items-center gap-1.5 rounded-card border border-line bg-surface px-4 py-3.5 text-center text-label text-fg-2">
+          <Info size={18} className="shrink-0 text-icon" />
+          <span className="max-w-prose">{w.messageNote}</span>
         </p>
       )}
       <section aria-labelledby="stats-chart-title" className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
