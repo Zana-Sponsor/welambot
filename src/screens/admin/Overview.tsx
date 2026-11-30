@@ -150,8 +150,9 @@ export function OverviewSection() {
                     <dl className="mt-3 grid grid-cols-3 gap-3">
                       <div className="min-w-0">
                         <dt className="text-caption text-fg-3">{a.overview.release}</dt>
-                        <dd className="mt-0.5 break-words text-label tabular-nums text-fg" dir="ltr">
-                          {data.server.release.slice(0, 7)}
+                        {/* Latin figures kept in their own order, under their label (not pushed to the other edge). */}
+                        <dd className="mt-0.5 break-words text-label tabular-nums text-fg">
+                          <bdi dir="ltr">{data.server.release.slice(0, 7)}</bdi>
                         </dd>
                       </div>
                       <div className="min-w-0">
@@ -160,8 +161,8 @@ export function OverviewSection() {
                       </div>
                       <div className="min-w-0">
                         <dt className="text-caption text-fg-3">{a.overview.memory}</dt>
-                        <dd className="mt-0.5 break-words text-label tabular-nums text-fg" dir="ltr">
-                          {formatNumber(data.server.memoryMb)} MB
+                        <dd className="mt-0.5 break-words text-label tabular-nums text-fg">
+                          <bdi dir="ltr">{formatNumber(data.server.memoryMb)} MB</bdi>
                         </dd>
                       </div>
                     </dl>

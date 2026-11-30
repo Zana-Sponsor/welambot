@@ -66,8 +66,8 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
     <>
       <PanelHeader id={TITLE_ID} title={t.reply.title} onClose={onDone} closeLabel={t.common.close} />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
-        <div className="flex items-center gap-3 bg-subtle p-2.5 pe-4">
-          <div aria-hidden="true" className="w-12 shrink-0 overflow-hidden">
+        <div className="flex items-center gap-3 rounded-control bg-subtle p-2.5 pe-4">
+          <div aria-hidden="true" className="w-12 shrink-0 overflow-hidden rounded-mark">
             <MediaArt type={post.type} label={post.caption} thumb src={post.image} />
           </div>
           <p dir="auto" className="line-clamp-2 min-w-0 flex-1 text-start text-label text-fg-2">
@@ -78,49 +78,49 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
         <h3 id="reply-choose" className="mb-2.5 mt-5 text-label text-fg">
           {t.reply.choose}
         </h3>
-        {app.templates.length === 0 ? (
-          <p className="border border-dashed border-line-strong px-4 py-6 text-center text-label text-fg-2">{t.reply.noTemplates}</p>
-        ) : (
-          <div role="radiogroup" aria-labelledby="reply-choose" className="divide-y divide-line border border-line">
-            {app.templates.map((template) => {
-              const selected = template.id === choice
-              return (
-                <button
-                  key={template.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  data-qa="template-option"
-                  data-template={template.id}
-                  onClick={() => setChoice(template.id)}
-                  className={cx('flex w-full items-center gap-3 p-4 text-start transition-colors duration-100', selected ? 'bg-tint' : 'bg-surface hover:bg-subtle')}
-                >
-                  <RadioMark selected={selected} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body text-fg">{template.name}</span>
-                    <span className="block text-caption text-fg-3">{templateSummary(template, t)}</span>
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-        <button
-          type="button"
-          onClick={() => setMode('create')}
-          data-qa="new-template"
-          className={cx(
-            'flex h-14 w-full items-center gap-3 border border-line px-4 text-label text-accent-text transition-colors duration-100 hover:bg-tint',
-            app.templates.length > 0 && 'border-t-0',
+        {/* The templates and "new template" as one rounded group. */}
+        <div className="overflow-hidden rounded-control border border-line">
+          {app.templates.length === 0 ? (
+            <p className="px-4 py-6 text-center text-label text-fg-2">{t.reply.noTemplates}</p>
+          ) : (
+            <div role="radiogroup" aria-labelledby="reply-choose" className="divide-y divide-line">
+              {app.templates.map((template) => {
+                const selected = template.id === choice
+                return (
+                  <button
+                    key={template.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    data-qa="template-option"
+                    data-template={template.id}
+                    onClick={() => setChoice(template.id)}
+                    className={cx('flex w-full items-center gap-3 p-4 text-start transition-colors duration-100', selected ? 'bg-tint' : 'bg-surface hover:bg-subtle')}
+                  >
+                    <RadioMark selected={selected} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-body text-fg">{template.name}</span>
+                      <span className="block text-caption text-fg-3">{templateSummary(template, t)}</span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
           )}
-        >
-          <Plus size={20} className="text-icon" />
-          {t.reply.newTemplate}
-        </button>
+          <button
+            type="button"
+            onClick={() => setMode('create')}
+            data-qa="new-template"
+            className="flex h-14 w-full items-center gap-3 border-t border-line bg-surface px-4 text-label text-accent-text transition-colors duration-100 hover:bg-tint"
+          >
+            <Plus size={20} className="text-icon" />
+            {t.reply.newTemplate}
+          </button>
+        </div>
         <button
           type="button"
           onClick={() => navigate('/templates')}
-          className="-ms-2 mt-2 inline-flex h-11 items-center px-2 text-label text-accent-text transition-colors duration-100 hover:bg-tint"
+          className="-ms-2 mt-2 inline-flex h-11 items-center rounded-control px-2 text-label text-accent-text transition-colors duration-100 hover:bg-tint"
         >
           {t.reply.manage}
         </button>

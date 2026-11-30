@@ -12,7 +12,7 @@ export function TemplatesScreen() {
   const { openOverlay } = useRouterActions()
 
   return (
-    <div data-qa="templates-screen">
+    <div data-qa="templates-screen" className="max-w-[720px]">
       <ScreenHeader
         title={t.templates.title}
         action={
@@ -24,7 +24,7 @@ export function TemplatesScreen() {
       {app.templates.length === 0 ? (
         <EmptyState icon={LayoutTemplate} title={t.templates.empty} body={t.templates.emptyHint} />
       ) : (
-        <ul className="divide-y divide-line border border-line bg-surface shadow-card">
+        <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
           {app.templates.map((template) => {
             const used = app.posts.filter((p) => p.templateId === template.id).length
             return (

@@ -1,12 +1,16 @@
 import { addMonths } from './time.ts'
 import type { Order, Package, Page, PagePlan, PlanSource } from './types.ts'
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
 /*
  * How plans start, grow and end. Pure functions (no database), so every rule is easy to test:
  *
  *   - More of the same package on a page whose plan is still running adds the months to its end.
  *   - Anything else (another package, an expired plan, no plan) starts a new plan now.
  *   - A refund takes the order's months off the end; a plan left with no time is removed.
+ *   - The free plan: started by the customer, once per page, while the page has no running plan, for the
+ *     days an admin set (and only while an admin offers it).
  */
 
 /** What a package costs now: the offer price while the offer runs, otherwise the price. */
@@ -37,6 +41,29 @@ export function grantPlan(current: PagePlan | null, { pkg, months, source, order
     endsAt: endsAt ?? addMonths(from, months),
     orderId,
     source,
+    closedAt: null,
+  }
+}
+
+/** Why the page cannot start the free plan now, or null when it can. */
+export function freeProblem(page: Pick<Page, 'plan' | 'freeTrialAt' | 'status'>, pkg: Package | null, now: Date): string | null {
+  if (!pkg || !pkg.enabled || !pkg.days) return 'free_off'
+  if (page.status !== 'active') return 'page_blocked'
+  if (page.plan && page.plan.endsAt > now) return 'has_plan'
+  if (page.freeTrialAt) return 'free_used'
+  return null
+}
+
+/** The free plan, from now, for the package's days. */
+export function freePlan(pkg: Package, now: Date): PagePlan {
+  return {
+    packageId: pkg.id,
+    postLimit: pkg.postLimit,
+    startsAt: now,
+    endsAt: new Date(now.getTime() + (pkg.days ?? 30) * DAY_MS),
+    orderId: null,
+    source: 'free',
+    closedAt: null,
   }
 }
 
@@ -56,7 +83,7 @@ export function daysLeft(plan: PagePlan, now: Date): number {
   return Math.max(0, Math.ceil((plan.endsAt.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)))
 }
 
-/** Whether a plan can move from one page to another: a running, paid-for or given plan; not the free month. */
+/** Whether a plan can move from one page to another: a running, paid-for or given plan; not the free plan. */
 export function transferProblem(from: Page, to: Page, now: Date): string | null {
   if (from.id === to.id) return 'same_page'
   if (!from.plan || from.plan.endsAt <= now) return 'no_active_plan'

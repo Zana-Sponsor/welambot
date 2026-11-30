@@ -219,12 +219,29 @@ describe('pages and plans', () => {
     assert.equal(expired.body.people[customerId].name, 'Shilan Ahmad')
   })
 
-  test('remove a plan', async () => {
+  test('remove a plan: its posts stop too', async () => {
     const page = await newPage()
     await as(admin).post(`/v1/admin/pages/${page.id}/plan`, { packageId: 'pro' })
+    const now = app.clock.now()
+    await app.store.savePostSetting({ id: `${page.id}:1_2`, pageId: page.id, postId: '1_2', active: true, autoLike: false, templateId: 'tpl_x', activatedAt: now, caption: '', image: null, link: null, reel: false, postedAt: null, updatedAt: now })
     const removed = await as(admin).del(`/v1/admin/pages/${page.id}/plan`)
     assert.equal(removed.body.page.plan, null)
+    assert.equal(await app.store.countActivePosts(page.id), 0)
     assert.equal((await app.store.listAudit(1))[0]?.action, 'page.plan_removed')
+    assert.equal((await app.store.listAudit(1))[0]?.details.stopped, 1)
+  })
+
+  test('a plan an admin gives tells the customer; the free plan given by an admin lasts its days', async () => {
+    const page = await newPage()
+    assert.equal((await as(admin).patch('/v1/admin/packages/free', { days: 10 })).status, 200)
+    await as(admin).post(`/v1/admin/pages/${page.id}/plan`, { packageId: 'free' })
+    const stored = await app.store.findPage(page.id)
+    assert.equal(stored?.plan?.endsAt.toISOString(), '2026-12-08T10:00:00.000Z', 'the free plan’s 10 days')
+    const customer = await signIn(app.base, CUSTOMER.email, CUSTOMER.password)
+    const told = (await call(app.base, 'GET', '/v1/notifications', { cookie: customer })).body.notices
+    assert.deepEqual(told.map((notice: { kind: string }) => notice.kind), ['plan_active'])
+    // The admins' list holds only their own messages.
+    assert.equal((await as(admin).get('/v1/admin/notifications')).body.notices.length, 0)
   })
 
   test('move a plan to another page: not the free month, not onto a running plan', async () => {
@@ -318,6 +335,13 @@ describe('orders and sales', () => {
     const waiting = await as(admin).post('/v1/admin/orders', { pageId: page.id, packageId: 'basic', method: 'cash' })
     assert.equal((await as(admin).post(`/v1/admin/orders/${waiting.body.order.id}/status`, { status: 'cancelled', note: 'Changed their mind' })).body.order.status, 'cancelled')
     assert.equal((await as(admin).post(`/v1/admin/orders/${waiting.body.order.id}/status`, { status: 'paid' })).body.error, 'bad_transition')
+    // The customer is told their order was turned down (once: the second click changed nothing).
+    const customer = await signIn(app.base, CUSTOMER.email, CUSTOMER.password)
+    const told = (await call(app.base, 'GET', '/v1/notifications', { cookie: customer })).body.notices
+    assert.equal(told.length, 1)
+    assert.equal(told[0].kind, 'order_cancelled')
+    assert.equal(told[0].pageId, page.id)
+    assert.deepEqual(told[0].data, { packageId: 'basic', pageName: 'Shilan Shop' })
 
     const first = await as(admin).post('/v1/admin/orders', { pageId: page.id, packageId: 'pro', method: 'cash', paid: true })
     const second = await as(admin).post('/v1/admin/orders', { pageId: page.id, packageId: 'pro', method: 'cash', paid: true })
@@ -327,6 +351,9 @@ describe('orders and sales', () => {
     assert.equal(refunded.body.page.plan.endsAt, '2026-12-28T10:00:00.000Z')
     const all = await as(admin).post(`/v1/admin/orders/${first.body.order.id}/status`, { status: 'refunded' })
     assert.equal(all.body.page.plan, null)
+    const active = (await call(app.base, 'GET', '/v1/notifications', { cookie: customer })).body.notices.filter((notice: { kind: string }) => notice.kind === 'plan_active')
+    assert.equal(active.length, 2, 'each paid order told the customer their plan is active')
+    assert.equal(active[0].data.endsAt, '2027-01-28T10:00:00.000Z')
     const audit = await app.store.listAudit(1)
     assert.equal(audit[0]?.action, 'order.refunded')
     assert.equal(audit[0]?.details.planAfter, null)

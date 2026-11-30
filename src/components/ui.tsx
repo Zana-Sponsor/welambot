@@ -380,7 +380,7 @@ export function EmptyState({ title, body, action, icon: Icon }: { title: string;
   return (
     <div data-qa="empty-state" className="flex flex-col items-center rounded-card border border-line bg-surface px-6 py-10 text-center shadow-card sm:py-12">
       {Icon && (
-        <span aria-hidden="true" data-round="" className="mb-4 flex size-12 items-center justify-center rounded-pill bg-tint">
+        <span aria-hidden="true" className="mb-4 flex size-12 items-center justify-center rounded-control bg-tint">
           <Icon size={24} className="text-icon" />
         </span>
       )}

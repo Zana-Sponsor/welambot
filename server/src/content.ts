@@ -5,10 +5,10 @@ import { pageToken } from './facebook.ts'
 import { GraphError, type GraphPost } from './graph.ts'
 import { HttpError, RateLimiter, readJson } from './http.ts'
 import { asObject, type Context, HOUR, iso, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
-import { transferProblem } from './plans.ts'
+import { freePlan, freeProblem, transferProblem } from './plans.ts'
 import { newId } from './security.ts'
 import { erbilDay, startOfErbilDay } from './time.ts'
-import type { Page, PageLink, PagePlan, PostSetting, ReplyStatRow, Template, User } from './types.ts'
+import type { Package, Page, PageLink, PagePlan, PostSetting, ReplyStatRow, Template, User } from './types.ts'
 import { customerNoticeJson, customerOrderJson } from './views.ts'
 
 /*
@@ -95,6 +95,8 @@ export function contentRoutes(kit: Kit): void {
       plan: page.plan
         ? { packageId: page.plan.packageId, postLimit: page.plan.postLimit, startsAt: iso(page.plan.startsAt), endsAt: iso(page.plan.endsAt), running: page.plan.endsAt > now }
         : null,
+      // The free plan is started once per page.
+      freeUsed: Boolean(page.freeTrialAt),
       // Replies need the page's token and its comments coming in.
       connected: Boolean(link?.token && link.subscribed),
       problem: link ? link.problem : 'not_connected',
@@ -292,26 +294,53 @@ export function contentRoutes(kit: Kit): void {
   })
 
   /**
-   * Moves the page's paid plan to another of the customer's pages (the free month stays where it is). The
+   * Starts the page's free plan, for the days an admin set: once per page, while it has no running plan and an
+   * admin offers it (nothing is given at sign-in any more).
+   */
+  route('POST', '/v1/my/pages/:id/free', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    limitWrites(user)
+    const own = await ownPage(context)
+    return kit.pageLock.run(own.id, async () => {
+      const page = (await store.findPage(own.id)) ?? own
+      const pkg = await store.findPackage('free')
+      const problem = freeProblem(page, pkg, context.now)
+      if (problem) throw new HttpError(409, problem)
+      const plan = freePlan(pkg as Package, context.now)
+      const saved = await store.updatePage(page.id, { plan, freeTrialAt: context.now }, context.now)
+      if (!saved) throw new HttpError(404, 'not_found')
+      event(context, 'activity', 'plan.free_started', { details: { pageId: page.id, days: pkg?.days ?? null } })
+      return { status: 200, body: { page: myPageJson(saved, await store.findPageLink(page.id), context.now) } }
+    })
+  })
+
+  /**
+   * Moves the page's paid plan to another of the customer's pages (the free plan stays where it is). The
    * posts of the page it leaves stop answering.
    */
   route('POST', '/v1/my/pages/:id/transfer', 'customer', async (context) => {
     const { user } = signedIn(context)
     limitWrites(user)
-    const from = await ownPage(context)
+    const own = await ownPage(context)
     const body = asObject(await readJson(context.request, BODY_LIMIT))
     onlyFields(body, ['toPageId'])
-    const to = typeof body.toPageId === 'string' ? await store.findPage(body.toPageId) : null
-    if (!to || to.ownerId !== user.id) throw new HttpError(404, 'not_found', { field: 'toPageId' })
-    if (from.status !== 'active' || to.status !== 'active') throw new HttpError(409, 'page_blocked')
-    const problem = transferProblem(from, to, context.now)
-    if (problem) throw new HttpError(409, problem)
-    const plan: PagePlan = { ...(from.plan as PagePlan), source: 'transfer' }
-    await store.updatePage(to.id, { plan }, context.now)
-    await store.updatePage(from.id, { plan: null }, context.now)
-    const stopped = await store.deactivatePosts(from.id, context.now)
-    event(context, 'activity', 'page.plan_transferred', { details: { fromPageId: from.id, toPageId: to.id, stopped } })
-    return { status: 200, body: { ok: true } }
+    const toId = typeof body.toPageId === 'string' ? body.toPageId : ''
+    if (!toId) throw new HttpError(404, 'not_found', { field: 'toPageId' })
+    return kit.pageLock.runBoth(own.id, toId, async () => {
+      // Read again under the lock (a plan may have changed meanwhile).
+      const from = (await store.findPage(own.id)) ?? own
+      const to = await store.findPage(toId)
+      if (!to || to.ownerId !== user.id) throw new HttpError(404, 'not_found', { field: 'toPageId' })
+      if (from.status !== 'active' || to.status !== 'active') throw new HttpError(409, 'page_blocked')
+      const problem = transferProblem(from, to, context.now)
+      if (problem) throw new HttpError(409, problem)
+      const plan: PagePlan = { ...(from.plan as PagePlan), source: 'transfer' }
+      await store.updatePage(to.id, { plan }, context.now)
+      await store.updatePage(from.id, { plan: null }, context.now)
+      const stopped = await store.deactivatePosts(from.id, context.now)
+      event(context, 'activity', 'page.plan_transferred', { details: { fromPageId: from.id, toPageId: to.id, stopped } })
+      return { status: 200, body: { ok: true } }
+    })
   })
 
   // ------------------------------------------------------------------ templates

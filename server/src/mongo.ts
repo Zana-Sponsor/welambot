@@ -1,6 +1,6 @@
 import { MongoClient, MongoServerError, type Collection, type Db, type Filter } from 'mongodb'
 import type { Logger } from './log.ts'
-import { DEFAULT_PACKAGES } from './packages.ts'
+import { DEFAULT_PACKAGES, freeDaysOf } from './packages.ts'
 import {
   ConflictError,
   defined,
@@ -22,6 +22,7 @@ import type {
   EventKind,
   LogEvent,
   Notice,
+  NoticeKind,
   Order,
   OrderStatus,
   Package,
@@ -76,6 +77,28 @@ function toDoc<T extends { id: string }>(item: T): Doc<T> {
 
 /** Accounts made before phones were kept have no phone field. */
 const toUser = (doc: UserDoc): User => ({ ...fromDoc<User>(doc), phone: doc.phone ?? null })
+
+/** Packages saved before the free plan could be turned off and counted in days: on, a month's days. */
+const toPackage = (doc: PackageDoc): Package => {
+  const pkg = toPackage(doc)
+  return { ...pkg, enabled: pkg.enabled ?? true, days: pkg.days !== undefined ? pkg.days : pkg.id === 'free' ? freeDaysOf(pkg.months) : null }
+}
+
+/**
+ * Pages saved before the free plan was started by hand: a page made by Facebook sign-in (id `pg_…`) had its
+ * free month then; a page an admin made (`pag_…`) never had one. Plans saved before the sweep have no closedAt.
+ */
+const toPage = (doc: PageDoc): Page => {
+  const page = toPage(doc)
+  const freeTrialAt = page.freeTrialAt !== undefined ? page.freeTrialAt : page.id.startsWith('pg_') ? page.createdAt : null
+  return { ...page, freeTrialAt, plan: page.plan ? { ...page.plan, closedAt: page.plan.closedAt ?? null } : null }
+}
+
+/** Notices saved before the app wrote its own: an admin's message. */
+const toNotice = (doc: NoticeDoc): Notice => {
+  const notice = toNotice(doc)
+  return { ...notice, kind: notice.kind ?? 'message', pageId: notice.pageId ?? null, data: notice.data ?? {} }
+}
 
 /** A filter built field by field (the driver's own type cannot follow dotted paths like 'plan.endsAt'). */
 const where = <T>(filter: Record<string, unknown>) => filter as unknown as Filter<T>
@@ -165,6 +188,26 @@ export class MongoStore implements Store {
     for (const { id, ...pkg } of DEFAULT_PACKAGES) {
       await this.packages.updateOne({ _id: id }, { $setOnInsert: { ...pkg, updatedAt: now, updatedBy: null } }, { upsert: true })
     }
+    await this.migrate()
+  }
+
+  /**
+   * Brings records saved by earlier versions up to date (each step changes only records that lack the field,
+   * so running it again does nothing): the free plan's switch and days, whether each page has had its free
+   * plan, and the kind of each notice.
+   */
+  private async migrate(): Promise<void> {
+    await this.packages.updateMany(where<PackageDoc>({ enabled: { $exists: false } }), { $set: { enabled: true } })
+    await this.packages.updateMany(where<PackageDoc>({ _id: { $ne: 'free' }, days: { $exists: false } }), { $set: { days: null } })
+    const free = await this.packages.findOne({ _id: 'free' })
+    if (free && free.days === undefined) await this.packages.updateOne({ _id: 'free' }, { $set: { days: freeDaysOf(free.months) } })
+    // Pages made by Facebook sign-in had their free month on the day they were made; pages an admin made did not.
+    await this.pages.updateMany(where<PageDoc>({ freeTrialAt: { $exists: false }, _id: { $regex: '^pg_' } }), [{ $set: { freeTrialAt: '$createdAt' } }])
+    await this.pages.updateMany(where<PageDoc>({ freeTrialAt: { $exists: false } }), { $set: { freeTrialAt: null } })
+    await this.notices.updateMany(where<NoticeDoc>({ kind: { $exists: false } }), { $set: { kind: 'message', pageId: null, data: {} } })
+    // A page left with no plan (an admin removed it, before posts stopped with it) has no post that answers.
+    const planless = await this.pages.find(where<PageDoc>({ plan: null }), { projection: { _id: 1 } }).toArray()
+    if (planless.length) await this.postSettings.updateMany(where<PostSettingDoc>({ pageId: { $in: planless.map((page) => page._id) }, active: true }), { $set: { active: false } })
   }
 
   /** For the database tests only: removes the throwaway database they made. */
@@ -266,17 +309,17 @@ export class MongoStore implements Store {
   // ---------------------------------------------------------------- packages
   async listPackages(): Promise<Package[]> {
     const docs = await this.packages.find({}).sort({ sort: 1 }).toArray()
-    return docs.map((doc) => fromDoc<Package>(doc))
+    return docs.map((doc) => toPackage(doc))
   }
 
   async findPackage(id: PackageId): Promise<Package | null> {
     const doc = await this.packages.findOne({ _id: id })
-    return doc ? fromDoc<Package>(doc) : null
+    return doc ? toPackage(doc) : null
   }
 
   async updatePackage(id: PackageId, changes: PackageChanges, by: string, now: Date): Promise<Package | null> {
     const doc = await this.packages.findOneAndUpdate({ _id: id }, { $set: { ...defined(changes), updatedAt: now, updatedBy: by } }, { returnDocument: 'after' })
-    return doc ? fromDoc<Package>(doc) : null
+    return doc ? toPackage(doc) : null
   }
 
   async clearRecommended(exceptId: PackageId, by: string, now: Date): Promise<void> {
@@ -290,18 +333,18 @@ export class MongoStore implements Store {
 
   async findPage(id: string): Promise<Page | null> {
     const doc = await this.pages.findOne({ _id: id })
-    return doc ? fromDoc<Page>(doc) : null
+    return doc ? toPage(doc) : null
   }
 
   async findPagesByIds(ids: readonly string[]): Promise<Page[]> {
     if (!ids.length) return []
     const docs = await this.pages.find(where<PageDoc>({ _id: { $in: [...new Set(ids)] } })).toArray()
-    return docs.map((doc) => fromDoc<Page>(doc))
+    return docs.map((doc) => toPage(doc))
   }
 
   async updatePage(id: string, patch: PagePatch, now: Date): Promise<Page | null> {
     const doc = await this.pages.findOneAndUpdate({ _id: id }, { $set: { ...defined(patch), updatedAt: now } }, { returnDocument: 'after' })
-    return doc ? fromDoc<Page>(doc) : null
+    return doc ? toPage(doc) : null
   }
 
   async listPages({ limit, before, q, ownerId, status, plan, platform, now }: PageQuery): Promise<Page[]> {
@@ -312,11 +355,17 @@ export class MongoStore implements Store {
     if (status) filter.status = status
     if (q) filter.$or = [{ name: searchable(q) }, { url: searchable(q) }, { externalId: searchable(q) }]
     const docs = await this.pages.find(where<PageDoc>(filter)).sort({ createdAt: -1 }).limit(limit).toArray()
-    return docs.map((doc) => fromDoc<Page>(doc))
+    return docs.map((doc) => toPage(doc))
   }
 
   async countPages({ status, plan, now }: { status?: PageStatus; plan?: PlanState; now: Date }): Promise<number> {
     return this.pages.countDocuments(where<PageDoc>({ ...defined({ status }), ...planFilter(plan, now) }))
+  }
+
+  async listEndedPlans(now: Date, limit: number): Promise<Page[]> {
+    // `closedAt: null` also matches plans saved before the field was kept.
+    const docs = await this.pages.find(where<PageDoc>({ 'plan.endsAt': { $lte: now }, 'plan.closedAt': null })).sort({ 'plan.endsAt': 1 }).limit(limit).toArray()
+    return docs.map((doc) => toPage(doc))
   }
 
   // ---------------------------------------------------------------- orders
@@ -363,11 +412,12 @@ export class MongoStore implements Store {
     await this.notices.insertOne(toDoc(notice))
   }
 
-  async listNotices({ limit, before, userId }: { limit: number; before?: Date; userId?: string }): Promise<Notice[]> {
+  async listNotices({ limit, before, userId, kind }: { limit: number; before?: Date; userId?: string; kind?: NoticeKind }): Promise<Notice[]> {
     const filter: Record<string, unknown> = userId ? { $or: [{ audience: 'all' }, { userId }] } : {}
     if (before) filter.createdAt = { $lt: before }
+    if (kind) filter.kind = kind
     const docs = await this.notices.find(where<NoticeDoc>(filter)).sort({ createdAt: -1 }).limit(limit).toArray()
-    return docs.map((doc) => fromDoc<Notice>(doc))
+    return docs.map((doc) => toNotice(doc))
   }
 
   async deleteNotice(id: string): Promise<boolean> {
@@ -426,7 +476,7 @@ export class MongoStore implements Store {
 
   async findPageByExternalId(platform: Platform, externalId: string): Promise<Page | null> {
     const doc = await this.pages.findOne({ platform, externalId }, { sort: { createdAt: 1 } })
-    return doc ? fromDoc<Page>(doc) : null
+    return doc ? toPage(doc) : null
   }
 
   async savePageLink(link: PageLink): Promise<void> {

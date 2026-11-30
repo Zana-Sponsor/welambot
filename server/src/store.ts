@@ -4,6 +4,7 @@ import type {
   EventKind,
   LogEvent,
   Notice,
+  NoticeKind,
   Order,
   OrderStatus,
   Package,
@@ -57,6 +58,7 @@ export interface PagePatch {
   url?: string | null
   status?: PageStatus
   plan?: PagePlan | null
+  freeTrialAt?: Date | null
 }
 
 export interface PageQuery {
@@ -127,6 +129,8 @@ export interface Store {
   /** Newest first. */
   listPages(query: PageQuery): Promise<Page[]>
   countPages(filter: { status?: PageStatus; plan?: PlanState; now: Date }): Promise<number>
+  /** Pages whose plan has ended and was not finished yet (see PagePlan.closedAt), oldest end first. */
+  listEndedPlans(now: Date, limit: number): Promise<Page[]>
 
   createOrder(order: Order): Promise<void>
   findOrder(id: string): Promise<Order | null>
@@ -142,7 +146,7 @@ export interface Store {
 
   createNotice(notice: Notice): Promise<void>
   /** Newest first. With `userId`: the notices that customer sees (to everyone, and to them). */
-  listNotices(query: { limit: number; before?: Date; userId?: string }): Promise<Notice[]>
+  listNotices(query: { limit: number; before?: Date; userId?: string; kind?: NoticeKind }): Promise<Notice[]>
   /** Whether there was such a notice. */
   deleteNotice(id: string): Promise<boolean>
 
@@ -414,6 +418,14 @@ export class MemoryStore implements Store {
     return [...this.pages.values()].filter((page) => (!status || page.status === status) && (!plan || planState(page, now) === plan)).length
   }
 
+  async listEndedPlans(now: Date, limit: number): Promise<Page[]> {
+    return [...this.pages.values()]
+      .filter((page) => page.plan && page.plan.endsAt <= now && !page.plan.closedAt)
+      .sort((a, b) => (a.plan as PagePlan).endsAt.getTime() - (b.plan as PagePlan).endsAt.getTime())
+      .slice(0, limit)
+      .map(copy)
+  }
+
   // ---------------------------------------------------------------- orders
   async createOrder(order: Order): Promise<void> {
     if (this.orders.has(order.id)) throw new ConflictError('id')
@@ -460,8 +472,8 @@ export class MemoryStore implements Store {
     this.notices.push(copy(notice))
   }
 
-  async listNotices({ limit, before, userId }: { limit: number; before?: Date; userId?: string }): Promise<Notice[]> {
-    const matching = this.notices.filter((notice) => !userId || notice.audience === 'all' || notice.userId === userId)
+  async listNotices({ limit, before, userId, kind }: { limit: number; before?: Date; userId?: string; kind?: NoticeKind }): Promise<Notice[]> {
+    const matching = this.notices.filter((notice) => (!userId || notice.audience === 'all' || notice.userId === userId) && (!kind || notice.kind === kind))
     return newest(matching, (notice) => notice.createdAt, limit, before)
   }
 

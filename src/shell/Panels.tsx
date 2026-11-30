@@ -12,7 +12,7 @@ import {
   useApp,
   type Notice,
 } from '../data/store'
-import type { Messages } from '../i18n'
+import { parseDate, type Messages } from '../i18n'
 import { cx } from '../lib/cx'
 import { planLine } from '../lib/plan'
 
@@ -93,21 +93,50 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
   )
 }
 
-function describe(notice: Notice, t: Messages, pageName: string, planEnds: string | undefined): string {
+/** A notice's first line (its title), and for some a sentence under it. */
+function describe(notice: Notice, t: Messages, pageName: string, planEnds: string | undefined): { title: string; body?: string } {
+  const pkg = notice.packageId ? t.packages[notice.packageId] : ''
   switch (notice.kind) {
     case 'planEnding':
-      return t.notifications.planEnding(pageName, Math.max(0, planEnds ? daysUntil(planEnds) : 0))
+      return { title: t.notifications.planEnding(pageName, Math.max(0, planEnds ? daysUntil(planEnds) : 0)) }
     case 'replies':
-      return t.notifications.newReplies(notice.count ?? 0, pageName)
+      return { title: t.notifications.newReplies(notice.count ?? 0, pageName) }
     case 'message':
-      return notice.title ?? ''
+      return { title: notice.title ?? '', body: notice.body }
+    case 'planActive':
+      return { title: t.notifications.planActive, body: t.notifications.planActiveBody(pkg, pageName, notice.endsAt ? t.formatDate(parseDate(notice.endsAt.slice(0, 10))) : '') }
+    case 'orderCancelled':
+      return { title: t.notifications.orderCancelled, body: t.notifications.orderCancelledBody(pkg, pageName) }
+    case 'planEnded':
+      return { title: t.notifications.planEnded, body: t.notifications.planEndedBody(pageName, notice.count ?? 0) }
     default:
-      return t.notifications.newDevice
+      return { title: t.notifications.newDevice }
   }
 }
 
+/** Where a notice leads: its page's plan, its posts, or Profile (devices); an admin's message stays here. */
+function targetOf(notice: Notice): string | null {
+  switch (notice.kind) {
+    case 'planEnding':
+    case 'orderCancelled':
+    case 'planEnded':
+      return '/plans'
+    case 'planActive':
+      return '/home'
+    case 'replies':
+      return '/posts'
+    case 'message':
+      return null
+    default:
+      return '/profile'
+  }
+}
+
+/** Minutes, then hours, then days ago. */
 function timeAgo(minutes: number, t: Messages): string {
-  return minutes < 60 ? t.notifications.minutesAgo(Math.max(1, minutes)) : t.notifications.hoursAgo(Math.floor(minutes / 60))
+  if (minutes < 60) return t.notifications.minutesAgo(Math.max(1, minutes))
+  if (minutes < 24 * 60) return t.notifications.hoursAgo(Math.floor(minutes / 60))
+  return t.notifications.daysAgo(Math.floor(minutes / (24 * 60)))
 }
 
 export function NotificationsList({ onClose }: { onClose?: () => void }) {
@@ -135,8 +164,9 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
         <ul className="flex min-h-0 flex-col overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
           {app.notices.map((notice) => {
             const page = app.pages.find((p) => p.id === notice.pageId)
-            const text = describe(notice, t, page ? `\u2068${page.name}\u2069` : '', page?.plan?.endsAt)
-            const to = notice.kind === 'planEnding' ? '/plans' : notice.kind === 'replies' ? '/posts' : notice.kind === 'message' ? null : '/profile'
+            const name = page?.name ?? notice.pageName
+            const text = describe(notice, t, name ? `\u2068${name}\u2069` : '', page?.plan?.endsAt)
+            const to = targetOf(notice)
             return (
               <li key={notice.id} className="border-t border-line">
                 <button
@@ -150,12 +180,13 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
                   className="flex w-full items-start gap-3 px-4 py-3 text-start transition-colors duration-100 hover:bg-subtle"
                 >
                   <span className="min-w-0 flex-1">
-                    <span className={cx('block text-label', notice.read ? 'text-fg-2' : 'text-fg')}>{text}</span>
-                    {notice.body && <span className="mt-0.5 block whitespace-pre-line text-label text-fg-2">{notice.body}</span>}
+                    <span className={cx('block text-label', notice.read ? 'text-fg-2' : 'text-fg')}>{text.title}</span>
+                    {text.body && <span className="mt-0.5 block whitespace-pre-line text-label text-fg-2">{text.body}</span>}
                     <span className="mt-0.5 block text-caption text-fg-3">{timeAgo(notice.minutesAgo, t)}</span>
                   </span>
+                  {/* Unread: a round 8px dot on the title line's middle (Kurdish: on its ink's middle, 2px higher). */}
                   {!notice.read && (
-                    <span className="mt-2 size-2 shrink-0 bg-accent">
+                    <span data-round="" className="mt-[7px] size-2 shrink-0 rounded-pill bg-accent [&:lang(ckb)]:mt-[5px]">
                       <span className="sr-only">{t.notifications.unread}</span>
                     </span>
                   )}

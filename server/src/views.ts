@@ -44,10 +44,12 @@ export function pageJson(page: Page, now: Date) {
           endsAt: iso(page.plan.endsAt),
           orderId: page.plan.orderId,
           source: page.plan.source,
+          closedAt: iso(page.plan.closedAt),
           state,
           daysLeft: daysLeft(page.plan, now),
         }
       : null,
+    freeTrialAt: iso(page.freeTrialAt),
     createdAt: iso(page.createdAt),
     updatedAt: iso(page.updatedAt),
   }
@@ -76,9 +78,9 @@ export function noticeJson(notice: Notice) {
   return { ...notice, createdAt: iso(notice.createdAt) }
 }
 
-/** A notice as a customer sees it (no word of who wrote it). */
+/** A notice as a customer sees it (no word of who wrote it). The app's own notices carry their kind and facts. */
 export function customerNoticeJson(notice: Notice) {
-  return { id: notice.id, title: notice.title, body: notice.body, createdAt: iso(notice.createdAt) }
+  return { id: notice.id, kind: notice.kind, pageId: notice.pageId, data: notice.data, title: notice.title, body: notice.body, createdAt: iso(notice.createdAt) }
 }
 
 export function eventJson(event: LogEvent) {

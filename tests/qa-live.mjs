@@ -1,8 +1,9 @@
 // The live app: the production build (npm run build) against Welambot's own server code, with Facebook
-// stood in for. Signing in goes through Facebook's dialog and back; the page arrives with its free month;
-// its posts are read from "Facebook"; a template is made and a post switched on; a comment is answered;
-// a change the server refuses is undone with the reason; an order waits for its payment; a sign-in error
-// is explained; signing out ends it. Run after the production build: node tests/qa-live.mjs
+// stood in for. Signing in goes through Facebook's dialog and back; the page arrives with no plan and its
+// owner starts the free plan with one tap; its posts are read from "Facebook"; a template is made and a post
+// switched on; a comment is answered; a change the server refuses is undone with the reason; an order waits
+// for its payment; a plan that ends switches the posts off and says so in the bell; a sign-in error is
+// explained; signing out ends it. Run after the production build: node tests/qa-live.mjs
 import { createHmac, randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -102,7 +103,7 @@ async function main() {
     group('Live app: Facebook sign-in, posts, replies, orders')
     let pageId = ''
 
-    await step('Sign-in through Facebook and back, the page with its free month', async () => {
+    await step('Sign-in through Facebook and back; the free plan started with one tap', async () => {
       const { context, page, log, db } = await openPage({ width: 390, route: '/login', api, waitFor: '[data-qa=login]' })
       await standInFacebook(context)
       await page.click('[data-qa=facebook-login]')
@@ -114,11 +115,13 @@ async function main() {
         plan: document.querySelector('[data-qa=plan-card]')?.innerText ?? '',
       }))
       check('Back from Facebook signed in, on Home, with the page chosen (it is the only one)', home.title.includes('شیلان') && home.page.includes('شیلان شۆپ'), JSON.stringify(home).slice(0, 160))
-      check('The new page has the free month', /بەخۆڕایی|بێبەرامبەر/.test(home.plan), home.plan.replace(/\s+/g, ' ').slice(0, 80))
+      check('The new page has no plan yet, and the free plan is the main button', home.plan.includes('بێ پلان') && (await page.locator('[data-qa=start-free]').count()) === 1, home.plan.replace(/\s+/g, ' ').slice(0, 80))
       check('The server asked the page to send its comments', graph.calls.some(([name, id]) => name === 'subscribePage' && id === PAGE_FB))
+      await page.click('[data-qa=start-free]')
+      await page.waitForFunction(() => document.querySelector('[data-qa=plan-card]')?.dataset.status === 'active', null, { timeout: 8000 })
       const stored = await api.store.findPageByExternalId('facebook', PAGE_FB)
       pageId = stored?.id ?? ''
-      check('The page is stored with its plan', stored?.plan?.packageId === 'free')
+      check('One tap: the server starts the free plan (30 days), once for this page', stored?.plan?.packageId === 'free' && Boolean(stored?.freeTrialAt) && Math.round((stored.plan.endsAt - stored.plan.startsAt) / DAY) === 30 && (await page.locator('[data-qa=start-free]').count()) === 0)
 
       await page.locator('[data-qa=post-card]').first().waitFor()
       const cards = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => ({ id: c.dataset.post, img: c.querySelector('[data-qa=picture] img:not([data-qa=picture-mark])')?.getAttribute('src') ?? null })))
@@ -184,7 +187,7 @@ async function main() {
       check('No console errors or failed requests (besides the refusal itself)', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
 
       // An ended plan: a package is ordered, and the order waits for its payment.
-      await api.store.updatePage(pageId, { plan: { packageId: 'basic', postLimit: 10, startsAt: new Date(Date.now() - 40 * DAY), endsAt: new Date(Date.now() - DAY), orderId: null, source: 'admin' } }, new Date())
+      await api.store.updatePage(pageId, { plan: { packageId: 'basic', postLimit: 10, startsAt: new Date(Date.now() - 40 * DAY), endsAt: new Date(Date.now() - DAY), orderId: null, source: 'admin', closedAt: null } }, new Date())
       await page.goto(`${ctx.BASE}/plans`)
       // On a timeout, say where the page was and what it showed (CI has no screen to look at).
       const where = async (what) => {
@@ -214,6 +217,20 @@ async function main() {
       await page.goto(`${ctx.BASE}/plans/history`)
       await page.locator('[data-qa=history]').waitFor()
       check('History lists it as waiting for payment', (await page.innerText('[data-qa=order-status]')).includes('چاوەڕێی پارەدان'))
+
+      // The plan that ended yesterday: the server switches the page's posts off and tells its owner, in the bell
+      // (the stand-in's other pages with an ended plan are finished too: that is why `closed` may be more).
+      const swept = await api.app.sweep.run()
+      const after = await api.store.findPostSetting(pageId, `${PAGE_FB}_9001`)
+      check('A plan that ended: its post is switched off on the server (the template stays)', swept.closed >= 1 && swept.posts === 1 && after?.active === false && Boolean(after?.templateId), JSON.stringify(swept))
+      await page.goto(`${ctx.BASE}/home`)
+      await page.locator('[data-qa=home]').waitFor()
+      await page.click('[data-qa=bell]')
+      await waitOpen(page, 'notifications')
+      const told = await page.evaluate(() => [...document.querySelectorAll('[data-qa=notification]')].map((n) => n.innerText.replace(/\s+/g, ' ')))
+      check('…and the bell says so in Kurdish, with the page and the posts that stopped', told.some((line) => line.includes('پلانەکەت کۆتایی هات') && line.includes('شیلان شۆپ') && line.includes('1 پۆست')), told.join(' | ').slice(0, 240))
+      await page.keyboard.press('Escape')
+      await waitClosed(page, 'notifications')
 
       // Profile: the Facebook profile picture comes through the API (its redirect to Facebook's copy is checked
       // by the server's tests; here, that the account card asks for it).

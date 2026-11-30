@@ -295,6 +295,31 @@
     overflow: hidden;
   }
 
+  /*
+   * Lines of even length: a heading that wraps splits into balanced lines (never one word alone on the last),
+   * and a paragraph avoids a lone last word. Browsers without it wrap as before.
+   */
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+
+  p,
+  li,
+  dd,
+  figcaption {
+    text-wrap: pretty;
+  }
+
+  /* Centred text is balanced as well: one long line over a short one looks lopsided when centred. */
+  .text-center p,
+  .text-center li,
+  p.text-center {
+    text-wrap: balance;
+  }
+
   [data-gear] {
     transform-box: fill-box;
     transform-origin: center;

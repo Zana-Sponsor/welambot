@@ -92,6 +92,7 @@ export async function startRealApi({ facebook = {}, graph = null } = {}) {
           endsAt: new Date(now.getTime() + page.plan.days * DAY),
           orderId: null,
           source: 'order',
+          closedAt: null,
         }
       : null
     const id = `pag_qa_${page.key}`
@@ -104,6 +105,7 @@ export async function startRealApi({ facebook = {}, graph = null } = {}) {
       url: `https://www.facebook.com/${page.key}`,
       status: page.status ?? 'active',
       plan,
+      freeTrialAt: plan?.packageId === 'free' ? plan.startsAt : null,
       createdAt: created,
       updatedAt: created,
     })

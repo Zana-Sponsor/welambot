@@ -13,12 +13,15 @@ export interface PackageRow {
   months: number
   post_limit: number
   recommended: boolean
+  /** The free plan: offered or not, and its days (both set by an admin). */
+  enabled: boolean
+  days: number | null
   sale_price: number | null
   sale_ends_at: string | null
   sort: number
 }
 
-export type PackagePatch = Partial<Pick<PackageRow, 'price' | 'months' | 'post_limit' | 'recommended' | 'sale_price' | 'sale_ends_at'>>
+export type PackagePatch = Partial<Pick<PackageRow, 'price' | 'months' | 'post_limit' | 'recommended' | 'enabled' | 'days' | 'sale_price' | 'sale_ends_at'>>
 
 export interface SignedInUser {
   id?: string
@@ -50,6 +53,9 @@ interface ApiPackage {
   months: number
   postLimit: number
   recommended: boolean
+  /** Older servers send neither: the free plan is then on, for a month's days. */
+  enabled?: boolean
+  days?: number | null
   salePrice: number | null
   saleEndsAt: string | null
   sort: number
@@ -61,6 +67,8 @@ const rowOf = (pkg: ApiPackage): PackageRow => ({
   months: pkg.months,
   post_limit: pkg.postLimit,
   recommended: pkg.recommended,
+  enabled: pkg.enabled ?? true,
+  days: pkg.days ?? (pkg.id === 'free' ? Math.max(1, pkg.months * 30) : null),
   sale_price: pkg.salePrice,
   sale_ends_at: pkg.saleEndsAt,
   sort: pkg.sort,
@@ -173,6 +181,8 @@ export async function savePackage(id: string, patch: PackagePatch): Promise<Pack
   if (patch.months !== undefined) body.months = patch.months
   if (patch.post_limit !== undefined) body.postLimit = patch.post_limit
   if (patch.recommended !== undefined) body.recommended = patch.recommended
+  if (patch.enabled !== undefined) body.enabled = patch.enabled
+  if (patch.days !== undefined) body.days = patch.days
   if (patch.sale_price !== undefined) body.salePrice = patch.sale_price
   if (patch.sale_ends_at !== undefined) body.saleEndsAt = patch.sale_ends_at
   const response = await request(`/v1/admin/packages/${encodeURIComponent(id)}`, { method: 'PATCH', body })

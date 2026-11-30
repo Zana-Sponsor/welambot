@@ -73,7 +73,8 @@ export async function signOutOthers(): Promise<number> {
 }
 
 /** What clearing the cache removes: copies the app keeps to start faster. Settings, the sign-in and data stay. */
-const CACHED_KEYS = ['welambot.packages.v1']
+// The current copy, and the one older versions kept.
+const CACHED_KEYS = ['welambot.packages.v2', 'welambot.packages.v1']
 
 /**
  * Clears the app's cached data safely, then reloads: the stored package prices, any Cache Storage, and the

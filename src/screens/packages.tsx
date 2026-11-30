@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Pill } from '../components/ui'
-import { packageSaving, saleOf, type Package, type PackageId } from '../data/catalog'
+import { lowestPriceId, packageSaving, saleOf, type Package, type PackageId } from '../data/catalog'
 import { formatNumber, type Messages } from '../i18n'
 import { cx } from '../lib/cx'
 
@@ -49,8 +49,11 @@ export function DotList({ items, className, strongFirst = false }: { items: stri
     <ul className={cx('text-label', className)}>
       {items.map((text, index) => (
         <li key={text} className={cx('flex items-start gap-2.5', strongFirst && index === 0 ? 'text-fg' : 'text-fg-2')}>
-          {/* 6px dot on the middle of the first 22px line */}
-          <span aria-hidden="true" data-qa="bullet" data-round="" className="mt-2 size-1.5 shrink-0 rounded-pill bg-accent dark:bg-icon" />
+          {/* A 6px dot level with the middle of the words' ink, as the eye reads a line (measured on a 3x phone):
+              English's and Arabic's ink is centred on the 22px line; Kurdish carries more ink above the middle
+              (tall letters, the marks over them), so its dot rises 2px: a whole pixel on every screen, within
+              half a pixel of the ink's middle on the landing page's lists, words and numbers alike. */}
+          <span aria-hidden="true" data-qa="bullet" data-round="" className="mt-2 size-1.5 shrink-0 rounded-pill bg-accent dark:bg-icon [&:lang(ckb)]:mt-1.5" />
           <span>{text}</span>
         </li>
       ))}
@@ -65,8 +68,43 @@ export function DotList({ items, className, strongFirst = false }: { items: stri
 export function PackageFeatures({ pkg, t, className }: { pkg: Package; t: Messages; className?: string }) {
   return (
     <div data-qa="package-features" className={className}>
-      <DotList strongFirst items={[t.packages.postLimit(pkg.postLimit), t.common.months(pkg.months)]} className="mx-auto flex w-fit max-w-full flex-col gap-3" />
+      <DotList strongFirst items={[t.packages.postLimit(pkg.postLimit), lengthOf(t, pkg)]} className="mx-auto flex w-fit max-w-full flex-col gap-3" />
     </div>
+  )
+}
+
+/** A package's length: the free plan's days (set by an admin), the others' months. */
+export function lengthOf(t: Messages, pkg: Package): string {
+  return pkg.free ? t.plan.days(pkg.days ?? pkg.months * 30) : t.common.months(pkg.months)
+}
+
+export type BadgeKind = 'best' | 'lowest'
+
+/**
+ * The badge a package wears, as the world's apps mark their plans: the recommended package is the best
+ * package; the one with the lowest price for what it gives is marked as such (when it is another one).
+ */
+export function badgeOf(pkg: Package, packages: readonly Package[]): BadgeKind | null {
+  if (pkg.free) return null
+  if (pkg.recommended) return 'best'
+  return lowestPriceId(packages) === pkg.id ? 'lowest' : null
+}
+
+/** "Best package" (solid) or "Lowest price" (tinted). `sm`: in a line of text (24px); otherwise 28px. */
+export function PackageBadge({ kind, t, small = false, className }: { kind: BadgeKind; t: Messages; small?: boolean; className?: string }) {
+  return (
+    <span
+      data-qa="package-badge"
+      data-badge={kind}
+      className={cx(
+        'inline-flex shrink-0 items-center whitespace-nowrap rounded-pill text-caption',
+        small ? 'h-6 px-2.5' : 'h-7 px-3',
+        kind === 'best' ? 'bg-accent text-on-accent' : 'bg-tint text-accent-text',
+        className,
+      )}
+    >
+      {kind === 'best' ? t.packages.best : t.packages.lowest}
+    </span>
   )
 }
 
@@ -75,15 +113,16 @@ export function PackageFeatures({ pkg, t, className }: { pkg: Package; t: Messag
 export function PackageIncludes({ t, className, plain = false, columns = 2 }: { t: Messages; className?: string; plain?: boolean; columns?: 2 | 4 }) {
   return (
     <div data-qa="package-includes" className={cx(!plain && 'rounded-card border border-line bg-surface p-5 shadow-card lg:p-6', className)}>
-      <p className={plain ? 'text-label text-fg' : 'text-title-sm text-fg'}>{t.packages.includes}</p>
+      <p className={cx('text-balance', plain ? 'text-label text-fg' : 'text-title-sm text-fg')}>{t.packages.includes}</p>
       <DotList items={[t.packages.worksOn, ...t.packages.features]} className={cx('grid gap-x-8 gap-y-3 sm:grid-cols-2', columns === 4 && 'lg:grid-flow-col lg:grid-cols-none lg:justify-between lg:gap-x-6', plain ? 'mt-3' : 'mt-4')} />
     </div>
   )
 }
 
-/** "IQD/month", "IQD/3 months": the currency and the period after a price, the way world apps write it. */
-export function perPeriod(t: Messages, months: number): string {
-  return `${t.common.currency}/${months === 1 ? t.plans.month : t.common.months(months)}`
+/** "IQD/month", "IQD/3 months", "IQD/30 days": the currency and the period after a price, the way world apps write it. */
+export function perPeriod(t: Messages, pkg: Package): string {
+  if (pkg.free) return `${t.common.currency}/${lengthOf(t, pkg)}`
+  return `${t.common.currency}/${pkg.months === 1 ? t.plans.month : t.common.months(pkg.months)}`
 }
 
 /** A large price, then "IQD/month" in small type (0 for the free month). During an offer: the offer price. */
@@ -94,7 +133,7 @@ export function PackagePrice({ pkg, t, large = false, className }: { pkg: Packag
       <span className={cx('text-fg tabular-nums', large ? 'text-display' : 'text-display-sm')}>
         {formatNumber(sale ? sale.price : pkg.price)}
       </span>
-      <span className="text-label text-fg-2">{perPeriod(t, pkg.months)}</span>
+      <span className="text-label text-fg-2">{perPeriod(t, pkg)}</span>
     </p>
   )
 }
@@ -110,47 +149,52 @@ export function WasPrice({ pkg, t, className }: { pkg: Package; t: Messages; cla
   )
 }
 
-/**
- * One tag per package, the most useful first: an offer ("20% off"), then "Recommended", then what a longer
- * package saves against paying month by month.
- */
-export function PackageTag({ pkg, t, recommended = true }: { pkg: Package; t: Messages; recommended?: boolean }) {
+/** Under a card's price: its offer ("20% off"), or what a longer package saves against paying month by month. */
+export function PackageTag({ pkg, t }: { pkg: Package; t: Messages }) {
   const sale = saleOf(pkg)
   if (sale) return <Pill tone="accent">{t.packages.sale(sale.percent)}</Pill>
-  if (recommended && pkg.recommended) return <Pill tone="accent">{t.packages.recommended}</Pill>
   const saving = packageSaving(pkg)
   if (saving > 0) return <Pill tone="tint">{t.packages.save(t.common.price(formatNumber(saving)))}</Pill>
   return null
-}
-
-/** A band across the card's top corner (the end side), like a ribbon. */
-function Ribbon({ children }: { children: ReactNode }) {
-  return (
-    <span data-qa="ribbon" className="pointer-events-none absolute end-0 top-0 size-24 overflow-hidden">
-      <span className="absolute -end-10 top-5 w-[160px] bg-accent py-1 text-center text-caption text-on-accent shadow-card ltr:rotate-45 rtl:-rotate-45">{children}</span>
-    </span>
-  )
 }
 
 /** Which of the optional lines under the price any card in the row uses, so every card keeps room for them. */
 export interface CardLines {
   tag: boolean
   until: boolean
+  /** A card in the row wears a badge on its top edge: every card leaves the same room under it. */
+  badge: boolean
 }
 
 export function cardLines(packages: readonly Package[]): CardLines {
   return {
     tag: packages.some((p) => saleOf(p) || packageSaving(p, packages) > 0),
     until: packages.some((p) => Boolean(saleOf(p)?.endsAt)),
+    badge: packages.some((p) => badgeOf(p, packages) !== null),
   }
 }
 
 /**
  * A package as a card: the sign, name and price centred; under the price, its offer or saving; then every
- * feature with a dot; then the action. "Recommended" is a ribbon across the corner. Cards in one row keep
- * the same lines (`lines`), so their prices, features and buttons line up.
+ * feature with a dot; then the action. "Best package" / "Lowest price" sit on the card's top edge, centred,
+ * as the world's apps show them. Cards in one row keep the same lines (`lines`), so their prices, features
+ * and buttons line up.
  */
-export function PackageCard({ pkg, t, lines, action, preview = false }: { pkg: Package; t: Messages; lines: CardLines; action: ReactNode; preview?: boolean }) {
+export function PackageCard({
+  pkg,
+  t,
+  lines,
+  action,
+  badge = null,
+  preview = false,
+}: {
+  pkg: Package
+  t: Messages
+  lines: CardLines
+  action: ReactNode
+  badge?: BadgeKind | null
+  preview?: boolean
+}) {
   const sale = saleOf(pkg)
   const hasTag = Boolean(sale) || packageSaving(pkg) > 0
   return (
@@ -158,12 +202,15 @@ export function PackageCard({ pkg, t, lines, action, preview = false }: { pkg: P
       data-qa={preview ? 'preview-package' : 'landing-package'}
       data-package={pkg.id}
       className={cx(
-        'relative flex flex-col overflow-hidden rounded-card bg-surface p-5 lg:p-6',
+        'relative flex flex-col rounded-card bg-surface px-5 pb-5 lg:px-6 lg:pb-6',
+        // Room under the badge (half of it is inside the card): on every card of a row that has one, so the
+        // cards stay level; stacked on phones, only the card that wears it.
+        badge ? 'pt-8' : lines.badge ? 'pt-5 sm:pt-8' : 'pt-5 lg:pt-6',
         // A 2px frame drawn inside a 1px border, so the content sits where it does on the other cards.
         pkg.recommended ? 'border border-accent shadow-raised ring-1 ring-inset ring-accent' : 'border border-line shadow-card',
       )}
     >
-      {pkg.recommended && <Ribbon>{t.packages.recommended}</Ribbon>}
+      {badge && <PackageBadge kind={badge} t={t} className="absolute inset-x-0 top-0 mx-auto w-fit -translate-y-1/2" />}
       <div className="flex flex-col items-center text-center">
         <PackageIcon pkg={pkg} />
         <h3 className="mt-3 text-title-sm text-fg">{t.packages[pkg.id]}</h3>
@@ -172,7 +219,7 @@ export function PackageCard({ pkg, t, lines, action, preview = false }: { pkg: P
             on phones, where the cards stack, an empty one takes no room. */}
         {lines.tag && (
           <div data-qa="price-tag" className={cx('mt-2 flex min-h-7 flex-wrap items-center justify-center gap-x-2 gap-y-1', !hasTag && 'max-sm:hidden')}>
-            <PackageTag pkg={pkg} t={t} recommended={false} />
+            <PackageTag pkg={pkg} t={t} />
             <WasPrice pkg={pkg} t={t} />
           </div>
         )}

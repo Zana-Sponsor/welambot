@@ -63,6 +63,8 @@ export interface Kit {
   forgetPackages(): void
   /** Signs the user in on this browser: a new session; returns its cookie. */
   startSession(context: Context, user: User): Promise<string>
+  /** Changes to one page (its plan, its posts, its orders) happen one at a time, whoever makes them. */
+  pageLock: KeyedLock
 }
 
 export const signedIn = (context: Context) => context as SignedIn

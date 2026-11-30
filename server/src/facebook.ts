@@ -17,7 +17,6 @@ import {
 import { GraphError, type GraphPage, type GraphPerson } from './graph.ts'
 import { HttpError, parseCookies, RateLimiter, readForm, readRaw, redirect, stateCookie } from './http.ts'
 import { type Context, header, iso, KeyedLock, type Kit, MINUTE } from './kit.ts'
-import { grantPlan } from './plans.ts'
 import { newId } from './security.ts'
 import { commentsIn } from './replies.ts'
 import type { Page, PageLink, User } from './types.ts'
@@ -28,8 +27,9 @@ import type { Page, PageLink, User } from './types.ts'
  *   - Sign-in: /v1/auth/facebook/start sends the visitor to Facebook's dialog (Login for Business) with a
  *     random state kept in a short cookie; Facebook sends them back to /callback with a code, which becomes
  *     a long-lived token, the person (their account here, made the first time) and their pages. Each page
- *     is kept with its page token sealed, is asked to send its comments to the app, and a page new to
- *     Welambot gets the free month. Then the session cookie, and back to the site.
+ *     is kept with its page token sealed and is asked to send its comments to the app (a page new to
+ *     Welambot starts with no plan: its owner starts the free plan with a button, when an admin offers it).
+ *     Then the session cookie, and back to the site.
  *   - The webhook: Facebook checks the address once (GET), then posts each change signed with the app
  *     secret (POST); new comments become reply jobs (replies.ts).
  *   - Facebook's two callbacks: someone removed the app (deauthorize), or asked for their data to be
@@ -137,13 +137,15 @@ export function facebookRoutes(kit: Kit): FacebookApi {
     return redirect(toSite(saved.next), [cookie, clearState])
   })
 
-  /** Keeps each page: made the first time (with the free month), its name and token brought up to date. */
+  /**
+   * Keeps each page: made the first time (with no plan: the customer starts the free plan, when an admin offers
+   * it, or buys one), its name and token brought up to date.
+   */
   async function connectPages(context: Context, user: User, facebookUserId: string, pages: GraphPage[]): Promise<Page[]> {
     const graph = kit.graph
     const key = facebook.tokenKey
     if (!graph || !key) return []
     const connected: Page[] = []
-    const freePackage = await store.findPackage('free')
     for (const fbPage of pages) {
       const page = await pageLock.run(`facebook:${fbPage.id}`, async () => {
         const url = fbPage.link ?? (fbPage.username ? `https://www.facebook.com/${fbPage.username}` : `https://www.facebook.com/${fbPage.id}`)
@@ -162,15 +164,13 @@ export function facebookRoutes(kit: Kit): FacebookApi {
             name: fbPage.name.slice(0, 200),
             url,
             status: 'active',
-            plan:
-              freePackage && freePackage.months > 0
-                ? grantPlan(null, { pkg: freePackage, months: freePackage.months, source: 'free', orderId: null, now: context.now })
-                : null,
+            plan: null,
+            freeTrialAt: null,
             createdAt: context.now,
             updatedAt: context.now,
           }
           await store.createPage(found)
-          event(context, 'activity', 'page.connected', { userId: user.id, details: { pageId: found.id, free: Boolean(found.plan) } })
+          event(context, 'activity', 'page.connected', { userId: user.id, details: { pageId: found.id } })
         } else if (found.name !== fbPage.name || found.url !== url) {
           found = (await store.updatePage(found.id, { name: fbPage.name.slice(0, 200), url }, context.now)) ?? found
         }

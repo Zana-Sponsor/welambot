@@ -5,7 +5,7 @@ import { buttonClass, Field, inputClass, RadioMark, Switch, toast } from '../../
 import { packageFromRow, setPackages, type Package, type PackageId } from '../../data/catalog'
 import { fetchPackageRows, savePackage, type PackagePatch, type PackageRow } from '../../data/api'
 import { cx } from '../../lib/cx'
-import { cardLines, PackageCard, PackageIcon } from '../packages'
+import { badgeOf, cardLines, PackageCard, PackageIcon } from '../packages'
 import { SectionHeader, useConsole } from './kit'
 import { useAdminCore, type AdminCore } from './core-text'
 import { useAdminText } from './text'
@@ -33,6 +33,9 @@ interface Draft {
   price: string
   postLimit: string
   months: string
+  /** The free plan: offered or not, and its days. */
+  enabled: boolean
+  days: string
   recommended: boolean
   offer: boolean
   salePrice: string
@@ -51,6 +54,8 @@ function draftOf(row: PackageRow): Draft {
     price: String(row.price),
     postLimit: String(row.post_limit),
     months: String(row.months),
+    enabled: row.enabled,
+    days: String(row.days ?? 30),
     recommended: row.recommended,
     offer: row.sale_price !== null,
     salePrice: row.sale_price === null ? '' : String(row.sale_price),
@@ -66,15 +71,20 @@ function patchOf(row: PackageRow, draft: Draft, core: AdminCore): { patch: Packa
   const price = free ? 0 : whole(draft.price)
   const postLimit = whole(draft.postLimit)
   const months = whole(draft.months)
+  const days = whole(draft.days)
   const salePrice = draft.offer && !free ? whole(draft.salePrice) : null
   if (Number.isNaN(price) || (!free && price < 1)) return { patch: {}, error: core.invalid(core.price) }
   if (Number.isNaN(postLimit) || postLimit < 1) return { patch: {}, error: core.invalid(core.postLimit) }
-  if (Number.isNaN(months) || months < 1 || months > 24) return { patch: {}, error: core.invalid(core.months) }
+  // The free plan is counted in days (1 to 365), the others in months (1 to 24).
+  if (free && (Number.isNaN(days) || days < 1 || days > 365)) return { patch: {}, error: core.invalid(core.days) }
+  if (!free && (Number.isNaN(months) || months < 1 || months > 24)) return { patch: {}, error: core.invalid(core.months) }
   if (salePrice !== null && (Number.isNaN(salePrice) || salePrice >= price)) return { patch: {}, error: core.saleTooHigh }
   const patch: PackagePatch = {}
   if (price !== row.price) patch.price = price
   if (postLimit !== row.post_limit) patch.post_limit = postLimit
-  if (months !== row.months) patch.months = months
+  if (!free && months !== row.months) patch.months = months
+  if (free && days !== row.days) patch.days = days
+  if (free && draft.enabled !== row.enabled) patch.enabled = draft.enabled
   const recommended = !free && draft.recommended
   if (recommended !== row.recommended) patch.recommended = recommended
   if (salePrice !== row.sale_price) patch.sale_price = salePrice
@@ -96,6 +106,8 @@ function previewOf(row: PackageRow, draft: Draft): Package {
     price,
     postLimit: number(draft.postLimit, row.post_limit),
     months: number(draft.months, row.months),
+    enabled: row.id === 'free' ? draft.enabled : true,
+    days: row.id === 'free' ? number(draft.days, row.days ?? 30) : null,
     recommended: row.id !== 'free' && draft.recommended ? true : undefined,
     salePrice: Number.isNaN(salePrice) ? null : salePrice,
     saleEndsAt: Number.isNaN(salePrice) || !draft.saleEnds ? null : new Date(`${draft.saleEnds}T23:59:59`).toISOString(),
@@ -143,7 +155,8 @@ function PriceEditor({ onDenied }: { onDenied: () => void }) {
   const checks = rows.map((row) => ({ row, ...patchOf(row, drafts[row.id] as Draft, core) }))
   const problems = checks.filter((check) => check.error)
   const changes = checks.filter((check) => !check.error && Object.keys(check.patch).length > 0)
-  const preview = rows.map((row) => previewOf(row, drafts[row.id] as Draft))
+  // As the site shows them: the free plan only while it is offered.
+  const preview = rows.map((row) => previewOf(row, drafts[row.id] as Draft)).filter((pkg) => !pkg.free || pkg.enabled !== false)
 
   const save = async () => {
     if (busy) return
@@ -201,13 +214,14 @@ function PriceEditor({ onDenied }: { onDenied: () => void }) {
         <h2 id="preview-title" className="text-title text-fg">
           {core.preview}
         </h2>
-        <ul className="mt-5 grid gap-x-4 gap-y-6 sm:grid-cols-2 lg:grid-cols-4 lg:gap-x-5">
+        <ul className={cx('mt-5 grid gap-x-4 gap-y-8 sm:grid-cols-2 lg:gap-x-5', preview.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4')}>
           {preview.map((pkg) => (
             <PackageCard
               key={pkg.id}
               pkg={pkg}
               t={t}
               lines={cardLines(preview)}
+              badge={badgeOf(pkg, preview)}
               preview
               action={
                 <span aria-hidden="true" className={buttonClass(pkg.recommended ? 'primary' : 'secondary', 'pointer-events-none mt-6 h-12 w-full text-body')}>
@@ -239,7 +253,7 @@ function PackageEditor({
   const core = useAdminCore()
   const free = row.id === 'free'
   const pkg = packageFromRow(row) as Package
-  const number = (label: string, value: string, key: 'price' | 'postLimit' | 'months' | 'salePrice', qa: string) => (
+  const number = (label: string, value: string, key: 'price' | 'postLimit' | 'months' | 'days' | 'salePrice', qa: string) => (
     <Field label={label}>
       {({ id }) => (
         <input
@@ -256,7 +270,7 @@ function PackageEditor({
     </Field>
   )
   return (
-    <li data-qa="package-editor" data-package={row.id} className="border border-line bg-surface p-4 shadow-card sm:p-5">
+    <li data-qa="package-editor" data-package={row.id} className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
       <div className="flex items-center gap-3">
         <PackageIcon pkg={{ ...pkg, recommended: !free && draft.recommended ? true : undefined }} />
         <h3 className="min-w-0 flex-1 text-title-sm text-fg">{t.packages[row.id as PackageId]}</h3>
@@ -267,10 +281,21 @@ function PackageEditor({
           </button>
         )}
       </div>
-      <div className={cx('mt-4 grid gap-4', free ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3')}>
+      {/* The free plan: offered or not (customers start it with a button, once per page), and its days. */}
+      {free && (
+        <div className="mt-4 flex items-center gap-3 border-b border-line pb-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-body text-fg">{core.freeOn}</p>
+            <p className="mt-0.5 text-caption text-fg-2">{core.freeOnHint}</p>
+          </div>
+          <Switch checked={draft.enabled} onChange={() => onChange({ enabled: !draft.enabled })} label={core.freeOn} qa="admin-free-on" />
+        </div>
+      )}
+      {/* Inputs level across the row even when a label takes two lines. */}
+      <div className={cx('mt-4 grid items-end gap-4', free ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3')}>
         {!free && number(core.price, draft.price, 'price', 'admin-price')}
         {number(core.postLimit, draft.postLimit, 'postLimit', 'admin-limit')}
-        {number(core.months, draft.months, 'months', 'admin-months')}
+        {free ? number(core.days, draft.days, 'days', 'admin-days') : number(core.months, draft.months, 'months', 'admin-months')}
       </div>
       {!free && (
         <div className="mt-4 border-t border-line pt-3">

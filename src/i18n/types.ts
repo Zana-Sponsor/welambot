@@ -48,8 +48,17 @@ export interface Messages {
     planEnding: (page: string, days: number) => string
     newReplies: (count: number, page: string) => string
     newDevice: string
+    /** The server's notices about a page's plan: a title, then a sentence with the facts. */
+    planActive: string
+    planActiveBody: (pkg: string, page: string, date: string) => string
+    orderCancelled: string
+    orderCancelledBody: (pkg: string, page: string) => string
+    planEnded: string
+    planEndedBody: (page: string, posts: number) => string
     minutesAgo: N
     hoursAgo: N
+    /** From a day on: "3 days ago". */
+    daysAgo: N
     unread: string
   }
   plan: {
@@ -75,14 +84,20 @@ export interface Messages {
     /** A plan's last days: the day auto-reply stops (null: today). */
     endsOn: (date: string | null) => string
     expiredText: string
+    /** Starts the page's free plan (once per page, while an admin offers it), and while it starts. */
+    startFree: string
+    startingFree: string
   }
   packages: Record<'free' | 'basic' | 'pro' | 'pro3', string> & {
     postLimit: N
     features: string[]
     /** Heading for the features every package has. */
     includes: string
-    freeNote: string
-    recommended: string
+    /** Under the packages while an admin offers the free plan (its length, e.g. "30 days"). */
+    freeNote: (days: string) => string
+    /** The badges the world's apps use: the package to choose, and the lowest price for what it gives. */
+    best: string
+    lowest: string
     /** How much a longer package saves against paying month by month (amount includes the currency). */
     save: (amount: string) => string
     /** On each package: it replies on Facebook. */
@@ -122,6 +137,12 @@ export interface Messages {
     reconnected: string
     autoLikeOn: string
     autoLikeOff: string
+    /** Starting the free plan: done, and why it could not start. */
+    freeStarted: (page: string) => string
+    freeUsed: string
+    freeOff: string
+    hasPlan: string
+    freeFailed: string
   }
   media: {
     usage: (used: string, limit: string) => string

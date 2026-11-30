@@ -20,8 +20,12 @@ export interface Package {
   postLimit: number
   /** Price in Iraqi dinars for the whole period. */
   price: number
-  /** The free month: given once per page, cannot be bought or transferred. */
+  /** The free plan: started once per page with a button (an admin offers it or not), cannot be bought or moved. */
   free: boolean
+  /** The free plan: whether an admin offers it now (the paid packages are always on sale). */
+  enabled?: boolean
+  /** The free plan's length in days, set by an admin (the paid packages count `months`). */
+  days?: number | null
   /** Highlighted on the site and in Plans. One package at most. */
   recommended?: boolean
   /** An offer: the reduced price for the whole period ... */
@@ -32,14 +36,15 @@ export interface Package {
 
 /** The packages as they were when this version was built (the same as the database's first rows). */
 export const DEFAULT_PACKAGES: readonly Package[] = [
-  { id: 'free', months: 1, postLimit: 10, price: 0, free: true },
+  { id: 'free', months: 1, postLimit: 10, price: 0, free: true, enabled: true, days: 30 },
   { id: 'basic', months: 1, postLimit: 50, price: 15000, free: false },
   { id: 'pro', months: 1, postLimit: 150, price: 30000, free: false, recommended: true },
   { id: 'pro3', months: 3, postLimit: 150, price: 80000, free: false },
 ]
 
 const IDS: readonly PackageId[] = ['free', 'basic', 'pro', 'pro3']
-const CACHE_KEY = 'welambot.packages.v1'
+// v2: packages carry the free plan's switch and days.
+const CACHE_KEY = 'welambot.packages.v2'
 
 export function packageFromRow(row: PackageRow): Package | null {
   if (!IDS.includes(row.id as PackageId)) return null
@@ -49,6 +54,8 @@ export function packageFromRow(row: PackageRow): Package | null {
     postLimit: row.post_limit,
     price: row.price,
     free: row.id === 'free',
+    enabled: row.enabled,
+    days: row.days,
     recommended: row.recommended || undefined,
     salePrice: row.sale_price,
     saleEndsAt: row.sale_ends_at,
@@ -153,6 +160,14 @@ export function paidPackages(packages: readonly Package[] = state.packages): Pac
   return packages.filter((p) => !p.free)
 }
 
+/** The free plan while an admin offers it (with its days), or null. */
+export function freeOffer(packages: readonly Package[] = state.packages): (Package & { days: number }) | null {
+  const free = packages.find((p) => p.free)
+  if (!free || free.enabled === false) return null
+  const days = free.days ?? free.months * 30
+  return days > 0 ? { ...free, days } : null
+}
+
 export function findPackage(id: string | undefined): Package | undefined {
   return state.packages.find((p) => p.id === id)
 }
@@ -167,6 +182,20 @@ export function saleOf(pkg: Package, now = Date.now()): { price: number; percent
 /** What the package costs today: its offer price while an offer runs. */
 export function priceOf(pkg: Package): number {
   return saleOf(pkg)?.price ?? pkg.price
+}
+
+/**
+ * The package with the lowest price for what it gives (today's price per month, per post that can reply), the
+ * way the world's apps mark their best deal; ties go to the longer package. Null when there is no paid package.
+ */
+export function lowestPriceId(packages: readonly Package[] = state.packages): PackageId | null {
+  let best: { id: PackageId; unit: number; months: number } | null = null
+  for (const pkg of packages) {
+    if (pkg.free || pkg.months < 1 || pkg.postLimit < 1) continue
+    const unit = priceOf(pkg) / pkg.months / pkg.postLimit
+    if (!best || unit < best.unit - 1e-9 || (Math.abs(unit - best.unit) <= 1e-9 && pkg.months > best.months)) best = { id: pkg.id, unit, months: pkg.months }
+  }
+  return best?.id ?? null
 }
 
 /** What a longer package saves against the one-month package with the same limit, paid month by month. */

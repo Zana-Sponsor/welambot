@@ -4,6 +4,7 @@ import { ScreenLoader } from '../components/Loader'
 import { buttonClass, EmptyState } from '../components/ui'
 import { TELEGRAM_URL } from '../data/catalog'
 import { reloadPosts, startSignIn, type Page, type Purchase } from '../data/store'
+import { formatNumber } from '../i18n'
 import { liveText } from '../i18n/live'
 
 /*
@@ -66,8 +67,12 @@ export function PendingOrder({ order }: { order: Purchase }) {
         <Clock size={22} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-body text-fg">{l.pendingTitle}</p>
-        <p className="mt-1 text-label text-fg-2">{l.pendingBody(t.packages[order.packageId])}</p>
+        {/* Which package and what it costs, above the title (as the plan card names its page). */}
+        <p data-qa="pending-order-package" className="text-caption text-fg-3">
+          {t.packages[order.packageId]} · <bdi className="tabular-nums">{t.common.price(formatNumber(order.amount))}</bdi>
+        </p>
+        <p className="mt-0.5 text-body text-fg">{l.pendingTitle}</p>
+        <p className="mt-1 text-label text-fg-2">{l.pendingBody}</p>
         <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary', 'mt-3')}>
           {l.contact}
         </a>

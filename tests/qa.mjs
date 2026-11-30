@@ -447,7 +447,7 @@ async function landingFlows() {
       `${about.policies.join(' ')} · ${about.social.map((s) => s.href.replace('https://', '')).join(' ')} · ${about.address} · ${about.icons} icons · ${about.columns} columns`,
     )
     const packages = await count(page, '[data-qa=landing-package]')
-    check('Package cards: the free month and three paid packages', packages === 4, `${packages}`)
+    check('Package cards: the free plan and three paid packages', packages === 4, `${packages}`)
     const cards = await page.evaluate(() =>
       [...document.querySelectorAll('[data-qa=landing-package]')].map((card) => {
         const box = card.getBoundingClientRect()
@@ -751,12 +751,40 @@ async function homeFlows() {
 
   await step('A page without a plan', async () => {
     const { context, page } = await openPage({ width: 390, route: '/home', session: true, pageId: 'p3' })
-    const status = await page.evaluate(() => ({ status: document.querySelector('[data-qa=plan-status]').innerText, action: document.querySelector('[data-qa=plan-action]').className }))
-    check('No plan: the status says so and “Buy a plan” is the main button', status.status.includes('پلان') && status.action.includes('bg-accent'), status.status)
+    const status = await page.evaluate(() => ({
+      status: document.querySelector('[data-qa=plan-status]').innerText,
+      free: document.querySelector('[data-qa=start-free]')?.className ?? '',
+      buy: document.querySelector('[data-qa=plan-action]')?.className ?? '',
+      note: document.querySelector('[data-qa=plan-note]').innerText,
+    }))
+    check(
+      'No plan: the status says so, in the formal sentence; a new page starts the free plan (the main button) or buys one',
+      status.status.includes('پلان') && status.note.startsWith('بۆ ئەوەی وەڵامدانەوە چالاک بکەیت') && status.free.includes('bg-accent') && status.buy.length > 0 && !status.buy.includes('bg-accent'),
+      `${status.status} · ${status.note}`,
+    )
     await page.click('[data-qa=post-card] >> nth=0 >> [data-qa=post-switch]')
     const toast = await page.locator('[data-qa=toast]').last().innerText()
     const on = await page.getAttribute('[data-qa=post-card] >> nth=0', 'data-active')
     check('Turning a post on without a plan explains why and keeps it off', on === 'false' && toast.length > 0, toast)
+    await page.click('[data-qa=start-free]')
+    await page.waitForFunction(() => document.querySelector('[data-qa=plan-card]')?.dataset.status === 'active')
+    const started = await page.evaluate(() => ({ toast: [...document.querySelectorAll('[data-qa=toast]')].at(-1)?.innerText ?? '', plan: document.querySelector('[data-qa=plan-card]').innerText, free: document.querySelectorAll('[data-qa=start-free]').length }))
+    check('One tap starts the free plan for the days an admin set (30): the card shows it running', started.plan.includes('بێبەرامبەر') && started.plan.includes('30') && started.free === 0 && started.toast.includes('بێبەرامبەر'), `${started.toast} · ${started.plan.replace(/\s+/g, ' ').slice(0, 80)}`)
+    await page.reload()
+    await page.locator('[data-qa=plan-card]').waitFor()
+    check('…kept after a reload; the page cannot start it again', (await page.getAttribute('[data-qa=plan-card]', 'data-status')) === 'active' && (await count(page, '[data-qa=start-free]')) === 0)
+    await context.close()
+  })
+
+  await step('The free plan follows the admin: switched off, a new page only buys', async () => {
+    const rows = DEFAULT_ROWS.map((row) => (row.id === 'free' ? { ...row, enabled: false } : row))
+    const { context, page } = await openPage({ width: 390, route: '/home', session: true, pageId: 'p3', db: { rows } })
+    await page.locator('[data-qa=plan-action]').waitFor()
+    const state = await page.evaluate(() => ({ free: document.querySelectorAll('[data-qa=start-free]').length, buy: document.querySelector('[data-qa=plan-action]').className }))
+    check('No free button, and buying is the main button again', state.free === 0 && state.buy.includes('bg-accent'), JSON.stringify(state))
+    await go(page, '/plans', '[data-qa=plans-screen]')
+    const ids = await page.evaluate(() => [...document.querySelectorAll('[data-qa=package-option]')].map((b) => b.dataset.package))
+    check('Plans lists only the paid packages', ids.join() === 'basic,pro,pro3', ids.join())
     await context.close()
   })
 }
@@ -984,8 +1012,14 @@ async function planFlows() {
 
   await step('Buy and history (a page without a plan)', async () => {
     const { context, page } = await openPage({ width: 390, route: '/plans', session: true, pageId: 'p3', waitFor: '[data-qa=plans-screen]' })
-    const radios = await page.evaluate(() => [...document.querySelectorAll('[data-qa=package-option]')].map((b) => ({ id: b.dataset.package, checked: b.getAttribute('aria-checked') })))
-    check('Three paid packages as cards; the recommended one (Pro) is chosen', radios.length === 3 && radios.find((r) => r.checked === 'true')?.id === 'pro', JSON.stringify(radios))
+    const radios = await page.evaluate(() => [...document.querySelectorAll('[data-qa=package-option]')].map((b) => ({ id: b.dataset.package, checked: b.getAttribute('aria-checked'), badge: b.querySelector('[data-qa=package-badge]')?.dataset.badge ?? '', height: Math.round(b.getBoundingClientRect().height) })))
+    check(
+      'A new page: the free plan first, then the three paid packages; the best package (Pro) is chosen',
+      radios.map((r) => r.id).join() === 'free,basic,pro,pro3' && radios.find((r) => r.checked === 'true')?.id === 'pro',
+      JSON.stringify(radios.map(({ id, checked }) => [id, checked])),
+    )
+    check('Badges as the world’s apps show them: “best package” on Pro, “lowest price” on Pro · 3 months', radios.map((r) => r.badge).join() === ',,best,lowest', radios.map((r) => r.badge).join())
+    check('Every row the same height', new Set(radios.map((r) => r.height)).size === 1, radios.map((r) => r.height).join(' '))
     check('A longer package shows what one month comes to', (await text(page, '[data-package=pro3] [data-qa=per-month]')).includes('26,667'))
     check('Shared features are listed once under the cards', (await count(page, '[data-qa=plans-screen] li')) >= 4)
     await page.click('[data-qa=package-option][data-package=basic]')
@@ -1048,6 +1082,18 @@ async function planFlows() {
     check('After paying: Plus runs, and the screen now says a new plan waits for this one to end', after.plan.includes('پلەس') && after.running && after.buy === 0, after.plan.replace(/\s+/g, ' ').slice(0, 80))
     await go(page, '/plans/checkout/pro', '[data-qa=plans-screen]')
     check('A page whose plan runs cannot open an order summary: back to Plans', new URL(page.url()).pathname === '/plans')
+    await context.close()
+  })
+
+  await step('A new page starts its free plan from Plans with one tap', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/plans', session: true, pageId: 'p3', waitFor: '[data-qa=plans-screen]' })
+    await page.click('[data-qa=package-option][data-package=free]')
+    const row = (await text(page, '[data-qa=package-option][data-package=free]')).replace(/\s+/g, ' ')
+    const button = await text(page, '[data-qa=buy]')
+    check('The free plan’s row: its posts and its 30 days; the button starts it (no order summary)', row.includes('10') && row.includes('30') && button.includes('بێبەرامبەر'), `${row} · ${button}`)
+    await page.click('[data-qa=buy]')
+    await page.locator('[data-qa=plans-running]').waitFor()
+    check('Started: the plan runs on this page, and nothing else to choose until it ends', (await text(page, '[data-qa=plan-card]')).includes('بێبەرامبەر') && (await count(page, '[data-qa=package-option]')) === 0 && new URL(page.url()).pathname === '/plans')
     await context.close()
   })
 
@@ -1327,14 +1373,14 @@ async function profileFlows() {
 
   await step('Clearing the cache keeps the sign-in, settings and data; only cached copies go', async () => {
     const { context, page, log } = await openPage({ width: 390, theme: 'dark', route: '/profile', session: true, waitFor: '[data-qa=cache-card]' })
-    const before = await page.evaluate(() => ({ packages: localStorage.getItem('welambot.packages.v1') !== null, demo: localStorage.getItem('welambot.demo.v3') !== null, settings: localStorage.getItem('welambot.settings') }))
+    const before = await page.evaluate(() => ({ packages: localStorage.getItem('welambot.packages.v2') !== null, demo: localStorage.getItem('welambot.demo.v4') !== null, settings: localStorage.getItem('welambot.settings') }))
     const reset = page.waitForResponse((response) => response.url().endsWith('/cache-reset.txt'))
     const reloaded = page.waitForEvent('load')
     await page.click('[data-qa=clear-cache]')
     const answer = await reset
     await reloaded
     await page.locator('[data-qa=profile-screen]').waitFor()
-    const after = await page.evaluate(() => ({ packages: localStorage.getItem('welambot.packages.v1') !== null, demo: localStorage.getItem('welambot.demo.v3') !== null, settings: localStorage.getItem('welambot.settings'), dark: document.documentElement.classList.contains('dark'), signedIn: Boolean(document.querySelector('[data-qa=account-card]')) }))
+    const after = await page.evaluate(() => ({ packages: localStorage.getItem('welambot.packages.v2') !== null, demo: localStorage.getItem('welambot.demo.v4') !== null, settings: localStorage.getItem('welambot.settings'), dark: document.documentElement.classList.contains('dark'), signedIn: Boolean(document.querySelector('[data-qa=account-card]')) }))
     const headers = await answer.allHeaders()
     check('The site is asked to drop its cache (Clear-Site-Data: "cache")', headers['clear-site-data'] === '"cache"', headers['clear-site-data'])
     check('After the reload: still signed in, same settings (dark), the data kept', after.signedIn && after.dark && after.demo && after.settings === before.settings && before.demo, JSON.stringify({ before, after }))
@@ -1407,7 +1453,7 @@ async function profileFlows() {
   await step('Free plan cannot be moved', async () => {
     const { context, page } = await openPage({ width: 390, route: '/profile', session: true, pageId: 'p2', waitFor: '[data-qa=profile-screen]' })
     const card = await text(page, '[data-qa=transfer-card]')
-    check('Free month: the button is off and the reason is shown', (await page.isDisabled('[data-qa=transfer-open]')) && card.includes('بێبەرامبەر'), card.replace(/\s+/g, ' ').slice(0, 80))
+    check('Free plan: the button is off and the reason is shown', (await page.isDisabled('[data-qa=transfer-open]')) && card.includes('بێبەرامبەر'), card.replace(/\s+/g, ' ').slice(0, 80))
     await context.close()
   })
 
@@ -1557,8 +1603,8 @@ async function panelBehaviour() {
       if (panel.mobileOnly && width >= 1024) continue
       // Buying needs a page without a running plan; every other panel opens on the first page.
       await page.evaluate((id) => {
-        const saved = JSON.parse(localStorage.getItem('welambot.demo.v3') ?? 'null')
-        if (saved && saved.selectedPageId !== id) localStorage.setItem('welambot.demo.v3', JSON.stringify({ ...saved, selectedPageId: id }))
+        const saved = JSON.parse(localStorage.getItem('welambot.demo.v4') ?? 'null')
+        if (saved && saved.selectedPageId !== id) localStorage.setItem('welambot.demo.v4', JSON.stringify({ ...saved, selectedPageId: id }))
       }, panel.pageId ?? 'p1')
       await go(page, panel.route)
       const closers = {
@@ -1647,8 +1693,20 @@ async function databaseFlows() {
       basic.text.includes('12,000') && basic.was.includes('15,000') && basic.struck.includes('line-through') && basic.text.includes('20%') && basic.text.includes('ئۆفەر تا'),
       basic.text.slice(0, 140),
     )
-    const ribbons = await page.evaluate(() => [...document.querySelectorAll('[data-qa=landing-package]')].filter((card) => card.querySelector('[data-qa=ribbon]')).map((card) => card.dataset.package))
-    check('“Recommended” is a ribbon across the corner of the recommended card only', ribbons.join() === 'pro', ribbons.join())
+    const badges = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-qa=landing-package]')].flatMap((card) => {
+        const badge = card.querySelector('[data-qa=package-badge]')
+        if (!badge) return []
+        const b = badge.getBoundingClientRect()
+        const c = card.getBoundingClientRect()
+        return [{ id: card.dataset.package, kind: badge.dataset.badge, centred: Math.abs(b.left + b.width / 2 - (c.left + c.width / 2)) <= 1, onEdge: Math.abs(b.top + b.height / 2 - c.top) <= 1 }]
+      }),
+    )
+    check(
+      'Badges on the cards’ top edge, centred: “best package” on Pro, “lowest price” on Pro · 3 months',
+      badges.map((b) => `${b.id}:${b.kind}`).join() === 'pro:best,pro3:lowest' && badges.every((b) => b.centred && b.onEdge),
+      JSON.stringify(badges),
+    )
     const level = await page.evaluate(() => [...document.querySelectorAll('[data-qa=landing-package]')].map((card) => Math.round(card.querySelector('[data-qa=package-features]').getBoundingClientRect().top)))
     check('With an offer on one card, the feature lines still start level on every card', new Set(level).size === 1, level.join(' '))
     const title = await page.evaluate(() => document.getElementById('packages-title').textContent)
@@ -1740,8 +1798,38 @@ async function databaseFlows() {
     await go(page, '/', '[data-qa=landing]')
     await page.locator('[data-qa=landing-package]').first().waitFor()
     const card = (await text(page, '[data-qa=landing-package][data-package=basic]')).replace(/\s+/g, ' ')
-    const ribbons = await page.evaluate(() => [...document.querySelectorAll('[data-qa=landing-package] [data-qa=ribbon]')].map((ribbon) => ribbon.closest('[data-qa=landing-package]').dataset.package))
-    check('…and the landing page shows them', card.includes('16,000') && ribbons.join() === 'pro3', `${card.slice(0, 80)} · ribbon ${ribbons.join()}`)
+    const badges = await page.evaluate(() => [...document.querySelectorAll('[data-qa=landing-package] [data-qa=package-badge]')].map((badge) => `${badge.closest('[data-qa=landing-package]').dataset.package}:${badge.dataset.badge}`))
+    check('…and the landing page shows them', card.includes('16,000') && badges.join() === 'pro3:best', `${card.slice(0, 80)} · ${badges.join()}`)
+    await context.close()
+  })
+
+  await step('The free plan in the price panel: switched off or set to other days, and the site follows', async () => {
+    const { context, page, db } = await openPage({ width: 1280, route: '/admin/packages', waitFor: '[data-qa=admin]' })
+    await page.fill('[data-qa=admin-sign-in] input[type=email]', QA_ADMIN.email)
+    await page.fill('[data-qa=admin-sign-in] input[type=password]', QA_ADMIN.password)
+    await page.click('[data-qa=admin-sign-in-button]')
+    await page.locator('[data-qa=price-editor]').waitFor()
+    const free = '[data-qa=package-editor][data-package=free]'
+    check('The free plan has its switch and its days (not months)', (await count(page, `${free} [data-qa=admin-free-on]`)) === 1 && (await count(page, `${free} [data-qa=admin-days]`)) === 1 && (await count(page, `${free} [data-qa=admin-months]`)) === 0)
+    await page.fill(`${free} [data-qa=admin-days]`, '14')
+    await page.click('[data-qa=admin-save]')
+    await page.waitForFunction(() => document.querySelector('[data-qa=toast]'))
+    check('Saved: 14 days', db.rows.find((row) => row.id === 'free').days === 14, JSON.stringify(db.rows.find((row) => row.id === 'free')))
+    await go(page, '/', '[data-qa=landing]')
+    await page.locator('[data-qa=landing-package]').first().waitFor()
+    const shown = await page.evaluate(() => ({ free: document.querySelector('[data-qa=landing-package][data-package=free]')?.innerText.replace(/\s+/g, ' ') ?? '', note: document.querySelector('[data-qa=free-note]')?.innerText ?? '' }))
+    check('The landing page: the free card and the note say 14 days', shown.free.includes('14') && shown.note.includes('14'), `${shown.free.slice(0, 60)} · ${shown.note}`)
+    await go(page, '/admin/packages', '[data-qa=price-editor]')
+    await page.click(`${free} [data-qa=admin-free-on]`)
+    await page.click('[data-qa=admin-save]')
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-qa=toast]')].length > 0)
+    await page.waitForTimeout(300)
+    check('Switched off and saved', db.rows.find((row) => row.id === 'free').enabled === false, JSON.stringify(db.rows.find((row) => row.id === 'free')))
+    check('The preview leaves the free card out', (await count(page, '[data-qa=preview-package][data-package=free]')) === 0 && (await count(page, '[data-qa=preview-package]')) === 3)
+    await go(page, '/', '[data-qa=landing]')
+    await page.locator('[data-qa=landing-package]').first().waitFor()
+    const after = await page.evaluate(() => ({ cards: [...document.querySelectorAll('[data-qa=landing-package]')].map((card) => card.dataset.package), note: document.querySelectorAll('[data-qa=free-note]').length }))
+    check('The landing page: three cards, no free card, no note', after.cards.join() === 'basic,pro,pro3' && after.note === 0, JSON.stringify(after))
     await context.close()
   })
 
@@ -1908,7 +1996,7 @@ async function resilience() {
       route: '/',
       init: () => {
         if (sessionStorage.getItem('qa-broken')) return
-        localStorage.setItem('welambot.demo.v3', '{not json')
+        localStorage.setItem('welambot.demo.v4', '{not json')
         localStorage.setItem('welambot.settings', '[1,2')
         sessionStorage.setItem('qa-broken', '1')
       },

@@ -23,6 +23,8 @@ interface ApiPage {
   picture: string | null
   status: 'active' | 'blocked'
   plan: { packageId: string; postLimit: number; endsAt: string; running: boolean } | null
+  /** The page has had its free plan (started once per page). */
+  freeUsed?: boolean
   connected: boolean
 }
 interface ApiTemplate {
@@ -46,6 +48,10 @@ interface ApiOrder {
 }
 interface ApiNotice {
   id: string
+  /** 'message': an admin's words; the others are about a page's plan and are worded here. */
+  kind?: string
+  pageId?: string | null
+  data?: { packageId?: string; endsAt?: string; posts?: number; pageName?: string }
   title: string
   body: string
   createdAt: string
@@ -102,6 +108,8 @@ function toPage(page: ApiPage): Page {
     handle: page.handle,
     picture: page.picture ?? undefined,
     plan: page.plan && packageId ? { packageId, endsAt: erbilDay(page.plan.endsAt), postLimit: page.plan.postLimit } : null,
+    // A server that does not say: as if it had been used (no button that would be refused).
+    freeUsed: page.freeUsed ?? true,
     connected: page.connected && page.status === 'active',
   }
 }
@@ -152,15 +160,25 @@ function readIds(): Set<string> {
   }
 }
 
+/** The server's notice kinds about a page's plan, as the app names them. */
+const PLAN_NOTICES: Record<string, Notice['kind']> = { plan_active: 'planActive', order_cancelled: 'orderCancelled', plan_ended: 'planEnded' }
+
 function toNotices(notices: ApiNotice[], read: Set<string>): Notice[] {
-  return notices.map((notice) => ({
-    id: notice.id,
-    kind: 'message',
-    title: notice.title,
-    body: notice.body,
-    minutesAgo: Math.max(0, Math.round((Date.now() - Date.parse(notice.createdAt)) / 60_000)),
-    read: read.has(notice.id),
-  }))
+  return notices.map((notice) => {
+    const base = { id: notice.id, minutesAgo: Math.max(0, Math.round((Date.now() - Date.parse(notice.createdAt)) / 60_000)), read: read.has(notice.id) }
+    const kind = notice.kind ? PLAN_NOTICES[notice.kind] : undefined
+    if (!kind) return { ...base, kind: 'message', title: notice.title, body: notice.body }
+    const data = notice.data ?? {}
+    return {
+      ...base,
+      kind,
+      ...(notice.pageId ? { pageId: notice.pageId } : {}),
+      ...(isPackageId(data.packageId) ? { packageId: data.packageId } : {}),
+      ...(data.endsAt ? { endsAt: erbilDay(data.endsAt) } : {}),
+      ...(typeof data.posts === 'number' ? { count: data.posts } : {}),
+      ...(data.pageName ? { pageName: data.pageName } : {}),
+    }
+  })
 }
 
 /** The server's refusal as the code the app shows a message for. */
@@ -302,6 +320,21 @@ export function createLive(host: LiveHost) {
     }
   }
 
+  /** Starts the page's free plan; the page comes back with it. Returns null, or the reason it was refused. */
+  async function startFree(pageId: string): Promise<string | null> {
+    try {
+      const { page } = await apiCall<{ page: ApiPage }>(`/v1/my/pages/${encodeURIComponent(pageId)}/free`, { method: 'POST' })
+      const next = toPage(page)
+      host.set({ pages: host.get().pages.map((p) => (p.id === next.id ? { ...p, ...next } : p)) })
+      return null
+    } catch (error) {
+      const code = codeOf(error)
+      // A refusal the screen explains itself (free_used, free_off, has_plan) is not a failed save.
+      if (!['free_used', 'free_off', 'has_plan'].includes(code)) fail(error)
+      return code
+    }
+  }
+
   /** Moves a paid plan; if the server refuses, everything is read again from it. */
   function transfer(fromId: string, toId: string): void {
     apiCall(`/v1/my/pages/${encodeURIComponent(fromId)}/transfer`, { method: 'POST', body: { toPageId: toId } }).catch((error: unknown) => {
@@ -324,6 +357,7 @@ export function createLive(host: LiveHost) {
     deleteTemplate,
     pageOff,
     order,
+    startFree,
     transfer,
     markRead,
     rememberPage: (pageId: string) => keep(PAGE_KEY, pageId),

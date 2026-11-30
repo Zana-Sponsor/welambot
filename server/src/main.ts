@@ -7,6 +7,8 @@ import { connectMongo } from './mongo.ts'
 /* Starts the API: settings, database, HTTP server; stops cleanly when Docker asks (SIGTERM). */
 
 const log = createLogger({ service: 'api' })
+/** How often ended plans are looked for. */
+const SWEEP_EVERY_MS = 5 * 60 * 1000
 
 async function main(): Promise<void> {
   const config = loadConfig()
@@ -39,6 +41,16 @@ async function main(): Promise<void> {
   } else {
     log.warn('facebook.off', { appSecret: Boolean(config.facebook.appSecret), tokenKey: Boolean(config.facebook.tokenKey) })
   }
+
+  // Plans that ended: their posts switched off and their owners told, soon after (whether or not Facebook is set).
+  const sweep = () => {
+    app.sweep
+      .run()
+      .then((result) => result.closed && log.info('plans.closed', { ...result }))
+      .catch((error: unknown) => log.error('plans.sweep_failed', { error }))
+  }
+  setTimeout(sweep, 30_000).unref()
+  setInterval(sweep, SWEEP_EVERY_MS).unref()
 
   let stopping = false
   const stop = (signal: string) => {

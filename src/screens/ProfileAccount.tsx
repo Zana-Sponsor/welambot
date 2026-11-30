@@ -38,11 +38,14 @@ const BrushCleaning = /* @__PURE__ */ createIcon('brush-cleaning', [
 
 const KIND_ICON: Record<Device['kind'], IconComponent> = { phone: Smartphone, tablet: Tablet, desktop: Monitor }
 
-/** A round mark for a row or a card: 40px, soft blue. */
-function Mark({ icon: Icon }: { icon: IconComponent }) {
+/**
+ * An icon tile, the app's one shape for them (a soft blue rounded square, as on the plan cards): 44px beside a
+ * card's title, 40px in a list row.
+ */
+function Mark({ icon: Icon, large = false }: { icon: IconComponent; large?: boolean }) {
   return (
-    <span aria-hidden="true" data-round="" className="flex size-10 shrink-0 items-center justify-center rounded-pill bg-tint">
-      <Icon size={20} className="text-icon" />
+    <span aria-hidden="true" className={cx('flex shrink-0 items-center justify-center rounded-control bg-tint', large ? 'size-11' : 'size-10')}>
+      <Icon size={large ? 22 : 20} className="text-icon" />
     </span>
   )
 }
@@ -65,7 +68,7 @@ export function ActionCard({ qa, icon, title, body, action, children }: { qa: st
     <Card qa={qa} className="p-4 sm:p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
         <div className="flex min-w-0 flex-1 items-start gap-3">
-          <Mark icon={icon} />
+          <Mark icon={icon} large />
           <div className="min-w-0 flex-1">
             <h2 className="text-title-sm text-fg">{title}</h2>
             <p className="mt-1 text-label text-fg-2">{body}</p>

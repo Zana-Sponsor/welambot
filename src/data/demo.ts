@@ -21,6 +21,8 @@ export interface Page {
   /** Page photo URL from Facebook. */
   picture?: string
   plan: PagePlan | null
+  /** The page has had its free plan (it is started once per page). */
+  freeUsed?: boolean
   /** Live: the page's comments reach Welambot and it can answer them (false: sign in with Facebook again). */
   connected?: boolean
 }
@@ -74,7 +76,11 @@ export interface Purchase {
   method?: string
 }
 
-export type NoticeKind = 'planEnding' | 'replies' | 'device' | 'message'
+/**
+ * planEnding, replies, device: worked out on this device. message: an admin's words. planActive,
+ * orderCancelled, planEnded: the server's notices about a page's plan, worded here in the app's language.
+ */
+export type NoticeKind = 'planEnding' | 'replies' | 'device' | 'message' | 'planActive' | 'orderCancelled' | 'planEnded'
 
 export interface Notice {
   id: string
@@ -86,6 +92,11 @@ export interface Notice {
   /** A message from Welambot (kind 'message'). */
   title?: string
   body?: string
+  /** The plan's package (planActive, orderCancelled, planEnded), and when the plan ends (planActive, YYYY-MM-DD or ISO). */
+  packageId?: PackageId
+  endsAt?: string
+  /** The page's name when the notice was made, for a page no longer in the list. */
+  pageName?: string
 }
 
 export function isoInDays(days: number): string {
@@ -99,9 +110,10 @@ export function isoInDays(days: number): string {
 
 export function seedPages(): Page[] {
   return [
-    { id: 'p1', name: 'دوکانی ئاراس', handle: 'aras.shop', plan: { packageId: 'basic', endsAt: isoInDays(23) } },
-    { id: 'p2', name: 'کافێی ڕووناک', handle: 'roonak.cafe', plan: { packageId: 'free', endsAt: isoInDays(3) } },
-    { id: 'p3', name: 'جوانکاری لانا', handle: 'lana.beauty', plan: null },
+    { id: 'p1', name: 'دوکانی ئاراس', handle: 'aras.shop', plan: { packageId: 'basic', endsAt: isoInDays(23) }, freeUsed: true },
+    { id: 'p2', name: 'کافێی ڕووناک', handle: 'roonak.cafe', plan: { packageId: 'free', endsAt: isoInDays(3) }, freeUsed: true },
+    // A new page: no plan yet, and its free plan not started.
+    { id: 'p3', name: 'جوانکاری لانا', handle: 'lana.beauty', plan: null, freeUsed: false },
   ]
 }
 
@@ -231,5 +243,6 @@ export function seedNotices(): Notice[] {
     { id: 'n1', kind: 'planEnding', pageId: 'p2', minutesAgo: 12, read: false },
     { id: 'n2', kind: 'replies', pageId: 'p1', count: 12, minutesAgo: 47, read: false },
     { id: 'n3', kind: 'device', minutesAgo: 180, read: false },
+    { id: 'n4', kind: 'planActive', pageId: 'p1', packageId: 'basic', endsAt: isoInDays(23), minutesAgo: 7 * 24 * 60, read: true },
   ]
 }

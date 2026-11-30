@@ -3,16 +3,16 @@ import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ChevronRight, Clock, Info, Receipt, Send } from '../components/icons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
-import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, RadioMark, ScreenHeader, Tabs } from '../components/ui'
-import { findPackage, paidPackages, priceOf, saleOf, TELEGRAM_URL, usePackages, type Package, type PackageId } from '../data/catalog'
-import { canBuyFor, pendingOrder, placeOrder, planInfo, selectedPage, useApp, type Page, type PlanInfo, type Purchase } from '../data/store'
+import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, RadioMark, ScreenHeader, Tabs, toast } from '../components/ui'
+import { findPackage, freeOffer, paidPackages, priceOf, saleOf, TELEGRAM_URL, usePackages, type Package, type PackageId } from '../data/catalog'
+import { canBuyFor, canStartFree, pendingOrder, placeOrder, planInfo, selectedPage, startFreePlan, useApp, type Page, type PlanInfo, type Purchase } from '../data/store'
 import { formatNumber, parseDate } from '../i18n'
 import { liveText } from '../i18n/live'
 import { plansText, type PurchaseStatus } from '../i18n/plans'
 import { PendingOrder } from './LiveBits'
 import { cx } from '../lib/cx'
-import { PlanCard } from './Home'
-import { PackageIcon, PackageIncludes, PackageTag, perPeriod, WasPrice } from './packages'
+import { freeMessage, PlanCard } from './Home'
+import { badgeOf, lengthOf, PackageBadge, PackageIcon, PackageIncludes, PackageTag, perPeriod, WasPrice, type BadgeKind } from './packages'
 
 /**
  * Plans for the selected page. While its plan runs: the plan and a short note, nothing to buy (a new
@@ -34,7 +34,8 @@ export function PlansScreen({ tab, checkout, receipt }: { tab: 'packages' | 'his
   const waiting = __LIVE__ ? pendingOrder(app, page.id) : undefined
 
   return (
-    <div data-qa="plans-screen">
+    // As wide as Profile on large screens (720px): a list of choices and purchases reads best at that measure.
+    <div data-qa="plans-screen" className="max-w-[720px]">
       <ScreenHeader title={w.plans.title} />
       <Tabs
         value={tab}
@@ -73,8 +74,8 @@ function PlanRunning({ page, info }: { page: Page; info: PlanInfo }) {
         <PlanCard page={page} info={info} showAction={false} />
       </section>
       <div data-qa="plans-running" role="note" className="flex items-start gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
-        <span aria-hidden="true" className="inline-flex size-10 shrink-0 items-center justify-center rounded-control bg-tint">
-          <Clock size={20} className="text-icon" />
+        <span aria-hidden="true" className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-tint">
+          <Clock size={22} className="text-icon" />
         </span>
         <div className="min-w-0">
           <p className="text-body text-fg">{w.plans.runningTitle}</p>
@@ -85,10 +86,15 @@ function PlanRunning({ page, info }: { page: Page; info: PlanInfo }) {
   )
 }
 
-/** A package as one choice in the list: the radio, its badge, name and limits, and its price. */
-function PackageOption({ pkg, selected, onSelect }: { pkg: Package; selected: boolean; onSelect: () => void }) {
-  const { t, lang } = useSettings()
-  const w = plansText[lang]
+/**
+ * A package as one choice in the list, every row the same two lines: the radio; the name with its badge
+ * (best package, lowest price) over its limit and length; and the price over what it comes to a month. The
+ * package's sign joins in from tablet width, where the line has room for it.
+ */
+function PackageOption({ pkg, badge, selected, onSelect }: { pkg: Package; badge: BadgeKind | null; selected: boolean; onSelect: () => void }) {
+  const { t } = useSettings()
+  const sale = saleOf(pkg)
+  const monthly = !pkg.free && pkg.months > 1 ? Math.round(priceOf(pkg) / pkg.months) : null
   return (
     <button
       type="button"
@@ -98,32 +104,35 @@ function PackageOption({ pkg, selected, onSelect }: { pkg: Package; selected: bo
       data-package={pkg.id}
       onClick={onSelect}
       className={cx(
-        'flex w-full items-center gap-3 rounded-card border bg-surface p-3.5 text-start sm:p-4',
+        'flex min-h-[76px] w-full items-center gap-3 rounded-card border bg-surface px-4 py-3 text-start',
         CARD_PRESS,
         // The chosen one: a 2px blue frame (1px border + 1px ring inside), so nothing shifts when it moves.
         selected ? 'border-accent ring-1 ring-inset ring-accent' : 'border-line shadow-card hover:border-line-strong active:bg-subtle',
       )}
     >
       <RadioMark selected={selected} />
-      <PackageIcon pkg={pkg} size={40} />
+      <PackageIcon pkg={{ ...pkg, recommended: selected || undefined }} size={40} className="max-sm:hidden" />
       <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="text-body text-fg">{t.packages[pkg.id]}</span>
-          <PackageTag pkg={pkg} t={t} />
+        <span className="flex items-center gap-2">
+          <span className="truncate text-body text-fg">{t.packages[pkg.id]}</span>
+          {badge && <PackageBadge kind={badge} t={t} small />}
         </span>
         <span className="mt-0.5 block text-caption text-fg-3">
-          {t.packages.postLimit(pkg.postLimit)} · {t.common.months(pkg.months)}
+          {t.packages.postLimit(pkg.postLimit)} · {lengthOf(t, pkg)}
         </span>
-        {pkg.months > 1 && (
-          <span data-qa="per-month" className="mt-0.5 block text-caption text-accent-text tabular-nums">
-            {w.plans.perMonth(t.common.price(formatNumber(Math.round(priceOf(pkg) / pkg.months))))}
-          </span>
-        )}
       </span>
-      {/* The price over its period. During an offer: the offer price, the old one crossed out below. */}
+      {/* The price over its period; a longer package: what it comes to a month; an offer: the old price crossed out. */}
       <span className="shrink-0 text-end">
         <span className="block text-title-sm text-fg tabular-nums">{formatNumber(priceOf(pkg))}</span>
-        {saleOf(pkg) ? <WasPrice pkg={pkg} t={t} className="block text-caption" /> : <span className="block text-caption text-fg-3">{perPeriod(t, pkg.months)}</span>}
+        {sale ? (
+          <WasPrice pkg={pkg} t={t} className="block text-caption" />
+        ) : monthly !== null ? (
+          <span data-qa="per-month" className="block text-caption text-accent-text tabular-nums">
+            {t.common.price(formatNumber(monthly))}/{t.plans.month}
+          </span>
+        ) : (
+          <span className="block text-caption text-fg-3">{perPeriod(t, pkg)}</span>
+        )}
       </span>
     </button>
   )
@@ -140,13 +149,30 @@ function ChoosePackage({ page, info }: { page: Page; info: PlanInfo }) {
   const { navigate } = useRouterActions()
   const { packages, status } = usePackages()
   const paid = paidPackages(packages)
+  // The free plan is a choice while an admin offers it and this page has never had it.
+  const free = canStartFree(page) ? freeOffer(packages) : null
+  const options = free ? [free, ...paid] : paid
   // The package chosen on the landing page (?package=pro) comes first; then the recommended one.
   const [choice, setChoice] = useState<PackageId>(() => {
     const asked = new URLSearchParams(window.location.search).get('package')
-    if (asked && asked !== 'free' && findPackage(asked)) return asked as PackageId
+    if (asked && findPackage(asked) && (asked !== 'free' || free)) return asked as PackageId
     return paid.find((p) => p.recommended)?.id ?? 'basic'
   })
-  const chosen = findPackage(choice)
+  const chosen = options.find((p) => p.id === choice)
+  const [starting, setStarting] = useState(false)
+
+  /** A paid package: its order summary. The free plan: started here, with one tap. */
+  const next = async () => {
+    if (!chosen?.free) {
+      navigate(`/plans/checkout/${choice}`)
+      return
+    }
+    if (starting) return
+    setStarting(true)
+    const result = await startFreePlan(page.id)
+    setStarting(false)
+    toast(freeMessage(t, result, page.name))
+  }
 
   return (
     <div className="mt-5 flex flex-col gap-6">
@@ -160,30 +186,39 @@ function ChoosePackage({ page, info }: { page: Page; info: PlanInfo }) {
         {/* A first visit waits for the prices. */}
         {status === 'loading' && <ScreenLoader label={t.common.loading} className="rounded-card border border-line bg-surface py-10" />}
         <div hidden={status === 'loading'} role="radiogroup" aria-labelledby="packages-title" className="flex flex-col gap-2.5">
-          {paid.map((pkg) => (
-            <PackageOption key={pkg.id} pkg={pkg} selected={pkg.id === choice} onSelect={() => setChoice(pkg.id)} />
+          {options.map((pkg) => (
+            <PackageOption key={pkg.id} pkg={pkg} badge={badgeOf(pkg, paid)} selected={pkg.id === choice} onSelect={() => setChoice(pkg.id)} />
           ))}
         </div>
         {/* In the flow, right under the choice: it scrolls with the list, never pinned over it. */}
         <button
           type="button"
           hidden={status === 'loading'}
-          onClick={() => navigate(`/plans/checkout/${choice}`)}
+          onClick={() => void next()}
+          aria-busy={starting}
           data-qa="buy"
           className={buttonClass('primary', 'mt-4 h-12 w-full text-body sm:w-auto sm:min-w-72')}
         >
-          {w.plans.next}
-          {chosen && (
-            <span className="tabular-nums">
-              · <bdi>{t.common.price(formatNumber(priceOf(chosen)))}</bdi>
-            </span>
+          {chosen?.free ? (
+            <>
+              {starting && <LoaderMark size={22} inverse />}
+              {starting ? t.plan.startingFree : t.plan.startFree}
+            </>
+          ) : (
+            <>
+              {w.plans.next}
+              {/* The dot sits in the button's own gaps, so it is as far from the words as from the price. */}
+              {chosen && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <bdi className="tabular-nums">{t.common.price(formatNumber(priceOf(chosen)))}</bdi>
+                </>
+              )}
+            </>
           )}
         </button>
       </section>
-      <div>
-        <PackageIncludes t={t} />
-        <p className="mt-3 text-caption text-fg-3">{t.packages.freeNote}</p>
-      </div>
+      <PackageIncludes t={t} />
     </div>
   )
 }
@@ -303,6 +338,8 @@ function CheckoutScreen({ page, packageId }: { page: Page; packageId: string }) 
   const [paying, setPaying] = useState(false)
   const placed = useRef(false)
   const pkg = findPackage(packageId)
+  const { packages } = usePackages()
+  const badge = pkg ? badgeOf(pkg, paidPackages(packages)) : null
   const allowed = Boolean(pkg && !pkg.free && canBuyFor(page) && !(__LIVE__ && pendingOrder(app, page.id)))
 
   useEffect(() => {
@@ -341,7 +378,8 @@ function CheckoutScreen({ page, packageId }: { page: Page; packageId: string }) 
             <span className="sr-only">{w.checkout.package}: </span>
             {t.packages[pkg.id]}
           </p>
-          <PackageTag pkg={pkg} t={t} />
+          {/* The badge it wore in the list (best package, lowest price); otherwise its offer or saving. */}
+          {badge ? <PackageBadge kind={badge} t={t} /> : <PackageTag pkg={pkg} t={t} />}
         </div>
         <dl className="border-t border-line">
           <Rows
@@ -366,12 +404,13 @@ function CheckoutScreen({ page, packageId }: { page: Page; packageId: string }) 
         <Info size={16} className="mt-px shrink-0 text-icon" />
         <span>{words.note}</span>
       </p>
+      {/* The flow's main buttons are the size of the one that led here (Plans: 48px, 16px). */}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-        <button type="button" onClick={pay} data-qa="pay" aria-busy={paying} className={buttonClass('primary', 'sm:min-w-56')}>
-          {paying && <LoaderMark size={20} inverse />}
+        <button type="button" onClick={pay} data-qa="pay" aria-busy={paying} className={buttonClass('primary', 'h-12 text-body sm:min-w-56')}>
+          {paying && <LoaderMark size={22} inverse />}
           {paying ? words.paying : words.pay}
         </button>
-        <button type="button" onClick={() => back('/plans')} disabled={paying} data-qa="checkout-cancel" className={buttonClass('secondary', 'sm:min-w-32')}>
+        <button type="button" onClick={() => back('/plans')} disabled={paying} data-qa="checkout-cancel" className={buttonClass('secondary', 'h-12 text-body sm:min-w-32')}>
           {t.common.cancel}
         </button>
       </div>

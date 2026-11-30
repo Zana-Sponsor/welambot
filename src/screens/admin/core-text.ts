@@ -24,6 +24,10 @@ export interface AdminCore {
   price: string
   postLimit: string
   months: string
+  /** The free plan: its length in days, and the switch that offers it to customers. */
+  days: string
+  freeOn: string
+  freeOnHint: string
   recommended: string
   offer: string
   salePrice: string
@@ -55,7 +59,10 @@ const ckb: AdminCore = {
   price: 'نرخ (د.ع)',
   postLimit: 'پۆستی چالاک لە یەک کاتدا',
   months: 'ماوە (مانگ)',
-  recommended: 'پێشنیارکراو',
+  days: 'ماوە (ڕۆژ)',
+  freeOn: 'پێشکەشکردنی پلانی بێبەرامبەر',
+  freeOnHint: 'کڕیار بە دووگمەیەک بۆ هەر پەیجێک یەکجار چالاکی دەکات.',
+  recommended: 'باشترین پاکێج',
   offer: 'ئۆفەر',
   salePrice: 'نرخی ئۆفەر (د.ع)',
   saleEnds: 'کۆتایی ئۆفەر (ئارەزوومەندانە)',
@@ -85,7 +92,10 @@ const ar: AdminCore = {
   price: 'السعر (د.ع)',
   postLimit: 'منشورات فعّالة في وقت واحد',
   months: 'المدة (بالأشهر)',
-  recommended: 'موصى بها',
+  days: 'المدة (بالأيام)',
+  freeOn: 'تقديم الخطة المجانية',
+  freeOnHint: 'يفعّلها العميل بزر، مرة واحدة لكل صفحة.',
+  recommended: 'أفضل باقة',
   offer: 'عرض',
   salePrice: 'سعر العرض (د.ع)',
   saleEnds: 'نهاية العرض (اختياري)',
@@ -115,7 +125,10 @@ const en: AdminCore = {
   price: 'Price (IQD)',
   postLimit: 'Active posts at a time',
   months: 'Length (months)',
-  recommended: 'Recommended',
+  days: 'Length (days)',
+  freeOn: 'Offer the free plan',
+  freeOnHint: 'Customers start it with a button, once per page.',
+  recommended: 'Best package',
   offer: 'Offer',
   salePrice: 'Offer price (IQD)',
   saleEnds: 'Offer ends (optional)',

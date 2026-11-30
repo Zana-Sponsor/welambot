@@ -1,6 +1,6 @@
 import { useCallback, useState, useSyncExternalStore } from 'react'
 import { parseDate } from '../i18n'
-import { findPackage, priceOf, type Package, type PackageId } from './catalog'
+import { findPackage, freeOffer, priceOf, type Package, type PackageId } from './catalog'
 import {
   isoInDays,
   seedNotices,
@@ -49,7 +49,7 @@ export interface AppState {
   syncError: { code: string; at: number } | null
 }
 
-const STORAGE_KEY = 'welambot.demo.v3'
+const STORAGE_KEY = 'welambot.demo.v4'
 const DAY_MS = 86_400_000
 
 const LOCAL = { status: 'ready', postsFor: {}, syncError: null } as const
@@ -70,6 +70,12 @@ function seed(): AppState {
 /** Live, before the server has answered: nothing yet. */
 const EMPTY: AppState = { session: null, selectedPageId: null, pages: [], posts: [], templates: [], purchases: [], notices: [], status: 'loading', postsFor: {}, syncError: null }
 
+/** As the server does when a plan ends: a page without a running plan has its posts off (each keeps its template). */
+function stopEnded(pages: readonly Page[], posts: Post[]): Post[] {
+  const ended = new Set(pages.filter((page) => !page.plan || daysUntil(page.plan.endsAt) < 0).map((page) => page.id))
+  return posts.some((post) => post.active && ended.has(post.pageId)) ? posts.map((post) => (post.active && ended.has(post.pageId) ? { ...post, active: false } : post)) : posts
+}
+
 function load(): AppState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
@@ -81,7 +87,8 @@ function load(): AppState {
       session: data.session && typeof data.session.firstName === 'string' ? data.session : null,
       selectedPageId: typeof data.selectedPageId === 'string' ? data.selectedPageId : null,
       pages: data.pages as Page[],
-      posts: data.posts as Post[],
+      // A plan that ended while the demo was closed: its posts are off when it opens.
+      posts: stopEnded(data.pages as Page[], data.posts as Post[]),
       templates: data.templates as Template[],
       purchases: data.purchases as Purchase[],
       notices: data.notices as Notice[],
@@ -232,6 +239,29 @@ export function selectedPage(s: AppState): Page | undefined {
  */
 export function canBuyFor(page: Page): boolean {
   return !page.plan || daysUntil(page.plan.endsAt) < 0
+}
+
+/** Whether the page can start its free plan now: an admin offers it, the page never had it, and no plan runs. */
+export function canStartFree(page: Page): boolean {
+  return Boolean(freeOffer()) && !page.freeUsed && canBuyFor(page)
+}
+
+export type FreeResult = 'ok' | 'used' | 'off' | 'hasPlan' | 'failed'
+
+/** Starts the page's free plan, for the days an admin set (live: on the server, which checks again). */
+export async function startFreePlan(pageId: string): Promise<FreeResult> {
+  const page = state.pages.find((p) => p.id === pageId)
+  const offer = freeOffer()
+  if (!page) return 'failed'
+  if (!offer) return 'off'
+  if (!canBuyFor(page)) return 'hasPlan'
+  if (page.freeUsed) return 'used'
+  if (live) {
+    const code = await live.startFree(pageId)
+    return code === null ? 'ok' : code === 'free_used' ? 'used' : code === 'free_off' ? 'off' : code === 'has_plan' ? 'hasPlan' : 'failed'
+  }
+  update({ pages: state.pages.map((p) => (p.id === pageId ? { ...p, plan: { packageId: offer.id, endsAt: isoInDays(offer.days), postLimit: offer.postLimit }, freeUsed: true } : p)) })
+  return 'ok'
 }
 
 /** A paid plan that has not ended: the only kind that can move to another page. */
@@ -419,7 +449,7 @@ export function buyPackage(packageId: PackageId, pageId: string): Purchase | nul
 
 export type TransferResult = 'ok' | 'notTransferable' | 'targetHasPlan' | 'missing'
 
-/** Moves a paid plan to another page of the same account. The free month never moves. */
+/** Moves a paid plan to another page of the same account. The free plan never moves. */
 export function transferPlan(fromId: string, toId: string): TransferResult {
   const from = state.pages.find((p) => p.id === fromId)
   const to = state.pages.find((p) => p.id === toId)

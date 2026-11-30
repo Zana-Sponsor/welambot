@@ -114,7 +114,7 @@ function ReplyPreview({
   const empty = <span className="text-fg-3">{t.editor.previewEmpty}</span>
   const bubble = 'min-w-0 rounded-bubble bg-surface px-3.5 py-2 shadow-card'
   return (
-    <section aria-labelledby="preview-title" data-qa="reply-preview" className={cx('border border-line bg-subtle p-4', className)}>
+    <section aria-labelledby="preview-title" data-qa="reply-preview" className={cx('rounded-card border border-line bg-subtle p-4', className)}>
       <h2 id="preview-title" className="text-label text-fg">
         {t.editor.preview}
       </h2>
@@ -144,7 +144,7 @@ function ReplyPreview({
           </div>
         </div>
         {dm && (
-          <div className="border border-line bg-surface p-3.5" data-qa="preview-dm">
+          <div className="rounded-control border border-line bg-surface p-3.5" data-qa="preview-dm">
             <p className="flex items-center gap-2 text-caption text-fg-3">
               <Send size={16} className="text-icon" />
               {t.editor.previewDm(t.editor.sampleName)}
@@ -294,7 +294,8 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                 {replies.map((reply, index) => {
                   const invalid = Boolean(errors.reply) && index === 0 && !reply.trim()
                   return (
-                    <li key={index} className="flex items-start gap-1">
+                    // Every text box as wide as the name above it; with more than one, each has its X inside, at the end.
+                    <li key={index} className="relative">
                       <textarea
                         ref={(el) => {
                           replyRefs.current[index] = el
@@ -307,18 +308,19 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                         aria-invalid={invalid}
                         placeholder={t.editor.replyPlaceholder(index + 1)}
                         onChange={(e) => setReply(index, e.target.value)}
-                        className={cx(inputClass(invalid), 'max-h-60 min-h-12 resize-none py-[11px] [field-sizing:content]')}
+                        className={cx(inputClass(invalid), 'max-h-60 min-h-12 resize-none py-[11px] [field-sizing:content]', replies.length > 1 && 'pe-12')}
                       />
-                      <button
-                        type="button"
-                        aria-label={t.editor.removeReply(index + 1)}
-                        disabled={replies.length === 1}
-                        onClick={() => removeReply(index)}
-                        data-qa="remove-reply"
-                        className="-me-[13px] inline-flex size-11 shrink-0 items-center justify-center rounded-control transition-colors duration-100 hover:bg-subtle disabled:invisible"
-                      >
-                        <X size={18} className="text-icon" />
-                      </button>
+                      {replies.length > 1 && (
+                        <button
+                          type="button"
+                          aria-label={t.editor.removeReply(index + 1)}
+                          onClick={() => removeReply(index)}
+                          data-qa="remove-reply"
+                          className="absolute end-0.5 top-0.5 inline-flex size-11 items-center justify-center rounded-control transition-colors duration-100 hover:bg-subtle"
+                        >
+                          <X size={18} className="text-icon" />
+                        </button>
+                      )}
                     </li>
                   )
                 })}
@@ -391,7 +393,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                 >
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                     {images.map((src, index) => (
-                      <div key={`${index}-${src.length}`} className="relative aspect-square overflow-hidden border border-line">
+                      <div key={`${index}-${src.length}`} className="relative aspect-square overflow-hidden rounded-control border border-line">
                         <Picture src={src} lazy={false} className="size-full" />
                         <button
                           type="button"
@@ -412,7 +414,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                         onClick={() => fileRef.current?.click()}
                         data-qa="add-images"
                         aria-invalid={Boolean(errors.images)}
-                        className="flex aspect-square flex-col items-center justify-center gap-1 border border-dashed border-line-strong text-caption text-accent-text transition-colors duration-100 hover:border-accent hover:bg-tint"
+                        className="flex aspect-square flex-col items-center justify-center gap-1 rounded-control border border-dashed border-line-strong text-caption text-accent-text transition-colors duration-100 hover:border-accent hover:bg-tint"
                       >
                         <ImagePlus size={22} className="text-icon" />
                         {t.editor.addImages}

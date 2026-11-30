@@ -5,12 +5,12 @@ import { BrandMark } from '../components/BrandMark'
 import { DemoVideo } from '../components/DemoVideo'
 import { LogIn } from '../components/icons'
 import { buttonClass, CARD_PRESS } from '../components/ui'
-import { CONTACT, TELEGRAM_URL, usePackages, type Package } from '../data/catalog'
+import { CONTACT, freeOffer, TELEGRAM_URL, usePackages, type Package } from '../data/catalog'
 import { ScreenLoader } from '../components/Loader'
 import { useApp } from '../data/store'
 import { cx } from '../lib/cx'
 import { LanguageSelect, PublicHeader } from '../shell/PublicHeader'
-import { cardLines, PackageCard, PackageIncludes } from './packages'
+import { badgeOf, cardLines, PackageCard, PackageIncludes } from './packages'
 
 const SECTIONS = ['how', 'packages', 'contact', 'about'] as const
 
@@ -55,7 +55,7 @@ function Section({ id, title, intro, tinted, children }: { id: string; title: st
         <h2 id={`${id}-title`} className="text-balance text-display-sm text-fg outline-none lg:text-display">
           {title}
         </h2>
-        {intro && <p className="mt-3 max-w-[640px] text-body text-fg-2 lg:text-title-sm">{intro}</p>}
+        {intro && <p className="mt-3 max-w-[640px] text-balance text-body text-fg-2 lg:text-title-sm">{intro}</p>}
         <div className="mt-10">{children}</div>
       </div>
     </section>
@@ -147,13 +147,16 @@ export function LandingScreen() {
   const app = useApp()
   const signedIn = Boolean(app.session)
   const start = signedIn ? '/home' : '/login'
-  const { packages, status } = usePackages()
+  const { packages: all, status } = usePackages()
+  // The free plan shows while an admin offers it; its note says for how many days.
+  const free = freeOffer(all)
+  const packages = all.filter((pkg) => !pkg.free || free)
   const lines = cardLines(packages)
-  // "Get started" goes straight to sign-in; a paid package then opens its purchase (signed in: at once).
+  // "Get started" goes straight to sign-in; then Plans opens with that package chosen (signed in: at once):
+  // a paid one goes on to its order summary, the free plan starts with one more tap.
   const startFor = (pkg: Package) => {
-    if (pkg.free) return start
-    const buy = `/plans?package=${pkg.id}`
-    return signedIn ? buy : `/login?next=${encodeURIComponent(buy)}`
+    const choose = `/plans?package=${pkg.id}`
+    return signedIn ? choose : `/login?next=${encodeURIComponent(choose)}`
   }
   const [facebook] = t.landing.platforms
   const phone = telHref(CONTACT.phone)
@@ -226,13 +229,14 @@ export function LandingScreen() {
           {status === 'loading' ? (
             <ScreenLoader label={t.common.loading} className="min-h-[420px]" />
           ) : (
-            <ul className="grid gap-x-4 gap-y-6 sm:grid-cols-2 lg:grid-cols-4 lg:gap-x-5">
+            <ul className={cx('grid gap-x-4 gap-y-8 sm:grid-cols-2 lg:gap-x-5', packages.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4')}>
               {packages.map((pkg) => (
                 <PackageCard
                   key={pkg.id}
                   pkg={pkg}
                   t={t}
                   lines={lines}
+                  badge={badgeOf(pkg, packages)}
                   action={
                     <Link to={startFor(pkg)} data-qa="package-start" className={buttonClass(pkg.recommended ? 'primary' : 'secondary', 'mt-6 h-12 w-full text-body')}>
                       {pkg.free ? t.landing.startFree : t.landing.start}
@@ -242,9 +246,13 @@ export function LandingScreen() {
               ))}
             </ul>
           )}
-          {/* What every package has, once, under the cards; then the free month. */}
+          {/* What every package has, once, under the cards; then the free plan, while an admin offers it. */}
           <PackageIncludes t={t} columns={4} className="mt-6" />
-          <p className="mt-4 text-label text-fg-3">{t.packages.freeNote}</p>
+          {free && (
+            <p data-qa="free-note" className="mt-4 text-label text-fg-3">
+              {t.packages.freeNote(t.plan.days(free.days))}
+            </p>
+          )}
         </Section>
 
         <Section id="contact" title={t.landing.contactTitle} intro={t.landing.contactBody}>
@@ -253,8 +261,9 @@ export function LandingScreen() {
               const body = (
                 <>
                   <span className="block text-label text-fg-3">{item.label}</span>
-                  <span dir="ltr" className="mt-1 block truncate text-title-sm text-fg">
-                    {item.value}
+                  {/* The address keeps its own (left-to-right) order and sits under its label. */}
+                  <span className="mt-1 block truncate text-title-sm text-fg">
+                    <bdi dir="ltr">{item.value}</bdi>
                   </span>
                 </>
               )

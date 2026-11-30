@@ -24,7 +24,7 @@ export interface LiveMessages {
   ordered: string
   orderedBody: (page: string) => string
   pendingTitle: string
-  pendingBody: (pkg: string) => string
+  pendingBody: string
   contact: string
   pending: string
   refunded: string
@@ -74,7 +74,7 @@ const ckb: LiveMessages = {
   ordered: 'داواکارییەکە نێردرا',
   orderedBody: (page) => `بەم زووانە بۆ پارەدان پەیوەندیت پێوە دەکەین؛ پلانی ${page} دوای پارەدان چالاک دەبێت.`,
   pendingTitle: 'داواکارییەکەت چاوەڕێی پارەدانە',
-  pendingBody: (pkg) => `داواکاریی ${pkg} گەیشت؛ بۆ پارەدان لە ڕێگەی تێلێگرامەوە پەیوەندیمان پێوە بکە.`,
+  pendingBody: 'داواکارییەکەت تۆمارکرا! پەیوەندیمان پێوە بکە بۆ تەواوکردنی پڕۆسەی پارەدان.',
   contact: 'پەیوەندی لە تێلێگرام',
   pending: 'چاوەڕێی پارەدان',
   refunded: 'گەڕێندرایەوە',
@@ -124,7 +124,7 @@ const ar: LiveMessages = {
   ordered: 'أُرسل الطلب',
   orderedBody: (page) => `سنتواصل معك للدفع؛ وتُفعَّل خطة ${page} فور وصول المبلغ.`,
   pendingTitle: 'طلبك بانتظار الدفع',
-  pendingBody: (pkg) => `وصل طلب ${pkg}. تواصل معنا على تيليجرام للدفع؛ تبدأ الخطة بعد الدفع.`,
+  pendingBody: 'تم تسجيل طلبك! تواصل معنا لإكمال عملية الدفع.',
   contact: 'تواصل على تيليجرام',
   pending: 'بانتظار الدفع',
   refunded: 'مُسترد',
@@ -174,7 +174,7 @@ const en: LiveMessages = {
   ordered: 'Order sent',
   orderedBody: (page) => `We'll contact you about the payment; ${page}'s plan starts as soon as it's paid.`,
   pendingTitle: 'Your order is waiting for payment',
-  pendingBody: (pkg) => `Your ${pkg} order is in. Message us on Telegram to pay; the plan starts right after.`,
+  pendingBody: 'Your order is registered! Contact us to complete the payment.',
   contact: 'Message on Telegram',
   pending: 'Waiting for payment',
   refunded: 'Refunded',

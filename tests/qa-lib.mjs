@@ -211,7 +211,7 @@ export async function signIn(page, pageId = 'p1') {
   // The demo store saves shortly after a change; wait for it before reloading anything.
   await page.waitForFunction(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('welambot.demo.v3') ?? 'null')
+      const saved = JSON.parse(localStorage.getItem('welambot.demo.v4') ?? 'null')
       return Boolean(saved?.session && saved.selectedPageId)
     } catch {
       return false
@@ -227,15 +227,26 @@ export async function signIn(page, pageId = 'p1') {
 // remembers it per browser. Rows are kept in the panel's shape (post_limit, sale_price, ...).
 export const API_URL = 'https://api.welambot.com'
 export const DEFAULT_ROWS = [
-  { id: 'free', price: 0, months: 1, post_limit: 10, recommended: false, sale_price: null, sale_ends_at: null, sort: 0 },
-  { id: 'basic', price: 15000, months: 1, post_limit: 50, recommended: false, sale_price: null, sale_ends_at: null, sort: 1 },
-  { id: 'pro', price: 30000, months: 1, post_limit: 150, recommended: true, sale_price: null, sale_ends_at: null, sort: 2 },
-  { id: 'pro3', price: 80000, months: 3, post_limit: 150, recommended: false, sale_price: null, sale_ends_at: null, sort: 3 },
+  { id: 'free', price: 0, months: 1, post_limit: 10, recommended: false, enabled: true, days: 30, sale_price: null, sale_ends_at: null, sort: 0 },
+  { id: 'basic', price: 15000, months: 1, post_limit: 50, recommended: false, enabled: true, days: null, sale_price: null, sale_ends_at: null, sort: 1 },
+  { id: 'pro', price: 30000, months: 1, post_limit: 150, recommended: true, enabled: true, days: null, sale_price: null, sale_ends_at: null, sort: 2 },
+  { id: 'pro3', price: 80000, months: 3, post_limit: 150, recommended: false, enabled: true, days: null, sale_price: null, sale_ends_at: null, sort: 3 },
 ]
 export const QA_ADMIN = { email: 'admin@welambot.com', password: 'qa-only-password' }
 
-const API_FIELDS = { price: 'price', months: 'months', postLimit: 'post_limit', recommended: 'recommended', salePrice: 'sale_price', saleEndsAt: 'sale_ends_at' }
-const apiPackage = (row) => ({ id: row.id, price: row.price, months: row.months, postLimit: row.post_limit, recommended: row.recommended, salePrice: row.sale_price, saleEndsAt: row.sale_ends_at, sort: row.sort })
+const API_FIELDS = { price: 'price', months: 'months', postLimit: 'post_limit', recommended: 'recommended', enabled: 'enabled', days: 'days', salePrice: 'sale_price', saleEndsAt: 'sale_ends_at' }
+const apiPackage = (row) => ({
+  id: row.id,
+  price: row.price,
+  months: row.months,
+  postLimit: row.post_limit,
+  recommended: row.recommended,
+  enabled: row.enabled ?? true,
+  days: row.days ?? (row.id === 'free' ? 30 : null),
+  salePrice: row.sale_price,
+  saleEndsAt: row.sale_ends_at,
+  sort: row.sort,
+})
 
 export async function standInDatabase(
   context,
@@ -280,6 +291,9 @@ export async function standInDatabase(
       const body = JSON.parse(request.postData() ?? '{}')
       for (const [key, value] of Object.entries(body)) {
         if (!(key in API_FIELDS)) return json(400, { error: 'unknown_field', field: key })
+        // The server's rules: the free plan is switched and counted in days; the others in months.
+        if ((key === 'enabled' || key === 'days') && row.id !== 'free') return json(400, { error: 'free_only', field: key })
+        if (key === 'months' && row.id === 'free') return json(400, { error: 'free_uses_days', field: key })
         row[API_FIELDS[key]] = value
       }
       if (body.recommended === true) for (const other of db.rows) if (other !== row) other.recommended = false

@@ -50,6 +50,13 @@ export interface Package {
   /** How many posts can reply at the same time. */
   postLimit: number
   recommended: boolean
+  /**
+   * The free plan only: whether customers can start it (an admin turns it on and off). The paid packages are
+   * always on sale.
+   */
+  enabled: boolean
+  /** The free plan only: how many days it lasts (set by an admin); null for the paid packages (they use `months`). */
+  days: number | null
   /** The offer price, below `price`; null when there is no offer. */
   salePrice: number | null
   /** When the offer ends; null: until it is turned off. */
@@ -60,7 +67,7 @@ export interface Package {
   updatedBy: string | null
 }
 
-export type PackageChanges = Partial<Pick<Package, 'price' | 'months' | 'postLimit' | 'recommended' | 'salePrice' | 'saleEndsAt'>>
+export type PackageChanges = Partial<Pick<Package, 'price' | 'months' | 'postLimit' | 'recommended' | 'enabled' | 'days' | 'salePrice' | 'saleEndsAt'>>
 
 export interface AuditEntry {
   id: string
@@ -91,6 +98,11 @@ export interface PagePlan {
   /** The order that paid for it, if any. */
   orderId: string | null
   source: PlanSource
+  /**
+   * When the app finished the plan after it ended: the page's posts switched off and its owner told. Null while
+   * it runs (and for plans saved before this was kept: the next sweep finishes them).
+   */
+  closedAt: Date | null
 }
 
 /** A Facebook page or Instagram account a customer runs Welambot on. */
@@ -104,6 +116,8 @@ export interface Page {
   url: string | null
   status: PageStatus
   plan: PagePlan | null
+  /** When the page's free plan was started (once per page); null: not yet. */
+  freeTrialAt: Date | null
   createdAt: Date
   updatedAt: Date
 }
@@ -133,14 +147,38 @@ export interface Order {
   createdBy: string | null
 }
 
+/**
+ * What a notice is about. `message`: written by an admin (its title and body). The others are written by the
+ * app about one page's plan, and the customer's app words them in the customer's language from `data`.
+ */
+export const NOTICE_KINDS = ['message', 'plan_active', 'order_cancelled', 'plan_ended'] as const
+export type NoticeKind = (typeof NOTICE_KINDS)[number]
+
+/** The facts a notice from the app is worded from. */
+export interface NoticeData {
+  packageId?: PackageId
+  /** When the plan ends (plan_active). */
+  endsAt?: string
+  /** How many posts stopped answering (plan_ended). */
+  posts?: number
+  /** The page's name when the notice was made (shown if the page is no longer in the customer's list). */
+  pageName?: string
+}
+
 /** A message to every customer, or to one. */
 export interface Notice {
   id: string
   audience: 'all' | 'user'
   userId: string | null
+  kind: NoticeKind
+  /** The page it is about (the app's own notices), or null. */
+  pageId: string | null
+  data: NoticeData
+  /** An admin's words; for the app's own notices, a Kurdish line for an app too old to word them itself. */
   title: string
   body: string
   createdAt: Date
+  /** The admin who wrote it, or 'system' for the app's own notices. */
   createdBy: string
 }
 

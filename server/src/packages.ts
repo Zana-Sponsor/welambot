@@ -2,17 +2,20 @@ import { PACKAGE_IDS, type Package, type PackageChanges, type PackageId } from '
 
 /*
  * The packages and the rules for changing them. Every change is checked here, on the server, whatever the
- * panel already checked: the free month stays free, an offer is always below the price, at most one package
- * is recommended.
+ * panel already checked: the free plan stays free (an admin turns it on or off and sets its days), an offer is
+ * always below the price, at most one package is recommended.
  */
 
 /** The starting packages (the same as the site's built-in ones). */
 export const DEFAULT_PACKAGES: ReadonlyArray<Omit<Package, 'updatedAt' | 'updatedBy'>> = [
-  { id: 'free', price: 0, months: 1, postLimit: 10, recommended: false, salePrice: null, saleEndsAt: null, sort: 0 },
-  { id: 'basic', price: 15000, months: 1, postLimit: 50, recommended: false, salePrice: null, saleEndsAt: null, sort: 1 },
-  { id: 'pro', price: 30000, months: 1, postLimit: 150, recommended: true, salePrice: null, saleEndsAt: null, sort: 2 },
-  { id: 'pro3', price: 80000, months: 3, postLimit: 150, recommended: false, salePrice: null, saleEndsAt: null, sort: 3 },
+  { id: 'free', price: 0, months: 1, postLimit: 10, recommended: false, enabled: true, days: 30, salePrice: null, saleEndsAt: null, sort: 0 },
+  { id: 'basic', price: 15000, months: 1, postLimit: 50, recommended: false, enabled: true, days: null, salePrice: null, saleEndsAt: null, sort: 1 },
+  { id: 'pro', price: 30000, months: 1, postLimit: 150, recommended: true, enabled: true, days: null, salePrice: null, saleEndsAt: null, sort: 2 },
+  { id: 'pro3', price: 80000, months: 3, postLimit: 150, recommended: false, enabled: true, days: null, salePrice: null, saleEndsAt: null, sort: 3 },
 ]
+
+/** The free plan's days, kept for packages saved before an admin could set them (a month each). */
+export const freeDaysOf = (months: number) => Math.max(1, Math.round(months * 30))
 
 export function startingPackages(now: Date): Package[] {
   return DEFAULT_PACKAGES.map((pkg) => ({ ...pkg, updatedAt: now, updatedBy: null }))
@@ -29,6 +32,8 @@ export interface PackageJson {
   months: number
   postLimit: number
   recommended: boolean
+  enabled: boolean
+  days: number | null
   salePrice: number | null
   saleEndsAt: string | null
   sort: number
@@ -42,6 +47,8 @@ export function packageJson(pkg: Package): PackageJson {
     months: pkg.months,
     postLimit: pkg.postLimit,
     recommended: pkg.recommended,
+    enabled: pkg.enabled,
+    days: pkg.days,
     salePrice: pkg.salePrice,
     saleEndsAt: pkg.saleEndsAt ? pkg.saleEndsAt.toISOString() : null,
     sort: pkg.sort,
@@ -52,10 +59,12 @@ export function packageJson(pkg: Package): PackageJson {
 const PRICE_MAX = 999_999_999
 const POST_LIMIT_MAX = 1_000_000
 const MONTHS_MAX = 24
+/** The free plan lasts at most a year. */
+export const FREE_DAYS_MAX = 365
 /** An offer can be set to end at most this far ahead. */
 const SALE_END_MAX_MS = 2 * 366 * 24 * 60 * 60 * 1000
 
-const FIELDS = ['price', 'months', 'postLimit', 'recommended', 'salePrice', 'saleEndsAt'] as const
+const FIELDS = ['price', 'months', 'postLimit', 'recommended', 'enabled', 'days', 'salePrice', 'saleEndsAt'] as const
 
 export type PackageCheck = { ok: true; changes: PackageChanges } | { ok: false; error: string; field?: string }
 
@@ -79,8 +88,20 @@ export function checkPackageChange(current: Package, input: unknown, now: Date):
     next.price = body.price
   }
   if ('months' in body) {
+    // The free plan is counted in days.
+    if (free) return { ok: false, error: 'free_uses_days', field: 'months' }
     if (!wholeIn(body.months, 1, MONTHS_MAX)) return { ok: false, error: 'invalid', field: 'months' }
     next.months = body.months
+  }
+  if ('enabled' in body) {
+    if (!free) return { ok: false, error: 'free_only', field: 'enabled' }
+    if (typeof body.enabled !== 'boolean') return { ok: false, error: 'invalid', field: 'enabled' }
+    next.enabled = body.enabled
+  }
+  if ('days' in body) {
+    if (!free) return { ok: false, error: 'free_only', field: 'days' }
+    if (!wholeIn(body.days, 1, FREE_DAYS_MAX)) return { ok: false, error: 'invalid', field: 'days' }
+    next.days = body.days
   }
   if ('postLimit' in body) {
     if (!wholeIn(body.postLimit, 1, POST_LIMIT_MAX)) return { ok: false, error: 'invalid', field: 'postLimit' }
@@ -119,6 +140,8 @@ export function checkPackageChange(current: Package, input: unknown, now: Date):
   if (next.months !== current.months) changes.months = next.months
   if (next.postLimit !== current.postLimit) changes.postLimit = next.postLimit
   if (next.recommended !== current.recommended) changes.recommended = next.recommended
+  if (next.enabled !== current.enabled) changes.enabled = next.enabled
+  if (next.days !== current.days) changes.days = next.days
   if (next.salePrice !== current.salePrice) changes.salePrice = next.salePrice
   if ((next.saleEndsAt?.getTime() ?? null) !== (current.saleEndsAt?.getTime() ?? null)) changes.saleEndsAt = next.saleEndsAt
   return { ok: true, changes }

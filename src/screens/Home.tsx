@@ -1,10 +1,12 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ChevronDown, Clock, Crown, Hourglass } from '../components/icons'
-import { Avatar, buttonClass, CheckBadge, PRESS, ScreenHeader, SectionTitle, Tabs } from '../components/ui'
-import { planInfo, postsState, selectedPage, useApp, type MediaType, type Page, type PlanInfo } from '../data/store'
-import { formatNumber, parseDate } from '../i18n'
+import { LoaderMark } from '../components/Loader'
+import { Avatar, buttonClass, CheckBadge, PRESS, ScreenHeader, SectionTitle, Tabs, toast } from '../components/ui'
+import { freeOffer, usePackages } from '../data/catalog'
+import { canBuyFor, planInfo, postsState, selectedPage, startFreePlan, useApp, type FreeResult, type MediaType, type Page, type PlanInfo } from '../data/store'
+import { formatNumber, parseDate, type Messages } from '../i18n'
 import { cx } from '../lib/cx'
 import { useMediaQuery } from '../lib/hooks'
 import { PostsWaiting, Reconnect } from './LiveBits'
@@ -61,6 +63,36 @@ function PlanFigure({ label, value, meter, foot, qa, tone, className }: { label:
   )
 }
 
+/** What starting the free plan came to, in a sentence. */
+export function freeMessage(t: Messages, result: FreeResult, page: string): string {
+  const words: Record<FreeResult, string> = { ok: t.toast.freeStarted(page), used: t.toast.freeUsed, off: t.toast.freeOff, hasPlan: t.toast.hasPlan, failed: t.toast.freeFailed }
+  return words[result]
+}
+
+/** Starts the page's free plan with one tap (the loading sign meanwhile). */
+function StartFree({ page }: { page: Page }) {
+  const { t } = useSettings()
+  const [busy, setBusy] = useState(false)
+  return (
+    <button
+      type="button"
+      data-qa="start-free"
+      aria-busy={busy}
+      onClick={async () => {
+        if (busy) return
+        setBusy(true)
+        const result = await startFreePlan(page.id)
+        setBusy(false)
+        toast(freeMessage(t, result, page.name))
+      }}
+      className={buttonClass('primary', 'h-12 w-full text-body sm:w-auto sm:min-w-56')}
+    >
+      {busy && <LoaderMark size={22} inverse />}
+      {busy ? t.plan.startingFree : t.plan.startFree}
+    </button>
+  )
+}
+
 /**
  * The page's plan at a glance, the same card in light and dark: the package's badge and name with its state,
  * then the two figures that matter side by side (days left, posts in use), each with a bar. Nothing to press
@@ -76,7 +108,8 @@ export function PlanCard({ page, info, showAction = true }: { page: Page; info: 
     const ending = info.status === 'ending'
     return (
       <section data-qa="plan-card" data-status={info.status} className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
-        <div className="flex items-start gap-3">
+        {/* The sign, the name and the state on one line, all three on its middle. */}
+        <div className="flex items-center gap-3">
           <PackageIcon pkg={info.pkg} size={44} />
           <div className="min-w-0 flex-1">
             <p className="break-words text-caption text-fg-3">
@@ -107,7 +140,7 @@ export function PlanCard({ page, info, showAction = true }: { page: Page; info: 
         {/* The last days: when it ends and what then stops, with the hourglass; calm, not an alarm. */}
         {ending && (
           <div data-qa="plan-note" data-tone="warn" className="mt-3 flex items-center gap-3 rounded-control border border-line bg-subtle p-3">
-            <span aria-hidden="true" data-round="" className="flex size-10 shrink-0 items-center justify-center rounded-pill bg-warn-tint">
+            <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-control bg-warn-tint">
               <Hourglass size={20} className="text-warn" />
             </span>
             <div className="min-w-0 flex-1">
@@ -120,10 +153,21 @@ export function PlanCard({ page, info, showAction = true }: { page: Page; info: 
     )
   }
 
+  return <NoPlanCard page={page} info={info} showAction={showAction} />
+}
+
+/**
+ * No plan, or an ended one: the page and its state beside the sign; under them, across the card, what to do
+ * (in lines of even length); then the actions: the free plan first while this page can start it, then buying.
+ */
+function NoPlanCard({ page, info, showAction }: { page: Page; info: PlanInfo; showAction: boolean }) {
+  const { t } = useSettings()
+  const { packages } = usePackages()
   const expired = info.status === 'expired'
+  const free = showAction && Boolean(freeOffer(packages)) && !page.freeUsed && canBuyFor(page)
   return (
     <section data-qa="plan-card" data-status={info.status} className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
-      <div className="flex items-start gap-3">
+      <div className="flex items-center gap-3">
         <span aria-hidden="true" data-tone={expired ? 'bad' : 'neutral'} className={cx('inline-flex size-11 shrink-0 items-center justify-center rounded-control', expired ? 'bg-danger-tint' : 'bg-tint')}>
           <Crown size={22} className={expired ? 'text-danger' : 'text-icon'} />
         </span>
@@ -134,15 +178,18 @@ export function PlanCard({ page, info, showAction = true }: { page: Page; info: 
           <p data-qa="plan-status" className="text-title text-fg">
             {expired && info.pkg ? `${t.packages[info.pkg.id]} · ${t.plan.expired}` : t.plan.none}
           </p>
-          <p data-qa="plan-note" className="mt-1 text-label text-fg-2">
-            {expired ? t.plan.expiredText : t.plan.noneText}
-          </p>
         </div>
       </div>
+      <p data-qa="plan-note" className="mt-3 text-balance text-label text-fg-2">
+        {expired ? t.plan.expiredText : t.plan.noneText}
+      </p>
       {showAction && (
-        <Link to="/plans" data-qa="plan-action" className={buttonClass('primary', 'mt-4 h-12 w-full text-body sm:w-auto sm:min-w-56')}>
-          {t.plan.buy}
-        </Link>
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+          {free && <StartFree page={page} />}
+          <Link to="/plans" data-qa="plan-action" className={buttonClass(free ? 'secondary' : 'primary', 'h-12 w-full text-body sm:w-auto sm:min-w-56')}>
+            {t.plan.buy}
+          </Link>
+        </div>
       )}
     </section>
   )
@@ -192,7 +239,7 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
       />
       {__LIVE__ && <Reconnect page={page} />}
       <PlanCard page={page} info={info} />
-      <section aria-labelledby="latest-title" className="mt-8">
+      <section aria-labelledby="latest-title" className="mt-6">
         <SectionTitle
           id="latest-title"
           action={

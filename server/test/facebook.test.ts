@@ -182,6 +182,9 @@ async function readyToReply(template: Record<string, unknown> = {}) {
   const { session } = await signInWithFacebook()
   const me = as(session)
   const pageId = (await app.store.findPageByExternalId('facebook', PAGE_FB))?.id ?? ''
+  // A new page has no plan: its owner starts the free plan.
+  const free = await me.post(`/v1/my/pages/${pageId}/free`)
+  assert.equal(free.status, 200, JSON.stringify(free.body))
   const made = await me.post('/v1/my/templates', { name: 'Welcome', replies: ['Thank you! Check your messages.', 'Hello, we sent you the price.'], tag: false, dm: true, dmText: 'The price is 25,000 IQD.', ...template })
   assert.equal(made.status, 201, JSON.stringify(made.body))
   const on = await me.put(`/v1/my/pages/${pageId}/posts/${POST}`, { active: true, autoLike: true, templateId: made.body.template.id })
@@ -272,7 +275,7 @@ describe('signing in with Facebook', () => {
     assert.ok(cookie.includes(state))
   })
 
-  test('the callback: the account, the page with its free month and sealed token, subscribed, signed in, back where asked', async () => {
+  test('the callback: the account, the page (no plan yet) and its sealed token, subscribed, signed in, back where asked', async () => {
     const { back, session } = await signInWithFacebook('/plans?package=pro3')
     assert.equal(back.status, 302)
     assert.equal(back.location, `${SITE}/plans?package=pro3`)
@@ -287,8 +290,8 @@ describe('signing in with Facebook', () => {
     assert.equal(user?.role, 'user')
     const page = await app.store.findPageByExternalId('facebook', PAGE_FB)
     assert.equal(page?.ownerId, user?.id)
-    assert.equal(page?.plan?.packageId, 'free')
-    assert.equal(page?.plan?.source, 'free')
+    assert.equal(page?.plan, null, 'nothing is given at sign-in: the customer starts the free plan')
+    assert.equal(page?.freeTrialAt, null)
     const link = await app.store.findPageLink(page?.id ?? '')
     assert.equal(link?.subscribed, true)
     assert.equal(link?.problem, null)
@@ -309,13 +312,16 @@ describe('signing in with Facebook', () => {
     assert.equal(state.body.pages.length, 1)
     assert.equal(state.body.pages[0].handle, 'shilanshop')
     assert.equal(state.body.pages[0].connected, true)
-    assert.equal(state.body.pages[0].plan.packageId, 'free')
+    assert.equal(state.body.pages[0].plan, null)
+    assert.equal(state.body.pages[0].freeUsed, false)
     assert.match(state.body.pages[0].picture, /graph\.facebook\.com\/v27\.0\/1001\/picture/)
     assert.equal(JSON.stringify(state.body).includes('PAGE-TOKEN'), false, 'no token ever reaches the site')
   })
 
-  test('signing in again: the same account and page, no second free month, the token brought up to date', async () => {
-    await signInWithFacebook()
+  test('signing in again: the same account and page, no second free plan, the token brought up to date', async () => {
+    const { session } = await signInWithFacebook()
+    const started = await as(session).post(`/v1/my/pages/${(await app.store.findPageByExternalId('facebook', PAGE_FB))?.id}/free`)
+    assert.equal(started.status, 200)
     const page = await app.store.findPageByExternalId('facebook', PAGE_FB)
     app.clock.advance(40 * 24 * 60 * 60 * 1000)
     graph.pageList = [{ ...(graph.pageList[0] as GraphPage), name: 'Shilan Shop Erbil', accessToken: 'PAGE-TOKEN-NEW' }]
@@ -323,7 +329,8 @@ describe('signing in with Facebook', () => {
     const pages = await app.store.listPages({ limit: 10, now: app.clock.now() })
     assert.equal(pages.length, 1)
     assert.equal(pages[0]?.name, 'Shilan Shop Erbil')
-    assert.equal(pages[0]?.plan?.endsAt.getTime(), page?.plan?.endsAt.getTime(), 'the free month is not given again')
+    assert.equal(pages[0]?.plan?.endsAt.getTime(), page?.plan?.endsAt.getTime(), 'the free plan is not given again')
+    assert.ok(pages[0]?.freeTrialAt)
     assert.equal(openToken(KEY, (await app.store.findPageLink(page?.id ?? ''))?.token ?? ''), 'PAGE-TOKEN-NEW')
   })
 
@@ -345,11 +352,33 @@ describe('signing in with Facebook', () => {
 
   test('a page another Welambot account connected first stays theirs', async () => {
     const other = await addUser(app.store, { email: 'other@example.com', name: 'Other' })
-    await app.store.createPage({ id: 'pg_other', ownerId: other.id, platform: 'facebook', externalId: PAGE_FB, name: 'Shilan Shop', url: null, status: 'active', plan: null, createdAt: app.clock.now(), updatedAt: app.clock.now() })
+    await app.store.createPage({ id: 'pg_other', ownerId: other.id, platform: 'facebook', externalId: PAGE_FB, name: 'Shilan Shop', url: null, status: 'active', plan: null, freeTrialAt: null, createdAt: app.clock.now(), updatedAt: app.clock.now() })
     const { session } = await signInWithFacebook()
     const state = await as(session).get('/v1/my/state')
     assert.equal(state.body.pages.length, 0)
     assert.equal((await app.store.findPage('pg_other'))?.ownerId, other.id)
+  })
+
+  test('the free plan: started with a button, once per page, for the days an admin set; not while a plan runs or while it is off', async () => {
+    const { session } = await signInWithFacebook()
+    const me = as(session)
+    const pageId = (await me.get('/v1/my/state')).body.pages[0].id
+    await app.store.updatePackage('free', { enabled: false }, 'admin', app.clock.now())
+    assert.equal((await me.post(`/v1/my/pages/${pageId}/free`)).body.error, 'free_off', 'an admin turned it off')
+    await app.store.updatePackage('free', { enabled: true, days: 14 }, 'admin', app.clock.now())
+    const started = await me.post(`/v1/my/pages/${pageId}/free`)
+    assert.equal(started.status, 200, JSON.stringify(started.body))
+    assert.equal(started.body.page.plan.packageId, 'free')
+    assert.equal(started.body.page.freeUsed, true)
+    assert.equal(Date.parse(started.body.page.plan.endsAt) - Date.parse(started.body.page.plan.startsAt), 14 * 86_400_000, 'the days an admin set')
+    assert.equal((await me.post(`/v1/my/pages/${pageId}/free`)).body.error, 'has_plan')
+    // Its days are over: still not a second time.
+    const page = await app.store.findPage(pageId)
+    await app.store.updatePage(pageId, { plan: { ...(page?.plan as NonNullable<typeof page>['plan'] & object), endsAt: new Date(app.clock.now().getTime() - 1000) } }, app.clock.now())
+    assert.equal((await me.post(`/v1/my/pages/${pageId}/free`)).body.error, 'free_used', 'once per page')
+    assert.equal((await me.post('/v1/my/pages/pg_nope/free')).status, 404)
+    const events = (await app.store.listEvents({ limit: 20, kind: 'activity' })).filter((entry) => entry.action === 'plan.free_started')
+    assert.equal(events.length, 1)
   })
 
   test('Facebook failing during sign-in goes back with “facebook_failed”, signed out', async () => {
@@ -382,12 +411,14 @@ describe('posts and templates', () => {
     const { session } = await signInWithFacebook()
     const me = as(session)
     const pageId = (await me.get('/v1/my/state')).body.pages[0].id
-    assert.equal((await me.put(`/v1/my/pages/${pageId}/posts/${POST}`, { active: true })).body.error, 'needs_template')
     const template = (await me.post('/v1/my/templates', { name: 'T', replies: ['Hi'] })).body.template
-    // The free month has one place (the free package's limit).
+    assert.equal((await me.put(`/v1/my/pages/${pageId}/posts/${POST}`, { active: true, templateId: template.id })).body.error, 'no_plan', 'no plan until one is started')
+    assert.equal((await me.post(`/v1/my/pages/${pageId}/free`)).status, 200)
+    assert.equal((await me.put(`/v1/my/pages/${pageId}/posts/${POST}`, { active: true })).body.error, 'needs_template')
+    // The free plan has the free package's places.
     const free = await app.store.findPackage('free')
     assert.equal((await me.put(`/v1/my/pages/${pageId}/posts/${POST}`, { active: true, templateId: template.id })).status, 200)
-    // Fill the free month's places, then one more is refused.
+    // Fill the free plan's places, then one more is refused.
     for (let n = 1; n < (free?.postLimit ?? 1); n++) assert.equal((await me.put(`/v1/my/pages/${pageId}/posts/${PAGE_FB}_60${n}`, { active: true, templateId: template.id })).status, 200)
     const over = await me.put(`/v1/my/pages/${pageId}/posts/${PAGE_FB}_5002`, { active: true, templateId: template.id })
     assert.equal(over.body.error, 'limit')
@@ -412,14 +443,14 @@ describe('posts and templates', () => {
     assert.equal(post.templateId, null)
   })
 
-  test('a paid plan moves to another of the customer’s pages; the free month does not', async () => {
+  test('a paid plan moves to another of the customer’s pages; the free plan does not', async () => {
     graph.pageList = [...graph.pageList, { id: '1002', name: 'Second Shop', username: null, link: null, accessToken: 'PAGE-TOKEN-1002', tasks: ['MODERATE'] }]
     const { me, pageId } = await readyToReply()
     const second = (await app.store.findPageByExternalId('facebook', '1002'))?.id ?? ''
     assert.equal((await me.post(`/v1/my/pages/${pageId}/transfer`, { toPageId: second })).body.error, 'free_not_transferable')
     const pkg = await app.store.findPackage('pro')
     const now = app.clock.now()
-    await app.store.updatePage(pageId, { plan: { packageId: 'pro', postLimit: pkg?.postLimit ?? 30, startsAt: now, endsAt: new Date(now.getTime() + 20 * 86_400_000), orderId: null, source: 'admin' } }, now)
+    await app.store.updatePage(pageId, { plan: { packageId: 'pro', postLimit: pkg?.postLimit ?? 30, startsAt: now, endsAt: new Date(now.getTime() + 20 * 86_400_000), orderId: null, source: 'admin', closedAt: null } }, now)
     await app.store.updatePage(second, { plan: null }, now)
     const moved = await me.post(`/v1/my/pages/${pageId}/transfer`, { toPageId: second })
     assert.equal(moved.status, 200, JSON.stringify(moved.body))
@@ -434,6 +465,37 @@ describe('posts and templates', () => {
     const off = await me.post(`/v1/my/pages/${pageId}/posts/off`)
     assert.deepEqual(off.body.ids, [POST])
     assert.equal(await app.store.countActivePosts(pageId), 0)
+  })
+})
+
+describe('plans that end', () => {
+  test('when a plan ends its posts switch off (each keeps its template) and the owner is told, once', async () => {
+    const { me, pageId, templateId } = await readyToReply()
+    assert.equal(await app.store.countActivePosts(pageId), 1)
+    assert.deepEqual(await app.app.sweep.run(), { closed: 0, posts: 0 }, 'nothing while the plan runs')
+    // The plan ends in an hour.
+    const page = await app.store.findPage(pageId)
+    await app.store.updatePage(pageId, { plan: { ...(page?.plan as NonNullable<typeof page>['plan'] & object), endsAt: new Date(app.clock.now().getTime() + 60 * 60 * 1000) } }, app.clock.now())
+    app.clock.advance(2 * 60 * 60 * 1000)
+    assert.deepEqual(await app.app.sweep.run(), { closed: 1, posts: 1 })
+    assert.equal(await app.store.countActivePosts(pageId), 0)
+    const post = (await me.get(`/v1/my/pages/${pageId}/posts`)).body.posts[0]
+    assert.equal(post.active, false)
+    assert.equal(post.templateId, templateId, 'the template stays with the post')
+    const notices = (await me.get('/v1/my/state')).body.notices.filter((notice: { kind: string }) => notice.kind === 'plan_ended')
+    assert.equal(notices.length, 1)
+    assert.equal(notices[0].pageId, pageId)
+    assert.deepEqual(notices[0].data, { packageId: 'free', posts: 1, pageName: 'Shilan Shop' })
+    assert.ok((await app.store.findPage(pageId))?.plan?.closedAt, 'the plan is marked finished')
+    assert.deepEqual(await app.app.sweep.run(), { closed: 0, posts: 0 }, 'once')
+  })
+
+  test('a plan that ended long ago is finished quietly (its posts off, no notice)', async () => {
+    const { me, pageId } = await readyToReply()
+    const page = await app.store.findPage(pageId)
+    await app.store.updatePage(pageId, { plan: { ...(page?.plan as NonNullable<typeof page>['plan'] & object), endsAt: new Date(app.clock.now().getTime() - 20 * 86_400_000) } }, app.clock.now())
+    assert.deepEqual(await app.app.sweep.run(), { closed: 1, posts: 1 })
+    assert.equal((await me.get('/v1/my/state')).body.notices.length, 0)
   })
 })
 

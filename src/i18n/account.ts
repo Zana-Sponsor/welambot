@@ -83,7 +83,7 @@ const ckb: AccountMessages = {
   },
   cache: {
     title: 'پاککردنەوەی کاش',
-    body: 'ئەگەر ئەپەکە خاو بوو، کاشەکە پاک بکەرەوە؛ هەژمار، ڕێکخستن و داتاکانت وەک خۆیان دەمێننەوە.',
+    body: 'بەکاردێت بۆ پاککردنەوەی داتا کۆنەکان و خێراکردنی ئەپەکە.',
     button: 'پاککردنەوەی کاش',
     working: 'پاکدەکرێتەوە…',
   },
@@ -131,7 +131,7 @@ const ar: AccountMessages = {
   },
   cache: {
     title: 'مسح ذاكرة التخزين المؤقت',
-    body: 'إذا أصبح التطبيق بطيئًا، امسح ذاكرة التخزين المؤقت؛ يبقى حسابك وإعداداتك وبياناتك كما هي.',
+    body: 'يُستخدم لمسح البيانات القديمة وتسريع التطبيق.',
     button: 'مسح ذاكرة التخزين',
     working: 'جارٍ المسح…',
   },
@@ -179,7 +179,7 @@ const en: AccountMessages = {
   },
   cache: {
     title: 'Clear cache',
-    body: 'If the app becomes slow, clear its cache; your account, settings and data stay as they are.',
+    body: 'Use it to clear old data and speed up the app.',
     button: 'Clear cache',
     working: 'Clearing…',
   },

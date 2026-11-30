@@ -72,6 +72,57 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
     }
   })
 
+  test('records from earlier versions are brought up to date: the free plan’s switch and days, each page’s free plan, notice kinds; ended plans are found', async () => {
+    const { connectMongo } = await import('../src/mongo.ts')
+    const { MongoClient } = await import('mongodb')
+    const name = `welambot_test_${randomBytes(4).toString('hex')}`
+    const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
+    const raw = new MongoClient(`${URL}/${name}`)
+    try {
+      const at = new Date('2026-11-01T10:00:00Z')
+      const now = new Date('2026-11-28T10:00:00Z')
+      // As earlier versions saved them: packages without the switch and days, pages without freeTrialAt,
+      // plans without closedAt, notices without a kind.
+      await raw.db().collection('packages').updateMany({}, { $unset: { enabled: '', days: '' } })
+      const plan = { packageId: 'free', postLimit: 10, startsAt: at, endsAt: new Date('2026-11-20T10:00:00Z'), orderId: null, source: 'free' }
+      await store.createPage({ id: 'pg_old', ownerId: 'usr_1', platform: 'facebook', externalId: '1001', name: 'Old', url: null, status: 'active', plan, createdAt: at, updatedAt: at } as never)
+      await store.createPage({ id: 'pag_hand', ownerId: 'usr_1', platform: 'facebook', externalId: null, name: 'By hand', url: null, status: 'active', plan: null, createdAt: at, updatedAt: at } as never)
+      await store.createNotice({ id: 'ntc_old', audience: 'all', userId: null, title: 'Hello', body: 'x', createdAt: at, createdBy: 'usr_admin' } as never)
+      // A post left on, on a page with no plan (from before posts stopped with a removed plan).
+      await store.savePostSetting({ id: 'pag_hand:1_2', pageId: 'pag_hand', postId: '1_2', active: true, autoLike: false, templateId: 'tpl_1', activatedAt: at, caption: '', image: null, link: null, reel: false, postedAt: null, updatedAt: at })
+      // Read before the update: the same answers.
+      assert.equal((await store.findPage('pg_old'))?.freeTrialAt?.toISOString(), at.toISOString(), 'a page from Facebook sign-in had its free month')
+      assert.equal((await store.findPage('pag_hand'))?.freeTrialAt, null, 'a page an admin made had none')
+      assert.equal((await store.findPackage('free'))?.days, 30)
+      await store.prepare(now)
+      const free = await store.findPackage('free')
+      assert.equal(free?.enabled, true)
+      assert.equal(free?.days, 30)
+      assert.equal((await store.findPackage('pro'))?.days, null)
+      assert.equal((await store.findPage('pg_old'))?.freeTrialAt?.toISOString(), at.toISOString())
+      assert.equal((await store.findPage('pag_hand'))?.freeTrialAt, null)
+      assert.equal((await store.findPostSetting('pag_hand', '1_2'))?.active, false, 'no plan, no post on')
+      assert.equal((await store.findPostSetting('pag_hand', '1_2'))?.templateId, 'tpl_1', 'its template stays')
+      const notices = await store.listNotices({ limit: 10, kind: 'message' })
+      assert.deepEqual(notices.map((notice) => [notice.id, notice.kind, notice.pageId]), [['ntc_old', 'message', null]])
+      // The old plan has ended and was never finished; once finished, it is not found again.
+      const ended = await store.listEndedPlans(now, 10)
+      assert.deepEqual(ended.map((page) => page.id), ['pg_old'])
+      assert.equal(ended[0]?.plan?.closedAt, null)
+      const oldPlan = ended[0]?.plan
+      assert.ok(oldPlan)
+      await store.updatePage('pg_old', { plan: { ...oldPlan, closedAt: now } }, now)
+      assert.deepEqual(await store.listEndedPlans(now, 10), [])
+      // Running it again changes nothing.
+      await store.prepare(now)
+      assert.equal((await store.findPage('pag_hand'))?.freeTrialAt, null)
+    } finally {
+      await raw.close()
+      await store.dropDatabaseForTests()
+      await store.close()
+    }
+  })
+
   test('settings saved before screens could be paused read as none paused; paused screens are kept', async () => {
     const { connectMongo } = await import('../src/mongo.ts')
     const name = `welambot_test_${randomBytes(4).toString('hex')}`

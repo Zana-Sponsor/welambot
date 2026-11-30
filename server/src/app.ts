@@ -7,11 +7,12 @@ import { customerRoutes } from './customer.ts'
 import { facebookRoutes, type FacebookApi } from './facebook.ts'
 import { createGraph, type Graph } from './graph.ts'
 import { clientIp, HttpError, parseCookies, RateLimiter, readJson, Router, sessionCookie, type Reply } from './http.ts'
-import { type Access, asObject, type Context, DAY, type EventFields, header, HOUR, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
+import { type Access, asObject, type Context, DAY, type EventFields, header, HOUR, type Kit, KeyedLock, MINUTE, onlyFields, signedIn } from './kit.ts'
 import type { Logger } from './log.ts'
 import { packageJson } from './packages.ts'
 import { Replier } from './replies.ts'
 import { publicDeviceId } from './devices.ts'
+import { createPlanSweep, type PlanSweep } from './sweep.ts'
 import { BusyError, dummyHash, hashPassword, needsRehash, newId, newToken, normaliseEmail, PASSWORD_MAX, passwordProblem, tokenId, verifyPassword } from './security.ts'
 import type { Store, UserPatch } from './store.ts'
 import type { AppSettings, EventKind, Package, Role, Session, User } from './types.ts'
@@ -73,6 +74,8 @@ export interface App {
   /** Answers comments in the background. */
   replier: Replier
   facebook: FacebookApi
+  /** Finishes plans that ended: their posts off, their owners told (main.ts runs it every few minutes). */
+  sweep: PlanSweep
 }
 
 const tooMany = (retryAfter: number) => new HttpError(429, 'too_many_requests', { headers: { 'Retry-After': String(Math.max(1, retryAfter)) } })
@@ -139,11 +142,15 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
   const router = new Router<Context>()
   const accessOf = new Map<string, Access>()
 
+  const pageLock = new KeyedLock()
+  const sweep = createPlanSweep({ store, lock: pageLock, log: log.child({ part: 'plans' }), now })
+
   const kit: Kit = {
     store,
     config,
     graph,
     replier,
+    pageLock,
     route(method, path, access, handler) {
       accessOf.set(`${method} ${path}`, access)
       router.add(method, path, handler)
@@ -462,5 +469,5 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
       })
   }
 
-  return { handle, replier, facebook }
+  return { handle, replier, facebook, sweep }
 }

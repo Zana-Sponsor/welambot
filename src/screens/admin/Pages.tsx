@@ -388,11 +388,12 @@ function ActivatePlan({ page, onCancel, onDone }: { page: AdminPage; onCancel: (
   const [packageId, setPackageId] = useState<PackageId>(page.plan?.packageId ?? 'basic')
   const [months, setMonths] = useState(packageId === 'pro3' ? '3' : '1')
   const [endsAt, setEndsAt] = useState('')
+  // The free plan lasts the days set under Packages (or until the date given here).
+  const free = packageId === 'free'
   const action = useSubmit(async () => {
     const whole = Number(months)
-    return (
-      await admin.activatePlan(page.id, endsAt ? { packageId, endsAt: new Date(`${endsAt}T23:59:59`).toISOString() } : { packageId, months: Number.isInteger(whole) && whole > 0 ? whole : 1 })
-    ).page
+    const length = endsAt ? { endsAt: new Date(`${endsAt}T23:59:59`).toISOString() } : free ? {} : { months: Number.isInteger(whole) && whole > 0 ? whole : 1 }
+    return (await admin.activatePlan(page.id, { packageId, ...length })).page
   }, onDone)
 
   return (
@@ -407,22 +408,24 @@ function ActivatePlan({ page, onCancel, onDone }: { page: AdminPage; onCancel: (
         }}
         options={PACKAGE_IDS.map((id) => ({ value: id, label: t.packages[id] }))}
       />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={a.pages.months}>
-          {({ id }) => (
-            <input
-              id={id}
-              type="text"
-              inputMode="numeric"
-              dir="ltr"
-              disabled={Boolean(endsAt)}
-              value={months}
-              data-qa="activate-months"
-              onChange={(e) => setMonths(e.target.value.replace(/[^\d]/g, '').slice(0, 2))}
-              className={cx(inputClass(), 'h-12 tabular-nums rtl:text-right disabled:opacity-45')}
-            />
-          )}
-        </Field>
+      <div className={cx('grid gap-4', !free && 'sm:grid-cols-2')}>
+        {!free && (
+          <Field label={a.pages.months}>
+            {({ id }) => (
+              <input
+                id={id}
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
+                disabled={Boolean(endsAt)}
+                value={months}
+                data-qa="activate-months"
+                onChange={(e) => setMonths(e.target.value.replace(/[^\d]/g, '').slice(0, 2))}
+                className={cx(inputClass(), 'h-12 tabular-nums rtl:text-right disabled:opacity-45')}
+              />
+            )}
+          </Field>
+        )}
         <Field label={`${a.pages.endsAt} (${a.common.optional})`} hint={a.pages.endsAtHint}>
           {({ id, describedBy }) => <input id={id} type="date" dir="ltr" value={endsAt} aria-describedby={describedBy} data-qa="activate-ends" onChange={(e) => setEndsAt(e.target.value)} className={cx(inputClass(), 'h-12 rtl:text-right')} />}
         </Field>

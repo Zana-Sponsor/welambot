@@ -1,0 +1,79 @@
+import type { KeyedLock } from './kit.ts'
+import type { Logger } from './log.ts'
+import { planNotice, sendNotice } from './notices.ts'
+import { newId } from './security.ts'
+import type { Store } from './store.ts'
+
+/*
+ * Plans that end. Every few minutes (see main.ts), each page whose plan has ended gets its posts switched off
+ * (each keeps its template and its like setting, so turning it on again after a new plan is one tap) and its
+ * owner is told, once. Comments already stop being answered the moment the plan ends (replies.ts); this makes
+ * the app show the same. A plan that ended long before this was done (an old record) is finished without a
+ * notice. Pages are handled under the page lock, so a plan renewed at the same moment is left as it is.
+ */
+
+/** Pages finished per run (the next run takes the rest). */
+const BATCH = 200
+/** Only plans that ended this recently are worth a notice. */
+const NOTIFY_WITHIN_MS = 7 * 24 * 60 * 60 * 1000
+
+export interface SweepResult {
+  /** Plans finished. */
+  closed: number
+  /** Posts switched off. */
+  posts: number
+}
+
+export interface PlanSweep {
+  /** Finishes the plans that have ended (one run at a time: a second call while one runs joins it). */
+  run(): Promise<SweepResult>
+}
+
+export function createPlanSweep({ store, lock, log, now }: { store: Store; lock: KeyedLock; log: Logger; now: () => Date }): PlanSweep {
+  let running: Promise<SweepResult> | null = null
+
+  async function sweep(): Promise<SweepResult> {
+    const at = now()
+    const result: SweepResult = { closed: 0, posts: 0 }
+    for (const found of await store.listEndedPlans(at, BATCH)) {
+      await lock.run(found.id, async () => {
+        const page = await store.findPage(found.id)
+        // Renewed, removed or already finished meanwhile: nothing to do.
+        if (!page?.plan || page.plan.endsAt > at || page.plan.closedAt) return
+        const plan = page.plan
+        const stopped = await store.deactivatePosts(page.id, at)
+        await store.updatePage(page.id, { plan: { ...plan, closedAt: at } }, at)
+        if (at.getTime() - plan.endsAt.getTime() <= NOTIFY_WITHIN_MS) {
+          await sendNotice(store, log, planNotice('plan_ended', page, { packageId: plan.packageId, posts: stopped }, at))
+        }
+        await store
+          .addEvent({
+            id: newId('evt'),
+            at,
+            kind: 'activity',
+            action: 'plan.ended',
+            userId: page.ownerId,
+            ip: null,
+            path: null,
+            status: null,
+            message: null,
+            requestId: null,
+            details: { pageId: page.id, packageId: plan.packageId, stopped },
+          })
+          .catch((error: unknown) => log.error('event.failed', { action: 'plan.ended', error }))
+        result.closed += 1
+        result.posts += stopped
+      })
+    }
+    return result
+  }
+
+  return {
+    run() {
+      running ??= sweep().finally(() => {
+        running = null
+      })
+      return running
+    },
+  }
+}

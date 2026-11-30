@@ -7,7 +7,6 @@ import {
   dateParam,
   iso,
   type Kit,
-  KeyedLock,
   onlyFields,
   searchParam,
   signedIn,
@@ -15,6 +14,7 @@ import {
   wholeParam,
 } from './kit.ts'
 import { changesForAudit, checkPackageChange, isPackageId, packageJson } from './packages.ts'
+import { planNotice, sendNotice } from './notices.ts'
 import { currentPrice, grantPlan, planAfterRefund, transferProblem } from './plans.ts'
 import { hashPassword, newId, normaliseEmail, passwordProblem } from './security.ts'
 import { ConflictError, defined, type PagePatch, type UserPatch } from './store.ts'
@@ -29,6 +29,7 @@ import {
   ROLES,
   USER_STATUSES,
   type AppSettings,
+  type Notice,
   type Order,
   type OrderStatus,
   type Page,
@@ -142,9 +143,11 @@ function booleanField(body: Record<string, unknown>, field: string): boolean | u
 }
 
 export function adminRoutes(kit: Kit): void {
-  const { store, config, route, audit } = kit
-  /** Changes to one page (its plan, its orders) happen one at a time. */
-  const pageLock = new KeyedLock()
+  const { store, config, route, audit, pageLock } = kit
+
+  /** Tells the page's owner their plan is active (an order paid, a plan given or moved to the page). */
+  const planActive = (context: Context, page: Page | null) =>
+    page?.plan ? sendNotice(store, context.log, planNotice('plan_active', page, { packageId: page.plan.packageId, endsAt: page.plan.endsAt.toISOString() }, context.now)) : Promise.resolve()
 
   const body = async (context: Context, fields: readonly string[]) => {
     const value = asObject(await readJson(context.request, BODY_LIMIT))
@@ -431,6 +434,7 @@ export function adminRoutes(kit: Kit): void {
       url,
       status: 'active',
       plan: null,
+      freeTrialAt: null,
       createdAt: context.now,
       updatedAt: context.now,
     }
@@ -488,6 +492,11 @@ export function adminRoutes(kit: Kit): void {
     }
     return pageLock.run(context.params.id ?? '', async () => {
       const page = await findPage(context.params.id)
+      // The free plan is counted in days (after the running free plan, if there is one), unless months or a date were given.
+      if (pkg.id === 'free' && months === undefined && !endsAt && pkg.days) {
+        const running = page.plan?.packageId === 'free' && page.plan.endsAt > context.now ? page.plan.endsAt : context.now
+        endsAt = new Date(running.getTime() + pkg.days * DAY)
+      }
       const plan = grantPlan(page.plan, { pkg, months: months ?? pkg.months, source: 'admin', orderId: null, now: context.now, ...(endsAt ? { endsAt } : {}) })
       const saved = await store.updatePage(page.id, { plan }, context.now)
       if (!saved) throw new HttpError(404, 'not_found')
@@ -497,6 +506,7 @@ export function adminRoutes(kit: Kit): void {
         before: planForAudit(page.plan),
         after: planForAudit(plan),
       })
+      await planActive(context, saved)
       return { status: 200, body: { page: pageJson(saved, context.now) } }
     })
   })
@@ -508,7 +518,9 @@ export function adminRoutes(kit: Kit): void {
       if (!page.plan) return { status: 200, body: { page: pageJson(page, context.now) } }
       const saved = await store.updatePage(page.id, { plan: null }, context.now)
       if (!saved) throw new HttpError(404, 'not_found')
-      await audit(context, admin.id, 'page.plan_removed', page.id, { before: planForAudit(page.plan) })
+      // No plan, no replies: the posts show as off (each keeps its template).
+      const stopped = await store.deactivatePosts(page.id, context.now)
+      await audit(context, admin.id, 'page.plan_removed', page.id, { before: planForAudit(page.plan), stopped })
       return { status: 200, body: { page: pageJson(saved, context.now) } }
     })
   })
@@ -529,13 +541,17 @@ export function adminRoutes(kit: Kit): void {
       const savedTo = await store.updatePage(to.id, { plan }, context.now)
       const savedFrom = await store.updatePage(from.id, { plan: null }, context.now)
       if (!savedTo || !savedFrom) throw new HttpError(404, 'not_found')
+      // The page it leaves stops answering, as when its owner moves it.
+      const stopped = await store.deactivatePosts(from.id, context.now)
       await audit(context, admin.id, 'page.plan_transferred', from.id, {
         toPageId: to.id,
         fromOwnerId: from.ownerId,
         toOwnerId: to.ownerId,
         plan: planForAudit(plan),
         replaced: planForAudit(to.plan),
+        stopped,
       })
+      await planActive(context, savedTo)
       return { status: 200, body: { from: pageJson(savedFrom, context.now), to: pageJson(savedTo, context.now) } }
     })
   })
@@ -613,6 +629,7 @@ export function adminRoutes(kit: Kit): void {
         paid,
         ...(paid ? { planBefore: planForAudit(applied.before), planAfter: planForAudit(applied.page?.plan ?? null) } : {}),
       })
+      if (paid) await planActive(context, applied.page)
       return { status: 201, body: { order: orderJson(order), page: applied.page ? pageJson(applied.page, context.now) : null } }
     })
   })
@@ -637,7 +654,11 @@ export function adminRoutes(kit: Kit): void {
       if (status === 'refunded' && page) {
         const plan = planAfterRefund(page.plan, order, context.now)
         if (plan !== 'unchanged') page = await store.updatePage(page.id, { plan }, context.now)
+        // A refund that leaves no plan: the posts stop, as when a plan ends.
+        if (plan === null && page) await store.deactivatePosts(page.id, context.now)
       }
+      if (status === 'paid') await planActive(context, page)
+      if (status === 'cancelled' && page) await sendNotice(store, context.log, planNotice('order_cancelled', page, { packageId: order.packageId }, context.now))
       await audit(context, admin.id, `order.${status}`, order.id, {
         pageId: order.pageId,
         amount: order.amount,
@@ -672,7 +693,8 @@ export function adminRoutes(kit: Kit): void {
   route('GET', '/v1/admin/notifications', 'super_admin', async (context) => {
     const query = context.url.searchParams
     const limit = wholeParam(query.get('limit'), 50, 1, 100)
-    const notices = await store.listNotices({ limit, before: dateParam(query.get('before')) })
+    // The admins' own messages (the app's notices about plans are not listed here).
+    const notices = await store.listNotices({ limit, before: dateParam(query.get('before')), kind: 'message' })
     return {
       status: 200,
       body: {
@@ -698,7 +720,7 @@ export function adminRoutes(kit: Kit): void {
     } else if (input.userId !== undefined && input.userId !== null) throw new HttpError(400, 'invalid', { field: 'userId' })
     const title = textField(input, 'title', { max: TITLE_MAX }) as string
     const text = textField(input, 'body', { max: NOTICE_MAX }) as string
-    const notice = { id: newId('ntc'), audience, userId, title, body: text, createdAt: context.now, createdBy: admin.id }
+    const notice: Notice = { id: newId('ntc'), audience, userId, kind: 'message', pageId: null, data: {}, title, body: text, createdAt: context.now, createdBy: admin.id }
     await store.createNotice(notice)
     await audit(context, admin.id, 'notice.sent', notice.id, { audience, userId, title })
     return { status: 201, body: { notice: noticeJson(notice) } }

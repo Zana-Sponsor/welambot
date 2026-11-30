@@ -5,7 +5,7 @@ import { deviceOf, maskIp, publicDeviceId } from '../src/devices.ts'
 import { RateLimiter } from '../src/http.ts'
 import { KeyedLock } from '../src/kit.ts'
 import { checkPackageChange, startingPackages } from '../src/packages.ts'
-import { currentPrice, daysLeft, grantPlan, planAfterRefund } from '../src/plans.ts'
+import { currentPrice, daysLeft, freePlan, freeProblem, grantPlan, planAfterRefund } from '../src/plans.ts'
 import { BusyError, Gate, hashPassword, needsRehash, newToken, normaliseEmail, passwordProblem, tokenId, verifyPassword } from '../src/security.ts'
 import { addMonths, erbilDay, startOfErbilDay, startOfErbilMonth } from '../src/time.ts'
 import { COST } from './helpers.ts'
@@ -82,10 +82,17 @@ describe('package rules', () => {
     assert.equal(checkPackageChange(basic!, { salePrice: 1, saleEndsAt: '2030-01-01T00:00:00Z' }, now).ok, false)
   })
 
-  test('the free month: free, no offer, never recommended', () => {
+  test('the free plan: free, no offer, never recommended; an admin turns it on or off and sets its days', () => {
     assert.equal(checkPackageChange(free!, { salePrice: 0 }, now).ok, false)
     assert.equal(checkPackageChange(free!, { recommended: true }, now).ok, false)
     assert.deepEqual(checkPackageChange(free!, { postLimit: 12 }, now), { ok: true, changes: { postLimit: 12 } })
+    assert.deepEqual(checkPackageChange(free!, { enabled: false, days: 14 }, now), { ok: true, changes: { enabled: false, days: 14 } })
+    assert.deepEqual(checkPackageChange(free!, { days: 0 }, now), { ok: false, error: 'invalid', field: 'days' })
+    assert.deepEqual(checkPackageChange(free!, { days: 366 }, now), { ok: false, error: 'invalid', field: 'days' })
+    assert.deepEqual(checkPackageChange(free!, { enabled: 'no' }, now), { ok: false, error: 'invalid', field: 'enabled' })
+    assert.deepEqual(checkPackageChange(free!, { months: 2 }, now), { ok: false, error: 'free_uses_days', field: 'months' })
+    assert.deepEqual(checkPackageChange(basic!, { days: 10 }, now), { ok: false, error: 'free_only', field: 'days' })
+    assert.deepEqual(checkPackageChange(basic!, { enabled: false }, now), { ok: false, error: 'free_only', field: 'enabled' })
   })
 
   test('unknown fields and non-objects are refused', () => {
@@ -150,6 +157,22 @@ describe('plans', () => {
     assert.equal(planAfterRefund(plan, { packageId: 'pro', months: 2 }, now), null)
     assert.equal(planAfterRefund(plan, { packageId: 'basic', months: 1 }, now), 'unchanged')
     assert.equal(planAfterRefund(null, { packageId: 'pro', months: 1 }, now), 'unchanged')
+  })
+
+  test('the free plan: its days from now; once per page, not over a running plan, not while it is off', () => {
+    const plan = freePlan({ ...(free as object), days: 14 } as never, now)
+    assert.equal(plan.packageId, 'free')
+    assert.equal(plan.source, 'free')
+    assert.equal(plan.endsAt.toISOString(), '2026-12-12T10:00:00.000Z')
+    assert.equal(plan.closedAt, null)
+    const page = { plan: null, freeTrialAt: null, status: 'active' as const }
+    assert.equal(freeProblem(page, free as never, now), null)
+    assert.equal(freeProblem(page, { ...(free as object), enabled: false } as never, now), 'free_off')
+    assert.equal(freeProblem(page, null, now), 'free_off')
+    assert.equal(freeProblem({ ...page, status: 'blocked' }, free as never, now), 'page_blocked')
+    assert.equal(freeProblem({ ...page, freeTrialAt: now }, free as never, now), 'free_used')
+    assert.equal(freeProblem({ ...page, plan }, free as never, now), 'has_plan')
+    assert.equal(freeProblem({ ...page, plan: { ...plan, endsAt: new Date('2026-11-01T00:00:00Z') } }, free as never, now), null, 'an ended paid plan does not stop a first free plan')
   })
 })
 
