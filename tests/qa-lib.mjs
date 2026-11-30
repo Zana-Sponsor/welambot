@@ -688,11 +688,11 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
     const el = document.querySelector(sel)
     return el && !invisible(el) ? el.getBoundingClientRect().toJSON() : null
   }
-  // Words in the middle of every button, tab, segment and row: the centre of its words (or, when it has none, of
-  // what it draws) within 3px of its own centre, horizontally. What leads a row (an avatar, an icon) and what ends
+  // Words in the middle of every button, tab, segment and row: the centre of its words, or of its icon and words
+  // together, within 3px of its own centre, horizontally. What leads a row (an avatar, an icon) and what ends
   // it (a ✓, a chevron) sit in slots of one width, so the words alone are measured. The bell's count is a badge
   // over its corner, not part of what is centred. Controls whose content fills them (a field, a long label) pass.
-  const boxOf = (node) => {
+  const boxOf = () => {
     let l = Infinity
     let r = -Infinity
     const add = (rect) => {
