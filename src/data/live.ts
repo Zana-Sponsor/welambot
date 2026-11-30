@@ -1,6 +1,6 @@
-import { ApiError, apiCall, API_URL } from './api'
+import { ApiError, apiCall, apiUpload, API_URL } from './api'
 import { isPackageId, type PackageId } from './catalog'
-import type { Notice, Page, Post, Purchase, Template } from './demo'
+import type { Notice, Page, Post, Purchase, Template, TemplateImage } from './demo'
 import type { AppState } from './store'
 
 /*
@@ -18,6 +18,8 @@ export interface LiveHost {
 interface ApiPage {
   id: string
   name: string
+  /** Older servers send none: a Facebook page. */
+  platform?: 'facebook' | 'instagram'
   handle: string
   url: string | null
   picture: string | null
@@ -26,6 +28,8 @@ interface ApiPage {
   /** The page has had its free plan (started once per page). */
   freeUsed?: boolean
   connected: boolean
+  problem?: string | null
+  canLike?: boolean
 }
 interface ApiTemplate {
   id: string
@@ -34,6 +38,9 @@ interface ApiTemplate {
   tag: boolean
   dm: boolean
   dmText: string
+  /** Older servers send neither: no pictures. */
+  images?: TemplateImage[]
+  imageButton?: string
 }
 interface ApiOrder {
   id: string
@@ -70,6 +77,8 @@ interface ApiPost {
 interface ApiState {
   /** `picture`: the address on the API that leads to the person's Facebook profile picture. */
   user: { id: string; name: string; picture?: string | null } | null
+  /** `instagram`: whether this account is offered to connect Instagram accounts. */
+  facebook?: { ready?: boolean; instagram?: boolean }
   pages: ApiPage[]
   templates: ApiTemplate[]
   orders: ApiOrder[]
@@ -111,10 +120,26 @@ function toPage(page: ApiPage): Page {
     // A server that does not say: as if it had been used (no button that would be refused).
     freeUsed: page.freeUsed ?? true,
     connected: page.connected && page.status === 'active',
+    platform: page.platform === 'instagram' ? 'instagram' : 'facebook',
+    problem: page.problem ?? null,
+    canLike: page.canLike ?? true,
   }
 }
 
-const toTemplate = (template: ApiTemplate): Template => ({ ...template, sendImages: false, images: [] })
+const toTemplate = (template: ApiTemplate): Template => {
+  const images = (template.images ?? []).filter((image) => typeof image?.id === 'string' && typeof image.url === 'string')
+  return {
+    id: template.id,
+    name: template.name,
+    replies: template.replies,
+    tag: template.tag,
+    dm: template.dm,
+    dmText: template.dmText,
+    sendImages: images.length > 0,
+    images,
+    imageButton: template.imageButton ?? '',
+  }
+}
 
 function toPurchases(orders: ApiOrder[]): Purchase[] {
   return orders.flatMap((order) => {
@@ -212,6 +237,9 @@ export function createLive(host: LiveHost) {
     const pages = data.pages.map(toPage)
     const saved = stored(PAGE_KEY)
     const selectedPageId = pages.some((page) => page.id === saved) ? saved : pages.length === 1 ? (pages[0]?.id ?? null) : null
+    // The only page, chosen by itself, is remembered too: when another arrives (an Instagram account just
+    // connected), the app stays on the page it was on.
+    if (selectedPageId && selectedPageId !== saved) keep(PAGE_KEY, selectedPageId)
     const name = data.user.name.trim()
     host.set({
       status: 'ready',
@@ -221,6 +249,7 @@ export function createLive(host: LiveHost) {
       templates: data.templates.map(toTemplate),
       purchases: toPurchases(data.orders),
       notices: toNotices(data.notices, readIds()),
+      instagram: data.facebook?.instagram === true,
     })
     if (selectedPageId) void loadPosts(selectedPageId)
   }
@@ -273,7 +302,17 @@ export function createLive(host: LiveHost) {
 
   /** A new template keeps its stand-in id until the server's comes back; then every use of it follows. */
   function saveTemplate(template: Template, isNew: boolean): void {
-    const body = { name: template.name, replies: template.replies, tag: template.tag, dm: template.dm, dmText: template.dmText }
+    // Pictures go with the private message, and need their button's words.
+    const images = template.dm && template.sendImages ? template.images.map((image) => image.id) : []
+    const body = {
+      name: template.name,
+      replies: template.replies,
+      tag: template.tag,
+      dm: template.dm,
+      dmText: template.dmText,
+      images,
+      imageButton: images.length ? template.imageButton : '',
+    }
     if (!isNew) {
       void resolveId(template.id)
         .then((id) => apiCall(`/v1/my/templates/${encodeURIComponent(id ?? '')}`, { method: 'PUT', body }))
@@ -343,6 +382,19 @@ export function createLive(host: LiveHost) {
     })
   }
 
+  /** A picture for a template, kept on the server: its id and its address there. */
+  async function uploadImage(blob: Blob): Promise<TemplateImage> {
+    try {
+      const { image } = await apiUpload<{ image: TemplateImage }>('/v1/my/media', blob)
+      return { id: image.id, url: image.url }
+    } catch (error) {
+      const code = codeOf(error)
+      if (code === 'signed_out') host.set({ session: null })
+      // 413: larger than the server (or Caddy in front of it) takes.
+      throw new Error(error instanceof ApiError && error.status === 413 ? 'size' : code)
+    }
+  }
+
   function markRead(ids: readonly string[]): void {
     const read = readIds()
     for (const id of ids) read.add(id)
@@ -360,12 +412,17 @@ export function createLive(host: LiveHost) {
     startFree,
     transfer,
     markRead,
+    uploadImage,
     rememberPage: (pageId: string) => keep(PAGE_KEY, pageId),
     /** The template's id now: its real one once the server has given it. */
     alias: (id: string) => aliases.get(id) ?? id,
     /** To Facebook's sign-in, through the API; back to `next` afterwards. */
     signIn(next: string) {
       window.location.assign(`${API_URL}/v1/auth/facebook/start?next=${encodeURIComponent(next)}`)
+    },
+    /** To Meta's Unified Login, to connect Instagram accounts; back to `next` with `instagram=…` afterwards. */
+    connectInstagram(next: string) {
+      window.location.assign(`${API_URL}/v1/auth/instagram/start?next=${encodeURIComponent(next)}`)
     },
     async signOut() {
       await apiCall('/v1/auth/logout', { method: 'POST' }).catch(() => undefined)

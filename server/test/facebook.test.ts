@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { createHmac, randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 import { dialogUrl, openToken, parseSignedRequest, safeNext, sealToken, validSignature, verifyToken } from '../src/fbkit.ts'
-import { GraphError, type Graph, type GraphPage, type GraphPost } from '../src/graph.ts'
+import { GraphError, type GraphPage } from '../src/graph.ts'
 import { commentsIn, pickReply } from '../src/replies.ts'
+import { FakeGraph, PAGE_FB, POST } from './fake-graph.ts'
 import { addUser, call, FACEBOOK_OFF, type Running, signIn, SITE, startApp } from './helpers.ts'
 
 /*
@@ -14,86 +15,6 @@ import { addUser, call, FACEBOOK_OFF, type Running, signIn, SITE, startApp } fro
 const SECRET = 'test-app-secret'
 const KEY = randomBytes(32)
 const FACEBOOK_ON = { appSecret: SECRET, tokenKey: KEY, configId: '998877665544' }
-const PAGE_FB = '1001'
-const POST = `${PAGE_FB}_5001`
-
-type Call = { name: string; args: unknown[] }
-
-class FakeGraph implements Graph {
-  calls: Call[] = []
-  person = { id: 'fbu_1', name: 'Shilan Ahmad' }
-  pageList: GraphPage[] = [
-    { id: PAGE_FB, name: 'Shilan Shop', username: 'shilanshop', link: 'https://www.facebook.com/shilanshop', accessToken: 'PAGE-TOKEN-1001', tasks: ['MODERATE', 'MESSAGING', 'CREATE_CONTENT'] },
-  ]
-  postList: GraphPost[] = [
-    { id: POST, message: 'New dresses for winter', createdAt: '2026-11-27T09:00:00+0000', image: 'https://scontent.example/p.jpg', link: 'https://www.facebook.com/shilanshop/posts/5001', reel: false },
-    { id: `${PAGE_FB}_5002`, message: 'A short reel', createdAt: '2026-11-26T09:00:00+0000', image: null, link: 'https://www.facebook.com/reel/5002', reel: true },
-  ]
-  /** The next call of that name fails with this error. */
-  failures = new Map<string, GraphError[]>()
-
-  private record(name: string, ...args: unknown[]) {
-    this.calls.push({ name, args })
-    const queue = this.failures.get(name)
-    const failure = queue?.shift()
-    if (failure) throw failure
-  }
-  named(name: string) {
-    return this.calls.filter((entry) => entry.name === name)
-  }
-
-  async exchangeCode(code: string, redirectUri: string) {
-    this.record('exchangeCode', code, redirectUri)
-    return 'SHORT-USER-TOKEN'
-  }
-  async longLived(token: string) {
-    this.record('longLived', token)
-    return 'LONG-USER-TOKEN'
-  }
-  async me(token: string) {
-    this.record('me', token)
-    return this.person
-  }
-  async pages(token: string) {
-    this.record('pages', token)
-    return this.pageList
-  }
-  async businesses(token: string) {
-    this.record('businesses', token)
-    return [{ id: 'biz_1', name: 'Shilan Trading' }]
-  }
-  /** What Facebook says about a comment (by default: written by psid_77, a private reply may go). */
-  commentInfo = new Map<string, { fromId: string | null; canReplyPrivately: boolean | null }>()
-  async comment(commentId: string, token: string) {
-    this.record('comment', commentId, token)
-    return this.commentInfo.get(commentId) ?? { fromId: 'psid_77', canReplyPrivately: true }
-  }
-  async subscribePage(pageId: string, token: string) {
-    this.record('subscribePage', pageId, token)
-  }
-  async subscribeApp(callbackUrl: string, verify: string) {
-    this.record('subscribeApp', callbackUrl, verify)
-  }
-  async posts(pageId: string, token: string, limit: number) {
-    this.record('posts', pageId, token, limit)
-    return this.postList
-  }
-  async reply(commentId: string, token: string, message: string) {
-    this.record('reply', commentId, token, message)
-    return `${commentId}_r`
-  }
-  async like(commentId: string, token: string) {
-    this.record('like', commentId, token)
-  }
-  async privateReply(pageId: string, token: string, commentId: string, text: string) {
-    this.record('privateReply', pageId, token, commentId, text)
-  }
-  async picture(personId: string) {
-    this.record('picture', personId)
-    return personId === 'silhouette' ? null : `https://scontent.example/${personId}.jpg`
-  }
-}
-
 let app: Running
 let graph: FakeGraph
 
@@ -236,7 +157,7 @@ describe('the small pieces', () => {
       object: 'page',
       entry: [{ id: PAGE_FB, changes: [comment('c1').entry[0]?.changes[0], { field: 'feed', value: { item: 'reaction', verb: 'add' } }, { field: 'feed', value: { item: 'comment', verb: 'edited', comment_id: 'c2', post_id: POST } }] }],
     })
-    assert.deepEqual(found, [{ pageExternalId: PAGE_FB, commentId: 'c1', postId: POST, parentId: POST, fromId: 'psid_77' }])
+    assert.deepEqual(found, [{ platform: 'facebook', pageExternalId: PAGE_FB, commentId: 'c1', postId: POST, parentId: POST, fromId: 'psid_77', fromName: null }])
     assert.deepEqual(commentsIn({ object: 'instagram', entry: [] }), [])
     assert.equal(pickReply(['a', 'b', 'c'], () => 0.99), 'c')
   })
@@ -282,7 +203,7 @@ describe('signing in with Facebook', () => {
     assert.ok(session.startsWith('wb_session='))
     assert.deepEqual(graph.named('exchangeCode')[0]?.args, ['CODE-1', 'https://api.welambot.com/v1/auth/facebook/callback'])
     assert.deepEqual(graph.named('pages')[0]?.args, ['LONG-USER-TOKEN'])
-    assert.deepEqual(graph.named('subscribePage')[0]?.args, [PAGE_FB, 'PAGE-TOKEN-1001'])
+    assert.deepEqual(graph.named('subscribePage')[0]?.args, [PAGE_FB, 'PAGE-TOKEN-1001', ['feed', 'messages']], 'its comments, and the taps on its messages’ buttons')
     assert.deepEqual(graph.named('businesses')[0]?.args, ['LONG-USER-TOKEN'], 'the business portfolios are read at sign-in')
 
     const user = await app.store.findUserByFacebookId('fbu_1')
@@ -294,6 +215,7 @@ describe('signing in with Facebook', () => {
     assert.equal(page?.freeTrialAt, null)
     const link = await app.store.findPageLink(page?.id ?? '')
     assert.equal(link?.subscribed, true)
+    assert.deepEqual(link?.fields, ['feed', 'messages'])
     assert.equal(link?.problem, null)
     assert.ok(link?.token && !link.token.includes('PAGE-TOKEN'), 'the token is stored sealed')
     assert.equal(openToken(KEY, link?.token ?? ''), 'PAGE-TOKEN-1001')
@@ -343,7 +265,7 @@ describe('signing in with Facebook', () => {
     assert.equal((await visit(`/v1/auth/facebook/callback?error=access_denied&state=${state}`, stateCookie)).location, `${SITE}/login?error=facebook_cancelled`)
     assert.equal(graph.named('exchangeCode').length, 0)
 
-    await app.store.saveAppSettings({ open: false, message: 'Back soon', paused: [], updatedAt: app.clock.now(), updatedBy: null })
+    await app.store.saveAppSettings({ open: false, message: 'Back soon', paused: [], instagram: false, updatedAt: app.clock.now(), updatedBy: null })
     await new Promise((resolve) => setTimeout(resolve, 5100))
     const closed = await signInWithFacebook()
     assert.equal(closed.back.location, `${SITE}/login?error=app_closed`)
@@ -472,12 +394,12 @@ describe('plans that end', () => {
   test('when a plan ends its posts switch off (each keeps its template) and the owner is told, once', async () => {
     const { me, pageId, templateId } = await readyToReply()
     assert.equal(await app.store.countActivePosts(pageId), 1)
-    assert.deepEqual(await app.app.sweep.run(), { closed: 0, posts: 0 }, 'nothing while the plan runs')
+    assert.deepEqual(await app.app.sweep.run(), { closed: 0, posts: 0, media: 0 }, 'nothing while the plan runs')
     // The plan ends in an hour.
     const page = await app.store.findPage(pageId)
     await app.store.updatePage(pageId, { plan: { ...(page?.plan as NonNullable<typeof page>['plan'] & object), endsAt: new Date(app.clock.now().getTime() + 60 * 60 * 1000) } }, app.clock.now())
     app.clock.advance(2 * 60 * 60 * 1000)
-    assert.deepEqual(await app.app.sweep.run(), { closed: 1, posts: 1 })
+    assert.deepEqual(await app.app.sweep.run(), { closed: 1, posts: 1, media: 0 })
     assert.equal(await app.store.countActivePosts(pageId), 0)
     const post = (await me.get(`/v1/my/pages/${pageId}/posts`)).body.posts[0]
     assert.equal(post.active, false)
@@ -487,14 +409,14 @@ describe('plans that end', () => {
     assert.equal(notices[0].pageId, pageId)
     assert.deepEqual(notices[0].data, { packageId: 'free', posts: 1, pageName: 'Shilan Shop' })
     assert.ok((await app.store.findPage(pageId))?.plan?.closedAt, 'the plan is marked finished')
-    assert.deepEqual(await app.app.sweep.run(), { closed: 0, posts: 0 }, 'once')
+    assert.deepEqual(await app.app.sweep.run(), { closed: 0, posts: 0, media: 0 }, 'once')
   })
 
   test('a plan that ended long ago is finished quietly (its posts off, no notice)', async () => {
     const { me, pageId } = await readyToReply()
     const page = await app.store.findPage(pageId)
     await app.store.updatePage(pageId, { plan: { ...(page?.plan as NonNullable<typeof page>['plan'] & object), endsAt: new Date(app.clock.now().getTime() - 20 * 86_400_000) } }, app.clock.now())
-    assert.deepEqual(await app.app.sweep.run(), { closed: 1, posts: 1 })
+    assert.deepEqual(await app.app.sweep.run(), { closed: 1, posts: 1, media: 0 })
     assert.equal((await me.get('/v1/my/state')).body.notices.length, 0)
   })
 })
@@ -520,7 +442,7 @@ describe('the webhook and the replies', () => {
     await app.app.replier.idle()
     assert.deepEqual(graph.named('reply')[0]?.args, ['c_1', 'PAGE-TOKEN-1001', 'Thank you! Check your messages.'])
     assert.deepEqual(graph.named('like')[0]?.args, ['c_1', 'PAGE-TOKEN-1001'])
-    assert.deepEqual(graph.named('privateReply')[0]?.args, [PAGE_FB, 'PAGE-TOKEN-1001', 'c_1', 'The price is 25,000 IQD.'])
+    assert.deepEqual(graph.named('privateReply')[0]?.args, [PAGE_FB, 'PAGE-TOKEN-1001', 'c_1', { text: 'The price is 25,000 IQD.' }], 'no button without pictures')
     assert.deepEqual(graph.named('comment')[0]?.args, ['c_1', 'PAGE-TOKEN-1001'], 'the comment is read before it is answered')
     const [job] = app.store.replyJobList()
     assert.equal(job?.status, 'done')
@@ -690,7 +612,7 @@ describe('the webhook and the replies', () => {
     await readyToReply()
     // A job as a restart leaves it: the reply went out, the like did not.
     const pageId = (await app.store.findPageByExternalId('facebook', PAGE_FB))?.id ?? ''
-    await app.store.addReplyJob({ id: 'c_resume', pageId, postId: POST, fromId: 'psid_9', status: 'pending', attempts: 1, replied: true, liked: false, messaged: false, error: null, createdAt: app.clock.now(), updatedAt: app.clock.now() })
+    await app.store.addReplyJob({ id: 'c_resume', pageId, postId: POST, fromId: 'psid_9', fromName: null, status: 'pending', attempts: 1, replied: true, liked: false, messaged: false, error: null, createdAt: app.clock.now(), updatedAt: app.clock.now() })
     assert.equal(await app.app.replier.resume(), 1)
     await app.app.replier.idle()
     assert.equal(graph.named('reply').length, 0)
@@ -710,9 +632,9 @@ describe('statistics', () => {
     await notify(comment('c_s_own', { from: null }))
     await app.app.replier.idle()
     // Two days ago (Erbil time): one more, answered.
-    await app.store.addReplyJob({ id: 'c_old', pageId, postId: POST, fromId: null, status: 'done', attempts: 1, replied: true, liked: false, messaged: false, error: null, createdAt: new Date(app.clock.time - 2 * 24 * 60 * 60 * 1000), updatedAt: app.clock.now() })
+    await app.store.addReplyJob({ id: 'c_old', pageId, postId: POST, fromId: null, fromName: null, status: 'done', attempts: 1, replied: true, liked: false, messaged: false, error: null, createdAt: new Date(app.clock.time - 2 * 24 * 60 * 60 * 1000), updatedAt: app.clock.now() })
     // 40 days ago: outside the period.
-    await app.store.addReplyJob({ id: 'c_older', pageId, postId: POST, fromId: null, status: 'done', attempts: 1, replied: true, liked: true, messaged: true, error: null, createdAt: new Date(app.clock.time - 40 * 24 * 60 * 60 * 1000), updatedAt: app.clock.now() })
+    await app.store.addReplyJob({ id: 'c_older', pageId, postId: POST, fromId: null, fromName: null, status: 'done', attempts: 1, replied: true, liked: true, messaged: true, error: null, createdAt: new Date(app.clock.time - 40 * 24 * 60 * 60 * 1000), updatedAt: app.clock.now() })
 
     const month = await me.get(`/v1/my/pages/${pageId}/stats`)
     assert.equal(month.status, 200, JSON.stringify(month.body))
@@ -749,13 +671,17 @@ describe('the admin console', () => {
     assert.equal(status.body.configId, '998877665544')
     assert.equal(status.body.addresses.redirect, 'https://api.welambot.com/v1/auth/facebook/callback')
     assert.equal(status.body.verifyToken, verifyToken({ ...FACEBOOK_OFF, ...FACEBOOK_ON }))
-    assert.deepEqual(status.body.pages, { connected: 1, total: 1, problems: {} })
+    assert.deepEqual(status.body.pages, { connected: 1, total: 1, problems: {}, messages: 1 })
+    assert.deepEqual(status.body.instagram, { ready: false, configId: null, accounts: { connected: 0, total: 0, problems: {}, messages: 0 } })
     assert.equal(JSON.stringify(status.body).includes(SECRET), false, 'never the app secret itself')
     const { session } = await signInWithFacebook()
     assert.equal((await as(session).get('/v1/admin/facebook')).status, 403)
     const subscribed = await as(admin).post('/v1/admin/facebook/subscribe')
     assert.equal(subscribed.status, 200)
-    assert.deepEqual(graph.named('subscribeApp')[0]?.args, ['https://api.welambot.com/v1/facebook/webhook', verifyToken({ ...FACEBOOK_OFF, ...FACEBOOK_ON })])
+    assert.deepEqual(graph.named('subscribeApp')[0]?.args, ['https://api.welambot.com/v1/facebook/webhook', verifyToken({ ...FACEBOOK_OFF, ...FACEBOOK_ON }), 'page', ['feed', 'messages']])
+    assert.equal(graph.named('subscribeApp').length, 1, 'no Instagram until its configuration is set')
+    assert.equal(subscribed.body.pageMessages, true)
+    assert.equal(subscribed.body.instagram, null)
   })
 })
 

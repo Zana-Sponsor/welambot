@@ -38,6 +38,23 @@ export function dialogUrl(facebook: FacebookConfig, state: string): string {
   return url.toString()
 }
 
+/**
+ * Connecting Instagram accounts: Meta's Unified Login with its configuration (what it asks for lives there, so
+ * no scope here). `prompt=login` offers both ways in, Instagram's and Facebook's (an account linked to a
+ * Facebook page is chosen either way). It returns to the same callback as sign-in; the state cookie says which.
+ */
+export function instagramDialogUrl(facebook: FacebookConfig, state: string): string {
+  const url = new URL(`https://www.facebook.com/${facebook.graphVersion}/dialog/oauth`)
+  url.searchParams.set('client_id', facebook.appId)
+  url.searchParams.set('config_id', facebook.igConfigId)
+  url.searchParams.set('redirect_uri', callbackUrl(facebook))
+  url.searchParams.set('response_type', 'code')
+  url.searchParams.set('override_default_response_type', 'true')
+  url.searchParams.set('prompt', 'login')
+  url.searchParams.set('state', state)
+  return url.toString()
+}
+
 /** The token Facebook repeats when it checks the webhook address; derived, so it needs no secret of its own. */
 export const verifyToken = (facebook: FacebookConfig) => createHmac('sha256', facebook.appSecret).update('welambot webhook verify').digest('hex').slice(0, 40)
 
@@ -105,16 +122,26 @@ export function safeNext(raw: unknown): string {
   return raw
 }
 
-/** The state cookie: a random value for this sign-in, and where to return (both read back at the callback). */
-export function stateCookieValue(state: string, next: string): string {
-  return `${state}.${Buffer.from(next, 'utf8').toString('base64url')}`
+/** What a trip to Meta's dialog was for: signing in, or connecting Instagram accounts for the account `userId`. */
+export type StateKind = { kind: 'signin' } | { kind: 'instagram'; userId: string }
+
+/**
+ * The state cookie: a random value for this trip, where to return, and what it is for (all read back at the
+ * callback). `{state}.{next}` signs in (as cookies made before Instagram did); `.ig.{user id}` connects Instagram.
+ */
+export function stateCookieValue(state: string, next: string, purpose: StateKind = { kind: 'signin' }): string {
+  const base = `${state}.${Buffer.from(next, 'utf8').toString('base64url')}`
+  return purpose.kind === 'instagram' ? `${base}.ig.${purpose.userId}` : base
 }
 
-export function readStateCookie(value: string | undefined): { state: string; next: string } | null {
+export function readStateCookie(value: string | undefined): ({ state: string; next: string } & StateKind) | null {
   if (!value) return null
-  const [state, next] = value.split('.')
+  const [state, next, kind, userId] = value.split('.')
   if (!state || !/^[A-Za-z0-9_-]{32,64}$/.test(state)) return null
-  return { state, next: safeNext(next ? Buffer.from(next, 'base64url').toString('utf8') : '/home') }
+  const where = { state, next: safeNext(next ? Buffer.from(next, 'base64url').toString('utf8') : '/home') }
+  if (kind === undefined) return { ...where, kind: 'signin' }
+  if (kind === 'ig' && userId && /^[A-Za-z0-9_-]{3,64}$/.test(userId)) return { ...where, kind: 'instagram', userId }
+  return null
 }
 
 export const sameText = (a: string, b: string) => {

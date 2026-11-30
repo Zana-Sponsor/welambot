@@ -70,7 +70,7 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
       />
       <div className="mt-4">
         {__LIVE__ && loading !== 'ready' ? (
-          <PostsWaiting state={loading} pageId={page.id} />
+          <PostsWaiting state={loading} pageId={page.id} instagram={page.platform === 'instagram'} />
         ) : all.length === 0 ? (
           <EmptyState icon={type === 'post' ? FileText : Clapperboard} title={type === 'post' ? t.media.emptyPosts : t.media.emptyReels} />
         ) : items.length === 0 ? (
@@ -78,7 +78,7 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
         ) : (
           <div className={cx('grid gap-4', 'md:grid-cols-2 xl:grid-cols-3')}>
             {items.slice(0, shown).map((post) => (
-              <PostCard key={post.id} post={post} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} />
+              <PostCard key={post.id} post={post} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} canLike={page?.canLike !== false} />
             ))}
           </div>
         )}

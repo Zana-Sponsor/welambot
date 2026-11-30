@@ -742,23 +742,37 @@ export function adminRoutes(kit: Kit): void {
 
   route('PUT', '/v1/admin/app', 'super_admin', async (context) => {
     const { user: admin } = signedIn(context)
-    const input = await body(context, ['open', 'message', 'paused'])
+    const input = await body(context, ['open', 'message', 'paused', 'instagram'])
     const open = booleanField(input, 'open')
     if (open === undefined) throw new HttpError(400, 'invalid', { field: 'open' })
+    const instagramChoice = booleanField(input, 'instagram')
     if (input.message !== undefined && typeof input.message !== 'string') throw new HttpError(400, 'invalid', { field: 'message' })
     const message = typeof input.message === 'string' ? input.message.trim() : ''
     if (message.length > APP_MESSAGE_MAX) throw new HttpError(400, 'invalid', { field: 'message' })
     const before = await store.getAppSettings()
     // Left out, the paused screens stay as they are (opening or closing the app does not touch them).
     const paused = input.paused === undefined ? before.paused : pausedField(input.paused, context.now)
-    const settings: AppSettings = { open, message, paused, updatedAt: context.now, updatedBy: admin.id }
+    // Left out, whether customers are offered Instagram stays as it is.
+    const instagram = instagramChoice ?? before.instagram
+    const settings: AppSettings = { open, message, paused, instagram, updatedAt: context.now, updatedBy: admin.id }
     await store.saveAppSettings(settings)
     kit.rememberAppSettings(settings)
     const signature = (list: readonly PausedScreen[]) => list.map((entry) => `${entry.screen}@${entry.until ? entry.until.getTime() : ''}`).sort().join(',')
     const pausedNow = signature(paused)
     const pausedBefore = signature(before.paused)
-    const action = open !== before.open ? (open ? 'app.opened' : 'app.closed') : pausedNow !== pausedBefore ? 'app.screens_changed' : 'app.message_changed'
-    await audit(context, admin.id, action, 'app', { open, message, paused: paused.map((entry) => entry.screen) })
+    const action =
+      open !== before.open
+        ? open
+          ? 'app.opened'
+          : 'app.closed'
+        : instagram !== before.instagram
+          ? instagram
+            ? 'app.instagram_on'
+            : 'app.instagram_off'
+          : pausedNow !== pausedBefore
+            ? 'app.screens_changed'
+            : 'app.message_changed'
+    await audit(context, admin.id, action, 'app', { open, message, paused: paused.map((entry) => entry.screen), instagram })
     return { status: 200, body: { app: appJson(settings), people: await peopleFor(store, [admin.id]) } }
   })
 

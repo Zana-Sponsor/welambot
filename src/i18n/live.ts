@@ -18,6 +18,15 @@ export interface LiveMessages {
   notConnected: string
   notConnectedBody: string
   reconnect: string
+  /** An Instagram account that has to be connected again (Unified Login, not Facebook's sign-in). */
+  notConnectedInstagram: string
+  notConnectedInstagramBody: string
+  /** An Instagram account connected without the comments permission. */
+  noComments: string
+  noCommentsBody: string
+  /** Back from Meta's Unified Login: what became of connecting Instagram (instagram=… in the address). */
+  instagram: Record<string, string>
+  postsFailedInstagram: string
   checkoutNote: string
   order: string
   ordering: string
@@ -40,7 +49,7 @@ const ckb: LiveMessages = {
       no_plan: 'ئەم پەیجە پلانی چالاکی نییە.',
       needs_template: 'سەرەتا قاڵبێک بۆ ئەم پۆستە هەڵبژێرە.',
       page_blocked: 'ئەم پەیجە ڕاگیراوە. پەیوەندی بە پشتگیرییەوە بکە.',
-      page_not_connected: 'ئەم پەیجە بە فەیسبووکەوە نەبەستراوەتەوە. دووبارە بە فەیسبووک بچۆ ژوورەوە.',
+      page_not_connected: 'ئەم پەیجە نەبەستراوەتەوە؛ دووبارە بیبەستەوە.',
       app_closed: 'Welambot ئێستا داخراوە. کەمێکی تر هەوڵ بدەوە.',
       too_many_requests: 'داواکاری زۆر لە ماوەیەکی کەمدا. چەند چرکەیەک چاوەڕێ بکە.',
       facebook_error: 'فەیسبووک وەڵامی نەدایەوە. کەمێکی تر هەوڵ بدەوە.',
@@ -48,6 +57,7 @@ const ckb: LiveMessages = {
       too_many_pending: 'چەند داواکارییەکت هێشتا چاوەڕێی پارەدانن.',
       too_many_templates: 'گەیشتوویتە زۆرترین ژمارەی قاڵبەکان.',
       not_found: 'ئەمە نەدۆزرایەوە؛ لاپەڕەکە نوێ بکەوە.',
+      like_unavailable: 'ئینستاگرام ڕێگەی لایککردنی بۆ ئەم هەژمارە نەداوە.',
     },
   },
   loginErrors: {
@@ -68,6 +78,21 @@ const ckb: LiveMessages = {
   notConnected: 'ئەم پەیجە بە Welambot نەبەستراوەتەوە',
   notConnectedBody: 'بۆ ئەوەی وەڵام بداتەوە، دووبارە بە فەیسبووک بچۆ ژوورەوە و ڕێگە بەم پەیجە بدە.',
   reconnect: 'دووبارە بەستنەوە',
+  notConnectedInstagram: 'ئەم هەژمارەی ئینستاگرامە بە Welambot نەبەستراوەتەوە',
+  notConnectedInstagramBody: 'بۆ ئەوەی وەڵام بداتەوە، دووبارە ئینستاگرامەکە ببەستەوە و ڕێگە بەم هەژمارە بدە.',
+  noComments: 'ڕێگەی کۆمێنتەکان نەدراوە',
+  noCommentsBody: 'بۆ وەڵامدانەوەی کۆمێنتەکان، ئینستاگرامەکە دووبارە ببەستەوە و ڕێگە بە بەڕێوەبردنی کۆمێنتەکان بدە.',
+  instagram: {
+    connected: 'ئینستاگرام بەسترایەوە؛ ئێستا لە لیستی پەیجەکاندا هەڵیبژێرە.',
+    none: 'هیچ هەژمارێکی ئینستاگرام نەبەسترایەوە. دڵنیابە هەژمارەکەت پرۆفیشناڵە و لە پەنجەرەکەدا هەڵیبژێرە.',
+    cancelled: 'بەستنەوەی ئینستاگرام تەواو نەکرا.',
+    failed: 'ئینستاگرام نەبەسترایەوە؛ تکایە دووبارە هەوڵ بدەرەوە.',
+    owned: 'ئەم هەژمارەی ئینستاگرامە پێشتر بە هەژمارێکی تری Welambot بەستراوەتەوە.',
+    unavailable: 'بەستنەوەی ئینستاگرام هێشتا بەردەست نییە.',
+    closed: 'Welambot ئێستا داخراوە. کەمێکی تر هەوڵ بدەوە.',
+    too_many_requests: 'هەوڵی زۆر درا. چەند خولەکێک چاوەڕێ بکە.',
+  },
+  postsFailedInstagram: 'پۆستەکان لە ئینستاگرامەوە نەخوێندرانەوە.',
   checkoutNote: 'دوای ناردنی داواکارییەکە، تیمی Welambot بۆ پارەدان پەیوەندیت پێوە دەکات؛ پلانەکەت دوای پارەدان دەست پێدەکات.',
   order: 'ناردنی داواکاری',
   ordering: 'دەنێردرێت…',
@@ -90,7 +115,7 @@ const ar: LiveMessages = {
       no_plan: 'لا توجد خطة نشطة لهذه الصفحة.',
       needs_template: 'اختر قالبًا أولًا.',
       page_blocked: 'هذه الصفحة موقوفة. تواصل مع الدعم.',
-      page_not_connected: 'هذه الصفحة غير مربوطة بفيسبوك. سجّل الدخول بفيسبوك مرة أخرى.',
+      page_not_connected: 'هذه الصفحة غير مربوطة؛ اربطها مرة أخرى.',
       app_closed: 'Welambot مغلق الآن. حاول بعد قليل.',
       too_many_requests: 'طلبات كثيرة في وقت قصير. انتظر بضع ثوانٍ.',
       facebook_error: 'لم يستجب فيسبوك. حاول بعد قليل.',
@@ -98,6 +123,7 @@ const ar: LiveMessages = {
       too_many_pending: 'لديك عدة طلبات ما زالت بانتظار الدفع.',
       too_many_templates: 'بلغ عدد القوالب الحد الأقصى.',
       not_found: 'لم يُعثر على هذا؛ حدّث الصفحة.',
+      like_unavailable: 'لم يسمح إنستغرام بالإعجاب لهذا الحساب.',
     },
   },
   loginErrors: {
@@ -118,6 +144,21 @@ const ar: LiveMessages = {
   notConnected: 'هذه الصفحة غير مربوطة بـ Welambot',
   notConnectedBody: 'لكي تردّ، سجّل الدخول بفيسبوك مرة أخرى واسمح بهذه الصفحة.',
   reconnect: 'إعادة الربط',
+  notConnectedInstagram: 'حساب إنستغرام هذا غير مربوط بـ Welambot',
+  notConnectedInstagramBody: 'لكي تردّ، اربط إنستغرام مرة أخرى واسمح بهذا الحساب.',
+  noComments: 'لم يُمنح إذن التعليقات',
+  noCommentsBody: 'للرد على التعليقات، اربط إنستغرام مرة أخرى واسمح بإدارة التعليقات.',
+  instagram: {
+    connected: 'تم ربط إنستغرام؛ اختره الآن من قائمة الصفحات.',
+    none: 'لم يُربط أي حساب إنستغرام. تأكد أن حسابك احترافي واختره في النافذة.',
+    cancelled: 'لم يكتمل ربط إنستغرام.',
+    failed: 'لم يُربط إنستغرام؛ حاول مرة أخرى.',
+    owned: 'حساب إنستغرام هذا مربوط بحساب آخر على Welambot.',
+    unavailable: 'ربط إنستغرام غير متاح بعد.',
+    closed: 'Welambot مغلق الآن. حاول بعد قليل.',
+    too_many_requests: 'محاولات كثيرة. انتظر بضع دقائق.',
+  },
+  postsFailedInstagram: 'تعذّر قراءة المنشورات من إنستغرام.',
   checkoutNote: 'بعد إرسال الطلب يتواصل معك فريق Welambot للدفع؛ وتبدأ الخطة فور وصول المبلغ.',
   order: 'إرسال الطلب',
   ordering: 'جارٍ الإرسال…',
@@ -140,7 +181,7 @@ const en: LiveMessages = {
       no_plan: 'This page has no active plan.',
       needs_template: 'Choose a template first.',
       page_blocked: 'This page is blocked. Contact support.',
-      page_not_connected: "This page isn't connected to Facebook. Sign in with Facebook again.",
+      page_not_connected: "This page isn't connected; connect it again.",
       app_closed: 'Welambot is closed right now. Try again soon.',
       too_many_requests: 'Too many requests at once. Wait a few seconds.',
       facebook_error: "Facebook didn't answer. Try again soon.",
@@ -148,6 +189,7 @@ const en: LiveMessages = {
       too_many_pending: 'You have several orders waiting for payment.',
       too_many_templates: 'You have the most templates allowed.',
       not_found: "That wasn't found; reload the page.",
+      like_unavailable: "Instagram hasn't allowed likes for this account.",
     },
   },
   loginErrors: {
@@ -168,6 +210,21 @@ const en: LiveMessages = {
   notConnected: "This page isn't connected to Welambot",
   notConnectedBody: 'To reply, sign in with Facebook again and allow this page.',
   reconnect: 'Connect again',
+  notConnectedInstagram: "This Instagram account isn't connected to Welambot",
+  notConnectedInstagramBody: 'To reply, connect Instagram again and allow this account.',
+  noComments: "The comments permission wasn't given",
+  noCommentsBody: 'To reply to comments, connect Instagram again and allow managing comments.',
+  instagram: {
+    connected: 'Instagram connected; choose it in your pages now.',
+    none: "No Instagram account was connected. Make sure it's a professional account and choose it in the window.",
+    cancelled: "Connecting Instagram wasn't finished.",
+    failed: "Instagram wasn't connected; please try again.",
+    owned: 'This Instagram account is already connected to another Welambot account.',
+    unavailable: "Connecting Instagram isn't available yet.",
+    closed: 'Welambot is closed right now. Try again soon.',
+    too_many_requests: 'Too many tries. Wait a few minutes.',
+  },
+  postsFailedInstagram: "Couldn't read the posts from Instagram.",
   checkoutNote: "After you send the order, Welambot's team contacts you to arrange the payment; the plan starts as soon as it's paid.",
   order: 'Send the order',
   ordering: 'Sending…',

@@ -16,6 +16,7 @@ export const FACEBOOK_OFF: FacebookConfig = {
   appId: '1873196597026505',
   appSecret: '',
   configId: '',
+  igConfigId: '',
   graphVersion: 'v27.0',
   siteUrl: SITE,
   apiUrl: 'https://api.welambot.com',

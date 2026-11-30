@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useSettings } from '../../app/settings'
+import { BrandMark } from '../../components/BrandMark'
 import { Power } from '../../components/icons'
 import { Field, inputClass, Switch, toast } from '../../components/ui'
 import { PAUSABLE_SCREENS, type PausableScreen } from '../../data/api'
@@ -115,6 +116,7 @@ export function AppSection() {
           </div>
         )}
       </ListState>
+      {app && <InstagramPanel app={app} onSaved={(result) => state.setData(() => result)} />}
       {app && <ScreensPanel app={app} onSaved={(result) => state.setData(() => result)} />}
       <Confirm open={ask === 'close'} title={a.app.closeTitle} body={a.app.closeBody} confirm={a.app.close} variant="destructive" onClose={() => setAsk(null)} onConfirm={() => save(false, a.app.closedNow)}>
         {message.trim() && (
@@ -125,6 +127,50 @@ export function AppSection() {
       </Confirm>
       <Confirm open={ask === 'open'} title={a.app.openTitleConfirm} body={a.app.openBody} confirm={a.app.open} onClose={() => setAsk(null)} onConfirm={() => save(true, a.app.openedNow)} />
     </>
+  )
+}
+
+/**
+ * Whether every customer is offered to connect Instagram. Off until Meta approves the Instagram permissions
+ * (before that, only people with a role on the Meta app can connect); a customer with an account connected
+ * can always connect it again. The switch applies at once.
+ */
+function InstagramPanel({ app, onSaved }: { app: AppState; onSaved: (result: Awaited<ReturnType<typeof admin.setApp>>) => void }) {
+  const a = useAdminText()
+  const problem = useProblem()
+  const [busy, setBusy] = useState(false)
+  const on = app.instagram === true
+  const flip = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      onSaved(await admin.setInstagram(app, !on))
+      toast(on ? a.app.instagramOffNow : a.app.instagramOnNow)
+    } catch (error) {
+      toast(problem(error))
+    }
+    setBusy(false)
+  }
+  return (
+    <div className="mt-4 max-w-[760px]">
+      <Panel qa="admin-instagram">
+        <div className="flex items-start gap-4 p-5 sm:p-6">
+          <span aria-hidden="true" className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-subtle">
+            <BrandMark brand="instagram" size={26} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-title-sm text-fg">{a.app.instagramTitle}</h2>
+              <StatusPill tone={on ? 'good' : 'neutral'} qa="admin-instagram-status">
+                {on ? a.app.on : a.app.off}
+              </StatusPill>
+            </div>
+            <p className="mt-1 text-label text-fg-2">{a.app.instagramText}</p>
+          </div>
+          <Switch checked={on} onChange={() => void flip()} label={a.app.instagramSwitch} qa="admin-instagram-switch" />
+        </div>
+      </Panel>
+    </div>
   )
 }
 

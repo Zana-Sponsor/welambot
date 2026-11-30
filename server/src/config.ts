@@ -8,6 +8,11 @@ export interface FacebookConfig {
   appSecret: string
   /** The Facebook Login for Business configuration (what is asked for at sign-in); empty: classic scopes. */
   configId: string
+  /**
+   * The Unified Login configuration for connecting Instagram accounts (Meta's "Instagram API (Unified Login)",
+   * a public number like the app id); empty: Instagram cannot be connected.
+   */
+  igConfigId: string
   /** Like 'v27.0'. */
   graphVersion: string
   /** Where sign-in returns: the site. */
@@ -37,6 +42,9 @@ export interface Config {
 /** Whether Facebook sign-in and replies can work (the secrets are there). */
 export const facebookReady = (facebook: FacebookConfig) => Boolean(facebook.appId && facebook.appSecret && facebook.tokenKey)
 
+/** Whether Instagram accounts can be connected: Facebook is ready and the Unified Login configuration is set. */
+export const instagramReady = (facebook: FacebookConfig) => facebookReady(facebook) && Boolean(facebook.igConfigId)
+
 export class ConfigError extends Error {}
 
 function number(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -64,6 +72,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (appId && !/^\d{5,20}$/.test(appId)) throw new ConfigError('FB_APP_ID must be the app number')
   const configId = (env.FB_CONFIG_ID ?? '').trim()
   if (configId && !/^\d{5,20}$/.test(configId)) throw new ConfigError('FB_CONFIG_ID must be the configuration number')
+  const igConfigId = (env.FB_IG_CONFIG_ID ?? '').trim()
+  if (igConfigId && !/^\d{5,20}$/.test(igConfigId)) throw new ConfigError('FB_IG_CONFIG_ID must be the configuration number')
   const graphVersion = (env.FB_GRAPH_VERSION ?? 'v27.0').trim()
   if (!/^v\d{2}\.\d$/.test(graphVersion)) throw new ConfigError('FB_GRAPH_VERSION must look like v27.0')
   const rawKey = (env.TOKEN_KEY ?? '').trim()
@@ -85,6 +95,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       appId,
       appSecret: (env.FB_APP_SECRET ?? '').trim(),
       configId,
+      igConfigId,
       graphVersion,
       siteUrl,
       apiUrl,

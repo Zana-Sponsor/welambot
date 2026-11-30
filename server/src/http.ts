@@ -185,6 +185,8 @@ export interface Reply {
   body?: unknown
   /** Sent as plain text instead (Facebook's webhook check wants its challenge back as it is). */
   text?: string
+  /** Sent as they are, with the Content-Type in `headers` (a picture). */
+  bytes?: Buffer
   headers?: Record<string, string>
   cookies?: string[]
 }

@@ -2,10 +2,11 @@ import { adminPath, Link, useRouterActions } from '../../app/router'
 import { useSettings } from '../../app/settings'
 import { formatNumber } from '../../i18n'
 import { useState } from 'react'
+import { BrandMark } from '../../components/BrandMark'
 import { CircleCheck, MessageCircle, Power, Server } from '../../components/icons'
 import { buttonClass, toast } from '../../components/ui'
 import { cx } from '../../lib/cx'
-import { admin } from './api'
+import { admin, type FacebookStatus } from './api'
 import { DayColumns } from './Chart'
 import { ListState, Panel, SectionHeader, StatTile, StatusPill, useLoad, useMoney } from './kit'
 import { useAdminText } from './text'
@@ -178,6 +179,34 @@ export function OverviewSection() {
   )
 }
 
+/** Instagram under Facebook: whether accounts can be connected (Unified Login), how many are, its notifications. */
+function InstagramLines({ instagram, webhook }: { instagram: NonNullable<FacebookStatus['instagram']>; webhook: boolean | null }) {
+  const a = useAdminText()
+  const problems = Object.values(instagram.accounts.problems).reduce((n, count) => n + count, 0)
+  return (
+    <div data-qa="admin-instagram-lines" className="mt-3 border-t border-line pt-3">
+      <h3 className="flex items-center gap-2 text-label text-fg">
+        <BrandMark brand="instagram" size={18} />
+        {a.facebook.instagram}
+      </h3>
+      {instagram.ready ? (
+        <>
+          <p className="mt-1 text-label text-fg">
+            {a.facebook.instagramAccounts(instagram.accounts.connected, instagram.accounts.total)}
+            {problems > 0 && <span className="text-warn"> · {a.facebook.instagramProblems(problems)}</span>}
+          </p>
+          <p className="mt-1 text-caption text-fg-3">
+            {a.facebook.instagramConfig}: <bdi dir="ltr">{instagram.configId}</bdi>
+          </p>
+          {webhook === false && <p className="mt-1 text-caption text-warn">{a.facebook.instagramWebhookMissing}</p>}
+        </>
+      ) : (
+        <p className="mt-1 text-label text-fg-2">{a.facebook.instagramOff}</p>
+      )}
+    </div>
+  )
+}
+
 /** Facebook: whether sign-in and replies work, the pages connected, and the addresses Meta's dashboard needs. */
 function FacebookCard() {
   const a = useAdminText()
@@ -231,6 +260,8 @@ function FacebookCard() {
           <p className="mt-1 text-caption text-fg-3">
             {a.facebook.config}: <bdi dir="ltr">{data.configId ?? a.facebook.noConfig}</bdi> · Graph <bdi dir="ltr">{data.graphVersion}</bdi>
           </p>
+          {data.ready && data.webhook?.ok && data.webhook.pageMessages === false && <p className="mt-1 text-caption text-warn">{a.facebook.messagesMissing}</p>}
+          {data.instagram && <InstagramLines instagram={data.instagram} webhook={data.webhook?.instagram ?? null} />}
         </div>
         {data.ready && (
           <button type="button" onClick={() => void resubscribe()} disabled={busy} aria-busy={busy || undefined} data-qa="admin-facebook-subscribe" className={buttonClass('secondary', 'shrink-0')}>

@@ -34,12 +34,23 @@ export interface Messages {
     title: string
     switchPage: string
     openPage: string
+    /** An Instagram account's "open" link. */
+    openInstagram: string
     facebookAccount: string
     /** Opens Telegram straight away. */
     support: string
     supportHint: string
   }
-  pages: { title: string; add: string; switched: (name: string) => string; current: string }
+  pages: {
+    title: string
+    add: string
+    /** Connects Instagram accounts (Meta's Unified Login: with Instagram or Facebook). */
+    addInstagram: string
+    switched: (name: string) => string
+    current: string
+    /** Where a page lives, for screen readers next to its picture's small logo. */
+    platform: { facebook: string; instagram: string }
+  }
   notifications: {
     title: string
     open: N
@@ -135,6 +146,7 @@ export interface Messages {
     restored: N
     transferred: (page: string) => string
     reconnected: string
+    instagramConnected: string
     autoLikeOn: string
     autoLikeOff: string
     /** Starting the free plan: done, and why it could not start. */
@@ -188,14 +200,31 @@ export interface Messages {
     imagesHint: N
     addImages: string
     removeImage: N
+    /** The private message's button that brings the pictures (Meta allows one message per comment). */
+    imageButton: string
+    imageButtonHint: string
+    imageButtonDefault: string
+    uploading: string
+    /** Under the preview's button: the pictures that come after the tap. */
+    previewAfterTap: string
+    /** The private message is close to Instagram's limit (1000 bytes). */
+    dmNearLimit: string
     errors: {
       name: string
       reply: string
       dm: string
+      /** Longer than Instagram takes (1000 bytes: about 500 Kurdish or Arabic letters). */
+      dmLong: string
       images: string
+      imageButton: string
       imageSize: string
       imageType: string
       tooMany: N
+      /** Still being made ready or sent when Save was pressed. */
+      uploading: string
+      upload: string
+      /** The account keeps the most pictures it may. */
+      tooManyStored: string
     }
     notFound: string
     preview: string

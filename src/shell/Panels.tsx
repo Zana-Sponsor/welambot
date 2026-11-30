@@ -1,8 +1,11 @@
 import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { Avatar, CheckBadge, toast } from '../components/ui'
+import { BrandMark } from '../components/BrandMark'
+import { CheckBadge, toast } from '../components/ui'
 import { Plus, X } from '../components/icons'
+import { PageAvatar } from '../components/PageAvatar'
 import {
+  connectInstagram,
   daysUntil,
   markAllNoticesRead,
   markNoticeRead,
@@ -61,10 +64,11 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
               }}
               className={cx('flex min-h-16 items-center gap-3 border-t border-line px-4 py-2 text-start transition-colors duration-100', current ? 'bg-tint' : 'hover:bg-subtle')}
             >
-              <Avatar name={page.name} src={page.picture} size={40} />
+              <PageAvatar page={page} size={40} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-body text-fg">
                   <bdi>{page.name}</bdi>
+                  {page.platform === 'instagram' && <span className="sr-only">, {t.pages.platform.instagram}</span>}
                 </span>
                 <span className="block truncate text-caption text-fg-2">{planLine(planInfo(app, page), t)}</span>
               </span>
@@ -84,11 +88,30 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
           closeOverlay()
           toast(t.toast.reconnected)
         }}
-        className="flex h-12 shrink-0 items-center gap-2 border-t border-line px-4 pb-[env(safe-area-inset-bottom)] text-label text-accent-text hover:bg-subtle"
+        data-qa="add-page"
+        className={cx('flex h-12 shrink-0 items-center gap-2 border-t border-line px-4 text-label text-accent-text hover:bg-subtle', !app.instagram && 'pb-[env(safe-area-inset-bottom)]')}
       >
         <Plus size={18} className="text-icon" />
         {t.pages.add}
       </button>
+      {/* Instagram accounts come through Meta's Unified Login (with Instagram, or with Facebook for an
+          account linked to a page), when this account is offered it. */}
+      {app.instagram && (
+        <button
+          type="button"
+          data-qa="connect-instagram"
+          onClick={() => {
+            if (connectInstagram(window.location.pathname)) {
+              closeOverlay()
+              toast(t.toast.instagramConnected)
+            }
+          }}
+          className="flex h-12 shrink-0 items-center gap-2 border-t border-line px-4 pb-[env(safe-area-inset-bottom)] text-label text-accent-text hover:bg-subtle"
+        >
+          <BrandMark brand="instagram" size={18} fallback={<Plus size={18} className="text-icon" />} />
+          {t.pages.addInstagram}
+        </button>
+      )}
     </div>
   )
 }

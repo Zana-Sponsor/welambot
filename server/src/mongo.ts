@@ -4,6 +4,7 @@ import { DEFAULT_PACKAGES, freeDaysOf } from './packages.ts'
 import {
   ConflictError,
   defined,
+  type ImageOfferPatch,
   MESSAGE_NOT_SENT,
   type OrderPatch,
   type OrderQuery,
@@ -20,7 +21,9 @@ import type {
   AppSettings,
   AuditEntry,
   EventKind,
+  ImageOffer,
   LogEvent,
+  Media,
   Notice,
   NoticeKind,
   Order,
@@ -61,6 +64,8 @@ type LinkDoc = Omit<PageLink, 'pageId'> & { _id: string }
 type TemplateDoc = Doc<Template>
 type PostSettingDoc = Doc<PostSetting>
 type ReplyJobDoc = Doc<ReplyJob>
+type MediaDoc = Doc<Media>
+type OfferDoc = Doc<ImageOffer>
 interface SettingsDoc extends AppSettings {
   _id: 'app'
 }
@@ -100,6 +105,29 @@ const toNotice = (doc: NoticeDoc): Notice => {
   return { ...notice, kind: notice.kind ?? 'message', pageId: notice.pageId ?? null, data: notice.data ?? {} }
 }
 
+/** Templates saved before private messages could offer pictures: none. */
+const toTemplate = (doc: TemplateDoc): Template => {
+  const template = fromDoc<Template>(doc)
+  return { ...template, images: Array.isArray(template.images) ? template.images : [], imageButton: typeof template.imageButton === 'string' ? template.imageButton : '' }
+}
+
+/** Jobs saved before Instagram: no commenter's name. */
+const toReplyJob = (doc: ReplyJobDoc): ReplyJob => {
+  const job = fromDoc<ReplyJob>(doc)
+  return { ...job, fromName: job.fromName ?? null }
+}
+
+/** The bytes as a Buffer, however the driver hands them over (a Buffer with promoteBuffers, or BSON Binary). */
+function bytesOf(value: unknown): Buffer {
+  if (Buffer.isBuffer(value)) return value
+  if (value instanceof Uint8Array) return Buffer.from(value)
+  const binary = value as { read?: (position: number, length: number) => Uint8Array; length?: () => number } | null
+  if (binary && typeof binary.read === 'function' && typeof binary.length === 'function') return Buffer.from(binary.read(0, binary.length()))
+  return Buffer.alloc(0)
+}
+
+const toMedia = (doc: MediaDoc): Media => ({ ...fromDoc<Media>(doc), data: bytesOf((doc as { data?: unknown }).data) })
+
 /** A filter built field by field (the driver's own type cannot follow dotted paths like 'plan.endsAt'). */
 const where = <T>(filter: Record<string, unknown>) => filter as unknown as Filter<T>
 
@@ -111,7 +139,11 @@ const EVENTS_KEEP_SECONDS = 90 * 24 * 60 * 60
 /** Comments answered are counted for a month, then forgotten. */
 const REPLY_JOBS_KEEP_SECONDS = 31 * 24 * 60 * 60
 
-const toLink = ({ _id, ...rest }: LinkDoc): PageLink => ({ pageId: _id, ...rest })
+/** Links saved before private messages' buttons: a subscribed page sent its feed only. */
+const toLink = ({ _id, ...rest }: LinkDoc): PageLink => ({ pageId: _id, ...rest, fields: Array.isArray(rest.fields) ? rest.fields : rest.subscribed ? ['feed'] : [] })
+
+/** Offers are kept a month, like the comments they came from. */
+const OFFERS_KEEP_SECONDS = 31 * 24 * 60 * 60
 
 function planFilter(plan: PlanState | undefined, now: Date): Record<string, unknown> {
   if (plan === 'none') return { plan: null }
@@ -136,6 +168,8 @@ export class MongoStore implements Store {
   private readonly templates: Collection<TemplateDoc>
   private readonly postSettings: Collection<PostSettingDoc>
   private readonly replyJobs: Collection<ReplyJobDoc>
+  private readonly media: Collection<MediaDoc>
+  private readonly offers: Collection<OfferDoc>
 
   constructor(client: MongoClient) {
     this.client = client
@@ -153,6 +187,8 @@ export class MongoStore implements Store {
     this.templates = this.db.collection<TemplateDoc>('templates')
     this.postSettings = this.db.collection<PostSettingDoc>('post_settings')
     this.replyJobs = this.db.collection<ReplyJobDoc>('reply_jobs')
+    this.media = this.db.collection<MediaDoc>('media')
+    this.offers = this.db.collection<OfferDoc>('image_offers')
   }
 
   /** Indexes (unique e-mails, records that remove themselves after a while) and the starting packages. */
@@ -185,6 +221,12 @@ export class MongoStore implements Store {
     await this.replyJobs.createIndex({ status: 1, createdAt: 1 })
     await this.replyJobs.createIndex({ pageId: 1, replied: 1, createdAt: -1 })
     await this.replyJobs.createIndex({ pageId: 1, createdAt: -1 })
+    await this.templates.createIndex({ images: 1 })
+    await this.media.createIndex({ ownerId: 1 })
+    await this.media.createIndex({ createdAt: 1 })
+    await this.offers.createIndex({ createdAt: 1 }, { expireAfterSeconds: OFFERS_KEEP_SECONDS })
+    await this.offers.createIndex({ status: 1, images: 1 })
+    await this.offers.createIndex({ status: 1, updatedAt: 1 })
     for (const { id, ...pkg } of DEFAULT_PACKAGES) {
       await this.packages.updateOne({ _id: id }, { $setOnInsert: { ...pkg, updatedAt: now, updatedBy: null } }, { upsert: true })
     }
@@ -208,6 +250,12 @@ export class MongoStore implements Store {
     // A page left with no plan (an admin removed it, before posts stopped with it) has no post that answers.
     const planless = await this.pages.find(where<PageDoc>({ plan: null }), { projection: { _id: 1 } }).toArray()
     if (planless.length) await this.postSettings.updateMany(where<PostSettingDoc>({ pageId: { $in: planless.map((page) => page._id) }, active: true }), { $set: { active: false } })
+    // Templates from before pictures could go with the private message: none.
+    await this.templates.updateMany(where<TemplateDoc>({ images: { $exists: false } }), { $set: { images: [], imageButton: '' } })
+    // Links from before private messages had a button: a subscribed page sent its feed only (main.ts asks again
+    // for the messages too).
+    await this.links.updateMany(where<LinkDoc>({ fields: { $exists: false }, subscribed: true }), { $set: { fields: ['feed'] } })
+    await this.links.updateMany(where<LinkDoc>({ fields: { $exists: false } }), { $set: { fields: [] } })
   }
 
   /** For the database tests only: removes the throwaway database they made. */
@@ -501,12 +549,12 @@ export class MongoStore implements Store {
 
   async listTemplates(ownerId: string): Promise<Template[]> {
     const docs = await this.templates.find({ ownerId }).sort({ createdAt: -1 }).limit(1000).toArray()
-    return docs.map((doc) => fromDoc<Template>(doc))
+    return docs.map((doc) => toTemplate(doc))
   }
 
   async findTemplate(id: string): Promise<Template | null> {
     const doc = await this.templates.findOne({ _id: id })
-    return doc ? fromDoc<Template>(doc) : null
+    return doc ? toTemplate(doc) : null
   }
 
   async saveTemplate(template: Template): Promise<void> {
@@ -569,7 +617,7 @@ export class MongoStore implements Store {
 
   async findReplyJob(id: string): Promise<ReplyJob | null> {
     const doc = await this.replyJobs.findOne({ _id: id })
-    return doc ? fromDoc<ReplyJob>(doc) : null
+    return doc ? toReplyJob(doc) : null
   }
 
   async updateReplyJob(id: string, patch: ReplyJobPatch, now: Date): Promise<void> {
@@ -582,7 +630,7 @@ export class MongoStore implements Store {
       .sort({ createdAt: 1 })
       .limit(limit)
       .toArray()
-    return docs.map((doc) => fromDoc<ReplyJob>(doc))
+    return docs.map((doc) => toReplyJob(doc))
   }
 
   async countReplies(pageId: string, since: Date): Promise<number> {
@@ -609,6 +657,85 @@ export class MongoStore implements Store {
       ])
       .toArray()
     return rows.map(({ _id, ...counts }) => ({ day: _id.day, postId: _id.postId, ...counts }))
+  }
+
+  // ---------------------------------------------------------------- pictures and offers
+  async addMedia(media: Media): Promise<void> {
+    try {
+      await this.media.insertOne(toDoc(media))
+    } catch (error) {
+      if (error instanceof MongoServerError && error.code === 11000) throw new ConflictError('duplicate')
+      throw error
+    }
+  }
+
+  async findMedia(id: string): Promise<Media | null> {
+    const doc = await this.media.findOne({ _id: id }, { promoteBuffers: true })
+    return doc ? toMedia(doc) : null
+  }
+
+  async findOwnMedia(ownerId: string, ids: readonly string[]): Promise<Omit<Media, 'data'>[]> {
+    if (!ids.length) return []
+    const docs = await this.media.find(where<MediaDoc>({ _id: { $in: [...new Set(ids)] }, ownerId }), { projection: { data: 0 } }).toArray()
+    return docs.map((doc) => {
+      const { data, ...rest } = fromDoc<Media>(doc)
+      void data
+      return rest
+    })
+  }
+
+  async countMediaOf(ownerId: string): Promise<number> {
+    return this.media.countDocuments({ ownerId })
+  }
+
+  async unusedMedia(before: Date, limit: number): Promise<string[]> {
+    const old = await this.media.find(where<MediaDoc>({ createdAt: { $lt: before } }), { projection: { _id: 1 } }).sort({ createdAt: 1 }).limit(limit).toArray()
+    if (!old.length) return []
+    const ids = old.map((doc) => doc._id)
+    const [templates, offers] = await Promise.all([
+      this.templates.find(where<TemplateDoc>({ images: { $in: ids } }), { projection: { images: 1 } }).toArray(),
+      this.offers.find(where<OfferDoc>({ status: { $in: ['pending', 'sending'] }, images: { $in: ids } }), { projection: { images: 1 } }).toArray(),
+    ])
+    const used = new Set<string>([...templates.flatMap((doc) => doc.images ?? []), ...offers.flatMap((doc) => doc.images ?? [])])
+    return ids.filter((id) => !used.has(id))
+  }
+
+  async deleteMedia(ids: readonly string[]): Promise<number> {
+    if (!ids.length) return 0
+    const result = await this.media.deleteMany(where<MediaDoc>({ _id: { $in: [...new Set(ids)] } }))
+    return result.deletedCount
+  }
+
+  async deleteMediaOf(ownerId: string): Promise<number> {
+    const result = await this.media.deleteMany({ ownerId })
+    return result.deletedCount
+  }
+
+  async addImageOffer(offer: ImageOffer): Promise<void> {
+    await this.offers.insertOne(toDoc(offer))
+  }
+
+  async findImageOffer(id: string): Promise<ImageOffer | null> {
+    const doc = await this.offers.findOne({ _id: id })
+    return doc ? fromDoc<ImageOffer>(doc) : null
+  }
+
+  async claimImageOffer(id: string, now: Date): Promise<ImageOffer | null> {
+    const doc = await this.offers.findOneAndUpdate(where<OfferDoc>({ _id: id, status: 'pending' }), { $set: { status: 'sending', updatedAt: now } }, { returnDocument: 'after' })
+    return doc ? fromDoc<ImageOffer>(doc) : null
+  }
+
+  async updateImageOffer(id: string, patch: ImageOfferPatch, now: Date): Promise<void> {
+    await this.offers.updateOne({ _id: id }, { $set: { ...defined(patch), updatedAt: now } })
+  }
+
+  async retryableImageOffers(since: Date, limit: number): Promise<ImageOffer[]> {
+    const docs = await this.offers
+      .find(where<OfferDoc>({ updatedAt: { $gte: since }, $or: [{ status: 'sending' }, { status: 'pending', attempts: { $gt: 0 } }] }))
+      .sort({ updatedAt: 1 })
+      .limit(limit)
+      .toArray()
+    return docs.map((doc) => fromDoc<ImageOffer>(doc))
   }
 }
 

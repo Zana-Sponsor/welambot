@@ -19,6 +19,7 @@ function job(id: string, at: string, fields: Partial<ReplyJob> = {}): ReplyJob {
     pageId: 'pg_stats',
     postId: '1001_5001',
     fromId: null,
+    fromName: null,
     status: 'done',
     attempts: 1,
     replied: true,
@@ -123,6 +124,91 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
     }
   })
 
+  test('pictures come back as the bytes that went in; what templates and waiting offers use is kept; an offer is taken once', async () => {
+    const { connectMongo } = await import('../src/mongo.ts')
+    const name = `welambot_test_${randomBytes(4).toString('hex')}`
+    const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
+    try {
+      const at = new Date('2026-11-01T10:00:00Z')
+      const later = new Date('2026-11-02T10:00:00Z')
+      const bytes = randomBytes(2048)
+      const media = (id: string) => ({ id, ownerId: 'usr_1', type: 'image/jpeg' as const, size: bytes.length, width: 800, height: 600, data: bytes, createdAt: at })
+      const [a, b, c] = [`${'A'.repeat(22)}.jpg`, `${'B'.repeat(22)}.jpg`, `${'C'.repeat(22)}.jpg`]
+      for (const id of [a, b, c]) await store.addMedia(media(id))
+      await assert.rejects(store.addMedia(media(a)), 'one id, one picture')
+      const found = await store.findMedia(a)
+      assert.ok(found && Buffer.isBuffer(found.data), 'a Buffer, whatever the driver gives')
+      assert.deepEqual(found?.data, bytes)
+      assert.equal(found?.type, 'image/jpeg')
+      assert.equal(await store.findMedia('none.jpg'), null)
+      const own = await store.findOwnMedia('usr_1', [a, b, 'other.jpg'])
+      assert.deepEqual(own.map((entry) => entry.id).sort(), [a, b].sort())
+      assert.equal('data' in (own[0] ?? {}), false, 'no bytes when only the ids are needed')
+      assert.equal((await store.findOwnMedia('usr_2', [a])).length, 0, 'someone else’s')
+      assert.equal(await store.countMediaOf('usr_1'), 3)
+
+      // A template uses a, an offer waiting for its tap uses b, nothing uses c.
+      await store.saveTemplate({ id: 'tpl_pics', ownerId: 'usr_1', name: 'P', replies: ['Hi'], tag: false, dm: true, dmText: 'Price', images: [a], imageButton: 'Photos', createdAt: at, updatedAt: at })
+      const offerId = `io_${'a'.repeat(24)}`
+      await store.addImageOffer({ id: offerId, pageId: 'pg_1', recipientId: 'psid_1', commentId: 'c_1', images: [b], status: 'pending', attempts: 0, error: null, createdAt: at, updatedAt: at, sentAt: null })
+      assert.deepEqual(await store.unusedMedia(later, 10), [c])
+      assert.deepEqual(await store.unusedMedia(at, 10), [], 'only pictures older than the time given')
+
+      const claimed = await store.claimImageOffer(offerId, at)
+      assert.equal(claimed?.status, 'sending')
+      assert.equal(await store.claimImageOffer(offerId, at), null, 'taken once')
+      assert.deepEqual((await store.retryableImageOffers(at, 10)).map((offer) => offer.id), [offerId], 'being sent: picked up after a restart')
+      await store.updateImageOffer(offerId, { status: 'sent', sentAt: later }, later)
+      assert.equal((await store.findImageOffer(offerId))?.status, 'sent')
+      assert.deepEqual(await store.retryableImageOffers(at, 10), [])
+      assert.deepEqual((await store.unusedMedia(later, 10)).sort(), [b, c].sort(), 'once sent, the offer no longer needs its pictures')
+      assert.equal(await store.deleteMedia([c]), 1)
+      assert.equal(await store.deleteMediaOf('usr_1'), 2)
+      assert.equal(await store.countMediaOf('usr_1'), 0)
+    } finally {
+      await store.dropDatabaseForTests()
+      await store.close()
+    }
+  })
+
+  test('templates, page links and reply jobs from before Instagram and pictures read with their defaults, and are brought up to date', async () => {
+    const { connectMongo } = await import('../src/mongo.ts')
+    const { MongoClient } = await import('mongodb')
+    const name = `welambot_test_${randomBytes(4).toString('hex')}`
+    const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
+    const raw = new MongoClient(`${URL}/${name}`)
+    try {
+      const at = new Date('2026-11-01T10:00:00Z')
+      const now = new Date('2026-11-28T10:00:00Z')
+      const db = raw.db()
+      // As earlier versions saved them.
+      await db.collection('templates').insertOne({ _id: 'tpl_old', ownerId: 'usr_1', name: 'Old', replies: ['Hi'], tag: false, dm: true, dmText: 'Price', createdAt: at, updatedAt: at } as never)
+      await db.collection('page_links').insertOne({ _id: 'pg_on', token: null, connectedBy: 'fbu_1', tasks: ['MODERATE'], subscribed: true, problem: null, updatedAt: at } as never)
+      await db.collection('page_links').insertOne({ _id: 'pg_off', token: null, connectedBy: 'fbu_1', tasks: [], subscribed: false, problem: 'not_subscribed', updatedAt: at } as never)
+      await db.collection('reply_jobs').insertOne({ _id: 'c_old', pageId: 'pg_on', postId: '1_2', fromId: 'psid_1', status: 'pending', attempts: 0, replied: false, liked: false, messaged: false, error: null, createdAt: now, updatedAt: now } as never)
+      // Read before the update: the same answers.
+      const template = await store.findTemplate('tpl_old')
+      assert.deepEqual([template?.images, template?.imageButton], [[], ''])
+      assert.deepEqual((await store.listTemplates('usr_1'))[0]?.images, [])
+      assert.deepEqual((await store.findPageLink('pg_on'))?.fields, ['feed'], 'a subscribed page sent its feed')
+      assert.deepEqual((await store.findPageLink('pg_off'))?.fields, [])
+      assert.equal((await store.findReplyJob('c_old'))?.fromName, null)
+      assert.equal((await store.pendingReplyJobs(at, 10))[0]?.fromName, null)
+      await store.prepare(now)
+      const doc = await db.collection('templates').findOne({ _id: 'tpl_old' } as never)
+      assert.deepEqual([doc?.images, doc?.imageButton], [[], ''])
+      assert.deepEqual((await db.collection('page_links').findOne({ _id: 'pg_on' } as never))?.fields, ['feed'])
+      assert.deepEqual((await db.collection('page_links').findOne({ _id: 'pg_off' } as never))?.fields, [])
+      // Running it again changes nothing.
+      await store.prepare(now)
+      assert.deepEqual((await store.findPageLink('pg_on'))?.fields, ['feed'])
+    } finally {
+      await raw.close()
+      await store.dropDatabaseForTests()
+      await store.close()
+    }
+  })
+
   test('settings saved before screens could be paused read as none paused; paused screens are kept', async () => {
     const { connectMongo } = await import('../src/mongo.ts')
     const name = `welambot_test_${randomBytes(4).toString('hex')}`
@@ -133,6 +219,7 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       const old = await store.getAppSettings()
       assert.equal(old.open, false)
       assert.deepEqual(old.paused, [])
+      assert.equal(old.instagram, false, 'Instagram is not offered to every customer until an admin says so')
       // A pause saved before return times existed reads with none; a return time comes back as a date.
       await store.saveAppSettings({ ...old, open: true, paused: [{ screen: 'plans', message: 'New prices' }] as never })
       assert.deepEqual((await store.getAppSettings()).paused, [{ screen: 'plans', message: 'New prices', until: null }])

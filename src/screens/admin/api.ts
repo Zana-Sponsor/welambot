@@ -111,6 +111,8 @@ export interface AppState {
   message: string
   /** Screens of the customer app paused while they are worked on, each with an optional message. */
   paused: { screen: PausableScreen; message: string; until: string | null }[]
+  /** Every customer is offered to connect Instagram (older servers send none: off). */
+  instagram?: boolean
   updatedAt: string | null
   updatedBy: string | null
 }
@@ -160,8 +162,11 @@ export interface FacebookStatus {
   secrets: { appSecret: boolean; tokenKey: boolean }
   addresses: { redirect: string; webhook: string; deauthorize: string; dataDeletion: string }
   verifyToken: string | null
-  webhook: { ok: boolean; at: string; error: string | null } | null
-  pages: { connected: number; total: number; problems: Record<string, number> }
+  /** `pageMessages`: the pages' taps on private messages' buttons; `instagram`: Instagram's notifications (null: not set up). */
+  webhook: { ok: boolean; pageMessages?: boolean; instagram?: boolean | null; at: string; error: string | null } | null
+  pages: { connected: number; total: number; problems: Record<string, number>; messages?: number }
+  /** Older servers send none. */
+  instagram?: { ready: boolean; configId: string | null; accounts: { connected: number; total: number; problems: Record<string, number>; messages: number } }
 }
 
 const query = (params: Record<string, string | number | null | undefined>) => {
@@ -214,6 +219,9 @@ export const admin = {
   app: () => apiCall<{ app: AppState; people: People }>('/v1/admin/app'),
   setApp: (open: boolean, message: string, paused?: AppState['paused']) =>
     apiCall<{ app: AppState; people: People }>('/v1/admin/app', { method: 'PUT', body: paused === undefined ? { open, message } : { open, message, paused } }),
+  /** Offers Instagram to every customer, or stops offering it (the app's state otherwise as it is). */
+  setInstagram: (app: Pick<AppState, 'open' | 'message'>, instagram: boolean) =>
+    apiCall<{ app: AppState; people: People }>('/v1/admin/app', { method: 'PUT', body: { open: app.open, message: app.message, instagram } }),
 
   logs: (kind: EventKind, before?: string | null) => apiCall<{ events: LogEvent[]; people: People } & Paged>(`/v1/admin/logs${query({ kind, before })}`),
   audit: (before?: string | null) => apiCall<{ entries: AuditEntry[]; people: People } & Paged>(`/v1/admin/audit${query({ before })}`),

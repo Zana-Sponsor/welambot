@@ -1,11 +1,12 @@
 import { createHmac } from 'node:crypto'
 
 /*
- * Facebook's Graph API, as the API uses it: signing in (code → long-lived user token → the person and their
+ * Meta's Graph API, as the API uses it: signing in (code → long-lived user token → the person and their
  * pages), keeping the app subscribed to each page's comments, reading a page's posts, and answering a
- * comment (a reply, a like, a private message). Tokens travel in the Authorization header with an
- * appsecret_proof, never in a logged address. Everything goes through `fetch`, so the tests swap in a fake
- * Facebook.
+ * comment (a reply, a like, a private message). Instagram goes through the same host (graph.facebook.com)
+ * with the token a business gives through Unified Login: its accounts, their posts and reels, replies,
+ * likes and private messages. Tokens travel in the Authorization header with an appsecret_proof, never in a
+ * logged address. Everything goes through `fetch`, so the tests swap in a fake Meta.
  */
 
 export interface GraphSettings {
@@ -71,6 +72,29 @@ export interface GraphComment {
   canReplyPrivately: boolean | null
 }
 
+/** An Instagram professional account a business shared with the app. */
+export interface GraphInstagramAccount {
+  id: string
+  username: string
+  /** The account's display name, when it has one. */
+  name: string | null
+}
+
+/** What Meta says about a token (debug_token): whose app it is for, whether it works, what it may do. */
+export interface GraphTokenInfo {
+  appId: string | null
+  valid: boolean
+  scopes: string[]
+}
+
+/** The one private message for a comment: its text, and a button that brings back `payload` when tapped. */
+export interface PrivateMessage {
+  text: string
+  button?: { title: string; payload: string }
+}
+
+export type MetaPlatform = 'facebook' | 'instagram'
+
 export interface Graph {
   /** The authorization code from the sign-in dialog, for a short-lived user token. */
   exchangeCode(code: string, redirectUri: string): Promise<string>
@@ -84,16 +108,41 @@ export interface Graph {
   businesses(userToken: string): Promise<{ id: string; name: string }[]>
   /** Reads a comment before it is answered: its writer, and whether a private reply is possible. */
   comment(commentId: string, pageToken: string): Promise<GraphComment>
-  /** Has the page send its comments to the app (the page side of the webhook). */
-  subscribePage(pageId: string, pageToken: string): Promise<void>
-  /** Points the app's page notifications at `callbackUrl` (the app side of the webhook). */
-  subscribeApp(callbackUrl: string, verifyToken: string): Promise<void>
+  /** Has the page send its comments (and `messages`: taps on a private message's button) to the app. */
+  subscribePage(pageId: string, pageToken: string, fields: readonly string[]): Promise<void>
+  /** Points the app's notifications for an object ('page', 'instagram') at `callbackUrl` (the app side of the webhook). */
+  subscribeApp(callbackUrl: string, verifyToken: string, object: 'page' | 'instagram', fields: readonly string[]): Promise<void>
   posts(pageId: string, pageToken: string, limit: number): Promise<GraphPost[]>
   /** Answers a comment in public; returns the new comment's id. */
   reply(commentId: string, pageToken: string, message: string): Promise<string>
   like(commentId: string, pageToken: string): Promise<void>
-  /** The one private message Facebook allows for a comment (within 7 days of it). */
-  privateReply(pageId: string, pageToken: string, commentId: string, text: string): Promise<void>
+  /**
+   * The one private message Meta allows for a comment (within 7 days of it), sent by the page (`senderId`: the
+   * Facebook page's id, or the Instagram account's). Returns the commenter's id in messages (page- or
+   * Instagram-scoped), when Meta says it.
+   */
+  privateReply(senderId: string, token: string, commentId: string, message: PrivateMessage): Promise<{ recipientId: string | null }>
+  /** Pictures in one message (Facebook: up to 30, Instagram: up to 10), to someone who has just written (24 hours). */
+  sendImages(platform: MetaPlatform, senderId: string, token: string, recipientId: string, urls: readonly string[]): Promise<void>
+
+  // Instagram, with the business's token (Unified Login)
+  /** Whose app the token is for, whether it works and the permissions it carries. */
+  tokenInfo(token: string): Promise<GraphTokenInfo>
+  /** The business's integration user (the token's /me): its id and the client business's id. */
+  integrationUser(token: string): Promise<{ id: string; businessId: string | null }>
+  /** The Instagram accounts the business shared with the app. */
+  instagramAccounts(token: string): Promise<GraphInstagramAccount[]>
+  /** The account's profile picture (an Instagram CDN address valid for a while), or null. */
+  instagramPicture(accountId: string, token: string): Promise<string | null>
+  /** Has the account send its comments and messages to the app. */
+  subscribeInstagram(accountId: string, token: string, fields: readonly string[]): Promise<void>
+  instagramMedia(accountId: string, token: string, limit: number): Promise<GraphPost[]>
+  /** Reads a comment before it is answered (still there; who wrote it). */
+  instagramComment(commentId: string, token: string): Promise<GraphComment>
+  /** Answers a comment in public; returns the new comment's id. */
+  instagramReply(commentId: string, token: string, message: string): Promise<string>
+  /** Likes a comment as the account (instagram_manage_engagement). */
+  instagramLike(accountId: string, token: string, commentId: string): Promise<void>
 }
 
 export type Fetch = typeof fetch
@@ -226,17 +275,17 @@ export function createGraph(settings: GraphSettings, doFetch: Fetch = fetch): Gr
       }
     },
 
-    async subscribePage(pageId, pageToken) {
-      await call('POST', `/${encodeURIComponent(pageId)}/subscribed_apps`, { token: pageToken, form: { subscribed_fields: 'feed' } })
+    async subscribePage(pageId, pageToken, fields) {
+      await call('POST', `/${encodeURIComponent(pageId)}/subscribed_apps`, { token: pageToken, form: { subscribed_fields: fields.join(',') } })
     },
 
-    async subscribeApp(callbackUrl, verifyToken) {
+    async subscribeApp(callbackUrl, verifyToken, object, fields) {
       // The app's own token: "{app id}|{app secret}" (sent in the body, as the app secret is in it).
       await call('POST', `/${encodeURIComponent(settings.appId)}/subscriptions`, {
         form: {
-          object: 'page',
+          object,
           callback_url: callbackUrl,
-          fields: 'feed',
+          fields: fields.join(','),
           include_values: 'true',
           verify_token: verifyToken,
           access_token: `${settings.appId}|${settings.appSecret}`,
@@ -277,8 +326,126 @@ export function createGraph(settings: GraphSettings, doFetch: Fetch = fetch): Gr
       await call('POST', `/${encodeURIComponent(commentId)}/likes`, { token: pageToken })
     },
 
-    async privateReply(pageId, pageToken, commentId, text) {
-      await call('POST', `/${encodeURIComponent(pageId)}/messages`, { token: pageToken, json: { recipient: { comment_id: commentId }, message: { text } } })
+    async privateReply(senderId, token, commentId, message) {
+      const body = {
+        recipient: { comment_id: commentId },
+        message: {
+          text: message.text,
+          ...(message.button ? { quick_replies: [{ content_type: 'text', title: message.button.title, payload: message.button.payload }] } : {}),
+        },
+      }
+      const data = await call<{ recipient_id?: unknown }>('POST', `/${encodeURIComponent(senderId)}/messages`, { token, json: body })
+      return { recipientId: typeof data?.recipient_id === 'string' && data.recipient_id ? data.recipient_id : null }
+    },
+
+    async sendImages(platform, senderId, token, recipientId, urls) {
+      const image = (url: string) => ({ type: 'image', payload: { url } })
+      // One picture is a message's `attachment`; several go together as `attachments` (one message either way).
+      const message = urls.length === 1 ? { attachment: image(urls[0] as string) } : { attachments: urls.map(image) }
+      await call('POST', `/${encodeURIComponent(senderId)}/messages`, {
+        token,
+        // Messenger asks what kind of message it is: an answer to the person's own message (they tapped the button).
+        json: { recipient: { id: recipientId }, ...(platform === 'facebook' ? { messaging_type: 'RESPONSE' } : {}), message },
+      })
+    },
+
+    // ---------------------------------------------------------------- Instagram
+    async tokenInfo(token) {
+      const data = await call<{ data?: { app_id?: unknown; is_valid?: unknown; scopes?: unknown } }>('GET', '/debug_token', {
+        query: { input_token: token, access_token: `${settings.appId}|${settings.appSecret}` },
+      })
+      const info = data?.data ?? {}
+      return {
+        appId: typeof info.app_id === 'string' ? info.app_id : typeof info.app_id === 'number' ? String(info.app_id) : null,
+        valid: info.is_valid === true,
+        scopes: Array.isArray(info.scopes) ? info.scopes.filter((scope): scope is string => typeof scope === 'string') : [],
+      }
+    },
+
+    async integrationUser(token) {
+      const data = await call<{ id?: unknown; client_business_id?: unknown }>('GET', '/me', { token, query: { fields: 'id,client_business_id' } })
+      if (typeof data.id !== 'string') throw new GraphError(502, 0, null, 'no id for the integration user')
+      return { id: data.id, businessId: typeof data.client_business_id === 'string' ? data.client_business_id : null }
+    },
+
+    async instagramAccounts(token) {
+      const accounts: GraphInstagramAccount[] = []
+      let after: string | null = null
+      // A business rarely shares more than a few accounts; 4 pages of 50 is plenty and stops a loop.
+      for (let round = 0; round < 4; round++) {
+        const query: Record<string, string> = { fields: 'id,username', limit: '50' }
+        if (after) query.after = after
+        const data = await call<{ data?: { id?: unknown; username?: unknown }[]; paging?: { cursors?: { after?: string }; next?: string } }>('GET', '/me/assigned_instagram_accounts', {
+          token,
+          query,
+        })
+        for (const account of data.data ?? []) {
+          if (typeof account.id !== 'string' || !/^\d{3,40}$/.test(account.id)) continue
+          accounts.push({ id: account.id, username: typeof account.username === 'string' ? account.username : '', name: null })
+        }
+        after = data.paging?.next ? (data.paging.cursors?.after ?? null) : null
+        if (!after) break
+      }
+      // The display name comes from each account (not every edge gives it); an account that will not say keeps its username.
+      for (const account of accounts) {
+        try {
+          const data = await call<{ name?: unknown; username?: unknown }>('GET', `/${encodeURIComponent(account.id)}`, { token, query: { fields: 'id,username,name' } })
+          if (typeof data.name === 'string' && data.name.trim()) account.name = data.name.trim()
+          if (!account.username && typeof data.username === 'string') account.username = data.username
+        } catch (error) {
+          if (error instanceof GraphError && (error.tokenGone || error.transient)) throw error
+        }
+      }
+      return accounts
+    },
+
+    async instagramPicture(accountId, token) {
+      const data = await call<{ profile_picture_url?: unknown }>('GET', `/${encodeURIComponent(accountId)}`, { token, query: { fields: 'profile_picture_url' } })
+      const url = data.profile_picture_url
+      return typeof url === 'string' && /^https:\/\//.test(url) ? url : null
+    },
+
+    async subscribeInstagram(accountId, token, fields) {
+      await call('POST', `/${encodeURIComponent(accountId)}/subscribed_apps`, { token, form: { subscribed_fields: fields.join(',') } })
+    },
+
+    async instagramMedia(accountId, token, limit) {
+      const data = await call<{
+        data?: { id?: unknown; caption?: unknown; media_type?: unknown; media_product_type?: unknown; media_url?: unknown; thumbnail_url?: unknown; permalink?: unknown; timestamp?: unknown }[]
+      }>('GET', `/${encodeURIComponent(accountId)}/media`, {
+        token,
+        query: { fields: 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp', limit: String(limit) },
+      })
+      const posts: GraphPost[] = []
+      for (const media of data.data ?? []) {
+        if (typeof media.id !== 'string' || !/^\d{3,40}$/.test(media.id)) continue
+        const video = media.media_type === 'VIDEO'
+        // A video's picture is its thumbnail; a photo or an album's is the media itself.
+        const picture = video ? media.thumbnail_url : (media.media_url ?? media.thumbnail_url)
+        posts.push({
+          id: media.id,
+          message: typeof media.caption === 'string' ? media.caption : '',
+          createdAt: typeof media.timestamp === 'string' ? media.timestamp : new Date(0).toISOString(),
+          image: typeof picture === 'string' && /^https:\/\//.test(picture) ? picture : null,
+          link: typeof media.permalink === 'string' ? media.permalink : null,
+          reel: media.media_product_type === 'REELS',
+        })
+      }
+      return posts
+    },
+
+    async instagramComment(commentId, token) {
+      const data = await call<{ from?: { id?: unknown } }>('GET', `/${encodeURIComponent(commentId)}`, { token, query: { fields: 'id,from' } })
+      return { fromId: typeof data.from?.id === 'string' ? data.from.id : null, canReplyPrivately: null }
+    },
+
+    async instagramReply(commentId, token, message) {
+      const data = await call<{ id?: string }>('POST', `/${encodeURIComponent(commentId)}/replies`, { token, form: { message } })
+      return typeof data.id === 'string' ? data.id : ''
+    },
+
+    async instagramLike(accountId, token, commentId) {
+      await call('POST', `/${encodeURIComponent(accountId)}/likes`, { token, json: { comment_id: commentId } })
     },
   }
 }

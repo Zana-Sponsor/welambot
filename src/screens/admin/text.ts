@@ -108,6 +108,15 @@ export interface AdminText {
     deletion: string
     webhook: string
     verifyToken: string
+    /** The Instagram lines: Unified Login, the accounts connected, its notifications. */
+    instagram: string
+    instagramAccounts: (connected: number, total: number) => string
+    instagramProblems: (count: number) => string
+    instagramConfig: string
+    instagramOff: string
+    instagramWebhookMissing: string
+    /** The pages do not send the taps on private messages' buttons: the pictures cannot follow. */
+    messagesMissing: string
   }
   accounts: {
     add: string
@@ -305,6 +314,14 @@ export interface AdminText {
     saveScreens: string
     screensSaved: string
     pausedCount: (count: number) => string
+    /** Offering Instagram to every customer. */
+    instagramTitle: string
+    instagramText: string
+    instagramSwitch: string
+    instagramOnNow: string
+    instagramOffNow: string
+    on: string
+    off: string
   }
   logs: {
     tabs: Record<LogTab, string>
@@ -452,6 +469,13 @@ const ckb: AdminText = {
     deletion: 'Data Deletion Request URL',
     webhook: 'Webhook: Callback URL',
     verifyToken: 'Webhook: Verify token',
+    instagram: 'ئینستاگرام',
+    instagramAccounts: (connected, total) => `${connected} لە ${total} هەژماری ئینستاگرام بەستراوەتەوە`,
+    instagramProblems: (count) => `${count} هەژمار پێویستی بە بەستنەوەی نوێ هەیە`,
+    instagramConfig: 'ڕێکخستنی Unified Login',
+    instagramOff: 'ڕێکخستنی Unified Login (FB_IG_CONFIG_ID) دانەنراوە؛ ئینستاگرام نابەسترێتەوە.',
+    instagramWebhookMissing: 'Webhook ی ئینستاگرام دانەنراوە',
+    messagesMissing: 'پەیجەکان داگرتنی دوگمەی نامەکان نانێرن (messages)؛ وێنەکان ناچن.',
   },
   accounts: {
     add: 'هەژماری نوێ',
@@ -647,6 +671,13 @@ const ckb: AdminText = {
     saveScreens: 'پاشەکەوتکردنی بەشەکان',
     screensSaved: 'بەشەکان نوێ کرانەوە.',
     pausedCount: (count) => `${count} بەش وەستێنراوە`,
+    instagramTitle: 'ئینستاگرام بۆ کڕیاران',
+    instagramText: 'کاتێک چالاکە، هەموو کڕیارێک دوگمەی بەستنەوەی ئینستاگرام دەبینێت. تا Meta مۆڵەتەکانی ئینستاگرام پەسەند نەکات، تەنها ئەوانەی ڕۆڵیان لە ئەپی Meta هەیە دەتوانن ببەستنەوە؛ بۆیە دوای پەسەندکردن چالاکی بکە.',
+    instagramSwitch: 'پێشکەشکردنی ئینستاگرام بە هەموو کڕیاران',
+    instagramOnNow: 'ئینستاگرام بۆ هەموو کڕیاران کرایەوە.',
+    instagramOffNow: 'ئینستاگرام بۆ کڕیاران داخرا.',
+    on: 'کراوەیە',
+    off: 'داخراوە',
   },
   logs: {
     tabs: { error: 'هەڵەکان', security: 'ئاسایش', activity: 'جووڵەی کڕیاران', admin: 'کارەکانی ئادمین' },
@@ -905,6 +936,13 @@ const ar: AdminText = {
     deletion: 'Data Deletion Request URL',
     webhook: 'Webhook: Callback URL',
     verifyToken: 'Webhook: Verify token',
+    instagram: 'إنستغرام',
+    instagramAccounts: (connected, total) => `${connected} من ${total} حساب إنستغرام مربوطة`,
+    instagramProblems: (count) => `${count} حساب يحتاج إلى ربط جديد`,
+    instagramConfig: 'إعداد Unified Login',
+    instagramOff: 'لم يُضبط إعداد Unified Login (FB_IG_CONFIG_ID)؛ لا يمكن ربط إنستغرام.',
+    instagramWebhookMissing: 'Webhook إنستغرام غير مضبوط',
+    messagesMissing: 'لا ترسل الصفحات ضغطات أزرار الرسائل (messages)؛ لن تُرسل الصور.',
   },
   accounts: {
     add: 'حساب جديد',
@@ -1100,6 +1138,13 @@ const ar: AdminText = {
     saveScreens: 'حفظ الأقسام',
     screensSaved: 'تم تحديث الأقسام.',
     pausedCount: (count) => (count === 1 ? 'قسم واحد متوقف' : `أقسام متوقفة: ${count}`),
+    instagramTitle: 'إنستغرام للعملاء',
+    instagramText: 'عند تفعيله يرى كل عميل زر ربط إنستغرام. حتى توافق Meta على أذونات إنستغرام لا يستطيع الربط إلا من لهم دور في تطبيق Meta؛ لذا فعّله بعد الموافقة.',
+    instagramSwitch: 'عرض إنستغرام على كل العملاء',
+    instagramOnNow: 'أصبح إنستغرام متاحًا لكل العملاء.',
+    instagramOffNow: 'أُغلق إنستغرام أمام العملاء.',
+    on: 'مفتوح',
+    off: 'مغلق',
   },
   logs: {
     tabs: { error: 'الأخطاء', security: 'الأمان', activity: 'نشاط العملاء', admin: 'أعمال الإدارة' },
@@ -1345,6 +1390,13 @@ const en: AdminText = {
     deletion: 'Data Deletion Request URL',
     webhook: 'Webhook: Callback URL',
     verifyToken: 'Webhook: Verify token',
+    instagram: 'Instagram',
+    instagramAccounts: (connected, total) => `${connected} of ${total} Instagram accounts connected`,
+    instagramProblems: (count) => `${count} need connecting again`,
+    instagramConfig: 'Unified Login configuration',
+    instagramOff: "The Unified Login configuration (FB_IG_CONFIG_ID) isn't set; Instagram can't be connected.",
+    instagramWebhookMissing: "Instagram's webhook isn't set",
+    messagesMissing: "The pages don't send the taps on their messages' buttons (messages); pictures can't follow.",
   },
   accounts: {
     add: 'New account',
@@ -1540,6 +1592,13 @@ const en: AdminText = {
     saveScreens: 'Save screens',
     screensSaved: 'Screens updated.',
     pausedCount: (count) => (count === 1 ? '1 screen paused' : `${count} screens paused`),
+    instagramTitle: 'Instagram for customers',
+    instagramText: "When on, every customer sees the button to connect Instagram. Until Meta approves the Instagram permissions, only people with a role on the Meta app can connect, so turn it on after the approval.",
+    instagramSwitch: 'Offer Instagram to every customer',
+    instagramOnNow: 'Instagram is now offered to every customer.',
+    instagramOffNow: 'Instagram is no longer offered to customers.',
+    on: 'Open',
+    off: 'Closed',
   },
   logs: {
     tabs: { error: 'Errors', security: 'Security', activity: 'Customer activity', admin: 'Admin actions' },

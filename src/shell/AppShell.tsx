@@ -477,15 +477,29 @@ export function AppShell() {
   )
 }
 
-/** Live: a change the server refused (or could not get) was undone; this says why, once. */
+/**
+ * Live: a change the server refused (or could not get) was undone; this says why, once. And back from
+ * connecting Instagram (the API adds `instagram=…` to the address): what became of it, once, and the address
+ * loses the note.
+ */
 function SyncMessages() {
   const { lang } = useSettings()
-  const { syncError } = useApp()
+  const { syncError, status } = useApp()
   useEffect(() => {
     if (!syncError) return
     const { sync } = liveText[lang]
     toast(sync.codes[syncError.code] ?? sync.failed)
     clearSyncError()
   }, [syncError, lang])
+  useEffect(() => {
+    if (status !== 'ready') return
+    const url = new URL(window.location.href)
+    const result = url.searchParams.get('instagram')
+    if (!result) return
+    url.searchParams.delete('instagram')
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+    const words = liveText[lang].instagram
+    toast(words[result] ?? words.failed ?? '')
+  }, [status, lang])
   return null
 }

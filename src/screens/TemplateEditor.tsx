@@ -1,15 +1,28 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
 import { AtSign, ImageIcon, ImagePlus, Plus, Send, X, type IconComponent } from '../components/icons'
+import { LoaderMark } from '../components/Loader'
 import { Avatar, buttonClass, Field, inputClass, Switch } from '../components/ui'
+import { PageAvatar } from '../components/PageAvatar'
 import { Picture } from '../components/Picture'
-import { saveTemplate, selectedPage, useApp, type Template } from '../data/store'
+import { keepTemplateImage, saveTemplate, selectedPage, useApp, type Template, type TemplateImage } from '../data/store'
 import type { Messages } from '../i18n'
 import { cx } from '../lib/cx'
+import { IMAGE_FILE_MAX, prepareImage } from '../lib/images'
 
 export const MAX_REPLIES = 10
 export const MAX_IMAGES = 5
-const MAX_BYTES = 5 * 1024 * 1024
+/** Meta shows a quick reply's first 20 characters. */
+const BUTTON_MAX = 20
+/** Instagram takes a message of at most 1000 bytes (UTF-8): about 500 Kurdish or Arabic letters. */
+const DM_BYTES = 1000
+const dmBytes = (text: string) => new TextEncoder().encode(text.trim()).length
+
+/** A picture in the form: kept (it has its id), or still being made ready and sent (`uploading`). */
+interface FormImage extends TemplateImage {
+  key: string
+  uploading: boolean
+}
 
 /** One quiet line: how many replies, and which extras are on. */
 export function templateSummary(template: Template, t: Messages): string {
@@ -20,16 +33,7 @@ export function templateSummary(template: Template, t: Messages): string {
   return parts.join(' · ')
 }
 
-type ErrorKey = 'name' | 'reply' | 'dm' | 'images' | 'file'
-
-function readAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error ?? new Error('read failed'))
-    reader.readAsDataURL(file)
-  })
-}
+type ErrorKey = 'name' | 'reply' | 'dm' | 'images' | 'file' | 'button'
 
 /** A titled part of the form. Parts are separated by a line, not boxed, so the form reads as one page. */
 function FormSection({ title, hint, aside, children }: { title: string; hint?: string; aside?: ReactNode; children: ReactNode }) {
@@ -98,6 +102,7 @@ function ReplyPreview({
   dm,
   dmText,
   images,
+  button,
   className,
 }: {
   t: Messages
@@ -106,6 +111,8 @@ function ReplyPreview({
   dm: boolean
   dmText: string
   images: string[]
+  /** The message's button for its pictures (shown with them). */
+  button: string
   className?: string
 }) {
   const app = useApp()
@@ -128,7 +135,7 @@ function ReplyPreview({
           </div>
         </div>
         <div className="flex items-start gap-2.5 ps-10">
-          <Avatar name={pageName} src={page?.picture} size={32} />
+          <PageAvatar page={{ name: pageName, picture: page?.picture, platform: page?.platform }} size={32} />
           <div className={bubble}>
             <p className="text-caption text-fg">
               <bdi>{pageName}</bdi>
@@ -153,11 +160,18 @@ function ReplyPreview({
               {dmText.trim() ? dmText.trim() : empty}
             </p>
             {images.length > 0 && (
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {images.map((src, index) => (
-                  <Picture key={`${index}-${src.length}`} src={src} lazy={false} className="size-12" mark="w-1/2" />
-                ))}
-              </div>
+              <>
+                {/* Meta's one message per comment: the text, with a button that brings the pictures. */}
+                <p dir="auto" data-qa="preview-button" className="mt-2.5 inline-flex min-h-8 max-w-full items-center rounded-pill border border-accent px-3 text-caption text-accent-text">
+                  <bdi className="truncate">{button.trim() || t.editor.imageButtonDefault}</bdi>
+                </p>
+                <p className="mt-2.5 text-caption text-fg-3">{t.editor.previewAfterTap}</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {images.map((src, index) => (
+                    <Picture key={`${index}-${src.length}`} src={src} lazy={false} className="size-12 rounded-mark" mark="w-1/2" />
+                  ))}
+                </div>
+              </>
             )}
           </div>
         )}
@@ -177,7 +191,10 @@ interface EditorProps {
   embedded?: boolean
 }
 
-/** Name, random reply texts (up to 10), tag, private message, up to 5 images, and a preview. */
+/**
+ * Name, random reply texts (up to 10), tag, private message, up to 5 pictures offered with it (and the words on
+ * the button that brings them), and a preview.
+ */
 export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }: EditorProps) {
   const { t } = useSettings()
   const [name, setName] = useState(initial?.name ?? '')
@@ -186,18 +203,28 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
   const [dm, setDm] = useState(initial?.dm ?? false)
   const [dmText, setDmText] = useState(initial?.dmText ?? '')
   const [sendImages, setSendImages] = useState(initial?.sendImages ?? false)
-  const [images, setImages] = useState<string[]>(initial?.images ?? [])
+  const [images, setImages] = useState<FormImage[]>(() => (initial?.images ?? []).map((image) => ({ ...image, key: image.id, uploading: false })))
+  const [imageButton, setImageButton] = useState(initial?.imageButton || t.editor.imageButtonDefault)
   const [errors, setErrors] = useState<Partial<Record<ErrorKey, string>>>({})
   const formRef = useRef<HTMLFormElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const replyRefs = useRef<(HTMLTextAreaElement | null)[]>([])
+  /** The pictures in the form, those still on their way included (a second pick counts the first). */
+  const keysRef = useRef(new Set(images.map((image) => image.key)))
+  const keyRef = useRef(0)
+
+  const uploading = images.some((image) => image.uploading)
+  const dmUsed = dmBytes(dmText)
 
   const validate = (): Partial<Record<ErrorKey, string>> => {
     const next: Partial<Record<ErrorKey, string>> = {}
     if (!name.trim()) next.name = t.editor.errors.name
     if (!replies.some((r) => r.trim())) next.reply = t.editor.errors.reply
     if (dm && !dmText.trim()) next.dm = t.editor.errors.dm
+    else if (dm && dmUsed > DM_BYTES) next.dm = t.editor.errors.dmLong
     if (sendImages && images.length === 0) next.images = t.editor.errors.images
+    else if (sendImages && uploading) next.images = t.editor.errors.uploading
+    if (sendImages && !imageButton.trim()) next.button = t.editor.errors.imageButton
     return next
   }
 
@@ -209,6 +236,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
       requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
       return
     }
+    const kept = sendImages && dm ? images.map(({ id, url }) => ({ id, url })) : []
     const saved = saveTemplate({
       id: initial?.id,
       name: name.trim(),
@@ -216,8 +244,9 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
       tag,
       dm,
       dmText: dm ? dmText.trim() : '',
-      sendImages,
-      images: sendImages ? images : [],
+      sendImages: kept.length > 0,
+      images: kept,
+      imageButton: kept.length ? imageButton.trim() : '',
     })
     onSaved(saved)
   }
@@ -234,26 +263,63 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
   }
   const removeReply = (index: number) => setReplies((list) => (list.length > 1 ? list.filter((_, i) => i !== index) : list))
 
-  const onFiles = async (files: FileList | null) => {
+  /** What a picture that could not be added says. */
+  const uploadError = (code: string) =>
+    code === 'type' || code === 'invalid_image' || code === 'image_required'
+      ? t.editor.errors.imageType
+      : code === 'size'
+        ? t.editor.errors.imageSize
+        : code === 'too_many_images'
+          ? t.editor.errors.tooManyStored
+          : t.editor.errors.upload
+
+  /**
+   * Each picked file: checked, made a JPEG of at most 1600 pixels in the browser, shown at once, then kept
+   * (live: sent to Welambot's server, which gives it its address; a picture that cannot go is taken out again).
+   */
+  const onFiles = (files: FileList | null) => {
     if (!files?.length) return
-    const room = MAX_IMAGES - images.length
+    const room = MAX_IMAGES - keysRef.current.size
     const picked = Array.from(files)
     let error: string | undefined
     if (picked.length > room) error = t.editor.errors.tooMany(MAX_IMAGES)
-    const accepted: File[] = []
     for (const file of picked.slice(0, Math.max(0, room))) {
-      if (!file.type.startsWith('image/')) error = t.editor.errors.imageType
-      else if (file.size > MAX_BYTES) error = t.editor.errors.imageSize
-      else accepted.push(file)
-    }
-    try {
-      const urls = await Promise.all(accepted.map(readAsDataUrl))
-      setImages((list) => [...list, ...urls].slice(0, MAX_IMAGES))
-    } catch {
-      error = t.editor.errors.imageType
+      if (!file.type.startsWith('image/')) {
+        error = t.editor.errors.imageType
+        continue
+      }
+      if (file.size > IMAGE_FILE_MAX) {
+        error = t.editor.errors.imageSize
+        continue
+      }
+      const key = `new-${(keyRef.current += 1)}`
+      keysRef.current.add(key)
+      const drop = (code: string) => {
+        // Taken out meanwhile: nothing to say.
+        if (!keysRef.current.delete(key)) return
+        setImages((list) => list.filter((image) => image.key !== key))
+        setErrors((e) => ({ ...e, file: uploadError(code) }))
+      }
+      void prepareImage(file).then(
+        async (prepared) => {
+          setImages((list) => [...list, { key, id: '', url: prepared.dataUrl, uploading: true }])
+          try {
+            const kept = await keepTemplateImage(prepared)
+            setImages((list) => list.map((image) => (image.key === key ? { key, id: kept.id, url: kept.url, uploading: false } : image)))
+          } catch (failure) {
+            drop(failure instanceof Error ? failure.message : 'failed')
+          }
+        },
+        (failure: unknown) => drop(failure instanceof Error ? failure.message : 'type'),
+      )
     }
     setErrors((e) => ({ ...e, file: error, images: undefined }))
     if (fileRef.current) fileRef.current.value = ''
+  }
+
+  const removeImage = (key: string) => {
+    keysRef.current.delete(key)
+    setImages((list) => list.filter((image) => image.key !== key))
   }
 
   const filledReplies = replies.filter((r) => r.trim()).length
@@ -352,12 +418,14 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                   hint={t.editor.dmHint}
                   checked={dm}
                   onChange={() => {
+                    // The pictures go with the private message: without it, they are off too.
+                    if (dm) setSendImages(false)
                     setDm((v) => !v)
                     clearError('dm')
                   }}
                   qa="dm-switch"
                 >
-                  <Field label={t.editor.dmPlaceholder} error={errors.dm}>
+                  <Field label={t.editor.dmPlaceholder} error={errors.dm} hint={dmUsed > DM_BYTES * 0.85 && dmUsed <= DM_BYTES ? t.editor.dmNearLimit : undefined}>
                     {({ id, describedBy, invalid }) => (
                       <textarea
                         id={id}
@@ -369,7 +437,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                         value={dmText}
                         onChange={(e) => {
                           setDmText(e.target.value)
-                          if (e.target.value.trim()) clearError('dm')
+                          if (e.target.value.trim() && dmBytes(e.target.value) <= DM_BYTES) clearError('dm')
                         }}
                         className={cx(inputClass(invalid), 'max-h-72 min-h-24 resize-none py-[11px] [field-sizing:content]')}
                       />
@@ -377,28 +445,35 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                   </Field>
                 </OptionRow>
 
-                {/* Live, Facebook allows one private message per comment, and that one is the text: images
-                    come in a later version. */}
-                {!__LIVE__ && (
+                {/* Meta allows one private message per comment, and that one is the text: the pictures come
+                    when the person taps the button the message carries. */}
                 <OptionRow
                   icon={ImageIcon}
                   title={t.editor.images}
                   hint={t.editor.imagesHint(MAX_IMAGES)}
                   checked={sendImages}
                   onChange={() => {
+                    // Pictures go with the private message: turning them on turns it on.
+                    if (!sendImages) setDm(true)
                     setSendImages((v) => !v)
-                    setErrors((e) => ({ ...e, images: undefined, file: undefined }))
+                    setErrors((e) => ({ ...e, images: undefined, file: undefined, button: undefined }))
                   }}
                   qa="images-switch"
                 >
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                    {images.map((src, index) => (
-                      <div key={`${index}-${src.length}`} className="relative aspect-square overflow-hidden rounded-control border border-line">
-                        <Picture src={src} lazy={false} className="size-full" />
+                    {images.map((image, index) => (
+                      <div key={image.key} data-qa="template-image" data-state={image.uploading ? 'uploading' : 'kept'} className="relative aspect-square overflow-hidden rounded-control border border-line">
+                        <Picture src={image.url} lazy={false} className="size-full" />
+                        {image.uploading && (
+                          <span role="status" data-qa="image-uploading" className="absolute inset-0 flex items-center justify-center bg-[#ffffffb3] dark:bg-[#101828b3]">
+                            <LoaderMark size={28} />
+                            <span className="sr-only">{t.editor.uploading}</span>
+                          </span>
+                        )}
                         <button
                           type="button"
                           aria-label={t.editor.removeImage(index + 1)}
-                          onClick={() => setImages((list) => list.filter((_, i) => i !== index))}
+                          onClick={() => removeImage(image.key)}
                           data-qa="remove-image"
                           className="absolute end-0 top-0 inline-flex size-11 items-center justify-center"
                         >
@@ -421,15 +496,34 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                       </button>
                     )}
                   </div>
-                  <input ref={fileRef} type="file" accept="image/*" multiple className="sr-only" tabIndex={-1} aria-hidden="true" data-qa="image-input" onChange={(e) => void onFiles(e.target.files)} />
+                  <input ref={fileRef} type="file" accept="image/*" multiple className="sr-only" tabIndex={-1} aria-hidden="true" data-qa="image-input" onChange={(e) => onFiles(e.target.files)} />
                   <p className="mt-2 text-caption text-fg-3 tabular-nums">{t.editor.count(images.length, MAX_IMAGES)}</p>
                   {(errors.images || errors.file) && (
                     <p role="alert" data-qa="image-error" className="mt-1 text-caption text-danger">
                       {errors.images ?? errors.file}
                     </p>
                   )}
+                  <div className="mt-4">
+                    <Field label={t.editor.imageButton} hint={t.editor.imageButtonHint} error={errors.button}>
+                      {({ id, describedBy, invalid }) => (
+                        <input
+                          id={id}
+                          aria-describedby={describedBy}
+                          aria-invalid={invalid}
+                          data-qa="image-button"
+                          dir="auto"
+                          value={imageButton}
+                          maxLength={BUTTON_MAX}
+                          onChange={(e) => {
+                            setImageButton(e.target.value)
+                            if (e.target.value.trim()) clearError('button')
+                          }}
+                          className={cx(inputClass(invalid), 'h-12')}
+                        />
+                      )}
+                    </Field>
+                  </div>
                 </OptionRow>
-                )}
               </ul>
             </FormSection>
           </div>
@@ -440,7 +534,8 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
             tag={tag}
             dm={dm}
             dmText={dmText}
-            images={sendImages ? images : []}
+            images={dm && sendImages ? images.map((image) => image.url) : []}
+            button={imageButton}
             className={cx(!embedded && 'xl:sticky xl:top-24')}
           />
         </div>

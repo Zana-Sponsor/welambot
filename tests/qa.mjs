@@ -154,8 +154,10 @@ async function staticChecks() {
   }
   metrics.jsGzipKB = round(jsGzip / 1024)
   metrics.cssGzipKB = round(cssGzip / 1024)
-  // Budget measured on the real Vite build (about 112 KB in CI); the offline bundler comes out smaller.
-  check('JavaScript ≤ 120 KB gzip (React included, all three languages)', jsGzip <= 120 * 1024, `${metrics.jsGzipKB} KB`)
+  // Budget measured on the real Vite build: 119.6 KB in CI before Instagram and pictures in private messages,
+  // which add about 3 KB (all three languages' texts, the editor's pictures). The offline bundler comes out
+  // about 3 KB smaller than Vite.
+  check('JavaScript ≤ 125 KB gzip (React included, all three languages)', jsGzip <= 125 * 1024, `${metrics.jsGzipKB} KB`)
   check('CSS ≤ 15 KB gzip', cssGzip <= 15 * 1024, `${metrics.cssGzipKB} KB`)
   const entry = assets.find((asset) => asset.endsWith('.js'))
   check(
@@ -197,10 +199,10 @@ async function staticChecks() {
   check('Recordings are H.264 MP4 under 700 KB each, posters are WebP', bad.length === 0, bad.length ? bad.join(', ') : `${round(videoKB / LANGS.length)} KB of video per language`)
   metrics.videoKBPerLanguage = round(videoKB / LANGS.length)
   const brand = existsSync(path.join(DIST, 'brand')) ? readdirSync(path.join(DIST, 'brand')) : []
-  warnIf(
-    'Official Facebook and Instagram logo files added (public/brand)',
-    ['facebook-logo.svg', 'facebook-logo-white.svg', 'instagram-logo.svg'].every((f) => brand.includes(f)),
-    'download from Meta brand resources; the slots stay empty until then',
+  check(
+    'Official Facebook and Instagram logo files are there (public/brand: the owner’s own files)',
+    ['facebook-logo.png', 'instagram-logo.png'].every((f) => brand.includes(f)),
+    brand.join(', '),
   )
 }
 
@@ -606,7 +608,9 @@ async function signInFlows() {
     const options = await page.evaluate(() =>
       [...document.querySelectorAll('[data-qa=select-page-option]')].map((b) => ({ id: b.dataset.page, text: b.innerText.replace(/\s+/g, ' ') })),
     )
-    check('First sign-in asks which page to manage, with each page’s plan', options.length === 3 && options[0].text.includes('23'), JSON.stringify(options.map((o) => o.text)))
+    check('First sign-in asks which page to manage, with each page’s plan', options.length === 4 && options[0].text.includes('23'), JSON.stringify(options.map((o) => o.text)))
+    const marks = await page.evaluate(() => [...document.querySelectorAll('[data-qa=select-page-option]')].map((b) => b.querySelector('[data-qa=platform-badge]')?.dataset.platform ?? 'facebook'))
+    check('…an Instagram account among them, with Instagram’s mark on its picture (Facebook pages without one)', marks.join() === 'facebook,facebook,facebook,instagram', marks.join())
     await page.click('[data-qa=select-page-option][data-page=p1]')
     await page.waitForURL('**/templates')
     check('…then continues to the screen that was asked for', (await count(page, '[data-qa=templates-screen]')) === 1)
@@ -855,7 +859,8 @@ async function pageSwitching() {
     await page.click(`${dialog('menu')} [data-qa=page-switcher]`)
     await waitOpen(page, 'pages')
     const list = await page.evaluate(() => [...document.querySelectorAll('[data-qa=page-option]')].map((b) => ({ id: b.dataset.page, checked: b.getAttribute('aria-checked'), tick: Boolean(b.querySelector('[data-qa=selected]')) })))
-    check('All pages listed, the current one ticked', list.length === 3 && list[0].checked === 'true' && list[0].tick && list.filter((p) => p.tick).length === 1, JSON.stringify(list))
+    check('All pages listed, the current one ticked', list.length === 4 && list[0].checked === 'true' && list[0].tick && list.filter((p) => p.tick).length === 1, JSON.stringify(list))
+    check('The list offers to connect Instagram as well as a new page', (await count(page, `${dialog('pages')} [data-qa=add-page]`)) === 1 && (await count(page, `${dialog('pages')} [data-qa=connect-instagram]`)) === 1)
     const ms = await tapTime(page, () => page.click('[data-qa=page-option][data-page=p2]'), { selector: '[data-qa=post-card][data-post^="p2-"]' })
     await waitClosed(page, 'pages')
     const ids = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.post))
@@ -899,6 +904,52 @@ async function pageSwitching() {
     check('The sidebar shows the new page', name.includes('لانا'), name)
     const href = await page.getAttribute('[data-qa=sidebar] [data-qa=open-page]', 'href')
     check('“Open page” points at the new page on Facebook', href === 'https://www.facebook.com/lana.beauty', href)
+    await context.close()
+  })
+
+  await step('An Instagram account: managed like a page; another one connected from the list', async () => {
+    const { context, page, log } = await openPage({ width: 1440, route: '/posts', session: true, waitFor: '[data-qa=posts-screen]' })
+    await page.click('[data-qa=sidebar] [data-qa=page-switcher]')
+    await waitOpen(page, 'pages')
+    await page.click('[data-qa=page-option][data-page=p4]')
+    await waitClosed(page, 'pages')
+    await page.locator('[data-qa=post-card][data-post^="p4-"]').first().waitFor()
+    const ids = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.post))
+    check('Its own posts show, and nothing of the Facebook pages', ids.length === 3 && ids.every((id) => id.startsWith('p4-post-')), ids.join())
+    await page
+      .waitForFunction(() => {
+        const img = document.querySelector('[data-qa=sidebar] [data-qa=page-switcher] [data-qa=platform-badge] img')
+        return Boolean(img?.complete && img.naturalWidth > 0)
+      }, null, { timeout: 5000 })
+      .catch(() => {})
+    const badge = await page.evaluate(() => {
+      const mark = document.querySelector('[data-qa=sidebar] [data-qa=page-switcher] [data-qa=platform-badge]')
+      const img = mark?.querySelector('img')
+      return { platform: mark?.dataset.platform, src: img?.getAttribute('src'), loaded: Boolean(img?.complete && img.naturalWidth > 0) }
+    })
+    check('The sidebar shows Instagram’s own mark (the owner’s file) on its picture', badge.platform === 'instagram' && badge.src === '/brand/instagram-logo.png' && badge.loaded, JSON.stringify(badge))
+    const open = await page.evaluate(() => {
+      const link = document.querySelector('[data-qa=sidebar] [data-qa=open-page]')
+      return { href: link?.getAttribute('href'), label: link?.textContent?.trim() }
+    })
+    check('“Open” leads to the account on Instagram and says so', open.href === 'https://www.instagram.com/areez.style/' && open.label === 'کردنەوە لە ئینستاگرام', JSON.stringify(open))
+    await page.click('[data-qa=sidebar] [data-qa=page-switcher]')
+    await waitOpen(page, 'pages')
+    await page.click(`${dialog('pages')} [data-qa=connect-instagram]`)
+    await waitClosed(page, 'pages')
+    const toast = await page.locator('[data-qa=toast]').last().innerText()
+    check('Connecting Instagram (Meta’s window stood in for in the demo) says it is connected', toast.includes('ئینستاگرام بەسترایەوە'), toast)
+    await page.click('[data-qa=sidebar] [data-qa=page-switcher]')
+    await waitOpen(page, 'pages')
+    const added = await page.evaluate(() => {
+      const option = document.querySelector('[data-qa=page-option][data-page=p5]')
+      return { name: option?.textContent ?? '', badge: option?.querySelector('[data-qa=platform-badge]')?.dataset.platform, all: document.querySelectorAll('[data-qa=page-option]').length }
+    })
+    check('…and the new account is in the list with its mark, no plan yet', added.all === 5 && added.name.includes('نیان') && added.badge === 'instagram' && added.name.includes('بێ پلان'), JSON.stringify(added))
+    await page.keyboard.press('Escape')
+    await waitClosed(page, 'pages')
+    const bad = unexpected(log)
+    check('Instagram in the demo: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
     await context.close()
   })
 }
@@ -947,10 +998,23 @@ async function templateFlows() {
     await page.setInputFiles('[data-qa=image-input]', [{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') }])
     await page.waitForTimeout(100)
     const typeError = await page.evaluate(() => document.querySelector('[data-qa=image-error]')?.textContent ?? '')
-    await page.setInputFiles('[data-qa=image-input]', [{ name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(5 * 1024 * 1024 + 10) }])
+    await page.setInputFiles('[data-qa=image-input]', [{ name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(20 * 1024 * 1024 + 10) }])
     await page.waitForTimeout(100)
     const sizeError = await page.evaluate(() => document.querySelector('[data-qa=image-error]')?.textContent ?? '')
-    check('Only image files under 5 MB are accepted', (await count(page, '[data-qa=remove-image]')) === 4 && typeError.length > 0 && sizeError.length > 0 && typeError !== sizeError, `${typeError} | ${sizeError}`)
+    check('Only image files under 20 MB are accepted (each is made a small JPEG before it is kept)', (await count(page, '[data-qa=remove-image]')) === 4 && typeError.length > 0 && sizeError.length > 0 && typeError !== sizeError, `${typeError} | ${sizeError}`)
+    const button = await page.inputValue('[data-qa=image-button]')
+    const preview = await text(page, '[data-qa=preview-dm]')
+    check('The message’s button for the pictures has its words ready, and the preview shows it with the pictures after the tap', button.length > 0 && preview.includes(button) && (await count(page, '[data-qa=preview-dm] [data-qa=picture]')) === 4, `${button} | ${preview.replace(/\s+/g, ' ').slice(0, 80)}`)
+    await page.fill('[data-qa=image-button]', '')
+    await page.click('[data-qa=template-save]')
+    await page.waitForFunction(() => document.activeElement?.dataset.qa === 'image-button', null, { timeout: 2000 }).catch(() => {})
+    const refused = await page.evaluate(() => ({
+      alerts: [...document.querySelectorAll('[data-qa=template-form] [role=alert]')].map((e) => e.textContent),
+      focus: document.activeElement?.dataset.qa,
+      path: location.pathname,
+    }))
+    check('Without the button’s words the template is not saved: the reason shows and focus goes to the field', refused.alerts.length === 1 && refused.focus === 'image-button' && refused.path === '/templates/new', JSON.stringify(refused))
+    await page.fill('[data-qa=image-button]', 'See the photos')
     await page.click('[data-qa=template-save]')
     await page.locator('[data-qa=templates-screen]').waitFor()
     const first = await text(page, '[data-qa=template-card]')
@@ -1373,14 +1437,14 @@ async function profileFlows() {
 
   await step('Clearing the cache keeps the sign-in, settings and data; only cached copies go', async () => {
     const { context, page, log } = await openPage({ width: 390, theme: 'dark', route: '/profile', session: true, waitFor: '[data-qa=cache-card]' })
-    const before = await page.evaluate(() => ({ packages: localStorage.getItem('welambot.packages.v2') !== null, demo: localStorage.getItem('welambot.demo.v4') !== null, settings: localStorage.getItem('welambot.settings') }))
+    const before = await page.evaluate(() => ({ packages: localStorage.getItem('welambot.packages.v2') !== null, demo: localStorage.getItem('welambot.demo.v5') !== null, settings: localStorage.getItem('welambot.settings') }))
     const reset = page.waitForResponse((response) => response.url().endsWith('/cache-reset.txt'))
     const reloaded = page.waitForEvent('load')
     await page.click('[data-qa=clear-cache]')
     const answer = await reset
     await reloaded
     await page.locator('[data-qa=profile-screen]').waitFor()
-    const after = await page.evaluate(() => ({ packages: localStorage.getItem('welambot.packages.v2') !== null, demo: localStorage.getItem('welambot.demo.v4') !== null, settings: localStorage.getItem('welambot.settings'), dark: document.documentElement.classList.contains('dark'), signedIn: Boolean(document.querySelector('[data-qa=account-card]')) }))
+    const after = await page.evaluate(() => ({ packages: localStorage.getItem('welambot.packages.v2') !== null, demo: localStorage.getItem('welambot.demo.v5') !== null, settings: localStorage.getItem('welambot.settings'), dark: document.documentElement.classList.contains('dark'), signedIn: Boolean(document.querySelector('[data-qa=account-card]')) }))
     const headers = await answer.allHeaders()
     check('The site is asked to drop its cache (Clear-Site-Data: "cache")', headers['clear-site-data'] === '"cache"', headers['clear-site-data'])
     check('After the reload: still signed in, same settings (dark), the data kept', after.signedIn && after.dark && after.demo && after.settings === before.settings && before.demo, JSON.stringify({ before, after }))
@@ -1429,7 +1493,8 @@ async function profileFlows() {
     await page.click('[data-qa=transfer-open]')
     await waitOpen(page, 'transfer')
     const targets = await page.evaluate(() => [...document.querySelectorAll('[data-qa=transfer-target]')].map((b) => ({ id: b.dataset.page, disabled: b.disabled, checked: b.getAttribute('aria-checked') })))
-    check('Only other pages of this account; one is preselected', targets.length === 2 && targets.some((t) => t.checked === 'true'), JSON.stringify(targets))
+    // p2, p3, and the Instagram account p4, which has a paid plan of its own (it cannot take another).
+    check('Only other pages of this account; one is preselected', targets.length === 3 && targets.some((t) => t.checked === 'true') && targets.find((t) => t.id === 'p4')?.disabled === true, JSON.stringify(targets))
     await page.click('[data-qa=transfer-target][data-page=p3]')
     const summary = await text(page, dialog('transfer'))
     check('The summary says how many days move and warns that this page’s posts stop', summary.includes('23') && summary.includes('جوانکاری لانا') && summary.includes('دوکانی ئاراس'), summary.replace(/\s+/g, ' ').slice(0, 90))
@@ -1603,8 +1668,8 @@ async function panelBehaviour() {
       if (panel.mobileOnly && width >= 1024) continue
       // Buying needs a page without a running plan; every other panel opens on the first page.
       await page.evaluate((id) => {
-        const saved = JSON.parse(localStorage.getItem('welambot.demo.v4') ?? 'null')
-        if (saved && saved.selectedPageId !== id) localStorage.setItem('welambot.demo.v4', JSON.stringify({ ...saved, selectedPageId: id }))
+        const saved = JSON.parse(localStorage.getItem('welambot.demo.v5') ?? 'null')
+        if (saved && saved.selectedPageId !== id) localStorage.setItem('welambot.demo.v5', JSON.stringify({ ...saved, selectedPageId: id }))
       }, panel.pageId ?? 'p1')
       await go(page, panel.route)
       const closers = {
@@ -1996,7 +2061,7 @@ async function resilience() {
       route: '/',
       init: () => {
         if (sessionStorage.getItem('qa-broken')) return
-        localStorage.setItem('welambot.demo.v4', '{not json')
+        localStorage.setItem('welambot.demo.v5', '{not json')
         localStorage.setItem('welambot.settings', '[1,2')
         sessionStorage.setItem('qa-broken', '1')
       },

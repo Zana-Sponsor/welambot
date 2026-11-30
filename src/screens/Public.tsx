@@ -4,9 +4,10 @@ import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
 import { ChevronRight, LogIn } from '../components/icons'
 import { Logo } from '../components/Logo'
-import { Avatar, buttonClass, CARD_PRESS, CheckBadge, PRESS } from '../components/ui'
+import { buttonClass, CARD_PRESS, CheckBadge, PRESS } from '../components/ui'
+import { PageAvatar } from '../components/PageAvatar'
 import { cx } from '../lib/cx'
-import { planInfo, selectPage, startSignIn, useApp } from '../data/store'
+import { connectInstagram, planInfo, selectPage, startSignIn, useApp } from '../data/store'
 import { liveText } from '../i18n/live'
 import { planLine } from '../lib/plan'
 import { PublicHeader } from '../shell/PublicHeader'
@@ -135,7 +136,7 @@ export function SelectPageScreen() {
                     }}
                     className={cx('flex min-h-[72px] w-full items-center gap-3 px-4 py-3 text-start hover:bg-subtle active:bg-tint', CARD_PRESS)}
                   >
-                    <Avatar name={page.name} src={page.picture} size={44} />
+                    <PageAvatar page={page} size={44} />
                     <span className="min-w-0 flex-1">
                       <span className="block break-words text-body text-fg">
                         <bdi>{page.name}</bdi>
@@ -154,17 +155,29 @@ export function SelectPageScreen() {
   )
 }
 
-/** Live: Facebook's sign-in brought no page (none chosen in its window): sign in again to choose them. */
+/**
+ * Live: Facebook's sign-in brought no page (none chosen in its window): sign in again to choose them, or
+ * connect an Instagram account instead (when this account is offered it).
+ */
 function NoPages() {
-  const { lang } = useSettings()
+  const { t, lang } = useSettings()
+  const app = useApp()
   const l = liveText[lang]
   return (
     <div data-qa="no-pages" className="mt-6 rounded-card border border-line bg-surface p-5 shadow-card">
       <p className="text-body text-fg">{l.noPages}</p>
       <p className="mt-1 text-label text-fg-2">{l.noPagesBody}</p>
-      <button type="button" onClick={() => startSignIn('/home')} className={buttonClass('primary', 'mt-4')}>
-        {l.connectPages}
-      </button>
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+        <button type="button" onClick={() => startSignIn('/home')} className={buttonClass('primary')}>
+          {l.connectPages}
+        </button>
+        {app.instagram && (
+          <button type="button" data-qa="connect-instagram" onClick={() => connectInstagram('/home')} className={buttonClass('secondary', 'gap-2')}>
+            <BrandMark brand="instagram" size={20} />
+            {t.pages.addInstagram}
+          </button>
+        )}
+      </div>
     </div>
   )
 }

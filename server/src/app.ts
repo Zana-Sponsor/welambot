@@ -42,6 +42,11 @@ const PACKAGES_FOR_MS = 5000
 const QUIET_PATHS = new Set(['/health', '/v1/packages', '/v1/status', '/v1/auth/session', '/v1/facebook/webhook'])
 /** Facebook's notifications come from a few addresses in bursts: they have their own limit (see facebook.ts). */
 const OWN_LIMIT_PATHS = new Set(['/v1/facebook/webhook'])
+/**
+ * Pictures for private messages: Meta fetches them from a few addresses when it delivers messages, so they
+ * have their own, larger limit; and a picture served is not worth a line in the log.
+ */
+const MEDIA_PREFIX = '/v1/media/'
 
 const SECURITY_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-store',
@@ -119,6 +124,8 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
   const limits = {
     /** Every request, per address. */
     requests: new RateLimiter(600, MINUTE),
+    /** Pictures served, per address (Meta's fetchers deliver many messages from few addresses). */
+    media: new RateLimiter(6000, MINUTE),
     /** Sign-in attempts per address. */
     loginByIp: new RateLimiter(20, 15 * MINUTE),
     /** Wrong passwords per account: after 5, that account waits (whoever is trying). */
@@ -394,6 +401,13 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
       response.end(reply.text)
       return
     }
+    if (reply.bytes !== undefined) {
+      headers['Content-Type'] ??= 'application/octet-stream'
+      headers['Content-Length'] = String(reply.bytes.length)
+      response.writeHead(reply.status, headers)
+      response.end(reply.bytes)
+      return
+    }
     if (reply.body === undefined) {
       response.writeHead(reply.status, headers)
       response.end()
@@ -425,10 +439,12 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
     }
     const context: Context = { request, url, params: {}, ip, requestId, log: log.child({ request: requestId }), now: now(), session: null, user: null }
 
+    const media = url.pathname.startsWith(MEDIA_PREFIX)
     const finish = (reply: Reply) => {
       send(response, reply, base)
-      if (!(reply.status < 400 && QUIET_PATHS.has(url.pathname))) {
-        context.log.info('request', { method: request.method, path: url.pathname, status: reply.status, ms: Math.round(performance.now() - started), ip })
+      if (!(reply.status < 400 && (QUIET_PATHS.has(url.pathname) || media))) {
+        // A picture's address is its only key: the log keeps the path without it.
+        context.log.info('request', { method: request.method, path: media ? MEDIA_PREFIX : url.pathname, status: reply.status, ms: Math.round(performance.now() - started), ip })
       }
     }
 
@@ -443,7 +459,7 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
       return
     }
 
-    const general = OWN_LIMIT_PATHS.has(url.pathname) ? { ok: true, retryAfter: 0 } : limits.requests.hit(ip)
+    const general = OWN_LIMIT_PATHS.has(url.pathname) ? { ok: true, retryAfter: 0 } : media && request.method !== 'POST' ? limits.media.hit(ip) : limits.requests.hit(ip)
     const work: Promise<Reply> = general.ok ? dispatch(request, context, allowedOrigin) : Promise.reject(tooMany(general.retryAfter))
     work
       .catch((error: unknown): Reply => {

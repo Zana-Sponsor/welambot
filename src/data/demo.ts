@@ -13,18 +13,27 @@ export interface PagePlan {
   postLimit?: number
 }
 
+/** Where a page lives: a Facebook page, or an Instagram professional account (managed the same way). */
+export type Platform = 'facebook' | 'instagram'
+
 export interface Page {
   id: string
   name: string
-  /** Facebook username, for "open page". */
+  /** The Facebook page's username, or the Instagram account's, for "open page". */
   handle: string
-  /** Page photo URL from Facebook. */
+  /** Page photo URL. */
   picture?: string
   plan: PagePlan | null
   /** The page has had its free plan (it is started once per page). */
   freeUsed?: boolean
-  /** Live: the page's comments reach Welambot and it can answer them (false: sign in with Facebook again). */
+  /** Live: the page's comments reach Welambot and it can answer them (false: connect it again). */
   connected?: boolean
+  /** Facebook when not given. */
+  platform?: Platform
+  /** Live: whether its comments can be liked (an Instagram business may not have allowed it). */
+  canLike?: boolean
+  /** Live: why it cannot answer fully ('no_comments': Instagram's comments permission was not given), or null. */
+  problem?: string | null
 }
 
 export type MediaType = 'post' | 'reel'
@@ -46,6 +55,12 @@ export interface Post {
   link?: string | null
 }
 
+/** A picture a private message offers: its id (the server's, or the demo's own) and the address it shows from. */
+export interface TemplateImage {
+  id: string
+  url: string
+}
+
 export interface Template {
   id: string
   name: string
@@ -56,8 +71,10 @@ export interface Template {
   dm: boolean
   dmText: string
   sendImages: boolean
-  /** Image data URLs, at most five. */
-  images: string[]
+  /** At most five, sent when the person taps the private message's button. */
+  images: TemplateImage[]
+  /** The words on that button: Meta allows one message per comment, so the pictures follow a tap. */
+  imageButton: string
 }
 
 export interface Purchase {
@@ -114,6 +131,8 @@ export function seedPages(): Page[] {
     { id: 'p2', name: 'کافێی ڕووناک', handle: 'roonak.cafe', plan: { packageId: 'free', endsAt: isoInDays(3) }, freeUsed: true },
     // A new page: no plan yet, and its free plan not started.
     { id: 'p3', name: 'جوانکاری لانا', handle: 'lana.beauty', plan: null, freeUsed: false },
+    // An Instagram account, managed like a page.
+    { id: 'p4', name: 'ئارێز ستایل', handle: 'areez.style', platform: 'instagram', plan: { packageId: 'basic', endsAt: isoInDays(12) }, freeUsed: true },
   ]
 }
 
@@ -144,6 +163,10 @@ const CAPTIONS: Record<string, { post: string[]; reel: string[] }> = {
   p3: {
     post: ['ئۆفەری مانگی نوێ بۆ پێستی دەموچاو', 'کاتی چاوپێکەوتن بگرە', 'ئەنجامی پێش و دوای چارەسەر'],
     reel: ['ڕێکخستنی قژ بۆ بۆنە'],
+  },
+  p4: {
+    post: ['کۆکراوەی نوێی جلی زستانە', 'جلی ئێوارە بە سێ ڕەنگی نوێ', 'نرخ و قەبارەکان لە نامەی تایبەتدا'],
+    reel: ['پیشاندانی جلەکان لە ستۆدیۆ', 'چۆن ڕەنگی گونجاو هەڵبژێریت'],
   },
 }
 
@@ -217,6 +240,7 @@ export function seedTemplates(): Template[] {
       dmText: 'سڵاو، سوپاس بۆ کۆمێنتەکەت. نرخ و وردەکاری لەم نامەیەدان.',
       sendImages: false,
       images: [],
+      imageButton: '',
     },
     {
       id: 't2',
@@ -227,6 +251,7 @@ export function seedTemplates(): Template[] {
       dmText: 'نرخ و قەبارەکان لێرەن. بۆ داواکردن وەڵامی ئەم نامەیە بدەوە.',
       sendImages: false,
       images: [],
+      imageButton: '',
     },
   ]
 }

@@ -92,7 +92,7 @@ export function auditJson(entry: AuditEntry) {
 }
 
 export function appJson(settings: AppSettings) {
-  return { open: settings.open, message: settings.message, paused: pausedJson(settings.paused), updatedAt: iso(settings.updatedAt), updatedBy: settings.updatedBy }
+  return { open: settings.open, message: settings.message, paused: pausedJson(settings.paused), instagram: settings.instagram, updatedAt: iso(settings.updatedAt), updatedBy: settings.updatedBy }
 }
 
 /** Paused screens with their return time as ISO text (null when none was set). */

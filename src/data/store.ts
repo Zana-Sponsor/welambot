@@ -13,10 +13,12 @@ import {
   type Post,
   type Purchase,
   type Template,
+  type TemplateImage,
 } from './demo'
 import { createLive } from './live'
+import type { PreparedImage } from '../lib/images'
 
-export type { MediaType, Notice, Page, Post, Purchase, Template } from './demo'
+export type { MediaType, Notice, Page, Platform, Post, Purchase, Template, TemplateImage } from './demo'
 
 /**
  * The app's data in one place. The production build works on Welambot's server (live.ts): Facebook
@@ -47,12 +49,14 @@ export interface AppState {
   postsFor: Record<string, 'loading' | 'ready' | 'error'>
   /** Live: the last change the server refused or could not get, for a message. */
   syncError: { code: string; at: number } | null
+  /** Whether this account is offered to connect Instagram accounts (live: the server says; the demo: always). */
+  instagram: boolean
 }
 
-const STORAGE_KEY = 'welambot.demo.v4'
+const STORAGE_KEY = 'welambot.demo.v5'
 const DAY_MS = 86_400_000
 
-const LOCAL = { status: 'ready', postsFor: {}, syncError: null } as const
+const LOCAL = { status: 'ready', postsFor: {}, syncError: null, instagram: true } as const
 
 function seed(): AppState {
   return {
@@ -68,7 +72,7 @@ function seed(): AppState {
 }
 
 /** Live, before the server has answered: nothing yet. */
-const EMPTY: AppState = { session: null, selectedPageId: null, pages: [], posts: [], templates: [], purchases: [], notices: [], status: 'loading', postsFor: {}, syncError: null }
+const EMPTY: AppState = { session: null, selectedPageId: null, pages: [], posts: [], templates: [], purchases: [], notices: [], status: 'loading', postsFor: {}, syncError: null, instagram: false }
 
 /** As the server does when a plan ends: a page without a running plan has its posts off (each keeps its template). */
 function stopEnded(pages: readonly Page[], posts: Post[]): Post[] {
@@ -89,7 +93,14 @@ function load(): AppState {
       pages: data.pages as Page[],
       // A plan that ended while the demo was closed: its posts are off when it opens.
       posts: stopEnded(data.pages as Page[], data.posts as Post[]),
-      templates: data.templates as Template[],
+      // Templates saved by an older demo: pictures as plain addresses, no button.
+      templates: (data.templates as Template[]).map((template) => ({
+        ...template,
+        images: (Array.isArray(template.images) ? (template.images as unknown[]) : []).flatMap((image, index) =>
+          typeof image === 'string' ? [{ id: `img-${index}`, url: image }] : image && typeof image === 'object' && typeof (image as TemplateImage).url === 'string' ? [image as TemplateImage] : [],
+        ),
+        imageButton: typeof template.imageButton === 'string' ? template.imageButton : '',
+      })),
       purchases: data.purchases as Purchase[],
       notices: data.notices as Notice[],
       ...LOCAL,
@@ -365,6 +376,36 @@ export function saveTemplate(input: Omit<Template, 'id'> & { id?: string }): Tem
   update({ templates: exists ? state.templates.map((t) => (t.id === template.id ? template : t)) : [template, ...state.templates] })
   live?.saveTemplate(template, !exists)
   return template
+}
+
+/**
+ * A picture for a template's private message, made ready in the browser (lib/images.ts: a JPEG of at most 1600
+ * pixels) and then kept: live, on Welambot's server, which gives it its id and address; the demo keeps it here.
+ * Throws an Error whose message is 'size' or the server's code.
+ */
+export async function keepTemplateImage(prepared: PreparedImage): Promise<TemplateImage> {
+  if (live) return live.uploadImage(prepared.blob)
+  return { id: `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, url: prepared.dataUrl }
+}
+
+/**
+ * Connecting Instagram accounts. Live: off to Meta (Unified Login), back to `next` afterwards; returns false,
+ * as the page is being left. The demo connects a sample account at once and returns true.
+ */
+export function connectInstagram(next: string): boolean {
+  if (live) {
+    live.connectInstagram(next)
+    return false
+  }
+  if (!state.pages.some((page) => page.id === 'p5')) {
+    update({ pages: [...state.pages, { id: 'p5', name: 'نیان بیوتی', handle: 'nyan.beauty', platform: 'instagram', plan: null, freeUsed: false }] })
+  }
+  return true
+}
+
+/** The address of a page on Facebook or Instagram. */
+export function pageAddress(page: Pick<Page, 'handle' | 'platform'>): string {
+  return page.platform === 'instagram' ? `https://www.instagram.com/${page.handle}/` : `https://www.facebook.com/${page.handle}`
 }
 
 /** Posts that used the template stop replying, since they no longer have replies to send. */

@@ -4,6 +4,7 @@ import { usePanel, useRouterActions } from '../app/router'
 import { useSettings, type ThemePref } from '../app/settings'
 import { Modal, PanelHeader } from '../components/Overlay'
 import { Avatar, buttonClass, Card, RadioMark, ScreenHeader, Segmented, toast } from '../components/ui'
+import { PageAvatar } from '../components/PageAvatar'
 import {
   activeCount,
   daysUntil,
@@ -196,7 +197,7 @@ function TransferContent({ onDone }: { onDone: () => void }) {
                   selected ? 'border-accent bg-tint' : 'border-line bg-surface enabled:hover:border-line-strong',
                 )}
               >
-                <Avatar name={page.name} size={36} />
+                <PageAvatar page={{ name: page.name, platform: page.platform }} size={36} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body text-fg">
                     <bdi>{page.name}</bdi>

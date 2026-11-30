@@ -3,7 +3,7 @@ import { Clock, RefreshCw } from '../components/icons'
 import { ScreenLoader } from '../components/Loader'
 import { buttonClass, EmptyState } from '../components/ui'
 import { TELEGRAM_URL } from '../data/catalog'
-import { reloadPosts, startSignIn, type Page, type Purchase } from '../data/store'
+import { connectInstagram, reloadPosts, startSignIn, type Page, type Purchase } from '../data/store'
 import { formatNumber } from '../i18n'
 import { liveText } from '../i18n/live'
 
@@ -13,8 +13,8 @@ import { liveText } from '../i18n/live'
  * waiting for its payment.
  */
 
-/** In place of the post list while it comes from Facebook, or when it could not be read. */
-export function PostsWaiting({ state, pageId }: { state: 'loading' | 'error'; pageId: string }) {
+/** In place of the post list while it comes from Facebook or Instagram, or when it could not be read. */
+export function PostsWaiting({ state, pageId, instagram = false }: { state: 'loading' | 'error'; pageId: string; instagram?: boolean }) {
   const { t, lang } = useSettings()
   const l = liveText[lang]
   if (state === 'loading') {
@@ -26,7 +26,7 @@ export function PostsWaiting({ state, pageId }: { state: 'loading' | 'error'; pa
   }
   return (
     <EmptyState
-      title={l.postsFailed}
+      title={instagram ? l.postsFailedInstagram : l.postsFailed}
       action={
         <button type="button" onClick={() => reloadPosts(pageId)} className={buttonClass('secondary')}>
           {l.retry}
@@ -36,21 +36,28 @@ export function PostsWaiting({ state, pageId }: { state: 'loading' | 'error'; pa
   )
 }
 
-/** The page cannot answer: its Facebook connection has to be made again (a new sign-in). */
+/**
+ * The page cannot answer: its connection has to be made again (Facebook: a new sign-in; Instagram: Unified
+ * Login again), or an Instagram account was connected without the comments permission.
+ */
 export function Reconnect({ page }: { page: Page }) {
   const { lang } = useSettings()
   const l = liveText[lang]
-  if (page.connected !== false) return null
+  const instagram = page.platform === 'instagram'
+  const noComments = instagram && page.problem === 'no_comments'
+  if (page.connected !== false && !noComments) return null
+  const title = noComments ? l.noComments : instagram ? l.notConnectedInstagram : l.notConnected
+  const body = noComments ? l.noCommentsBody : instagram ? l.notConnectedInstagramBody : l.notConnectedBody
   return (
-    <section data-qa="reconnect" role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-line bg-warn-tint p-4">
+    <section data-qa="reconnect" data-platform={instagram ? 'instagram' : 'facebook'} role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-line bg-warn-tint p-4">
       <span className="flex size-11 shrink-0 items-center justify-center rounded-control bg-surface text-warn">
         <RefreshCw size={22} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-body text-fg">{l.notConnected}</span>
-        <span className="block text-label text-fg-2">{l.notConnectedBody}</span>
+        <span className="block text-body text-fg">{title}</span>
+        <span className="block text-label text-fg-2">{body}</span>
       </span>
-      <button type="button" onClick={() => startSignIn('/home')} className={buttonClass('primary')}>
+      <button type="button" onClick={() => (instagram ? connectInstagram('/home') : startSignIn('/home'))} className={buttonClass('primary')}>
         {l.reconnect}
       </button>
     </section>

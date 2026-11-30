@@ -200,6 +200,12 @@ export interface AppSettings {
   message: string
   /** Screens paused while the rest of the app works (none by default). */
   paused: PausedScreen[]
+  /**
+   * Whether every customer is offered to connect Instagram accounts. Off until an admin turns it on (once Meta
+   * has approved the Instagram permissions, only people with a role on the Meta app can connect before); a
+   * customer with an Instagram account already connected can always connect it again.
+   */
+  instagram: boolean
   updatedAt: Date
   updatedBy: string | null
 }
@@ -242,21 +248,36 @@ export interface LogEvent {
  * being answered.
  */
 
-/** A page's connection to Facebook. The page token is kept sealed (AES-256-GCM, see fbkit.ts). */
+/**
+ * A page's (or an Instagram account's) connection to Meta. The token is kept sealed (AES-256-GCM, see
+ * fbkit.ts): a Facebook page's token, or for Instagram the token its business gave the app (Unified Login).
+ */
 export interface PageLink {
   pageId: string
-  /** The sealed page token; null once Facebook says it no longer works (the page must be connected again). */
+  /** The sealed token; null once Meta says it no longer works (the page must be connected again). */
   token: string | null
-  /** The Facebook account (app-scoped id) that connected it last. */
+  /** Who connected it last: the Facebook account (app-scoped id), or for Instagram the business's integration user. */
   connectedBy: string
-  /** What that account may do on the page (MODERATE to reply and like, MESSAGING for private messages). */
+  /**
+   * What the connection may do. Facebook: the person's tasks on the page (MODERATE to reply and like,
+   * MESSAGING for private messages). Instagram: the permissions the business granted (instagram_manage_comments
+   * to reply, instagram_manage_messages for private messages, instagram_manage_engagement to like).
+   */
   tasks: string[]
   /** The page sends its comments to the app. */
   subscribed: boolean
-  /** Why it does not work fully: 'token_gone', 'not_subscribed', 'no_moderate'; null when it does. */
+  /** The notifications it sends: 'feed' or 'comments', and 'messages' (a tap on a private message's button). */
+  fields: string[]
+  /**
+   * Why it does not work fully: 'token_gone', 'not_subscribed', 'no_moderate' (Facebook), 'no_comments'
+   * (Instagram without the comments permission); null when it does.
+   */
   problem: string | null
   updatedAt: Date
 }
+
+/** The most pictures a private message can offer. */
+export const TEMPLATE_IMAGES_MAX = 5
 
 /** Reply texts and what goes with them; one text is picked at random for each comment. */
 export interface Template {
@@ -269,8 +290,56 @@ export interface Template {
   /** A private message goes to the commenter as well. */
   dm: boolean
   dmText: string
+  /**
+   * Pictures (Media ids, at most TEMPLATE_IMAGES_MAX) offered in the private message: Meta allows one message
+   * per comment, so the message carries a button, and the pictures go when the person taps it.
+   */
+  images: string[]
+  /** The button's words (at most 20 characters); empty when there are no pictures. */
+  imageButton: string
   createdAt: Date
   updatedAt: Date
+}
+
+export const MEDIA_TYPES = ['image/jpeg', 'image/png'] as const
+export type MediaType = (typeof MEDIA_TYPES)[number]
+
+/**
+ * A picture a customer uploaded for a template's private message. Served at a public address that cannot be
+ * guessed (its id), so Facebook and Instagram can fetch it when they deliver it.
+ */
+export interface Media {
+  /** Random, with the file's extension: `Q2x…9k.jpg`. */
+  id: string
+  ownerId: string
+  type: MediaType
+  size: number
+  width: number
+  height: number
+  data: Buffer
+  createdAt: Date
+}
+
+export const IMAGE_OFFER_STATUSES = ['pending', 'sending', 'sent', 'failed'] as const
+export type ImageOfferStatus = (typeof IMAGE_OFFER_STATUSES)[number]
+
+/** The pictures a private message offered, waiting for the person to tap its button. */
+export interface ImageOffer {
+  /** Random; the button carries it back (`WB_IMG:` + id). */
+  id: string
+  pageId: string
+  /** The commenter as the private reply's answer named them (page- or Instagram-scoped id). */
+  recipientId: string
+  /** The comment it answered (the reply job's id). */
+  commentId: string
+  /** The template's pictures when the message went (Media ids). */
+  images: string[]
+  status: ImageOfferStatus
+  attempts: number
+  error: string | null
+  createdAt: Date
+  updatedAt: Date
+  sentAt: Date | null
 }
 
 /** How one post or reel answers its comments. */
@@ -297,14 +366,19 @@ export interface PostSetting {
 export const REPLY_JOB_STATUSES = ['pending', 'done', 'failed'] as const
 export type ReplyJobStatus = (typeof REPLY_JOB_STATUSES)[number]
 
-/** A comment being answered. One per comment, so a notification Facebook sends twice is answered once. */
+/**
+ * A comment being answered. One per comment, so a notification sent twice is answered once. (Facebook's
+ * comment ids hold an underscore, Instagram's are digits only: the two never meet.)
+ */
 export interface ReplyJob {
-  /** The comment's id on Facebook. */
+  /** The comment's id on Facebook or Instagram. */
   id: string
   pageId: string
   postId: string
   /** The commenter's page-scoped id, for the mention; cleared once the job is over. */
   fromId: string | null
+  /** Instagram: the commenter's username, for the mention (Instagram mentions by name); cleared once the job is over. */
+  fromName: string | null
   status: ReplyJobStatus
   attempts: number
   replied: boolean

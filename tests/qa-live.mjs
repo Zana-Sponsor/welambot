@@ -1,22 +1,55 @@
-// The live app: the production build (npm run build) against Welambot's own server code, with Facebook
-// stood in for. Signing in goes through Facebook's dialog and back; the page arrives with no plan and its
-// owner starts the free plan with one tap; its posts are read from "Facebook"; a template is made and a post
-// switched on; a comment is answered; a change the server refuses is undone with the reason; an order waits
-// for its payment; a plan that ends switches the posts off and says so in the bell; a sign-in error is
-// explained; signing out ends it. Run after the production build: node tests/qa-live.mjs
+// The live app: the production build (npm run build) against Welambot's own server code, with Meta stood in
+// for. Signing in goes through Facebook's dialog and back; the page arrives with no plan and its owner starts
+// the free plan with one tap; its posts are read from "Facebook"; a template is made with pictures and a post
+// switched on; a comment is answered, and a tap on the message's button sends the pictures; a change the
+// server refuses is undone with the reason; an order waits for its payment; a plan that ends switches the
+// posts off and says so in the bell; an Instagram account is connected through Unified Login and answered
+// like a page; a sign-in error is explained; signing out ends it. Run after the production build:
+// node tests/qa-live.mjs
 import { createHmac, randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { deflateSync } from 'node:zlib'
 import { chromium } from 'playwright'
 import { redirectPage, startRealApi } from './qa-api.mjs'
 import { check, ctx, dialog, group, OUT, openPage, results, SHOTS, startServer, step, unexpected, waitClosed, waitOpen } from './qa-lib.mjs'
 
 const SECRET = 'qa-live-app-secret'
 const PAGE_FB = '777001'
+const IG_ACCOUNT = '17841400000000777'
+const IG_CONFIG = '4262234680578916'
 const DAY = 24 * 60 * 60 * 1000
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAwMBAQCz4dEAAAAASUVORK5CYII=', 'base64')
 
-/** Facebook's API as the server uses it, answering with one person, one page and its posts. */
+/** A real PNG of one colour, `size` pixels square (the app makes it a JPEG before it sends it). */
+function crc32(bytes) {
+  let crc = 0xffffffff
+  for (const byte of bytes) {
+    let c = (crc ^ byte) & 0xff
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    crc = (crc >>> 8) ^ c
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+function pngChunk(type, data) {
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length)
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(body))
+  return Buffer.concat([length, body, crc])
+}
+function solidPng(size, rgb) {
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(size, 0)
+  header.writeUInt32BE(size, 4)
+  header.set([8, 2, 0, 0, 0], 8)
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: size * 3 }, (_, i) => rgb[i % 3]))])
+  const raw = Buffer.concat(Array.from({ length: size }, () => row))
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', header), pngChunk('IDAT', deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))])
+}
+
+/** Meta's API as the server uses it: one person, one page and its posts; one Instagram account and its posts. */
 class FakeGraph {
   calls = []
   async exchangeCode(code) {
@@ -39,8 +72,8 @@ class FakeGraph {
     this.calls.push(['comment', commentId])
     return { fromId: 'psid_42', canReplyPrivately: true }
   }
-  async subscribePage(pageId) {
-    this.calls.push(['subscribePage', pageId])
+  async subscribePage(pageId, _token, fields) {
+    this.calls.push(['subscribePage', pageId, fields])
   }
   async subscribeApp() {}
   async posts() {
@@ -59,12 +92,51 @@ class FakeGraph {
   async like(commentId) {
     this.calls.push(['like', commentId])
   }
-  async privateReply(_page, _token, commentId, text) {
-    this.calls.push(['privateReply', commentId, text])
+  async privateReply(sender, _token, commentId, message) {
+    this.calls.push(['privateReply', commentId, message.text, message.button ?? null, sender])
+    return { recipientId: sender === IG_ACCOUNT ? 'igsid_42' : 'psid_42' }
+  }
+  async sendImages(platform, sender, _token, recipientId, urls) {
+    this.calls.push(['sendImages', platform, sender, recipientId, [...urls]])
   }
   async picture(personId) {
     this.calls.push(['picture', personId])
     return `https://scontent.qa/${personId}.jpg`
+  }
+  // Instagram, through Unified Login.
+  async tokenInfo() {
+    return { appId: '1873196597026505', valid: true, scopes: ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages'] }
+  }
+  async integrationUser() {
+    return { id: 'sysu_live', businessId: 'biz_live' }
+  }
+  async instagramAccounts() {
+    this.calls.push(['instagramAccounts'])
+    return [{ id: IG_ACCOUNT, username: 'shilan.style', name: 'شیلان ستایل' }]
+  }
+  async instagramPicture(accountId) {
+    return `https://scontent.qa/${accountId}.jpg`
+  }
+  async subscribeInstagram(accountId, _token, fields) {
+    this.calls.push(['subscribeInstagram', accountId, fields])
+  }
+  async instagramMedia() {
+    const day = (n) => new Date(Date.now() - n * DAY).toISOString()
+    return [
+      { id: '17900000000000771', message: 'قاپووتی زستانە', createdAt: day(1), image: 'https://scontent.qa/ig-1.jpg', link: 'https://www.instagram.com/p/QA1/', reel: false },
+      { id: '17900000000000772', message: 'ڕیڵی جلەکان', createdAt: day(2), image: 'https://scontent.qa/ig-2.jpg', link: 'https://www.instagram.com/reel/QA2/', reel: true },
+    ]
+  }
+  async instagramComment(commentId) {
+    this.calls.push(['instagramComment', commentId])
+    return { fromId: 'igsid_42', canReplyPrivately: null }
+  }
+  async instagramReply(commentId, _token, message) {
+    this.calls.push(['instagramReply', commentId, message])
+    return `${commentId}9`
+  }
+  async instagramLike(accountId, _token, commentId) {
+    this.calls.push(['instagramLike', accountId, commentId])
   }
 }
 
@@ -76,7 +148,7 @@ async function main() {
   ctx.BASE = `http://127.0.0.1:${server.address().port}`
   ctx.browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'] })
   const graph = new FakeGraph()
-  const api = await startRealApi({ facebook: { appSecret: SECRET, tokenKey: randomBytes(32), siteUrl: ctx.BASE }, graph })
+  const api = await startRealApi({ facebook: { appSecret: SECRET, tokenKey: randomBytes(32), siteUrl: ctx.BASE, igConfigId: IG_CONFIG }, graph })
 
   /** Facebook's dialog says yes at once and returns to the API with a code; pictures come from "Facebook". */
   async function standInFacebook(context) {
@@ -87,6 +159,18 @@ async function main() {
     })
     for (const host of ['https://scontent.qa/**', 'https://graph.facebook.com/**']) await context.route(host, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }))
   }
+
+  /** A signed notification from Meta to the webhook; the replies and pictures it starts are awaited. */
+  const deliver = async (payload) => {
+    const body = JSON.stringify(payload)
+    const signature = `sha256=${createHmac('sha256', SECRET).update(body).digest('hex')}`
+    const response = await fetch(`${api.base}/v1/facebook/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature }, body })
+    await api.app.replier.idle()
+    return response.status
+  }
+  /** The person taps the private message's button (a quick reply carrying its payload). */
+  const tap = (object, account, sender, payload) =>
+    deliver({ object, entry: [{ id: account, time: 1, messaging: [{ sender: { id: sender }, recipient: { id: account }, timestamp: 1, message: { mid: 'm_qa', text: 'وێنەکان ببینە', quick_reply: { payload } } }] }] })
 
   const notify = async (commentId, postId, fromId = 'psid_42') => {
     const body = JSON.stringify({
@@ -136,7 +220,17 @@ async function main() {
       await page.fill(`${dialog('reply')} [data-qa=reply-text]`, 'سوپاس، نرخەکەمان بۆ ناردیت')
       await page.click(`${dialog('reply')} [data-qa=dm-switch]`)
       await page.fill(`${dialog('reply')} [data-qa=dm-text]`, 'نرخی ئەم جلە ٢٥ هەزار دینارە.')
-      check('Live, the template has no image option (one private message per comment: the text)', (await page.locator(`${dialog('reply')} [data-qa=images-switch]`).count()) === 0)
+      // Pictures with the private message: made JPEGs in the browser, sent to the server, shown at once.
+      await page.click(`${dialog('reply')} [data-qa=images-switch]`)
+      await page.setInputFiles(`${dialog('reply')} [data-qa=image-input]`, [
+        { name: 'red.png', mimeType: 'image/png', buffer: solidPng(96, [220, 40, 60]) },
+        { name: 'blue.png', mimeType: 'image/png', buffer: solidPng(80, [30, 90, 220]) },
+      ])
+      await page.waitForFunction(() => document.querySelectorAll('[data-qa=template-image][data-state=kept]').length === 2, null, { timeout: 10000 })
+      const shown = await page.evaluate(() => [...document.querySelectorAll('[data-qa=template-image] [data-qa=picture] img:not([data-qa=picture-mark])')].map((img) => img.getAttribute('src')))
+      check('Live, pictures go to the server and show from their address there', shown.length === 2 && shown.every((src) => /^https:\/\/api\.welambot\.com\/v1\/media\/[A-Za-z0-9_-]{22}\.jpg$/.test(src ?? '')), JSON.stringify(shown))
+      check('The button that brings them has its words ready (they can be changed)', (await page.inputValue(`${dialog('reply')} [data-qa=image-button]`)) === 'وێنەکان ببینە')
+      check('The preview shows the message’s button, then the pictures after the tap', (await page.locator(`${dialog('reply')} [data-qa=preview-button]`).innerText()).includes('وێنەکان ببینە'))
       await page.click(`${dialog('reply')} [data-qa=template-save]`)
       await page.locator(`${dialog('reply')} [data-qa=template-option]`).first().waitFor()
       await page.click('[data-qa=reply-save]')
@@ -149,6 +243,12 @@ async function main() {
       }
       const templates = await api.store.listTemplates(stored?.ownerId ?? '')
       check('The template and the switch are saved on the server', setting?.active === true && templates.length === 1 && setting.templateId === templates[0]?.id, JSON.stringify({ active: setting?.active, template: setting?.templateId, templates: templates.map((t) => t.id) }))
+      const media = await Promise.all((templates[0]?.images ?? []).map((id) => api.store.findMedia(id)))
+      check(
+        'The template keeps its 2 pictures (JPEGs the browser made, at most 1600 pixels) and the button’s words',
+        templates[0]?.imageButton === 'وێنەکان ببینە' && media.length === 2 && media.every((m) => m?.type === 'image/jpeg' && m.width >= 80 && m.width <= 1600 && m.data[0] === 0xff && m.data[1] === 0xd8),
+        JSON.stringify(media.map((m) => m && [m.type, m.width, m.height, m.size])),
+      )
 
       // A comment on that post is answered: the text, and the private message.
       check('Facebook’s notification is accepted', (await notify('cmt_1', `${PAGE_FB}_9001`)) === 200)
@@ -157,6 +257,15 @@ async function main() {
       // New templates mention the commenter by default: their name starts the reply.
       const mention = templates[0]?.tag ? '@[psid_42] ' : ''
       check('The comment gets the template’s reply (the commenter mentioned first) and the private message', reply?.[2] === `${mention}سوپاس، نرخەکەمان بۆ ناردیت` && dm?.[2] === 'نرخی ئەم جلە ٢٥ هەزار دینارە.', JSON.stringify([reply, dm]))
+      check('…which carries the button for the pictures (Meta allows one message per comment)', dm?.[3]?.title === 'وێنەکان ببینە' && /^WB_IMG:io_[0-9a-f]{24}$/.test(dm?.[3]?.payload ?? ''), JSON.stringify(dm?.[3]))
+      // The person taps it: the pictures go, in one message, from the addresses Meta fetches.
+      check('The tap’s notification is accepted', (await tap('page', PAGE_FB, 'psid_42', dm?.[3]?.payload)) === 200)
+      const sent = graph.calls.find(([name]) => name === 'sendImages')
+      check('A tap on the button sends both pictures to that person, once', sent?.[1] === 'facebook' && sent?.[3] === 'psid_42' && sent?.[4]?.length === 2 && sent[4].every((url) => url.startsWith('https://api.welambot.com/v1/media/')), JSON.stringify(sent))
+      await tap('page', PAGE_FB, 'psid_42', dm?.[3]?.payload)
+      check('…tapped again, nothing more goes', graph.calls.filter(([name]) => name === 'sendImages').length === 1)
+      const served = await fetch(`${api.base}${new URL(sent?.[4]?.[0] ?? 'https://x/none').pathname}`)
+      check('Meta can fetch each picture from its address: a JPEG, cached for long', served.status === 200 && served.headers.get('content-type') === 'image/jpeg' && /immutable/.test(served.headers.get('cache-control') ?? ''), `${served.status} ${served.headers.get('content-type')}`)
       await notify('cmt_2', `${PAGE_FB}_9002`)
       check('A comment on a post that is off is left alone', !graph.calls.some(([name, id]) => name === 'reply' && id === 'cmt_2'))
 
@@ -248,6 +357,67 @@ async function main() {
       await page.goto(`${ctx.BASE}/home`)
       await page.waitForURL(/\/login\?next=/)
       check('Signed out, the app screens ask to sign in again', true)
+      await context.close()
+    })
+
+    await step('Instagram: connected through Unified Login, managed like a page, its comments answered', async () => {
+      // An admin has opened Instagram to every customer.
+      await api.store.saveAppSettings({ ...(await api.store.getAppSettings()), instagram: true })
+      await new Promise((resolve) => setTimeout(resolve, 5200))
+      const { context, page, log } = await openPage({ width: 390, route: '/login', api, waitFor: '[data-qa=login]' })
+      await standInFacebook(context)
+      await page.click('[data-qa=facebook-login]')
+      await page.waitForURL(`${ctx.BASE}/home`)
+      await page.locator('[data-qa=home]').waitFor()
+      await page.click('[data-qa=home-page-switch]')
+      await waitOpen(page, 'pages')
+      check('The page list offers to connect Instagram', (await page.locator(`${dialog('pages')} [data-qa=connect-instagram]`).count()) === 1)
+      await page.click(`${dialog('pages')} [data-qa=connect-instagram]`)
+      // Meta's window (stood in for) says yes; back on Home with what became of it.
+      await page.waitForURL(`${ctx.BASE}/home*`)
+      await page.locator('[data-qa=home]').waitFor()
+      await page.waitForFunction(() => !location.search.includes('instagram='), null, { timeout: 8000 })
+      const toasts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=toast]')].map((t) => t.innerText))
+      check('Back from Instagram: “connected” says so once, and the address loses the note', toasts.some((t) => t.includes('ئینستاگرام بەسترایەوە')), JSON.stringify(toasts))
+      const account = await api.store.findPageByExternalId('instagram', IG_ACCOUNT)
+      check('The server keeps the account like a page (no plan yet), asking it for its comments and taps', account?.platform === 'instagram' && account.plan === null && graph.calls.some(([name, id, fields]) => name === 'subscribeInstagram' && id === IG_ACCOUNT && fields.join() === 'comments,messages'))
+      await page.click('[data-qa=home-page-switch]')
+      await waitOpen(page, 'pages')
+      const option = page.locator(`${dialog('pages')} [data-qa=page-option][data-page="${account?.id}"]`)
+      check('It is in the page list, with Instagram’s mark on its picture', (await option.count()) === 1 && (await option.locator('[data-qa=platform-badge][data-platform=instagram]').count()) === 1)
+      await option.click()
+      await waitClosed(page, 'pages')
+      await page.locator('[data-qa=start-free]').click()
+      await page.waitForFunction(() => document.querySelector('[data-qa=plan-card]')?.dataset.status === 'active', null, { timeout: 8000 })
+      await page.locator('[data-qa=post-card]').first().waitFor()
+      const cards = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => ({ id: c.dataset.post, like: Boolean(c.querySelector('[data-qa=auto-like]')) })))
+      check('Its posts come from Instagram; liking is not offered without that permission', cards.length === 1 && cards[0].id === '17900000000000771' && cards[0].like === false, JSON.stringify(cards))
+      await page.click('[data-qa=menu-button]')
+      await waitOpen(page, 'menu')
+      const open = await page.getAttribute(`${dialog('menu')} [data-qa=open-page]`, 'href')
+      check('“Open” leads to the account on Instagram', open === 'https://www.instagram.com/shilan.style/', open)
+      await page.keyboard.press('Escape')
+      await waitClosed(page, 'menu')
+      await shot(page, 'instagram-home')
+
+      // Switched on with the template that has pictures; a comment is answered from the account.
+      await page.click('[data-post="17900000000000771"] [data-qa=post-switch]')
+      await waitOpen(page, 'reply')
+      await page.locator(`${dialog('reply')} [data-qa=template-option]`).first().click()
+      await page.click('[data-qa=reply-save]')
+      await waitClosed(page, 'reply')
+      await page.waitForFunction(() => document.querySelector('[data-post="17900000000000771"]')?.dataset.active === 'true')
+      for (let i = 0; i < 40 && !(await api.store.findPostSetting(account?.id ?? '', '17900000000000771'))?.active; i++) await page.waitForTimeout(100)
+      const comment = { object: 'instagram', entry: [{ id: IG_ACCOUNT, time: 1, changes: [{ field: 'comments', value: { id: '18000000000000771', text: 'نرخ؟', from: { id: 'igsid_42', username: 'sara.k' }, media: { id: '17900000000000771', media_product_type: 'FEED' } } }] }] }
+      check('Instagram’s notification is accepted', (await deliver(comment)) === 200)
+      const reply = graph.calls.find(([name, id]) => name === 'instagramReply' && id === '18000000000000771')
+      const dm = graph.calls.find(([name, id]) => name === 'privateReply' && id === '18000000000000771')
+      check('The comment gets the reply (mentioned by @username) and the private message from the account, with its button', reply?.[2] === '@sara.k سوپاس، نرخەکەمان بۆ ناردیت' && dm?.[4] === IG_ACCOUNT && dm?.[3]?.title === 'وێنەکان ببینە', JSON.stringify([reply, dm]))
+      await tap('instagram', IG_ACCOUNT, 'igsid_42', dm?.[3]?.payload)
+      const sent = graph.calls.filter(([name]) => name === 'sendImages').at(-1)
+      check('A tap sends the pictures on Instagram too', sent?.[1] === 'instagram' && sent?.[2] === IG_ACCOUNT && sent?.[3] === 'igsid_42' && sent?.[4]?.length === 2, JSON.stringify(sent))
+      const bad = unexpected(log)
+      check('Instagram: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
       await context.close()
     })
 

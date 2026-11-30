@@ -2,7 +2,9 @@ import type {
   AppSettings,
   AuditEntry,
   EventKind,
+  ImageOffer,
   LogEvent,
+  Media,
   Notice,
   NoticeKind,
   Order,
@@ -73,7 +75,9 @@ export interface PageQuery {
   now: Date
 }
 
-export type ReplyJobPatch = Partial<Pick<ReplyJob, 'status' | 'attempts' | 'replied' | 'liked' | 'messaged' | 'error' | 'fromId'>>
+export type ReplyJobPatch = Partial<Pick<ReplyJob, 'status' | 'attempts' | 'replied' | 'liked' | 'messaged' | 'error' | 'fromId' | 'fromName'>>
+
+export type ImageOfferPatch = Partial<Pick<ImageOffer, 'status' | 'attempts' | 'error' | 'sentAt'>>
 
 export interface OrderPatch {
   status?: OrderStatus
@@ -201,12 +205,37 @@ export interface Store {
   replyStats(pageId: string, since: Date): Promise<ReplyStatRow[]>
   /** Comments answered on the page since then. */
   countReplies(pageId: string, since: Date): Promise<number>
+
+  // Pictures for private messages, and the offers waiting for a tap (see types.ts)
+  addMedia(media: Media): Promise<void>
+  findMedia(id: string): Promise<Media | null>
+  /** The pictures with these ids that belong to `ownerId` (unknown ids and other people's are left out; no bytes). */
+  findOwnMedia(ownerId: string, ids: readonly string[]): Promise<Omit<Media, 'data'>[]>
+  countMediaOf(ownerId: string): Promise<number>
+  /**
+   * Pictures uploaded before `before` that no template uses and no offer still waiting (or being sent) needs,
+   * at most `limit`: safe to delete.
+   */
+  unusedMedia(before: Date, limit: number): Promise<string[]>
+  deleteMedia(ids: readonly string[]): Promise<number>
+  deleteMediaOf(ownerId: string): Promise<number>
+
+  addImageOffer(offer: ImageOffer): Promise<void>
+  findImageOffer(id: string): Promise<ImageOffer | null>
+  /** Takes a waiting offer for sending (pending → sending), once: null if it is not waiting. */
+  claimImageOffer(id: string, now: Date): Promise<ImageOffer | null>
+  updateImageOffer(id: string, patch: ImageOfferPatch, now: Date): Promise<void>
+  /**
+   * Offers a restart interrupted, changed at or after `since`: being sent, or waiting to be tried again (tapped,
+   * with a try behind them). Oldest first.
+   */
+  retryableImageOffers(since: Date, limit: number): Promise<ImageOffer[]>
 }
 
 export class ConflictError extends Error {}
 
 /** The app as it starts: open. */
-export const OPEN_APP: AppSettings = { open: true, message: '', paused: [], updatedAt: new Date(0), updatedBy: null }
+export const OPEN_APP: AppSettings = { open: true, message: '', paused: [], instagram: false, updatedAt: new Date(0), updatedBy: null }
 
 /** Settings saved before screens could be paused have no list: none is paused. */
 export const withDefaults = (settings: Partial<AppSettings>): AppSettings => ({
@@ -214,6 +243,8 @@ export const withDefaults = (settings: Partial<AppSettings>): AppSettings => ({
   ...settings,
   // Pauses saved before a return time could be set have none.
   paused: Array.isArray(settings.paused) ? settings.paused.map((entry) => ({ ...entry, until: entry.until instanceof Date ? entry.until : null })) : [],
+  // Settings saved before Instagram: not offered to every customer yet.
+  instagram: settings.instagram === true,
 })
 
 /** The reply notes that mean a private message was wanted and did not go. */
@@ -579,7 +610,7 @@ export class MemoryStore implements Store {
 
   async deleteTemplatesOf(ownerId: string): Promise<number> {
     let removed = 0
-    for (const [id, template] of this.templates) {
+    for (const [id, template] of [...this.templates]) {
       if (template.ownerId !== ownerId) continue
       this.templates.delete(id)
       removed += 1
@@ -673,6 +704,97 @@ export class MemoryStore implements Store {
       rows.set(key, row)
     }
     return [...rows.values()]
+  }
+
+  // ---------------------------------------------------------------- pictures and offers
+  private readonly media = new Map<string, Media>()
+  private readonly offers = new Map<string, ImageOffer>()
+
+  async addMedia(media: Media): Promise<void> {
+    if (this.media.has(media.id)) throw new ConflictError('id')
+    // The bytes are copied as a Buffer (structuredClone would turn them into a plain Uint8Array).
+    this.media.set(media.id, { ...media, createdAt: new Date(media.createdAt), data: Buffer.from(media.data) })
+  }
+
+  async findMedia(id: string): Promise<Media | null> {
+    const media = this.media.get(id)
+    return media ? { ...media, createdAt: new Date(media.createdAt), data: Buffer.from(media.data) } : null
+  }
+
+  async findOwnMedia(ownerId: string, ids: readonly string[]): Promise<Omit<Media, 'data'>[]> {
+    return [...new Set(ids)].flatMap((id) => {
+      const media = this.media.get(id)
+      if (!media || media.ownerId !== ownerId) return []
+      const { data, ...rest } = media
+      void data
+      return [{ ...rest, createdAt: new Date(rest.createdAt) }]
+    })
+  }
+
+  async countMediaOf(ownerId: string): Promise<number> {
+    return [...this.media.values()].filter((media) => media.ownerId === ownerId).length
+  }
+
+  async unusedMedia(before: Date, limit: number): Promise<string[]> {
+    const used = new Set<string>()
+    for (const template of this.templates.values()) for (const id of template.images) used.add(id)
+    for (const offer of this.offers.values()) if (offer.status === 'pending' || offer.status === 'sending') for (const id of offer.images) used.add(id)
+    return [...this.media.values()]
+      .filter((media) => media.createdAt < before && !used.has(media.id))
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .slice(0, limit)
+      .map((media) => media.id)
+  }
+
+  async deleteMedia(ids: readonly string[]): Promise<number> {
+    let removed = 0
+    for (const id of new Set(ids)) if (this.media.delete(id)) removed += 1
+    return removed
+  }
+
+  async deleteMediaOf(ownerId: string): Promise<number> {
+    let removed = 0
+    for (const [id, media] of this.media) {
+      if (media.ownerId !== ownerId) continue
+      this.media.delete(id)
+      removed += 1
+    }
+    return removed
+  }
+
+  async addImageOffer(offer: ImageOffer): Promise<void> {
+    if (this.offers.has(offer.id)) throw new ConflictError('id')
+    this.offers.set(offer.id, copy(offer))
+  }
+
+  async findImageOffer(id: string): Promise<ImageOffer | null> {
+    const offer = this.offers.get(id)
+    return offer ? copy(offer) : null
+  }
+
+  async claimImageOffer(id: string, now: Date): Promise<ImageOffer | null> {
+    const offer = this.offers.get(id)
+    if (!offer || offer.status !== 'pending') return null
+    Object.assign(offer, { status: 'sending', updatedAt: now })
+    return copy(offer)
+  }
+
+  async updateImageOffer(id: string, patch: ImageOfferPatch, now: Date): Promise<void> {
+    const offer = this.offers.get(id)
+    if (offer) Object.assign(offer, copy(defined(patch)), { updatedAt: now })
+  }
+
+  async retryableImageOffers(since: Date, limit: number): Promise<ImageOffer[]> {
+    return [...this.offers.values()]
+      .filter((offer) => offer.updatedAt >= since && (offer.status === 'sending' || (offer.status === 'pending' && offer.attempts > 0)))
+      .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime())
+      .slice(0, limit)
+      .map(copy)
+  }
+
+  /** For tests: every offer. */
+  imageOfferList(): ImageOffer[] {
+    return [...this.offers.values()].map(copy)
   }
 
   /** For tests: every reply job. */

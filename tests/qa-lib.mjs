@@ -211,7 +211,7 @@ export async function signIn(page, pageId = 'p1') {
   // The demo store saves shortly after a change; wait for it before reloading anything.
   await page.waitForFunction(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('welambot.demo.v4') ?? 'null')
+      const saved = JSON.parse(localStorage.getItem('welambot.demo.v5') ?? 'null')
       return Boolean(saved?.session && saved.selectedPageId)
     } catch {
       return false

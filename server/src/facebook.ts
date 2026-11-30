@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto'
-import { facebookReady } from './config.ts'
+import { facebookReady, instagramReady } from './config.ts'
 import {
   callbackUrl,
   dialogUrl,
+  instagramDialogUrl,
   openToken,
   parseSignedRequest,
   readStateCookie,
@@ -14,24 +15,32 @@ import {
   verifyToken,
   webhookUrl,
 } from './fbkit.ts'
-import { GraphError, type GraphPage, type GraphPerson } from './graph.ts'
-import { HttpError, parseCookies, RateLimiter, readForm, readRaw, redirect, stateCookie } from './http.ts'
+import { GraphError, type Graph, type GraphInstagramAccount, type GraphPage, type GraphPerson } from './graph.ts'
+import { HttpError, parseCookies, RateLimiter, readForm, readRaw, redirect, stateCookie, type Reply } from './http.ts'
 import { type Context, header, iso, KeyedLock, type Kit, MINUTE } from './kit.ts'
+import { canReply, INSTAGRAM_FIELDS, instagramOffered, instagramUrl, PAGE_FIELDS } from './meta.ts'
 import { newId } from './security.ts'
-import { commentsIn } from './replies.ts'
+import { commentsIn, tapsIn } from './replies.ts'
 import type { Page, PageLink, User } from './types.ts'
 
 /*
- * Facebook's side of Welambot:
+ * Meta's side of Welambot:
  *
  *   - Sign-in: /v1/auth/facebook/start sends the visitor to Facebook's dialog (Login for Business) with a
  *     random state kept in a short cookie; Facebook sends them back to /callback with a code, which becomes
  *     a long-lived token, the person (their account here, made the first time) and their pages. Each page
- *     is kept with its page token sealed and is asked to send its comments to the app (a page new to
- *     Welambot starts with no plan: its owner starts the free plan with a button, when an admin offers it).
- *     Then the session cookie, and back to the site.
- *   - The webhook: Facebook checks the address once (GET), then posts each change signed with the app
- *     secret (POST); new comments become reply jobs (replies.ts).
+ *     is kept with its page token sealed and is asked to send its comments (and the taps on its private
+ *     messages' buttons) to the app (a page new to Welambot starts with no plan: its owner starts the free
+ *     plan with a button, when an admin offers it). Then the session cookie, and back to the site.
+ *   - Instagram: a signed-in customer connects Instagram accounts through /v1/auth/instagram/start: Meta's
+ *     Unified Login, where they log in with Instagram or Facebook and choose the accounts to share (an account
+ *     linked to a Facebook page is chosen the same way). It comes back to the same callback (the state cookie
+ *     says which trip it was); the code becomes the business's token, checked with Meta (this app's, working,
+ *     its permissions), and each shared account is kept like a page, with that token sealed, and asked to send
+ *     its comments and the taps to the app.
+ *   - The webhook: Meta checks the address once (GET), then posts each change signed with the app secret
+ *     (POST); new comments become reply jobs and taps on a private message's button send its pictures
+ *     (replies.ts).
  *   - Facebook's two callbacks: someone removed the app (deauthorize), or asked for their data to be
  *     deleted (data deletion).
  *
@@ -39,15 +48,78 @@ import type { Page, PageLink, User } from './types.ts'
  * site with "facebook_unavailable" and the webhook answers 503.
  */
 
+/** The result of asking an account for its notifications: the fields it sends, none if Meta refused. */
+interface Subscription {
+  fields: string[]
+  code: number | null
+}
+
+/** `next` with `instagram={result}` added (a path on the site, with or without a query already). */
+export function withInstagramResult(next: string, result: string): string {
+  const url = new URL(next, 'https://site.invalid')
+  url.searchParams.set('instagram', result)
+  return `${url.pathname}${url.search}`
+}
+
 const STATE_COOKIE = 'wb_fb_state'
 const STATE_MAX_AGE_S = 10 * 60
 const WEBHOOK_LIMIT = 1024 * 1024
 const FORM_LIMIT = 8 * 1024
 
-export interface FacebookApi {
-  /** Points the app's page notifications at the webhook (done at start, and from the admin console). */
-  subscribeApp(): Promise<{ ok: boolean; at: Date; error: string | null }>
+/** What the app's subscription to Meta's notifications came to (done at start, and from the admin console). */
+export interface AppSubscription {
+  /** The pages' notifications (comments; and the taps on private messages' buttons, see `pageMessages`). */
+  ok: boolean
+  pageMessages: boolean
+  /** Instagram's notifications; null while Instagram is not set up. */
+  instagram: boolean | null
+  at: Date
+  error: string | null
 }
+
+export interface FacebookApi {
+  /** Points the app's page (and Instagram) notifications at the webhook (done at start, and from the admin console). */
+  subscribeApp(): Promise<AppSubscription>
+  /**
+   * Asks the connected Facebook pages that send only their comments for the taps on their private messages'
+   * buttons too (pages connected before pictures could be offered). Returns how many now send them.
+   */
+  resubscribePages(): Promise<number>
+}
+
+/** Asks a Facebook page for its comments and the taps on its messages' buttons; for the comments alone if Meta refuses the taps. */
+async function subscribeFacebookPage(graph: Graph, pageId: string, token: string): Promise<Subscription> {
+  try {
+    await graph.subscribePage(pageId, token, PAGE_FIELDS)
+    return { fields: [...PAGE_FIELDS], code: null }
+  } catch (error) {
+    if (error instanceof GraphError && error.tokenGone) return { fields: [], code: error.code }
+    try {
+      await graph.subscribePage(pageId, token, ['feed'])
+      return { fields: ['feed'], code: error instanceof GraphError ? error.code : null }
+    } catch (second) {
+      return { fields: [], code: second instanceof GraphError ? second.code : null }
+    }
+  }
+}
+
+/** The same for an Instagram account: its comments and the taps, or its comments alone. */
+async function subscribeInstagramAccount(graph: Graph, accountId: string, token: string): Promise<Subscription> {
+  try {
+    await graph.subscribeInstagram(accountId, token, INSTAGRAM_FIELDS)
+    return { fields: [...INSTAGRAM_FIELDS], code: null }
+  } catch (error) {
+    if (error instanceof GraphError && error.tokenGone) return { fields: [], code: error.code }
+    try {
+      await graph.subscribeInstagram(accountId, token, ['comments'])
+      return { fields: ['comments'], code: error instanceof GraphError ? error.code : null }
+    } catch (second) {
+      return { fields: [], code: second instanceof GraphError ? second.code : null }
+    }
+  }
+}
+
+const describeError = (error: unknown) => (error instanceof GraphError ? `graph_${error.code}: ${error.message}` : String(error))
 
 export function facebookRoutes(kit: Kit): FacebookApi {
   const { store, config, route, event, audit } = kit
@@ -70,15 +142,33 @@ export function facebookRoutes(kit: Kit): FacebookApi {
     return redirect(dialogUrl(facebook, state), [cookie])
   })
 
+  // ------------------------------------------------------------------ connecting Instagram
+  // A signed-in customer goes to Meta's Unified Login; it comes back to the callback below.
+  route('GET', '/v1/auth/instagram/start', 'optional', async (context) => {
+    const next = safeNext(context.url.searchParams.get('next'))
+    const user = context.user
+    if (!user) return redirect(toSite(`/login?next=${encodeURIComponent(next)}`))
+    const back = (result: string) => redirect(toSite(withInstagramResult(next, result)))
+    const settings = await kit.appSettings()
+    if (user.role !== 'super_admin' && !settings.open) return back('closed')
+    const own = await store.listPages({ limit: 1, ownerId: user.id, platform: 'instagram', now: context.now })
+    if (!kit.graph || !instagramOffered(user, settings, own, facebook)) return back('unavailable')
+    if (!starts.hit(context.ip).ok) return back('too_many_requests')
+    const state = randomBytes(24).toString('base64url')
+    const cookie = stateCookie(STATE_COOKIE, stateCookieValue(state, next, { kind: 'instagram', userId: user.id }), STATE_MAX_AGE_S, config.cookieSecure)
+    return redirect(instagramDialogUrl(facebook, state), [cookie])
+  })
+
   route('GET', '/v1/auth/facebook/callback', 'optional', async (context) => {
     const params = context.url.searchParams
     const saved = readStateCookie(parseCookies(header(context.request, 'cookie')).get(STATE_COOKIE))
     const state = params.get('state') ?? ''
-    // The state proves this answer belongs to a sign-in started on this browser (no one else's code).
+    // The state proves this answer belongs to a trip started on this browser (no one else's code).
     if (!saved || !state || !sameText(saved.state, state)) {
       event(context, 'security', 'facebook.bad_state', { status: 400 })
       return failed('facebook_state', [clearState])
     }
+    if (saved.kind === 'instagram') return connectInstagram(context, saved.next, saved.userId)
     if (params.get('error')) return failed('facebook_cancelled', [clearState])
     const code = params.get('code')
     const graph = kit.graph
@@ -177,21 +267,133 @@ export function facebookRoutes(kit: Kit): FacebookApi {
         return found
       })
       if (!page) continue
-      let subscribed = false
-      try {
-        await graph.subscribePage(fbPage.id, fbPage.accessToken)
-        subscribed = true
-      } catch (error) {
-        context.log.warn('facebook.subscribe_failed', { page: page.id, code: error instanceof GraphError ? error.code : null })
-      }
-      const canReply = fbPage.tasks.includes('MODERATE') || fbPage.tasks.includes('MANAGE')
+      const subscription = await subscribeFacebookPage(graph, fbPage.id, fbPage.accessToken)
+      if (subscription.fields.length < PAGE_FIELDS.length) context.log.warn('facebook.subscribe_failed', { page: page.id, code: subscription.code, fields: subscription.fields })
+      const subscribed = subscription.fields.length > 0
+      const tasks = fbPage.tasks.slice(0, 20)
       const link: PageLink = {
         pageId: page.id,
         token: sealToken(key, fbPage.accessToken),
         connectedBy: facebookUserId,
-        tasks: fbPage.tasks.slice(0, 20),
+        tasks,
         subscribed,
-        problem: !subscribed ? 'not_subscribed' : canReply ? null : 'no_moderate',
+        fields: subscription.fields,
+        problem: !subscribed ? 'not_subscribed' : canReply(page, { tasks }) ? null : 'no_moderate',
+        updatedAt: context.now,
+      }
+      await store.savePageLink(link)
+      connected.push(page)
+    }
+    return connected
+  }
+
+  /**
+   * Back from Unified Login: the code becomes the business's token, which must be this app's and working;
+   * then each Instagram account it shares is kept (made the first time, with no plan, like a new page; an
+   * account another Welambot account connected first stays theirs). Back to the app with
+   * `instagram=connected` or why not.
+   */
+  async function connectInstagram(context: Context, next: string, userId: string): Promise<Reply> {
+    const params = context.url.searchParams
+    const back = (result: string) => redirect(toSite(withInstagramResult(next, result)), [clearState])
+    const user = context.user
+    // The account that started the trip, still signed in on this browser.
+    if (!user || user.id !== userId) return redirect(toSite(`/login?next=${encodeURIComponent(next)}`), [clearState])
+    if (user.role !== 'super_admin' && !(await kit.appSettings()).open) return back('closed')
+    if (params.get('error')) return back('cancelled')
+    const code = params.get('code')
+    const graph = kit.graph
+    const key = facebook.tokenKey
+    if (!code || !graph || !key || !instagramReady(facebook)) return back('unavailable')
+
+    let token: string
+    let scopes: string[]
+    let integrationId: string
+    let accounts: GraphInstagramAccount[]
+    try {
+      token = await graph.exchangeCode(code, callbackUrl(facebook))
+      const info = await graph.tokenInfo(token)
+      // A token for another app, or one that does not work: never kept.
+      if (!info.valid || info.appId !== facebook.appId) {
+        event(context, 'security', 'instagram.bad_token', { status: 400, details: { valid: info.valid, sameApp: info.appId === facebook.appId } })
+        return back('failed')
+      }
+      scopes = info.scopes
+      integrationId = await graph.integrationUser(token).then(
+        (person) => person.id,
+        () => 'unified',
+      )
+      accounts = await graph.instagramAccounts(token)
+    } catch (error) {
+      const graphError = error instanceof GraphError ? error : null
+      context.log.warn('instagram.connect_failed', { code: graphError?.code, subcode: graphError?.subcode, message: graphError?.message })
+      event(context, 'error', 'instagram.connect_failed', { status: 502, message: graphError?.message ?? String(error), details: { code: graphError?.code ?? null } })
+      return back('failed')
+    }
+    if (!accounts.length) {
+      event(context, 'activity', 'instagram.none_shared', { details: { scopes: scopes.filter((scope) => scope.startsWith('instagram_')) } })
+      return back('none')
+    }
+    const connected = await connectInstagramAccounts(context, user, graph, key, token, scopes, integrationId, accounts)
+    event(context, 'activity', 'instagram.connected', { details: { accounts: connected.length, shared: accounts.length } })
+    return back(connected.length ? 'connected' : 'owned')
+  }
+
+  async function connectInstagramAccounts(
+    context: Context,
+    user: User,
+    graph: Graph,
+    key: Buffer,
+    token: string,
+    scopes: readonly string[],
+    integrationId: string,
+    accounts: readonly GraphInstagramAccount[],
+  ): Promise<Page[]> {
+    const connected: Page[] = []
+    // What the business allowed: only the Instagram permissions matter for an Instagram account.
+    const tasks = scopes.filter((scope) => scope.startsWith('instagram_')).slice(0, 20)
+    for (const account of accounts) {
+      const page = await pageLock.run(`instagram:${account.id}`, async () => {
+        const name = (account.name || account.username || account.id).slice(0, 200)
+        const url = account.username ? instagramUrl(account.username) : null
+        let found = await store.findPageByExternalId('instagram', account.id)
+        if (found && found.ownerId !== user.id) {
+          event(context, 'activity', 'page.owned_elsewhere', { userId: user.id, details: { pageId: found.id, platform: 'instagram' } })
+          return null
+        }
+        if (!found) {
+          found = {
+            id: newId('pg'),
+            ownerId: user.id,
+            platform: 'instagram',
+            externalId: account.id,
+            name,
+            url,
+            status: 'active',
+            plan: null,
+            freeTrialAt: null,
+            createdAt: context.now,
+            updatedAt: context.now,
+          }
+          await store.createPage(found)
+          event(context, 'activity', 'page.connected', { userId: user.id, details: { pageId: found.id, platform: 'instagram' } })
+        } else if (found.name !== name || found.url !== url) {
+          found = (await store.updatePage(found.id, { name, url }, context.now)) ?? found
+        }
+        return found
+      })
+      if (!page) continue
+      const subscription = await subscribeInstagramAccount(graph, account.id, token)
+      if (subscription.fields.length < INSTAGRAM_FIELDS.length) context.log.warn('instagram.subscribe_failed', { page: page.id, code: subscription.code, fields: subscription.fields })
+      const subscribed = subscription.fields.length > 0
+      const link: PageLink = {
+        pageId: page.id,
+        token: sealToken(key, token),
+        connectedBy: integrationId,
+        tasks,
+        subscribed,
+        fields: subscription.fields,
+        problem: !subscribed ? 'not_subscribed' : canReply(page, { tasks }) ? null : 'no_comments',
         updatedAt: context.now,
       }
       await store.savePageLink(link)
@@ -227,10 +429,22 @@ export function facebookRoutes(kit: Kit): FacebookApi {
       throw new HttpError(400, 'bad_json')
     }
     const comments = commentsIn(body)
+    const taps = tapsIn(body)
     const result = comments.length ? await kit.replier.receive(comments) : { jobs: 0, skipped: {} }
-    // One line per delivery (what kinds of change came, what became of the comments), for the log.
-    context.log.info('facebook.webhook', { changes: changeKinds(body), comments: comments.length, jobs: result.jobs, skipped: result.skipped })
-    // Facebook only needs to hear it arrived; the replies go out in the background.
+    const tapped = taps.length ? await kit.replier.receiveTaps(taps) : { offers: 0, ignored: 0 }
+    // One line per delivery (what kinds of change came, what became of the comments and taps), for the log:
+    // never a message's text or who wrote it.
+    const object = (body as { object?: unknown } | null)?.object
+    context.log.info('facebook.webhook', {
+      object: typeof object === 'string' ? object.slice(0, 20) : null,
+      changes: changeKinds(body),
+      comments: comments.length,
+      jobs: result.jobs,
+      skipped: result.skipped,
+      taps: taps.length,
+      offers: tapped.offers,
+    })
+    // Meta only needs to hear it arrived; the replies and pictures go out in the background.
     return { status: 200, body: { ok: true } }
   })
 
@@ -278,6 +492,8 @@ export function facebookRoutes(kit: Kit): FacebookApi {
         await store.deletePageLink(page.id)
       }
       await store.deleteTemplatesOf(user.id)
+      // The pictures uploaded for private messages go with the templates.
+      await store.deleteMediaOf(user.id)
       await store.updateUser(user.id, { name: '' }, context.now)
       await store.deleteUserSessions(user.id)
       await audit(context, null, 'facebook.data_deleted', user.id, { code, pages: pages.length })
@@ -286,25 +502,83 @@ export function facebookRoutes(kit: Kit): FacebookApi {
   })
 
   // ------------------------------------------------------------------ for the admin console
-  let appSubscription: { ok: boolean; at: Date; error: string | null } | null = null
+  let appSubscription: AppSubscription | null = null
 
-  async function subscribeApp(): Promise<{ ok: boolean; at: Date; error: string | null }> {
+  async function subscribeApp(): Promise<AppSubscription> {
     const graph = kit.graph
-    if (!graph || !facebookReady(facebook)) return { ok: false, at: new Date(), error: 'facebook_unavailable' }
+    const at = new Date()
+    if (!graph || !facebookReady(facebook)) return { ok: false, pageMessages: false, instagram: null, at, error: 'facebook_unavailable' }
+    const url = webhookUrl(facebook)
+    const verify = verifyToken(facebook)
+    const errors: string[] = []
+    let ok = false
+    let pageMessages = false
     try {
-      await graph.subscribeApp(webhookUrl(facebook), verifyToken(facebook))
-      appSubscription = { ok: true, at: new Date(), error: null }
+      await graph.subscribeApp(url, verify, 'page', PAGE_FIELDS)
+      ok = true
+      pageMessages = true
     } catch (error) {
-      appSubscription = { ok: false, at: new Date(), error: error instanceof GraphError ? `graph_${error.code}: ${error.message}` : String(error) }
+      // The taps refused: the comments alone, as before pictures could be offered.
+      errors.push(`page messages: ${describeError(error)}`)
+      try {
+        await graph.subscribeApp(url, verify, 'page', ['feed'])
+        ok = true
+      } catch (second) {
+        errors.push(`page: ${describeError(second)}`)
+      }
     }
+    let instagram: boolean | null = null
+    if (instagramReady(facebook)) {
+      try {
+        await graph.subscribeApp(url, verify, 'instagram', INSTAGRAM_FIELDS)
+        instagram = true
+      } catch (error) {
+        instagram = false
+        errors.push(`instagram: ${describeError(error)}`)
+      }
+    }
+    appSubscription = { ok, pageMessages, instagram, at, error: errors.length ? errors.join('; ').slice(0, 600) : null }
     return appSubscription
   }
 
-  route('GET', '/v1/admin/facebook', 'super_admin', async (context) => {
-    const pages = await store.listPages({ limit: 1000, platform: 'facebook', now: context.now })
+  async function resubscribePages(): Promise<number> {
+    const graph = kit.graph
+    const key = facebook.tokenKey
+    if (!graph || !key || !facebookReady(facebook)) return 0
+    const pages = await store.listPages({ limit: 1000, platform: 'facebook', now: new Date() })
+    const links = await store.listPageLinks(pages.map((page) => page.id))
+    const byId = new Map(pages.map((page) => [page.id, page]))
+    let done = 0
+    for (const link of links) {
+      const page = byId.get(link.pageId)
+      if (!page?.externalId || !link.token || link.fields.includes('messages')) continue
+      const token = openToken(key, link.token)
+      if (!token) continue
+      const subscription = await subscribeFacebookPage(graph, page.externalId, token)
+      if (!subscription.fields.length) continue
+      // Read again: a sign-in may have saved the link meanwhile.
+      const now = new Date()
+      await pageLock.run(`facebook:${page.externalId}`, async () => {
+        const current = await store.findPageLink(link.pageId)
+        if (!current?.token) return
+        await store.savePageLink({ ...current, subscribed: true, fields: subscription.fields, problem: current.problem === 'not_subscribed' ? null : current.problem, updatedAt: now })
+      })
+      if (subscription.fields.includes('messages')) done += 1
+    }
+    return done
+  }
+
+  /** How the accounts of one platform are connected: with a working token, out of all, and what is wrong with the rest. */
+  async function linkSummary(platform: 'facebook' | 'instagram', now: Date) {
+    const pages = await store.listPages({ limit: 1000, platform, now })
     const links = await store.listPageLinks(pages.map((page) => page.id))
     const problems: Record<string, number> = {}
     for (const link of links) if (link.problem) problems[link.problem] = (problems[link.problem] ?? 0) + 1
+    return { connected: links.filter((link) => link.token).length, total: pages.length, problems, messages: links.filter((link) => link.token && link.fields.includes('messages')).length }
+  }
+
+  route('GET', '/v1/admin/facebook', 'super_admin', async (context) => {
+    const [pages, accounts] = await Promise.all([linkSummary('facebook', context.now), linkSummary('instagram', context.now)])
     return {
       status: 200,
       body: {
@@ -320,35 +594,49 @@ export function facebookRoutes(kit: Kit): FacebookApi {
           dataDeletion: `${facebook.apiUrl}/v1/facebook/data-deletion`,
         },
         // For setting the webhook up by hand in Meta's dashboard, should the automatic one fail. It only lets
-        // Facebook confirm the address; notifications are still checked against the app secret.
+        // Meta confirm the address; notifications are still checked against the app secret.
         verifyToken: facebookReady(facebook) ? verifyToken(facebook) : null,
-        webhook: appSubscription ? { ok: appSubscription.ok, at: iso(appSubscription.at), error: appSubscription.error } : null,
-        pages: { connected: links.filter((link) => link.token).length, total: pages.length, problems },
+        webhook: appSubscription
+          ? { ok: appSubscription.ok, pageMessages: appSubscription.pageMessages, instagram: appSubscription.instagram, at: iso(appSubscription.at), error: appSubscription.error }
+          : null,
+        pages,
+        instagram: { ready: instagramReady(facebook), configId: facebook.igConfigId || null, accounts },
       },
     }
   })
 
   route('POST', '/v1/admin/facebook/subscribe', 'super_admin', async (context) => {
     const result = await subscribeApp()
-    await audit(context, context.user?.id ?? null, 'facebook.webhook_subscribed', null, { ok: result.ok, error: result.error })
-    return { status: result.ok ? 200 : 502, body: { ok: result.ok, error: result.error } }
+    await audit(context, context.user?.id ?? null, 'facebook.webhook_subscribed', null, { ok: result.ok, pageMessages: result.pageMessages, instagram: result.instagram, error: result.error })
+    return { status: result.ok ? 200 : 502, body: { ok: result.ok, pageMessages: result.pageMessages, instagram: result.instagram, error: result.error } }
   })
 
-  return { subscribeApp }
+  return { subscribeApp, resubscribePages }
 }
 
-/** "feed:comment:add" and the like, counted, for the log (no ids, no text). */
+/** "feed:comment:add", "comments", "messaging:quick_reply" and the like, counted, for the log (no ids, no text). */
 function changeKinds(body: unknown): Record<string, number> {
   const kinds: Record<string, number> = {}
+  const add = (key: string) => {
+    kinds[key] = (kinds[key] ?? 0) + 1
+  }
   const entries = (body as { entry?: unknown })?.entry
   if (!Array.isArray(entries)) return kinds
   for (const entry of entries.slice(0, 100)) {
-    const changes = (entry as { changes?: unknown })?.changes
-    if (!Array.isArray(changes)) continue
-    for (const change of changes.slice(0, 100)) {
-      const { field, value } = (change ?? {}) as { field?: unknown; value?: { item?: unknown; verb?: unknown } }
-      const key = [field, value?.item, value?.verb].filter((part) => typeof part === 'string').join(':').slice(0, 60) || 'other'
-      kinds[key] = (kinds[key] ?? 0) + 1
+    const { changes, messaging } = (entry ?? {}) as { changes?: unknown; messaging?: unknown }
+    if (Array.isArray(changes)) {
+      for (const change of changes.slice(0, 100)) {
+        const { field, value } = (change ?? {}) as { field?: unknown; value?: { item?: unknown; verb?: unknown } }
+        add([field, value?.item, value?.verb].filter((part) => typeof part === 'string').join(':').slice(0, 60) || 'other')
+      }
+    }
+    if (Array.isArray(messaging)) {
+      for (const item of messaging.slice(0, 100)) {
+        const { message, postback, read, delivery, reaction } = (item ?? {}) as Record<string, unknown>
+        const quick = message && typeof message === 'object' && 'quick_reply' in message
+        const echo = message && typeof message === 'object' && (message as { is_echo?: unknown }).is_echo === true
+        add(`messaging:${message ? (echo ? 'echo' : quick ? 'quick_reply' : 'message') : postback ? 'postback' : read ? 'read' : delivery ? 'delivery' : reaction ? 'reaction' : 'other'}`)
+      }
     }
   }
   return kinds

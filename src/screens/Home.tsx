@@ -3,7 +3,8 @@ import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ChevronDown, Clock, Crown, Hourglass } from '../components/icons'
 import { LoaderMark } from '../components/Loader'
-import { Avatar, buttonClass, CheckBadge, PRESS, ScreenHeader, SectionTitle, Tabs, toast } from '../components/ui'
+import { buttonClass, CheckBadge, PRESS, ScreenHeader, SectionTitle, Tabs, toast } from '../components/ui'
+import { PageAvatar } from '../components/PageAvatar'
 import { freeOffer, usePackages } from '../data/catalog'
 import { canBuyFor, planInfo, postsState, selectedPage, startFreePlan, useApp, type FreeResult, type MediaType, type Page, type PlanInfo } from '../data/store'
 import { formatNumber, parseDate, type Messages } from '../i18n'
@@ -230,7 +231,7 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
             data-qa="home-page-switch"
             className={cx('mt-1.5 inline-flex min-h-11 max-w-full items-center gap-2 rounded-pill border border-line bg-surface py-1 pe-3 ps-1 text-label text-fg shadow-card hover:border-line-strong', PRESS)}
           >
-            <Avatar name={page.name} src={page.picture} size={34} />
+            <PageAvatar page={page} size={34} />
             <bdi className="min-w-0 break-words text-start">{page.name}</bdi>
             <span className="sr-only">{t.menu.switchPage}</span>
             <ChevronDown size={18} className="shrink-0 text-icon" />
@@ -262,7 +263,7 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
         />
         {__LIVE__ && postsState(app, page.id) !== 'ready' ? (
           <div className="mt-4">
-            <PostsWaiting state={postsState(app, page.id) as 'loading' | 'error'} pageId={page.id} />
+            <PostsWaiting state={postsState(app, page.id) as 'loading' | 'error'} pageId={page.id} instagram={page.platform === 'instagram'} />
           </div>
         ) : latest.length === 0 ? (
           <p className="mt-4 rounded-card border border-dashed border-line-strong bg-surface px-4 py-10 text-center text-label text-fg-2">
@@ -271,7 +272,7 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
         ) : (
           <div className="mt-4 grid gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
             {latest.map((post) => (
-              <PostCard key={post.id} post={post} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} />
+              <PostCard key={post.id} post={post} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} canLike={page?.canLike !== false} />
             ))}
           </div>
         )}

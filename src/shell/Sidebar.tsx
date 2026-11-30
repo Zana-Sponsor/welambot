@@ -3,9 +3,10 @@ import { Link, useRoute, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ChevronsUpDown, ExternalLink, Send, X } from '../components/icons'
 import { Logo } from '../components/Logo'
+import { PageAvatar } from '../components/PageAvatar'
 import { Avatar } from '../components/ui'
 import { TELEGRAM_URL } from '../data/catalog'
-import { selectedPage, useApp } from '../data/store'
+import { pageAddress, selectedPage, useApp } from '../data/store'
 import { cx } from '../lib/cx'
 import { activeNavKey, NAV_ITEMS } from './nav'
 
@@ -50,7 +51,7 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
             data-qa="page-switcher"
             className="flex w-full items-center gap-3 p-3 text-start transition-colors duration-100 hover:bg-subtle"
           >
-            <Avatar name={page.name} src={page.picture} size={40} />
+            <PageAvatar page={page} size={40} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-body text-fg">
                 <bdi>{page.name}</bdi>
@@ -60,14 +61,14 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
             <ChevronsUpDown size={18} className="shrink-0 text-icon" />
           </button>
           <a
-            href={`https://www.facebook.com/${page.handle}`}
+            href={pageAddress(page)}
             target="_blank"
             rel="noopener noreferrer"
             data-qa="open-page"
             className="flex h-11 items-center gap-2 border-t border-line px-3 text-label text-accent-text transition-colors duration-100 hover:bg-subtle"
           >
             <ExternalLink size={16} className="shrink-0 text-icon" />
-            {t.menu.openPage}
+            {page.platform === 'instagram' ? t.menu.openInstagram : t.menu.openPage}
           </a>
         </div>
       )}

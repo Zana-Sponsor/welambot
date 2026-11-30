@@ -35,7 +35,14 @@ async function main(): Promise<void> {
     setTimeout(() => {
       app.facebook
         .subscribeApp()
-        .then((result) => (result.ok ? log.info('facebook.webhook_subscribed', {}) : log.warn('facebook.webhook_not_subscribed', { error: result.error })))
+        .then((result) =>
+          result.ok && !result.error
+            ? log.info('facebook.webhook_subscribed', { pageMessages: result.pageMessages, instagram: result.instagram })
+            : log.warn('facebook.webhook_not_subscribed', { ok: result.ok, pageMessages: result.pageMessages, instagram: result.instagram, error: result.error }),
+        )
+        // Pages connected before pictures could be offered are asked for the taps on their messages' buttons too.
+        .then(() => app.facebook.resubscribePages())
+        .then((pages) => pages && log.info('facebook.pages_resubscribed', { pages }))
         .catch((error: unknown) => log.error('facebook.webhook_failed', { error }))
     }, 5000).unref()
   } else {
@@ -46,7 +53,7 @@ async function main(): Promise<void> {
   const sweep = () => {
     app.sweep
       .run()
-      .then((result) => result.closed && log.info('plans.closed', { ...result }))
+      .then((result) => (result.closed || result.media) && log.info('plans.closed', { ...result }))
       .catch((error: unknown) => log.error('plans.sweep_failed', { error }))
   }
   setTimeout(sweep, 30_000).unref()

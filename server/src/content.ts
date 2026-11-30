@@ -1,20 +1,24 @@
+import { randomBytes } from 'node:crypto'
 import { appClosed } from './app.ts'
-import { facebookReady } from './config.ts'
+import { facebookReady, instagramReady } from './config.ts'
 import { pagePicture } from './fbkit.ts'
 import { pageToken } from './facebook.ts'
 import { GraphError, type GraphPost } from './graph.ts'
-import { HttpError, RateLimiter, readJson } from './http.ts'
-import { asObject, type Context, HOUR, iso, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
+import { HttpError, RateLimiter, readJson, readRaw } from './http.ts'
+import { asObject, type Context, header, HOUR, iso, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
+import { BUTTON_MAX, canLike, canMessage, handleOf, imageInfo, INSTAGRAM_TEXT_BYTES, instagramOffered, MEDIA_ID, mediaUrl } from './meta.ts'
 import { freePlan, freeProblem, transferProblem } from './plans.ts'
 import { newId } from './security.ts'
 import { erbilDay, startOfErbilDay } from './time.ts'
-import type { Package, Page, PageLink, PagePlan, PostSetting, ReplyStatRow, Template, User } from './types.ts'
+import { MEDIA_TYPES, TEMPLATE_IMAGES_MAX, type MediaType, type Package, type Page, type PageLink, type PagePlan, type PostSetting, type ReplyStatRow, type Template, type User } from './types.ts'
 import { customerNoticeJson, customerOrderJson } from './views.ts'
 
 /*
  * What the customer app works with: everything for the first screen in one request (account, pages and
- * plans, templates, purchases, notices); each page's posts and reels, read from Facebook and joined with
- * how each one answers; switching a post on or off, its like and its template; and the templates.
+ * Instagram accounts with their plans, templates, purchases, notices); each page's posts and reels, read
+ * from Facebook or Instagram and joined with how each one answers; switching a post on or off, its like and
+ * its template; the templates; and the pictures a template's private message offers (uploaded here, and
+ * served from here so Meta can fetch them).
  *
  * The rules are the server's, whatever the app shows: a post answers only on the customer's own page,
  * with a running plan, a free place in it and a template of their own.
@@ -28,6 +32,16 @@ const REPLIES_MAX = 20
 const TEXT_MAX = 1000
 const NAME_MAX = 60
 const DAY_MS = 24 * 60 * 60 * 1000
+/**
+ * A picture's largest size. Caddy, in front, takes bodies up to 1 MB (server/deploy/Caddyfile); the app
+ * makes each picture a JPEG well under that before it sends it.
+ */
+export const MEDIA_BYTES_MAX = 1_000_000
+/** A picture's sides, in pixels. */
+const MEDIA_SIDE_MIN = 16
+const MEDIA_SIDE_MAX = 6000
+/** Pictures one account keeps at most (templates hold five each; the ones no template uses go within a day). */
+export const MEDIA_PER_USER = 150
 /** The posts listed under a page's statistics: the ones that answered most. */
 const STATS_POSTS = 5
 
@@ -67,7 +81,9 @@ export function contentRoutes(kit: Kit): void {
   const { store, config, route, event } = kit
   const facebook = config.facebook
   const writes = new RateLimiter(300, MINUTE)
-  /** Each page's latest posts from Facebook, for a minute (opening the app twice reads Facebook once). */
+  /** Pictures uploaded per account: enough for several templates at once, not a flood. */
+  const uploads = new RateLimiter(60, 10 * MINUTE)
+  /** Each page's latest posts from Facebook or Instagram, for a minute (opening the app twice reads Meta once). */
   const postsCache = new Map<string, { at: number; posts: GraphPost[] }>()
 
   const limitWrites = (user: User) => {
@@ -83,14 +99,21 @@ export function contentRoutes(kit: Kit): void {
     return page
   }
 
+  /** A page's picture: Facebook's own address for a page; for an Instagram account, this API's (it leads to Instagram's copy). */
+  function pictureOf(page: Page): string | null {
+    if (!page.externalId) return null
+    if (page.platform === 'instagram') return `${facebook.apiUrl}/v1/my/pages/${encodeURIComponent(page.id)}/picture`
+    return pagePicture(facebook, page.externalId)
+  }
+
   function myPageJson(page: Page, link: PageLink | null, now: Date) {
-    const handle = page.url?.match(/facebook\.com\/([A-Za-z0-9.]+)\/?$/)?.[1] ?? ''
     return {
       id: page.id,
       name: page.name,
-      handle,
+      platform: page.platform,
+      handle: handleOf(page),
       url: page.url,
-      picture: page.externalId ? pagePicture(facebook, page.externalId) : null,
+      picture: pictureOf(page),
       status: page.status,
       plan: page.plan
         ? { packageId: page.plan.packageId, postLimit: page.plan.postLimit, startsAt: iso(page.plan.startsAt), endsAt: iso(page.plan.endsAt), running: page.plan.endsAt > now }
@@ -100,6 +123,9 @@ export function contentRoutes(kit: Kit): void {
       // Replies need the page's token and its comments coming in.
       connected: Boolean(link?.token && link.subscribed),
       problem: link ? link.problem : 'not_connected',
+      // What its connection allows: liking comments (Instagram: only with that permission), private messages.
+      canLike: canLike(page, link),
+      canMessage: canMessage(page, link),
     }
   }
 
@@ -110,6 +136,8 @@ export function contentRoutes(kit: Kit): void {
     tag: template.tag,
     dm: template.dm,
     dmText: template.dmText,
+    images: template.images.map((id) => ({ id, url: mediaUrl(facebook.apiUrl, id) })),
+    imageButton: template.imageButton,
     updatedAt: iso(template.updatedAt),
   })
 
@@ -151,13 +179,37 @@ export function contentRoutes(kit: Kit): void {
     return { status: 302, headers: { Location: known.url, 'Cache-Control': 'private, max-age=3600' } }
   })
 
+  // An Instagram account's picture: a redirect to Instagram's copy, looked up with its token at most every six
+  // hours (the address Instagram gives works for a while). A Facebook page's goes to Facebook's own address.
+  const accountPictures = new Map<string, { url: string | null; at: number }>()
+  route('GET', '/v1/my/pages/:id/picture', 'customer', async (context) => {
+    const page = await ownPage(context)
+    if (!page.externalId) throw new HttpError(404, 'not_found')
+    if (page.platform === 'facebook') return { status: 302, headers: { Location: pagePicture(facebook, page.externalId), 'Cache-Control': 'private, max-age=3600' } }
+    let known = accountPictures.get(page.id)
+    if (!known || Date.now() - known.at > 6 * HOUR) {
+      let url: string | null = null
+      const token = pageToken(facebook.tokenKey, await store.findPageLink(page.id))
+      if (kit.graph && token) {
+        try {
+          url = await kit.graph.instagramPicture(page.externalId, token)
+        } catch (error) {
+          context.log.warn('instagram.picture_failed', { code: error instanceof GraphError ? error.code : null })
+        }
+      }
+      known = { url, at: Date.now() }
+      if (accountPictures.size > 5000) accountPictures.clear()
+      accountPictures.set(page.id, known)
+    }
+    if (!known.url) throw new HttpError(404, 'not_found')
+    return { status: 302, headers: { Location: known.url, 'Cache-Control': 'private, max-age=3600' } }
+  })
+
   route('GET', '/v1/my/state', 'optional', async (context) => {
     const user = context.user
-    if (!user) return { status: 200, body: { user: null, facebook: { ready: facebookReady(facebook) } } }
-    if (user.role !== 'super_admin') {
-      const settings = await kit.appSettings()
-      if (!settings.open) throw appClosed(settings)
-    }
+    if (!user) return { status: 200, body: { user: null, facebook: { ready: facebookReady(facebook), instagram: instagramReady(facebook) } } }
+    const settings = await kit.appSettings()
+    if (user.role !== 'super_admin' && !settings.open) throw appClosed(settings)
     const [pages, templates, orders, notices] = await Promise.all([
       store.listPages({ limit: 100, ownerId: user.id, now: context.now }),
       store.listTemplates(user.id),
@@ -170,7 +222,8 @@ export function contentRoutes(kit: Kit): void {
       body: {
         // The picture's address on this API (it redirects to Facebook's copy), when the person came through Facebook.
         user: { id: user.id, name: user.name, picture: user.facebookId ? '/v1/my/picture' : null },
-        facebook: { ready: facebookReady(facebook) },
+        // `instagram`: whether this account is offered to connect Instagram accounts (the app shows its button only then).
+        facebook: { ready: facebookReady(facebook), instagram: instagramOffered(user, settings, pages, facebook) },
         pages: pages.map((page) => myPageJson(page, links.get(page.id) ?? null, context.now)),
         templates: templates.map(templateJson),
         orders: orders.map(customerOrderJson),
@@ -188,7 +241,7 @@ export function contentRoutes(kit: Kit): void {
     const token = pageToken(facebook.tokenKey, link)
     if (!graph || !token || !page.externalId) throw new HttpError(409, 'page_not_connected')
     try {
-      const posts = await graph.posts(page.externalId, token, POSTS_READ)
+      const posts = page.platform === 'instagram' ? await graph.instagramMedia(page.externalId, token, POSTS_READ) : await graph.posts(page.externalId, token, POSTS_READ)
       if (postsCache.size > 500) postsCache.clear()
       postsCache.set(page.id, { at: Date.now(), posts })
       return posts
@@ -229,7 +282,9 @@ export function contentRoutes(kit: Kit): void {
     const page = await ownPage(context)
     const postId = context.params.postId ?? ''
     // Facebook's post ids start with the page's own id: a post of another page cannot be set from here.
-    if (!page.externalId || !postId.startsWith(`${page.externalId}_`) || !/^\d+_\d+$/.test(postId)) throw new HttpError(404, 'not_found', { field: 'postId' })
+    // Instagram's are digits that do not name their account: checked against the account's own posts below.
+    const wellFormed = page.platform === 'instagram' ? /^\d{3,40}$/.test(postId) : Boolean(page.externalId) && postId.startsWith(`${page.externalId}_`) && /^\d+_\d+$/.test(postId)
+    if (!page.externalId || !wellFormed) throw new HttpError(404, 'not_found', { field: 'postId' })
     const body = asObject(await readJson(context.request, BODY_LIMIT))
     onlyFields(body, ['active', 'autoLike', 'templateId'])
     if (body.active !== undefined && typeof body.active !== 'boolean') throw new HttpError(400, 'invalid', { field: 'active' })
@@ -239,6 +294,9 @@ export function contentRoutes(kit: Kit): void {
     const current = await store.findPostSetting(page.id, postId)
     const posts = await latestPosts(page, false).catch(() => [] as GraphPost[])
     const post = posts.find((candidate) => candidate.id === postId) ?? null
+    if (page.platform === 'instagram' && !post && !current) throw new HttpError(404, 'not_found', { field: 'postId' })
+    // Liking on Instagram needs a permission the business may not have given (Facebook pages like with replies).
+    if (page.platform === 'instagram' && body.autoLike === true && !canLike(page, await store.findPageLink(page.id))) throw new HttpError(409, 'like_unavailable')
     const next: PostSetting = current ?? {
       id: `${page.id}:${postId}`,
       pageId: page.id,
@@ -344,8 +402,13 @@ export function contentRoutes(kit: Kit): void {
   })
 
   // ------------------------------------------------------------------ templates
-  function readTemplate(body: Record<string, unknown>) {
-    onlyFields(body, ['name', 'replies', 'tag', 'dm', 'dmText'])
+  /**
+   * A template's fields from the app. The private message's text fits Instagram's limit (1000 bytes: about 500
+   * Kurdish letters), so one template works on both. Its pictures (at most five, the customer's own uploads)
+   * need the private message, and a button to bring them.
+   */
+  async function readTemplate(body: Record<string, unknown>, user: User) {
+    onlyFields(body, ['name', 'replies', 'tag', 'dm', 'dmText', 'images', 'imageButton'])
     const name = typeof body.name === 'string' ? body.name.trim() : ''
     if (!name || name.length > NAME_MAX) throw new HttpError(400, 'invalid', { field: 'name' })
     if (!Array.isArray(body.replies)) throw new HttpError(400, 'invalid', { field: 'replies' })
@@ -354,14 +417,27 @@ export function contentRoutes(kit: Kit): void {
     const tag = body.tag === true
     const dm = body.dm === true
     const dmText = typeof body.dmText === 'string' ? body.dmText.trim() : ''
-    if (dmText.length > TEXT_MAX || (dm && !dmText)) throw new HttpError(400, 'invalid', { field: 'dmText' })
-    return { name, replies, tag, dm, dmText }
+    if (dmText.length > TEXT_MAX || Buffer.byteLength(dmText, 'utf8') > INSTAGRAM_TEXT_BYTES || (dm && !dmText)) throw new HttpError(400, 'invalid', { field: 'dmText' })
+
+    if (body.images !== undefined && !Array.isArray(body.images)) throw new HttpError(400, 'invalid', { field: 'images' })
+    const images = (body.images ?? []) as unknown[]
+    if (images.length > TEMPLATE_IMAGES_MAX || images.some((id) => typeof id !== 'string' || !MEDIA_ID.test(id)) || new Set(images).size !== images.length) {
+      throw new HttpError(400, 'invalid', { field: 'images' })
+    }
+    const ids = images as string[]
+    // Pictures go with the private message only.
+    if (ids.length && !dm) throw new HttpError(400, 'invalid', { field: 'images' })
+    if (ids.length && (await store.findOwnMedia(user.id, ids)).length !== ids.length) throw new HttpError(404, 'not_found', { field: 'images' })
+    if (body.imageButton !== undefined && typeof body.imageButton !== 'string') throw new HttpError(400, 'invalid', { field: 'imageButton' })
+    const button = typeof body.imageButton === 'string' ? body.imageButton.trim() : ''
+    if ([...button].length > BUTTON_MAX || (ids.length && !button)) throw new HttpError(400, 'invalid', { field: 'imageButton' })
+    return { name, replies, tag, dm, dmText, images: ids, imageButton: ids.length ? button : '' }
   }
 
   route('POST', '/v1/my/templates', 'customer', async (context) => {
     const { user } = signedIn(context)
     limitWrites(user)
-    const fields = readTemplate(asObject(await readJson(context.request, BODY_LIMIT)))
+    const fields = await readTemplate(asObject(await readJson(context.request, BODY_LIMIT)), user)
     if ((await store.listTemplates(user.id)).length >= TEMPLATES_MAX) throw new HttpError(409, 'too_many_templates')
     const template: Template = { id: newId('tpl'), ownerId: user.id, ...fields, createdAt: context.now, updatedAt: context.now }
     await store.saveTemplate(template)
@@ -380,7 +456,7 @@ export function contentRoutes(kit: Kit): void {
     const { user } = signedIn(context)
     limitWrites(user)
     const template = await ownTemplate(context)
-    const fields = readTemplate(asObject(await readJson(context.request, BODY_LIMIT)))
+    const fields = await readTemplate(asObject(await readJson(context.request, BODY_LIMIT)), user)
     const saved: Template = { ...template, ...fields, updatedAt: context.now }
     await store.saveTemplate(saved)
     return { status: 200, body: { template: templateJson(saved) } }
@@ -395,5 +471,41 @@ export function contentRoutes(kit: Kit): void {
     await store.deleteTemplate(template.id)
     event(context, 'activity', 'template.deleted', { details: { templateId: template.id, released } })
     return { status: 200, body: { released } }
+  })
+
+  // ------------------------------------------------------------------ pictures for private messages
+  /**
+   * A picture for a template: the bytes as they are (JPEG or PNG, the app makes it a JPEG of at most 1600
+   * pixels first), checked to be what they say. It is kept under a random id that is also its public address.
+   * Pictures no template uses are deleted after a day (sweep.ts).
+   */
+  route('POST', '/v1/my/media', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    const hit = uploads.hit(user.id)
+    if (!hit.ok) throw new HttpError(429, 'too_many_requests', { headers: { 'Retry-After': String(Math.max(1, hit.retryAfter)) } })
+    const type = (header(context.request, 'content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
+    if (!(MEDIA_TYPES as readonly string[]).includes(type)) throw new HttpError(415, 'image_required')
+    const bytes = await readRaw(context.request, MEDIA_BYTES_MAX)
+    const info = imageInfo(bytes)
+    if (!info || info.type !== type) throw new HttpError(400, 'invalid_image')
+    if (info.width < MEDIA_SIDE_MIN || info.height < MEDIA_SIDE_MIN || info.width > MEDIA_SIDE_MAX || info.height > MEDIA_SIDE_MAX) throw new HttpError(400, 'invalid_image')
+    if ((await store.countMediaOf(user.id)) >= MEDIA_PER_USER) throw new HttpError(409, 'too_many_images')
+    const id = `${randomBytes(16).toString('base64url')}.${type === 'image/png' ? 'png' : 'jpg'}`
+    await store.addMedia({ id, ownerId: user.id, type: type as MediaType, size: bytes.length, width: info.width, height: info.height, data: bytes, createdAt: context.now })
+    event(context, 'activity', 'media.uploaded', { details: { size: bytes.length, width: info.width, height: info.height } })
+    return { status: 201, body: { image: { id, url: mediaUrl(facebook.apiUrl, id), width: info.width, height: info.height } } }
+  })
+
+  // The picture itself, for anyone with its address (Meta, when it delivers a message; the app's preview).
+  route('GET', '/v1/media/:file', 'public', async (context) => {
+    const file = context.params.file ?? ''
+    if (!MEDIA_ID.test(file)) throw new HttpError(404, 'not_found')
+    const media = await store.findMedia(file)
+    if (!media) throw new HttpError(404, 'not_found')
+    return {
+      status: 200,
+      bytes: media.data,
+      headers: { 'Content-Type': media.type, 'Cache-Control': 'public, max-age=31536000, immutable', ETag: `"${file}"` },
+    }
   })
 }

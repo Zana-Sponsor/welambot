@@ -116,6 +116,31 @@ export async function apiCall<T>(path: string, options: { method?: string; body?
   return (await response.json()) as T
 }
 
+/**
+ * Sends a file's bytes as they are (a picture: its own Content-Type) and returns the JSON answer. Errors as
+ * apiCall's.
+ */
+export async function apiUpload<T>(path: string, blob: Blob, timeout = 30000): Promise<T> {
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), timeout)
+  let response: Response
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': blob.type || 'application/octet-stream' },
+      body: blob,
+      signal: controller.signal,
+    })
+  } catch {
+    throw new ApiError(0, 'offline')
+  } finally {
+    window.clearTimeout(timer)
+  }
+  if (!response.ok) throw await failure(response)
+  return (await response.json()) as T
+}
+
 /** The customer app's screens an admin can pause on their own (the server's list). */
 export const PAUSABLE_SCREENS = ['home', 'posts', 'reels', 'templates', 'plans', 'stats', 'profile'] as const
 export type PausableScreen = (typeof PAUSABLE_SCREENS)[number]

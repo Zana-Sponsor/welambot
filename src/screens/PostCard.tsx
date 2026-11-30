@@ -23,8 +23,9 @@ function usePop(on: boolean): [boolean, () => void] {
 /**
  * One post or reel: on/off in one click, comment likes in one click, replies one click away.
  * The tick shows what is on at a glance; the two actions are soft buttons that turn blue when on.
+ * `canLike` false (an Instagram account whose business did not allow liking): replies only.
  */
-export const PostCard = memo(function PostCard({ post, templateName }: { post: Post; templateName: string | null }) {
+export const PostCard = memo(function PostCard({ post, templateName, canLike = true }: { post: Post; templateName: string | null; canLike?: boolean }) {
   const { t } = useSettings()
   const { openOverlay } = useRouterActions()
   const published = parseDate(post.date)
@@ -91,7 +92,8 @@ export const PostCard = memo(function PostCard({ post, templateName }: { post: P
         </div>
       </div>
       {/* Off: an outline button and icon. On: a soft blue button, the icon solid. */}
-      <div className="grid grid-cols-2 gap-2">
+      <div className={cx('grid gap-2', canLike ? 'grid-cols-2' : 'grid-cols-1')}>
+        {canLike && (
         <button
           type="button"
           aria-pressed={post.autoLike}
@@ -110,6 +112,7 @@ export const PostCard = memo(function PostCard({ post, templateName }: { post: P
           )}
           {t.card.autoLike}
         </button>
+        )}
         <button
           type="button"
           onClick={() => openOverlay('reply', post.id)}
