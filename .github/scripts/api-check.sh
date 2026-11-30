@@ -2,7 +2,8 @@
 # Checks the live API from outside, the way the site and an attacker would see it: HTTPS and its
 # certificate, health, packages, security headers, CORS for welambot.com only, roles (no sign-in, another
 # site, a customer-free check of admin routes), body rules, and, with ADMIN_EMAIL and ADMIN_PASSWORD set,
-# a real super admin sign-in, an admin call and a sign-out. Each failure is an annotation on the run.
+# a real super admin sign-in, admin calls, Instagram's connection up to Meta's dialog, a picture for private
+# messages kept and fetched, and a sign-out. Each failure is an annotation on the run.
 set -uo pipefail
 
 API=${API_URL:-https://api.welambot.com}
@@ -90,6 +91,12 @@ elif [[ $location == "$SITE/login?error=facebook_unavailable" ]]; then
 else
   fail "Facebook sign-in goes somewhere unexpected (got: ${location:0:120})"
 fi
+# Instagram: connecting an account needs a Welambot account first, so a visitor is sent to sign in.
+status=$(req GET '/v1/auth/instagram/start?next=%2Fhome')
+expect "Instagram's connection signed out: a redirect" "$status" 302
+expect "…to sign in first, coming back to the same place" "$(header location)" "$SITE/login?next=%2Fhome"
+expect "a picture that does not exist: 404" "$(req GET /v1/media/AAAAAAAAAAAAAAAAAAAAAA.jpg)" 404
+expect "a picture address that is not one: 404" "$(req GET /v1/media/..%2F..%2Fetc%2Fpasswd)" 404
 status=$(req GET /v1/my/state -H "Origin: $SITE")
 expect "the app's first request, signed out: 200" "$status" 200
 contains "…with nobody signed in" "$(body)" '"user":null'
@@ -140,6 +147,7 @@ if [[ -n ${ADMIN_EMAIL:-} && -n ${ADMIN_PASSWORD:-} ]]; then
   # Facebook, as the console's card shows it (the verify token is left out: these logs are public).
   status=$(req GET /v1/admin/facebook -H "Origin: $SITE" -b "$JAR")
   expect "the console: Facebook's status" "$status" 200
+  meta=$(body)
   facebook=$(body | jq -r '"ready: \(.ready); webhook: \(if .webhook == null then "not tried yet" elif .webhook.ok then "subscribed" else "NOT subscribed (\(.webhook.error // ""))" end); pages connected: \(.pages.connected) of \(.pages.total); configuration: \(.configId // "none")"' 2>/dev/null)
   echo "::notice title=Facebook::${facebook:-no answer}"
   if [[ $facebook == *"NOT subscribed"* ]]; then echo "::warning title=Facebook webhook::the app is not subscribed to page comments; see the console's Facebook card"; fi
@@ -154,6 +162,52 @@ if [[ -n ${ADMIN_EMAIL:-} && -n ${ADMIN_PASSWORD:-} ]]; then
   else
     echo "::notice title=Facebook activity::no comment has reached Welambot yet"
   fi
+  # Instagram, as the console shows it (counts and yes/no only: these logs are public).
+  instagram=$(printf '%s' "$meta" | jq -r '"ready: \(.instagram.ready); configuration: \(.instagram.configId // "none"); accounts connected: \(.instagram.accounts.connected) of \(.instagram.accounts.total); its webhook (comments, messages): \(if .webhook == null then "not tried yet" elif .webhook.instagram == true then "subscribed" elif .webhook.instagram == false then "NOT subscribed" else "not asked" end); Facebook pages sending their messages (the picture button): \(.pages.messages) of \(.pages.connected)"' 2>/dev/null)
+  echo "::notice title=Instagram::${instagram:-no answer}"
+  expect "Instagram is ready (the Unified Login configuration is set)" "$(printf '%s' "$meta" | jq -r '.instagram.ready' 2>/dev/null)" true
+  if [[ $instagram == *"NOT subscribed"* ]]; then echo "::warning title=Instagram webhook::Meta did not subscribe the app to Instagram comments and messages; see the console's Facebook card"; fi
+  status=$(req GET /v1/admin/app -H "Origin: $SITE" -b "$JAR")
+  if [[ $status == 200 ]]; then
+    echo "::notice title=Instagram for customers::$(body | jq -r 'if .app.instagram == true then "on: every customer sees Connect Instagram in the page list" else "off: only the super admin sees Connect Instagram (Admin, App status, or Server operations, instagram-on)" end' 2>/dev/null)"
+  else
+    fail "reading whether customers are offered Instagram (got: $status)"
+  fi
+  status=$(req GET /v1/my/state -H "Origin: $SITE" -b "$JAR")
+  expect "the app's state for the super admin: 200" "$status" 200
+  expect "…offers Connect Instagram to the super admin" "$(body | jq -r '.facebook.instagram' 2>/dev/null)" true
+  status=$(req GET '/v1/auth/instagram/start?next=%2Fhome' -b "$JAR")
+  expect "Connect Instagram starts with a redirect" "$status" 302
+  location=$(header location)
+  if [[ $location == https://www.facebook.com/v*/dialog/oauth\?* ]]; then pass "…to Meta's dialog"; else fail "…to Meta's dialog (got: ${location:0:60})"; fi
+  contains "…with the Unified Login configuration" "$location" "config_id=$(printf '%s' "$meta" | jq -r '.instagram.configId' 2>/dev/null)&"
+  contains "…with this API as the way back" "$location" "redirect_uri=$(jq -rn --arg url "$API/v1/auth/facebook/callback" '$url | @uri')&"
+  contains "…asking for a code" "$location" 'response_type=code&override_default_response_type=true'
+  contains "…with a state" "$location" '&state='
+  contains "…and a state cookie for the callback only" "$(header set-cookie)" 'Path=/v1/auth/facebook'
+
+  # Pictures for private messages: a JPEG the app made is kept, then fetched by anyone (Meta) from its public,
+  # unguessable address, as the same bytes; anything else is refused. Unused, it goes with the daily sweep.
+  picture=$(mktemp)
+  big=$(mktemp)
+  printf '%s' '/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAQABADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCIAqwE/9k=' | base64 -d >"$picture"
+  status=$(req POST /v1/my/media -H "Origin: $SITE" -H 'Content-Type: image/jpeg' -b "$JAR" --data-binary "@$picture")
+  expect "a picture for a private message is kept: 201" "$status" 201
+  url=$(body | jq -r '.image.url // empty' 2>/dev/null)
+  if [[ $url == "$API/v1/media/"* && ${url#"$API/v1/media/"} =~ ^[A-Za-z0-9_-]{22}\.jpg$ ]]; then pass "…at an unguessable address"; else fail "…at an unguessable address (got: ${url:0:80})"; fi
+  status=$(curl -sS --max-time 20 -D /tmp/h -o /tmp/b -w '%{http_code}' "${url:-$API/v1/media/none}" 2>/dev/null)
+  expect "…which anyone (Meta) can fetch: 200" "${status:0:3}" 200
+  expect "…as a JPEG" "$(header content-type)" image/jpeg
+  contains "…kept in caches for long" "$(header cache-control)" immutable
+  expect "…the same bytes that went in" "$(cmp -s /tmp/b "$picture" && echo same)" same
+  expect "a file that is not a picture: 415" "$(req POST /v1/my/media -H "Origin: $SITE" -H 'Content-Type: text/plain' -b "$JAR" --data 'hello')" 415
+  expect "a picture with broken bytes: 400" "$(req POST /v1/my/media -H "Origin: $SITE" -H 'Content-Type: image/jpeg' -b "$JAR" --data 'not a picture')" 400
+  head -c 1100000 /dev/zero >"$big"
+  status=$(req POST /v1/my/media -H "Origin: $SITE" -H 'Content-Type: image/jpeg' -H 'Expect:' -b "$JAR" --data-binary "@$big")
+  expect "a picture over 1 MB: 413" "${status:0:3}" 413
+  expect "a picture from someone signed out: 401" "$(req POST /v1/my/media -H "Origin: $SITE" -H 'Content-Type: image/jpeg' --data-binary "@$picture")" 401
+  rm -f "$picture" "$big"
+
   expect "a price that is an operator: 400" "$(req PATCH /v1/admin/packages/basic -H "Origin: $SITE" -H 'Content-Type: application/json' -b "$JAR" --data '{"price":{"$gt":0}}')" 400
   expect "a search that is a pattern finds nothing it should not" "$(req GET '/v1/admin/users?q=.%2A' -H "Origin: $SITE" -b "$JAR")" 200
   lacks "…the pattern is searched as text" "$(body)" '"role":"super_admin"'

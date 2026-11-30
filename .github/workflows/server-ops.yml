@@ -10,6 +10,8 @@ name: Server operations
 #   ssh-keys-only         SSH with the VPS_SSH_KEY secret only, passwords refused (checked before and after;
 #                         undone at once if the key stops working)
 #   ssh-passwords-on      allow SSH passwords again (type YES; needs the key to work)
+#   instagram-on          offer Connect Instagram to every customer (the console's switch, Admin, App status)
+#   instagram-off         offer it to the super admin only
 
 on:
   workflow_dispatch:
@@ -19,7 +21,7 @@ on:
         type: choice
         required: true
         default: status
-        options: [status, backup, restore, rollback, restart, reset-admin-password, ssh-keys-only, ssh-passwords-on]
+        options: [status, backup, restore, rollback, restart, reset-admin-password, ssh-keys-only, ssh-passwords-on, instagram-on, instagram-off]
       backup:
         description: 'restore: which backup (latest, or a name from status)'
         type: string
@@ -70,8 +72,20 @@ jobs:
           esac
           [[ $BACKUP =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::The backup name has characters a backup name never has."; exit 1; }
 
+      - name: Instagram for customers
+        if: env.ACTION == 'instagram-on' || env.ACTION == 'instagram-off'
+        env:
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          set +e
+          bash .github/scripts/admin-app.sh instagram "${ACTION#instagram-}" 2>&1 | tee /tmp/out.txt
+          status=${PIPESTATUS[0]}
+          { echo "### $ACTION"; echo '```'; cat /tmp/out.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
       - name: Run
-        if: env.ACTION != 'ssh-keys-only' && env.ACTION != 'ssh-passwords-on'
+        if: env.ACTION != 'ssh-keys-only' && env.ACTION != 'ssh-passwords-on' && env.ACTION != 'instagram-on' && env.ACTION != 'instagram-off'
         env:
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
