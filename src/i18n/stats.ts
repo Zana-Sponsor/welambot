@@ -51,11 +51,11 @@ const ckb: StatsMessages = {
   topPosts: 'پۆستەکانی زۆرترین وەڵام',
   replies: (count) => `${count} وەڵام`,
   post: 'پۆست',
-  emptyTitle: 'هێشتا ئامار نییە',
-  emptyBody: 'ئامار دوای چالاککردنی وەڵامدانەوەی خۆکار پیشان دەدرێت.',
-  emptyAction: 'پۆستەکان',
+  emptyTitle: 'هێشتا هیچ ئامارێک نییە',
+  emptyBody: 'بۆ ئەوەی ئامارەکان ببینیت، وەڵامدانەوە بۆ پۆستێک چالاک بکە.',
+  emptyAction: 'بینینی پۆستەکان',
   messageNote: 'فەیسبووک نامەی تایبەت تەنها بۆ پرۆفایلی کەسی دەنێرێت، یەک جار بۆ هەر کۆمێنتێک و لە ماوەی 7 ڕۆژدا.',
-  failed: 'بارکردنی ئامار سەرکەوتوو نەبوو.',
+  failed: 'ئامارەکان بار نەبوون؛ تکایە دووبارە هەوڵ بدەرەوە.',
   retry: 'دووبارە هەوڵبدەوە',
 }
 
@@ -78,10 +78,10 @@ const ar: StatsMessages = {
   replies: (count) => `الردود: ${count}`,
   post: 'منشور',
   emptyTitle: 'لا توجد إحصاءات بعد',
-  emptyBody: 'تظهر الإحصاءات بعد تفعيل الرد التلقائي.',
-  emptyAction: 'المنشورات',
+  emptyBody: 'لرؤية الإحصاءات، فعّل الرد التلقائي لمنشور.',
+  emptyAction: 'عرض المنشورات',
   messageNote: 'يرسل فيسبوك الرسالة الخاصة إلى الحسابات الشخصية فقط، مرة واحدة لكل تعليق وخلال 7 أيام.',
-  failed: 'تعذّر تحميل الإحصاءات.',
+  failed: 'تعذّر تحميل الإحصاءات؛ يرجى المحاولة مرة أخرى.',
   retry: 'إعادة المحاولة',
 }
 
@@ -104,10 +104,10 @@ const en: StatsMessages = {
   replies: (count) => `${count} replies`,
   post: 'Post',
   emptyTitle: 'No statistics yet',
-  emptyBody: 'Statistics appear once auto-reply is on.',
-  emptyAction: 'Posts',
+  emptyBody: 'To see statistics, turn on replies for a post.',
+  emptyAction: 'View posts',
   messageNote: 'Facebook sends private messages only to personal profiles, once per comment and within 7 days.',
-  failed: 'The statistics could not be loaded.',
+  failed: 'The statistics could not be loaded; please try again.',
   retry: 'Try again',
 }
 

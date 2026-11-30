@@ -1,4 +1,4 @@
-import { deviceOf, maskIp, publicDeviceId, whatsappNumber } from './devices.ts'
+import { deviceOf, maskIp, publicDeviceId } from './devices.ts'
 import { HttpError, RateLimiter, readJson } from './http.ts'
 import { asObject, HOUR, iso, type Kit, onlyFields, signedIn } from './kit.ts'
 import { isPackageId } from './packages.ts'
@@ -39,8 +39,6 @@ const ACTIVITY_DETAILS: Record<string, readonly string[]> = {
   'auth.login': ['via'],
   'auth.logout': [],
   'account.created': [],
-  'account.phone_set': [],
-  'account.phone_removed': [],
   'device.signed_out': [],
   'devices.signed_out_others': ['ended'],
   'order.created': ['pageId', 'packageId', 'amount'],
@@ -63,7 +61,6 @@ export function customerRoutes(kit: Kit): void {
   const { store, route, event } = kit
   const ordersPerHour = new RateLimiter(10, HOUR)
   const devicesPerHour = new RateLimiter(30, HOUR)
-  const phonePerHour = new RateLimiter(10, HOUR)
 
   // ------------------------------------------------------------------ devices and activity (Profile)
   route('GET', '/v1/my/devices', 'customer', async (context) => {
@@ -96,27 +93,6 @@ export function customerRoutes(kit: Kit): void {
     const { user } = signedIn(context)
     const events = await store.listEvents({ limit: 100, kind: 'activity', userId: user.id })
     return { status: 200, body: { activity: events.flatMap(customerActivityJson) } }
-  })
-
-  // ------------------------------------------------------------------ the WhatsApp number (one per account)
-  route('PUT', '/v1/my/phone', 'customer', async (context) => {
-    const { user } = signedIn(context)
-    if (!phonePerHour.hit(user.id).ok) throw new HttpError(429, 'too_many_requests')
-    const body = asObject(await readJson(context.request, BODY_LIMIT))
-    onlyFields(body, ['phone'])
-    // One number: a new one replaces the one before (a list, or anything but one number, is refused).
-    const phone = typeof body.phone === 'string' ? whatsappNumber(body.phone) : null
-    if (!phone) throw new HttpError(400, 'invalid', { field: 'phone' })
-    await store.updateUser(user.id, { phone }, context.now)
-    event(context, 'activity', 'account.phone_set')
-    return { status: 200, body: { phone } }
-  })
-
-  route('DELETE', '/v1/my/phone', 'customer', async (context) => {
-    const { user } = signedIn(context)
-    await store.updateUser(user.id, { phone: null }, context.now)
-    event(context, 'activity', 'account.phone_removed')
-    return { status: 200, body: { phone: null } }
   })
 
   // Clears this browser's cached copies of the API's answers (Clear-Site-Data); the sign-in and data stay.

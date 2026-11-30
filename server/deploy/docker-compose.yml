@@ -35,11 +35,6 @@ services:
       TOKEN_KEY: ${TOKEN_KEY:-}
       SITE_URL: https://welambot.com
       API_URL: https://api.welambot.com
-      # WhatsApp notices (whatsapp.ts): from .env (bin/whatsapp-settings.sh). Without all three, WhatsApp stays off.
-      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
-      WHATSAPP_PHONE_ID: ${WHATSAPP_PHONE_ID:-}
-      WHATSAPP_TEMPLATE: ${WHATSAPP_TEMPLATE:-}
-      WHATSAPP_LANG: ${WHATSAPP_LANG:-en}
     depends_on:
       mongo:
         condition: service_healthy

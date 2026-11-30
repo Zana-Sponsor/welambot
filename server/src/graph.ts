@@ -77,6 +77,8 @@ export interface Graph {
   /** A short-lived user token for a long-lived one (about 60 days); the page tokens it gives do not expire. */
   longLived(userToken: string): Promise<string>
   me(userToken: string): Promise<GraphPerson>
+  /** A person's profile picture (a Facebook CDN address valid for a while), asked with the app's own token; null for the default silhouette. */
+  picture(personId: string): Promise<string | null>
   pages(userToken: string): Promise<GraphPage[]>
   /** The business portfolios the person manages (business_management), for Pages a business owns. */
   businesses(userToken: string): Promise<{ id: string; name: string }[]>
@@ -166,6 +168,14 @@ export function createGraph(settings: GraphSettings, doFetch: Fetch = fetch): Gr
       return tokenOf(data)
     },
 
+    async picture(personId) {
+      const data = await call<{ data?: { url?: string; is_silhouette?: boolean } }>('GET', `/${encodeURIComponent(personId)}/picture`, {
+        token: `${settings.appId}|${settings.appSecret}`,
+        query: { type: 'large', redirect: '0' },
+      })
+      const url = data.data?.url
+      return url && /^https:\/\//.test(url) && !data.data?.is_silhouette ? url : null
+    },
     async me(userToken) {
       const data = await call<{ id?: string; name?: string }>('GET', '/me', { token: userToken, query: { fields: 'id,name' } })
       if (typeof data.id !== 'string') throw new GraphError(502, 0, null, 'no id for the person')

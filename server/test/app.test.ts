@@ -316,7 +316,7 @@ describe('changing a password', () => {
   })
 })
 
-describe('devices, activity and the WhatsApp number (Profile)', () => {
+describe('devices and activity (Profile)', () => {
   const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36'
   const DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0'
   const signInOn = async (ua: string) => {
@@ -356,23 +356,6 @@ describe('devices, activity and the WhatsApp number (Profile)', () => {
     const actions = activity.map((item) => item.action)
     assert.ok(actions.includes('auth.login') && actions.includes('device.signed_out') && actions.includes('devices.signed_out_others'), actions.join())
     assert.ok(activity.filter((item) => item.action === 'devices.signed_out_others').every((item) => item.device === me?.id))
-  })
-
-  test('one WhatsApp number per account: set, replaced, removed; only real numbers', async () => {
-    const cookie = await signIn(app.base, CUSTOMER.email, CUSTOMER.password)
-    const set = await call(app.base, 'PUT', '/v1/my/phone', { cookie, body: { phone: '0750 123 4567' } })
-    assert.deepEqual(set.body, { phone: '+9647501234567' })
-    assert.equal((await call(app.base, 'GET', '/v1/my/state', { cookie })).body.user.phone, '+9647501234567')
-    // A second number replaces the first: never two.
-    assert.deepEqual((await call(app.base, 'PUT', '/v1/my/phone', { cookie, body: { phone: '+44 7700 900123' } })).body, { phone: '+447700900123' })
-    for (const bad of ['12345', '+964 750 123', '0750-123-456', ['+9647501234567', '+9647701234567'], '+9640501234567', 'phone']) {
-      const answer = await call(app.base, 'PUT', '/v1/my/phone', { cookie, body: { phone: bad } })
-      assert.equal(answer.status, 400, JSON.stringify(bad))
-      assert.equal(answer.body.field, 'phone')
-    }
-    assert.deepEqual((await call(app.base, 'DELETE', '/v1/my/phone', { cookie })).body, { phone: null })
-    assert.equal((await call(app.base, 'GET', '/v1/my/state', { cookie })).body.user.phone, null)
-    assert.equal((await call(app.base, 'PUT', '/v1/my/phone', { body: { phone: '07501234567' } })).status, 401)
   })
 
   test('the cache reset asks the browser to drop its cached answers, nothing else', async () => {

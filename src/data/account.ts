@@ -1,9 +1,8 @@
 import { apiCall } from './api'
-import { patchSession } from './store'
 
 /*
- * Profile's account tools: the one WhatsApp number, the signed-in devices and the history of what was done on
- * each, and clearing cached data. Live they talk to the API (/v1/my/...); the demo keeps a few devices of its own.
+ * Profile's account tools: the signed-in devices and the history of what was done on each, and clearing cached
+ * data. Live they talk to the API (/v1/my/...); the demo keeps a few devices of its own.
  */
 
 export interface Device {
@@ -24,25 +23,6 @@ export interface Activity {
   action: string
   /** The device it came from (its public id), when known. */
   device: string | null
-}
-
-/**
- * A WhatsApp number as E.164, or null (the server's rule, checked here first): spaces and dashes dropped, 00
- * becomes +, an Iraqi mobile written the local way (07XX XXX XXXX) gets +964, and Iraqi mobiles need all 10 digits.
- */
-export function whatsappNumber(value: string): string | null {
-  let n = value.trim().replace(/[\s().-]/g, '')
-  if (n.startsWith('00')) n = `+${n.slice(2)}`
-  if (/^07\d{9}$/.test(n)) n = `+964${n.slice(1)}`
-  if (!/^\+[1-9]\d{7,14}$/.test(n)) return null
-  if (n.startsWith('+964') && !/^\+9647\d{9}$/.test(n)) return null
-  return n
-}
-
-/** +964 750 123 4567 for Iraqi mobiles; other numbers as saved. */
-export function formatPhone(phone: string): string {
-  const iraq = /^\+964(\d{3})(\d{3})(\d{4})$/.exec(phone)
-  return iraq ? `+964 ${iraq[1]} ${iraq[2]} ${iraq[3]}` : phone
 }
 
 // ---------------------------------------------------------------- the demo's own devices and history
@@ -90,22 +70,6 @@ export async function signOutOthers(): Promise<number> {
   demoDevices = demoDevices.filter((device) => device.current)
   record('devices.signed_out_others')
   return ended
-}
-
-/** Saves the account's one WhatsApp number (a new one replaces it); the number as kept. */
-export async function savePhone(value: string): Promise<string> {
-  const phone = whatsappNumber(value)
-  if (!phone) throw new Error('invalid')
-  const saved = __LIVE__ ? (await apiCall<{ phone: string }>('/v1/my/phone', { method: 'PUT', body: { phone } })).phone : phone
-  if (!__LIVE__) record('account.phone_set')
-  patchSession({ phone: saved })
-  return saved
-}
-
-export async function removePhone(): Promise<void> {
-  if (__LIVE__) await apiCall('/v1/my/phone', { method: 'DELETE' })
-  else record('account.phone_removed')
-  patchSession({ phone: null })
 }
 
 /** What clearing the cache removes: copies the app keeps to start faster. Settings, the sign-in and data stay. */

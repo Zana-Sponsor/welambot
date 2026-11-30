@@ -61,6 +61,10 @@ class FakeGraph {
   async privateReply(_page, _token, commentId, text) {
     this.calls.push(['privateReply', commentId, text])
   }
+  async picture(personId) {
+    this.calls.push(['picture', personId])
+    return `https://scontent.qa/${personId}.jpg`
+  }
 }
 
 async function main() {
@@ -99,7 +103,7 @@ async function main() {
     let pageId = ''
 
     await step('Sign-in through Facebook and back, the page with its free month', async () => {
-      const { context, page, log } = await openPage({ width: 390, route: '/login', api, waitFor: '[data-qa=login]' })
+      const { context, page, log, db } = await openPage({ width: 390, route: '/login', api, waitFor: '[data-qa=login]' })
       await standInFacebook(context)
       await page.click('[data-qa=facebook-login]')
       await page.waitForURL(`${ctx.BASE}/home`)
@@ -211,9 +215,15 @@ async function main() {
       await page.locator('[data-qa=history]').waitFor()
       check('History lists it as waiting for payment', (await page.innerText('[data-qa=order-status]')).includes('چاوەڕێی پارەدان'))
 
-      // Signing out.
+      // Profile: the Facebook profile picture comes through the API (its redirect to Facebook's copy is checked
+      // by the server's tests; here, that the account card asks for it).
       await page.goto(`${ctx.BASE}/profile`)
       await page.locator('[data-qa=profile-screen]').waitFor()
+      for (let i = 0; i < 50 && !db.calls.includes('GET /v1/my/picture'); i++) await page.waitForTimeout(100)
+      const asked = db.calls.includes('GET /v1/my/picture')
+      check('Profile shows the Facebook picture: the account card asks the API for it', asked && graph.calls.some(([name]) => name === 'picture'), db.calls.filter((c) => c.includes('picture')).join(', '))
+
+      // Signing out.
       await page.click('[data-qa=logout]')
       await waitOpen(page, 'confirm')
       await page.click('[data-qa=confirm-yes]')

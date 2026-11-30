@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { CirclePause } from '../components/icons'
 import { usePanel, useRouterActions } from '../app/router'
 import { useSettings, type ThemePref } from '../app/settings'
 import { Modal, PanelHeader } from '../components/Overlay'
@@ -20,7 +21,7 @@ import { LANG_NAMES, LANGS, type Lang } from '../i18n'
 import { cx } from '../lib/cx'
 import { planLine } from '../lib/plan'
 import { profileText } from '../i18n/profile'
-import { CacheCard, DevicesCard, WhatsAppCard } from './ProfileAccount'
+import { ActionCard, CacheCard, DevicesCard } from './ProfileAccount'
 
 function CardTitle({ title, body }: { title: string; body?: string }) {
   return (
@@ -50,7 +51,7 @@ export function ProfileScreen() {
       <ScreenHeader title={w.profile.title} />
       {/* Cards 16px apart; the title above keeps its own 20px (no gap added to it). */}
       <div className="flex flex-col gap-4">
-        <Card qa="account-card" className="p-4">
+        <Card qa="account-card" className="p-4 sm:p-5">
           <div className="flex items-center gap-4">
             <Avatar name={app.session.fullName} src={app.session.picture} size={56} tone={1} />
             <div className="min-w-0 flex-1">
@@ -70,9 +71,7 @@ export function ProfileScreen() {
           </div>
         </Card>
 
-        <WhatsAppCard />
-
-        <Card qa="settings-card" className="flex flex-col gap-5 p-4">
+        <Card qa="settings-card" className="flex flex-col gap-5 p-4 sm:p-5">
           <CardTitle title={w.profile.settings} />
           <Segmented<Lang>
             name="language"
@@ -96,7 +95,7 @@ export function ProfileScreen() {
 
         <DevicesCard />
 
-        <Card qa="transfer-card" className="flex flex-col gap-4 p-4">
+        <Card qa="transfer-card" className="flex flex-col gap-4 p-4 sm:p-5">
           <CardTitle title={w.profile.transferTitle} body={w.profile.transferBody} />
           <p className="text-label text-fg">
             <bdi>{page.name}</bdi> · <span className="text-fg-2">{planLine(planInfo(app, page), t)}</span>
@@ -109,9 +108,12 @@ export function ProfileScreen() {
           </div>
         </Card>
 
-        <Card qa="deactivate-card" className="flex flex-col gap-4 p-4">
-          <CardTitle title={w.profile.deactivateTitle} body={w.profile.deactivateBody(active, page.name)} />
-          <div>
+        <ActionCard
+          qa="deactivate-card"
+          icon={CirclePause}
+          title={w.profile.deactivateTitle}
+          body={w.profile.deactivateBody(active, page.name)}
+          action={
             <button
               type="button"
               disabled={active === 0}
@@ -124,12 +126,12 @@ export function ProfileScreen() {
                 })
               }}
               data-qa="deactivate-all"
-              className={buttonClass('danger')}
+              className={buttonClass('danger', 'sm:min-w-40')}
             >
               {w.profile.deactivateButton}
             </button>
-          </div>
-        </Card>
+          }
+        />
 
         <CacheCard />
       </div>

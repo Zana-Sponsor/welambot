@@ -1,4 +1,3 @@
-import type { WhatsAppSender } from '../src/whatsapp.ts'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { type App, createApp } from '../src/app.ts'
@@ -49,7 +48,6 @@ export interface StartOptions {
   facebook?: Partial<FacebookConfig>
   graph?: Graph | null
   random?: () => number
-  whatsapp?: WhatsAppSender | null
 }
 
 export async function startApp(options: StartOptions = {}): Promise<Running> {
@@ -65,7 +63,7 @@ export async function startApp(options: StartOptions = {}): Promise<Running> {
     passwordCost: COST,
     facebook: { ...FACEBOOK_OFF, ...options.facebook },
   }
-  const app = createApp({ store, config, log: silentLogger, now: clock.now, graph: options.graph ?? null, random: options.random, whatsapp: options.whatsapp ?? null })
+  const app = createApp({ store, config, log: silentLogger, now: clock.now, graph: options.graph ?? null, random: options.random })
   const server = createServer(app.handle)
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address() as AddressInfo
@@ -125,9 +123,11 @@ export async function call(
   if (options.rawBody !== undefined) body = options.rawBody
   else if (options.body !== undefined) body = JSON.stringify(options.body)
   if (body !== undefined) headers['content-type'] = options.contentType ?? 'application/json'
-  const response = await fetch(base + path, { method, headers, ...(body !== undefined ? { body } : {}) })
+  // Redirects are answers to check (the sign-in's, the picture's), not followed.
+  const response = await fetch(base + path, { method, headers, redirect: 'manual', ...(body !== undefined ? { body } : {}) })
   const text = await response.text()
-  return { status: response.status, headers: response.headers, body: text ? JSON.parse(text) : null, cookies: response.headers.getSetCookie() }
+  const json = response.headers.get('content-type')?.includes('json') ?? false
+  return { status: response.status, headers: response.headers, body: text && json ? JSON.parse(text) : text ? text : null, cookies: response.headers.getSetCookie() }
 }
 
 /** The `name=value` part of the session cookie in a reply, for the next request. */

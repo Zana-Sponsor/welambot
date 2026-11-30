@@ -10,7 +10,7 @@ import { ScreenLoader } from '../components/Loader'
 import { useApp } from '../data/store'
 import { cx } from '../lib/cx'
 import { LanguageSelect, PublicHeader } from '../shell/PublicHeader'
-import { cardLines, PackageCard } from './packages'
+import { cardLines, PackageCard, PackageIncludes } from './packages'
 
 const SECTIONS = ['how', 'packages', 'contact', 'about'] as const
 
@@ -55,7 +55,7 @@ function Section({ id, title, intro, tinted, children }: { id: string; title: st
         <h2 id={`${id}-title`} className="text-balance text-display-sm text-fg outline-none lg:text-display">
           {title}
         </h2>
-        {intro && <p className="mt-3 max-w-[640px] text-title-sm text-fg-2">{intro}</p>}
+        {intro && <p className="mt-3 max-w-[640px] text-body text-fg-2 lg:text-title-sm">{intro}</p>}
         <div className="mt-10">{children}</div>
       </div>
     </section>
@@ -157,6 +157,12 @@ export function LandingScreen() {
   }
   const [facebook] = t.landing.platforms
   const phone = telHref(CONTACT.phone)
+  // The ways to reach Welambot; the phone shows once a real number is set (not the sample with X's).
+  const contacts = [
+    ...(/x/i.test(CONTACT.phone) ? [] : [{ label: t.landing.phone, value: CONTACT.phone, href: phone }]),
+    { label: t.landing.email, value: CONTACT.email, href: `mailto:${CONTACT.email}` },
+    { label: t.landing.telegram, value: CONTACT.telegram, href: TELEGRAM_URL },
+  ]
 
   return (
     <div data-qa="landing" className="min-h-dvh overflow-x-clip bg-bg">
@@ -194,12 +200,13 @@ export function LandingScreen() {
             <h1 id="screen-title" tabIndex={-1} className="text-balance text-display text-fg outline-none lg:text-display-lg">
               {t.landing.heroTitle}
             </h1>
-            <p className="mt-5 max-w-[560px] text-title-sm text-fg-2">{t.landing.heroBody}</p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link to={start} data-qa="hero-start" className={buttonClass('primary', 'h-12 px-6 text-body')}>
+            <p className="mt-5 max-w-[560px] text-body text-fg-2 lg:text-title-sm">{t.landing.heroBody}</p>
+            {/* Two buttons of one width, side by side (they share the row equally on phones). */}
+            <div className="mt-8 grid grid-cols-2 gap-3 sm:flex">
+              <Link to={start} data-qa="hero-start" className={buttonClass('primary', 'h-12 px-6 text-body sm:min-w-44')}>
                 {signedIn ? t.landing.openApp : t.landing.start}
               </Link>
-              <SectionLink id="packages" className={buttonClass('secondary', 'h-12 px-6 text-body')}>
+              <SectionLink id="packages" className={buttonClass('secondary', 'h-12 px-6 text-body sm:min-w-44')}>
                 {t.landing.heroSecondary}
               </SectionLink>
             </div>
@@ -235,16 +242,14 @@ export function LandingScreen() {
               ))}
             </ul>
           )}
-          <p className="mt-6 text-label text-fg-3">{t.packages.freeNote}</p>
+          {/* What every package has, once, under the cards; then the free month. */}
+          <PackageIncludes t={t} columns={4} className="mt-6" />
+          <p className="mt-4 text-label text-fg-3">{t.packages.freeNote}</p>
         </Section>
 
         <Section id="contact" title={t.landing.contactTitle} intro={t.landing.contactBody}>
-          <ul className="grid gap-4 sm:grid-cols-3">
-            {[
-              { label: t.landing.phone, value: CONTACT.phone, href: phone },
-              { label: t.landing.email, value: CONTACT.email, href: `mailto:${CONTACT.email}` },
-              { label: t.landing.telegram, value: CONTACT.telegram, href: TELEGRAM_URL },
-            ].map((item) => {
+          <ul className={cx('grid gap-4', contacts.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
+            {contacts.map((item) => {
               const body = (
                 <>
                   <span className="block text-label text-fg-3">{item.label}</span>

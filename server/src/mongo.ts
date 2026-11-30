@@ -217,11 +217,6 @@ export class MongoStore implements Store {
     return doc ? toUser(doc) : null
   }
 
-  async listUsersWithPhone(limit: number): Promise<User[]> {
-    const docs = await this.users.find({ role: 'user', status: 'active', phone: { $type: 'string' } }).limit(limit).toArray()
-    return docs.map(toUser)
-  }
-
   async listUsers({ limit, before, q, role, status }: UserQuery): Promise<User[]> {
     const filter: Record<string, unknown> = {}
     if (before) filter.createdAt = { $lt: before }

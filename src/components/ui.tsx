@@ -71,7 +71,9 @@ export function IconButton({ label, icon: Icon, iconClassName, badge, className,
           aria-hidden="true"
           data-qa="badge"
           data-round=""
-          className="absolute end-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-canvas bg-badge px-1 text-[11px] leading-[14px] text-white tabular-nums"
+          // Digits sit higher in the Kurdish and Arabic Rabar files (their baseline is lifted for letters): the
+          // count goes down by as much (1.5px, 0.5px) so it stays in the circle's middle.
+          className="absolute end-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-canvas bg-badge px-1 text-[11px] leading-[14px] text-white tabular-nums [&:lang(ar)]:pt-px [&:lang(ckb)]:pt-[3px]"
         >
           {badge > 9 ? '9+' : badge}
         </span>

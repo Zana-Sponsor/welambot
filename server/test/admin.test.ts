@@ -585,25 +585,3 @@ describe('hostile input', () => {
     assert.equal(users.length, 2)
   })
 })
-
-describe('notices on WhatsApp', () => {
-  test('an admin’s notice also goes to the numbers customers saved, once WhatsApp is set up', async () => {
-    const received: string[] = []
-    const withWhatsApp = await startApp({ whatsapp: { send: async (to, title) => (received.push(`${to}|${title}`), true) } })
-    try {
-      await addUser(withWhatsApp.store, { email: 'owner@example.com', password: ADMIN.password, role: 'super_admin', name: 'Owner' })
-      await addUser(withWhatsApp.store, { email: 'one@example.com', password: CUSTOMER.password, role: 'user', name: 'One' })
-      await addUser(withWhatsApp.store, { email: 'two@example.com', password: CUSTOMER.password, role: 'user', name: 'Two' })
-      const one = await signIn(withWhatsApp.base, 'one@example.com', CUSTOMER.password)
-      await call(withWhatsApp.base, 'PUT', '/v1/my/phone', { cookie: one, body: { phone: '07501234567' } })
-      const owner = await signIn(withWhatsApp.base, 'owner@example.com', ADMIN.password)
-      const sent = await call(withWhatsApp.base, 'POST', '/v1/admin/notifications', { cookie: owner, body: { audience: 'all', title: 'New prices', body: 'From Sunday' } })
-      assert.equal(sent.status, 201)
-      for (let i = 0; i < 50 && received.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 20))
-      // Only the customer with a number; the one without gets the notice in the app only.
-      assert.deepEqual(received, ['+9647501234567|New prices'])
-    } finally {
-      await withWhatsApp.close()
-    }
-  })
-})

@@ -166,8 +166,9 @@ async function staticChecks() {
   check('index.html shows the loading sign until the app starts', /<div id="root">\s*<!--[^>]*-->\s*<div class="wb-boot" role="status"/.test(html))
   const fontKB = FONTS_PRESENT ? round(FONT_FILES.reduce((n, f) => n + statSync(path.join(DIST, 'fonts', f)).size, 0) / 1024) : 0
   metrics.fontKB = fontKB
-  warnIf('Font files present (public/fonts)', FONTS_PRESENT, FONTS_PRESENT ? `${fontKB} KB for both files` : 'add rabar-arabic-v2.woff2 and rabar-latin-v2.woff2 to public/fonts')
-  check('Fonts are preloaded', FONT_FILES.every((f) => html.includes(`href="/fonts/${f}"`)))
+  warnIf('Font files present (public/fonts)', FONTS_PRESENT, FONTS_PRESENT ? `${fontKB} KB for the three languages (each page loads one pair)` : `add ${FONT_FILES.join(', ')} to public/fonts`)
+  // The page's first script preloads its language's pair (it knows the language before anything else loads).
+  check('Fonts are preloaded, the pair of the page’s language', html.includes("link.rel = 'preload'") && html.includes("'/fonts/rabar-' + part + '-' + files + '.woff2'") && html.includes("lang === 'en' ? 'v2' : lang"))
   check('Theme colour is white (light) before the app starts', html.includes('<meta name="theme-color" content="#ffffff"'))
 
   const media = path.join(DIST, 'media')
@@ -461,12 +462,14 @@ async function landingFlows() {
       }),
     )
     check(
-      'Package cards are balanced: the sign, name and price centred; the same feature lines on every card, each with a dot (no icons), level across the row; the buttons line up',
-      cards.every((c) => c.centred && c.dots.length === 6 && c.dots.every(Boolean)) &&
+      'Package cards are balanced: the sign, name and price centred; only the package’s own lines (posts at once, months), each with a dot, level across the row; the buttons line up',
+      cards.every((c) => c.centred && c.dots.length === 2 && c.dots.every(Boolean)) &&
         cards.every((c) => c.rows.join() === cards[0].rows.join()) &&
         new Set(cards.map((c) => c.button)).size === 1,
       cards.map((c) => `${c.id} ${c.dots.length}`).join(' · '),
     )
+    const shared = await page.evaluate(() => document.querySelectorAll('#packages [data-qa=package-includes] li').length)
+    check('What every package has is listed once, under the cards', shared === 5, String(shared))
     check('No questions-and-answers section', (await count(page, '#faq, [data-qa=faq-item]')) === 0)
     await page.click('[data-qa=landing-package][data-package=basic] [data-qa=package-start]')
     await page.waitForURL(/\/login\?next=%2Fplans%3Fpackage%3Dbasic$/)
@@ -1295,31 +1298,6 @@ async function profileFlows() {
       return { title: Math.round(cards[0].top - title.bottom), between: cards.slice(1).map((card, i) => Math.round(card.top - cards[i].bottom)) }
     })
     check('Spacing: 20px under the title, 16px between cards', gaps.title === 20 && gaps.between.every((gap) => gap === 16), JSON.stringify(gaps))
-    await context.close()
-  })
-
-  await step('WhatsApp number: one per account; checked, saved, changed and removed', async () => {
-    const { context, page, log } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=whatsapp-card]' })
-    await page.fill('[data-qa=whatsapp-input]', '0750 123')
-    await page.click('[data-qa=whatsapp-save]')
-    check('A wrong number: the field says so; nothing is saved', (await page.getAttribute('[data-qa=whatsapp-input]', 'aria-invalid')) === 'true' && (await count(page, '[data-qa=whatsapp-number]')) === 0)
-    await page.fill('[data-qa=whatsapp-input]', '0750 123 4567')
-    await page.click('[data-qa=whatsapp-save]')
-    await page.locator('[data-qa=whatsapp-number]').waitFor()
-    check('Saved in full international form (+964 750 123 4567), with change and remove', (await text(page, '[data-qa=whatsapp-number]')) === '+964 750 123 4567' && (await count(page, '[data-qa=whatsapp-input]')) === 0)
-    await page.click('[data-qa=whatsapp-change]')
-    await page.fill('[data-qa=whatsapp-input]', '07701234567')
-    await page.click('[data-qa=whatsapp-save]')
-    await page.locator('[data-qa=whatsapp-number]').waitFor()
-    check('A new number replaces the old one: never two', (await text(page, '[data-qa=whatsapp-number]')) === '+964 770 123 4567' && (await count(page, '[data-qa=whatsapp-number]')) === 1)
-    await page.reload()
-    await page.locator('[data-qa=whatsapp-number]').waitFor()
-    check('It is kept after a reload', (await text(page, '[data-qa=whatsapp-number]')) === '+964 770 123 4567')
-    await page.click('[data-qa=whatsapp-remove]')
-    await page.locator('[data-qa=whatsapp-input]').waitFor()
-    check('Removed: the field to add one again', (await count(page, '[data-qa=whatsapp-number]')) === 0)
-    const bad = unexpected(log)
-    check('WhatsApp number: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
     await context.close()
   })
 

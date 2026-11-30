@@ -65,17 +65,3 @@ export function maskIp(ip: string | null): string {
   const parts = ip.split(':').filter(Boolean)
   return parts.length >= 2 ? `${parts[0]}:${parts[1]}:•` : '•'
 }
-
-/**
- * A WhatsApp number as E.164 (+ and 8 to 15 digits), or null when it is not one. Spaces, dashes and brackets
- * are dropped; 00 becomes +; an Iraqi mobile written the local way (07XX XXX XXXX) gets +964. Iraqi mobiles
- * must have their full 10 digits after +964 (7 and 9 more).
- */
-export function whatsappNumber(value: string): string | null {
-  let n = value.trim().replace(/[\s().-]/g, '')
-  if (n.startsWith('00')) n = `+${n.slice(2)}`
-  if (/^07\d{9}$/.test(n)) n = `+964${n.slice(1)}`
-  if (!/^\+[1-9]\d{7,14}$/.test(n)) return null
-  if (n.startsWith('+964') && !/^\+9647\d{9}$/.test(n)) return null
-  return n
-}

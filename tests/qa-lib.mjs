@@ -12,7 +12,9 @@ export const SHOTS = path.join(OUT, 'screenshots')
 export const LANGS = ['ckb', 'ar', 'en']
 // Shared CI machines are noisy: timing checks are strict locally and advisory on CI.
 export const ON_CI = process.env.CI === 'true'
-export const FONT_FILES = ['rabar-arabic-v2.woff2', 'rabar-latin-v2.woff2']
+// Rabar per language: Kurdish and Arabic with the baseline lifted in the file (index.css), English as drawn.
+export const FONT_SETS = { ckb: 'ckb', ar: 'ar', en: 'v2' }
+export const FONT_FILES = Object.values(FONT_SETS).flatMap((set) => [`rabar-arabic-${set}.woff2`, `rabar-latin-${set}.woff2`])
 export const FONTS_PRESENT = FONT_FILES.every((f) => existsSync(path.join(DIST, 'fonts', f)))
 
 // ---------------------------------------------------------------- results
@@ -77,7 +79,9 @@ export function startServer() {
         req.socket.destroy()
         return
       }
-      const send = () => res.writeHead(200, { 'content-type': 'image/webp', 'cache-control': 'no-store' }).end(readFileSync(path.join(DIST, 'media/step-1-ckb.webp')))
+      // The demo person's Facebook picture is a plain figure (tests/assets); posts get a screen of the app.
+      const file = name === 'profile.jpg' ? path.join(ROOT, 'tests/assets/avatar.webp') : path.join(DIST, 'media/step-1-ckb.webp')
+      const send = () => res.writeHead(200, { 'content-type': 'image/webp', 'cache-control': 'no-store' }).end(readFileSync(file))
       if (name === 'slow.jpg') setTimeout(send, 1500)
       else send()
       return
@@ -460,8 +464,8 @@ export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 
   'chart-column', 'layout-template', 'clapperboard', 'search', 'receipt',
   // a plan's last days (the hourglass in the plan card's note)
   'hourglass',
-  // Profile: the kind of each signed-in device, and the WhatsApp number's handset
-  'smartphone', 'tablet', 'monitor', 'phone']
+  // Profile: the kind of each signed-in device, signing one out, clearing the cache, stopping every post
+  'smartphone', 'tablet', 'monitor', 'log-out', 'brush-cleaning', 'circle-pause']
 
 // ---------------------------------------------------------------- in-page audit
 export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
@@ -569,7 +573,9 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
     const lh = s.lineHeight === 'normal' ? 'normal' : Math.round(parseFloat(s.lineHeight))
     const key = `${Math.round(size)}/${lh}`
     ;(typeScale[key] ??= []).push(describe(el))
-    families.add(s.fontFamily.split(',')[0].replace(/["']/g, '').trim())
+    // A word in another language (the language picker) or the unread count's digits use their own files.
+    const island = el.closest('[lang]') && el.closest('[lang]') !== document.documentElement
+    if (!island) families.add(s.fontFamily.split(',')[0].replace(/["']/g, '').trim())
     const color = parse(s.color)
     const o = opacity(el)
     // Disabled controls are exempt from contrast rules (WCAG 1.4.3).

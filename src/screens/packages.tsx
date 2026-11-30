@@ -59,23 +59,23 @@ export function DotList({ items, className, strongFirst = false }: { items: stri
 }
 
 /**
- * Everything a package gives: first what is its own (how many posts reply at once), then what every package
- * has. Every card lists the same lines in the same order, so the rows line up across the cards.
+ * What is a package's own: how many posts reply at once, and for how long. What every package has is listed
+ * once, under the cards (PackageIncludes), so the cards stay short and alike.
  */
 export function PackageFeatures({ pkg, t, className }: { pkg: Package; t: Messages; className?: string }) {
   return (
     <div data-qa="package-features" className={className}>
-      <DotList strongFirst items={[t.packages.postLimit(pkg.postLimit), t.packages.worksOn, ...t.packages.features]} className="mx-auto flex w-fit max-w-full flex-col gap-3" />
+      <DotList strongFirst items={[t.packages.postLimit(pkg.postLimit), t.common.months(pkg.months)]} className="mx-auto flex w-fit max-w-full flex-col gap-3" />
     </div>
   )
 }
 
 /** What every package has, listed once under the package choice. `plain`: no box. */
-export function PackageIncludes({ t, className, plain = false }: { t: Messages; className?: string; plain?: boolean }) {
+export function PackageIncludes({ t, className, plain = false, columns = 2 }: { t: Messages; className?: string; plain?: boolean; columns?: 2 | 4 }) {
   return (
-    <div className={cx(!plain && 'rounded-card border border-line bg-surface p-5 shadow-card lg:p-6', className)}>
+    <div data-qa="package-includes" className={cx(!plain && 'rounded-card border border-line bg-surface p-5 shadow-card lg:p-6', className)}>
       <p className={plain ? 'text-label text-fg' : 'text-title-sm text-fg'}>{t.packages.includes}</p>
-      <DotList items={t.packages.features} className={cx('grid gap-x-8 gap-y-3 sm:grid-cols-2', plain ? 'mt-3' : 'mt-4')} />
+      <DotList items={[t.packages.worksOn, ...t.packages.features]} className={cx('grid gap-x-8 gap-y-3 sm:grid-cols-2', columns === 4 && 'lg:grid-cols-3', plain ? 'mt-3' : 'mt-4')} />
     </div>
   )
 }

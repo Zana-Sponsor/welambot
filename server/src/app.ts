@@ -12,7 +12,6 @@ import type { Logger } from './log.ts'
 import { packageJson } from './packages.ts'
 import { Replier } from './replies.ts'
 import { publicDeviceId } from './devices.ts'
-import { createWhatsApp, type WhatsAppSender } from './whatsapp.ts'
 import { BusyError, dummyHash, hashPassword, needsRehash, newId, newToken, normaliseEmail, PASSWORD_MAX, passwordProblem, tokenId, verifyPassword } from './security.ts'
 import type { Store, UserPatch } from './store.ts'
 import type { AppSettings, EventKind, Package, Role, Session, User } from './types.ts'
@@ -67,8 +66,6 @@ export interface AppOptions {
   graph?: Graph | null
   /** Picks among reply texts (the tests fix it). */
   random?: () => number
-  /** WhatsApp notices; by default the real sender once it is set up (the tests pass a fake). */
-  whatsapp?: WhatsAppSender | null
 }
 
 export interface App {
@@ -91,8 +88,7 @@ function errorSummary(error: unknown): { message: string; details: Record<string
   return { message: String(error).slice(0, 500), details: {} }
 }
 
-export function createApp({ store, config, log, now = () => new Date(), graph: givenGraph, random, whatsapp: givenWhatsApp }: AppOptions): App {
-  const whatsapp = givenWhatsApp !== undefined ? givenWhatsApp : config.whatsapp ? createWhatsApp(config.whatsapp) : null
+export function createApp({ store, config, log, now = () => new Date(), graph: givenGraph, random }: AppOptions): App {
   const graph =
     givenGraph !== undefined
       ? givenGraph
@@ -148,7 +144,6 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
     config,
     graph,
     replier,
-    whatsapp,
     route(method, path, access, handler) {
       accessOf.set(`${method} ${path}`, access)
       router.add(method, path, handler)

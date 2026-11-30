@@ -8,8 +8,6 @@
     <meta name="description" content="Welambot: وەڵامدانەوەی خۆکار بۆ کۆمێنت و نامەکانی پەیجی فەیسبووک" />
     <title>Welambot</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="preload" href="/fonts/rabar-arabic-v2.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/rabar-latin-v2.woff2" as="font" type="font/woff2" crossorigin />
     <script>
       (function () {
         try {
@@ -22,6 +20,17 @@
           root.classList.toggle('dark', dark);
           root.style.colorScheme = dark ? 'dark' : 'light';
           if (dark) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0b111b');
+          // The Rabar files of this language, fetched at once (Kurdish and Arabic have their own, see index.css).
+          var files = lang === 'en' ? 'v2' : lang;
+          ['arabic', 'latin'].forEach(function (part) {
+            var link = document.createElement('link');
+            link.rel = 'preload';
+            link.as = 'font';
+            link.type = 'font/woff2';
+            link.crossOrigin = 'anonymous';
+            link.href = '/fonts/rabar-' + part + '-' + files + '.woff2';
+            document.head.appendChild(link);
+          });
         } catch (error) {}
       })();
     </script>

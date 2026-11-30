@@ -4,7 +4,7 @@ import { pagePicture } from './fbkit.ts'
 import { pageToken } from './facebook.ts'
 import { GraphError, type GraphPost } from './graph.ts'
 import { HttpError, RateLimiter, readJson } from './http.ts'
-import { asObject, type Context, iso, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
+import { asObject, type Context, HOUR, iso, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
 import { transferProblem } from './plans.ts'
 import { newId } from './security.ts'
 import { erbilDay, startOfErbilDay } from './time.ts'
@@ -126,6 +126,29 @@ export function contentRoutes(kit: Kit): void {
 
   // ------------------------------------------------------------------ everything for the first screen
   // Signed out, the answer is { user: null } (not a refusal, so a visitor's console stays clean).
+  // The signed-in person's Facebook profile picture: a redirect to Facebook's copy, looked up at most every
+  // six hours per person (the address Facebook gives works for a while).
+  const pictures = new Map<string, { url: string | null; at: number }>()
+  route('GET', '/v1/my/picture', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    const graph = kit.graph
+    if (!user.facebookId || !graph) throw new HttpError(404, 'not_found')
+    let known = pictures.get(user.id)
+    if (!known || Date.now() - known.at > 6 * HOUR) {
+      let url: string | null = null
+      try {
+        url = await graph.picture(user.facebookId)
+      } catch (error) {
+        context.log.warn('facebook.picture_failed', { error })
+      }
+      known = { url, at: Date.now() }
+      if (pictures.size > 5000) pictures.clear()
+      pictures.set(user.id, known)
+    }
+    if (!known.url) throw new HttpError(404, 'not_found')
+    return { status: 302, headers: { Location: known.url, 'Cache-Control': 'private, max-age=3600' } }
+  })
+
   route('GET', '/v1/my/state', 'optional', async (context) => {
     const user = context.user
     if (!user) return { status: 200, body: { user: null, facebook: { ready: facebookReady(facebook) } } }
@@ -143,7 +166,8 @@ export function contentRoutes(kit: Kit): void {
     return {
       status: 200,
       body: {
-        user: { id: user.id, name: user.name, phone: user.phone },
+        // The picture's address on this API (it redirects to Facebook's copy), when the person came through Facebook.
+        user: { id: user.id, name: user.name, picture: user.facebookId ? '/v1/my/picture' : null },
         facebook: { ready: facebookReady(facebook) },
         pages: pages.map((page) => myPageJson(page, links.get(page.id) ?? null, context.now)),
         templates: templates.map(templateJson),

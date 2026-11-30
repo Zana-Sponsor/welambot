@@ -88,6 +88,10 @@ class FakeGraph implements Graph {
   async privateReply(pageId: string, token: string, commentId: string, text: string) {
     this.record('privateReply', pageId, token, commentId, text)
   }
+  async picture(personId: string) {
+    this.record('picture', personId)
+    return personId === 'silhouette' ? null : `https://scontent.example/${personId}.jpg`
+  }
 }
 
 let app: Running
@@ -294,6 +298,13 @@ describe('signing in with Facebook', () => {
     const state = await as(session).get('/v1/my/state')
     assert.equal(state.status, 200)
     assert.equal(state.body.user.name, 'Shilan Ahmad')
+    // The Facebook profile picture: its address here, which sends the browser on to Facebook's copy.
+    assert.equal(state.body.user.picture, '/v1/my/picture')
+    const picture = await as(session).get('/v1/my/picture')
+    assert.equal(picture.status, 302)
+    assert.match(picture.headers.get('location') ?? '', /^https:\/\/scontent\.example\/[\w-]+\.jpg$/)
+    await as(session).get('/v1/my/picture')
+    assert.equal(graph.calls.filter((entry) => entry.name === 'picture').length, 1, 'looked up once, then kept')
     assert.equal(state.body.facebook.ready, true)
     assert.equal(state.body.pages.length, 1)
     assert.equal(state.body.pages[0].handle, 'shilanshop')

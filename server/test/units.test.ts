@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { loadConfig } from '../src/config.ts'
-import { deviceOf, maskIp, publicDeviceId, whatsappNumber } from '../src/devices.ts'
-import { createWhatsApp, sendToAll, whatsappConfig } from '../src/whatsapp.ts'
+import { deviceOf, maskIp, publicDeviceId } from '../src/devices.ts'
 import { RateLimiter } from '../src/http.ts'
 import { KeyedLock } from '../src/kit.ts'
 import { checkPackageChange, startingPackages } from '../src/packages.ts'
@@ -238,46 +237,5 @@ describe('devices', () => {
     assert.equal(maskIp('::ffff:10.1.2.3'), '10.1.•.•')
     assert.equal(maskIp('2a02:4780:1:2::5'), '2a02:4780:•')
     assert.equal(maskIp(null), '')
-  })
-
-  test('WhatsApp numbers: E.164; Iraqi mobiles written the local way get +964', () => {
-    assert.equal(whatsappNumber('0750 123 4567'), '+9647501234567')
-    assert.equal(whatsappNumber('00964 770 123 4567'), '+9647701234567')
-    assert.equal(whatsappNumber('+964 (780) 123-4567'), '+9647801234567')
-    assert.equal(whatsappNumber('+44 7700 900123'), '+447700900123')
-    for (const bad of ['', '0750123456', '+964750123456', '+9641234567890', '+0123456789', 'abc', '+1234567']) assert.equal(whatsappNumber(bad), null, bad)
-  })
-})
-
-describe('WhatsApp notices', () => {
-  test('off until the token, the number id and the template are all set', () => {
-    assert.equal(whatsappConfig({}, 'v27.0'), null)
-    assert.equal(whatsappConfig({ WHATSAPP_TOKEN: 't', WHATSAPP_PHONE_ID: '123456789' }, 'v27.0'), null)
-    assert.deepEqual(whatsappConfig({ WHATSAPP_TOKEN: 't', WHATSAPP_PHONE_ID: '123456789', WHATSAPP_TEMPLATE: 'welambot_notice', WHATSAPP_LANG: 'ar' }, 'v27.0'), {
-      token: 't',
-      phoneNumberId: '123456789',
-      template: 'welambot_notice',
-      language: 'ar',
-      graphVersion: 'v27.0',
-    })
-  })
-
-  test('a notice goes as the template message, title and text as its two parameters', async () => {
-    const sent: { url: string; body: Record<string, unknown>; auth: string }[] = []
-    const fake = (async (url: string, init: RequestInit) => {
-      sent.push({ url, body: JSON.parse(String(init.body)), auth: String((init.headers as Record<string, string>).Authorization) })
-      return new Response('{}', { status: sent.length === 2 ? 400 : 200 })
-    }) as unknown as typeof fetch
-    const sender = createWhatsApp({ token: 'tok', phoneNumberId: '123456789', template: 'welambot_notice', language: 'en', graphVersion: 'v27.0' }, fake)
-    const result = await sendToAll(sender, ['+9647501234567', '+447700900123'], 'New prices', 'From Sunday', 0)
-    assert.deepEqual(result, { sent: 1, failed: 1 })
-    assert.equal(sent[0]?.url, 'https://graph.facebook.com/v27.0/123456789/messages')
-    assert.equal(sent[0]?.auth, 'Bearer tok')
-    assert.deepEqual(sent[0]?.body, {
-      messaging_product: 'whatsapp',
-      to: '9647501234567',
-      type: 'template',
-      template: { name: 'welambot_notice', language: { code: 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: 'New prices' }, { type: 'text', text: 'From Sunday' }] }] },
-    })
   })
 })

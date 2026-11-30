@@ -62,7 +62,8 @@ interface ApiPost {
   templateId: string | null
 }
 interface ApiState {
-  user: { id: string; name: string; phone?: string | null } | null
+  /** `picture`: the address on the API that leads to the person's Facebook profile picture. */
+  user: { id: string; name: string; picture?: string | null } | null
   pages: ApiPage[]
   templates: ApiTemplate[]
   orders: ApiOrder[]
@@ -196,7 +197,7 @@ export function createLive(host: LiveHost) {
     const name = data.user.name.trim()
     host.set({
       status: 'ready',
-      session: { firstName: name.split(/\s+/)[0] || name, fullName: name, phone: data.user.phone ?? null },
+      session: { firstName: name.split(/\s+/)[0] || name, fullName: name, ...(data.user.picture ? { picture: `${API_URL}${data.user.picture}` } : {}) },
       pages,
       selectedPageId,
       templates: data.templates.map(toTemplate),

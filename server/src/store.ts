@@ -101,8 +101,6 @@ export interface Store {
   updateUser(id: string, patch: UserPatch, now: Date): Promise<User | null>
   /** Newest first. */
   listUsers(query: UserQuery): Promise<User[]>
-  /** Active customers who saved a WhatsApp number (for notices). */
-  listUsersWithPhone(limit: number): Promise<User[]>
   countUsers(filter: { role?: Role; status?: UserStatus }): Promise<number>
   countActiveSuperAdmins(): Promise<number>
 
@@ -295,10 +293,6 @@ export class MemoryStore implements Store {
     if (!user) return null
     Object.assign(user, copy(defined(patch)), { updatedAt: now })
     return copy(user)
-  }
-
-  async listUsersWithPhone(limit: number): Promise<User[]> {
-    return [...this.users.values()].filter((user) => user.role === 'user' && user.status === 'active' && user.phone).slice(0, limit).map(copy)
   }
 
   async listUsers({ limit, before, q, role, status }: UserQuery): Promise<User[]> {
