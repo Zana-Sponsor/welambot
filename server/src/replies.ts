@@ -1095,7 +1095,7 @@ export class Replier {
     const { offer, page, channel, template } = work
     const product = template.products.find((item) => item.id === productId)
     if (!product) return
-    const { graph, facebook, log } = this.options
+    const { graph, log } = this.options
     await this.buyerLock.run(this.buyerKey(page, offer.recipientId), async () => {
       // The card showed the first picture (on Instagram only the cards do: its first message is text).
       const shown = page.platform === 'facebook' || Boolean(offer.rest?.products.includes(product.id))
