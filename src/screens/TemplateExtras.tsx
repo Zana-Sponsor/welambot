@@ -1,10 +1,10 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Link } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ChevronDown, ImagePlus, Plus, X } from '../components/icons'
 import { ClipboardList, Lock, MessageCircleQuestion } from '../components/shopIcons'
 import { LoaderMark } from '../components/Loader'
 import { Picture } from '../components/Picture'
+import { PlanLock } from '../components/PlanLock'
 import { buttonClass, Field, inputClass, Segmented, Switch } from '../components/ui'
 import { keepTemplateImage, type OrderCategory, type OrderField, type OrderForm, type ReplySend, type TemplateImage, type TemplateTopic, type TopicKind } from '../data/store'
 import type { Messages } from '../i18n'
@@ -865,24 +865,13 @@ export function ArabicFields({
   )
 }
 
-/** For an account without a paid plan: what the paid plans add, and the way to them. */
+/** For an account with no plan beyond the free one: what the plans add here, and the way to them. */
 export function PaidLock() {
   const { lang } = useSettings()
   const w = shopText[lang]
   return (
-    <section data-qa="paid-lock" className="border-t border-line py-6">
-      <div className="flex flex-col items-start gap-3 rounded-card border border-line bg-subtle p-4 sm:flex-row sm:items-center">
-        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-control bg-surface text-accent-text shadow-card">
-          <Lock size={20} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-body text-fg">{w.lockedTitle}</h2>
-          <p className="mt-0.5 text-caption text-fg-3">{w.lockedBody}</p>
-        </div>
-        <Link to="/plans" data-qa="paid-lock-plans" className={buttonClass('secondary', 'shrink-0')}>
-          {w.lockedAction}
-        </Link>
-      </div>
-    </section>
+    <div className="border-t border-line py-6">
+      <PlanLock qa="paid-lock" icon={Lock} title={w.lockedTitle} body={w.lockedBody} points={w.lockedPoints} action={w.lockedAction} inset />
+    </div>
   )
 }

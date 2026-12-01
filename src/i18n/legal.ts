@@ -19,7 +19,7 @@ export interface LegalDoc {
   sections: LegalSection[]
 }
 
-export const LEGAL_UPDATED = '2026-11-29'
+export const LEGAL_UPDATED = '2026-12-01'
 
 export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
   ckb: {
@@ -30,11 +30,20 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
           "هەژماری فەیسبووکەکەت: ناو، وێنەی پڕۆفایل و ناسنامەی هەژمار، لە ڕێگەی چوونەژوورەوەی فەیسبووکەوە.",
           "ئەو پەیجانەی خۆت هەڵیاندەبژێریت، و ئەو دەسەڵاتەی ڕێگەمان دەدات وەڵامیان لەسەر بدەینەوە.",
           "پۆست و ڕیڵەکانی ئەو پەیجانە (نووسین، وێنە و بەروار)، و ئەو کۆمێنتانەی وەڵامیان دەدەینەوە لەگەڵ ناوی نووسەرەکەیان.",
+          "ئەو زانیارییانەی کڕیاران لە فۆڕمی داواکاری لە ماسنجەردا دەینووسن، وەک لە بەشی «داواکاری لە ماسنجەر» ڕوون کراوەتەوە.",
           "ئەو قاڵب، وەڵام، نامە و وێنانەی خۆت دروستیان دەکەیت.",
           "کڕینەکانت: پاکێج، بڕ و بەروار. هەرگیز زانیاریی کارتی بانکی نابینین و هەڵیناگرین.",
           "ڕێکخستنەکانی وەک زمان و ڕووکار، و تۆماری تەکنیکیی سەرەتایی (کات و هەڵە) بۆ سەلامەتیی خزمەتگوزارییەکە.",
         ] },
         { id: "use", title: "چۆن بەکاری دەهێنین", body: "تەنها بۆ پێشکەشکردنی خزمەتگوزارییەکە بە تۆ: وەڵامدانەوە و لایککردنی کۆمێنت، ناردنی ئەو نامە و وێنە تایبەتانەی دیاریت کردوون، پیشاندانی داشبۆردەکەت، پارەدان و پشتگیری، و ناردنی ئەو ئاگادارکردنەوانەی خۆت چالاکیان دەکەیت. داتاکانت بۆ ڕیکلام بەکارناهێنین و هەرگیز نایانفرۆشین." },
+        { id: "orders", title: "داواکاری لە ماسنجەر", body: "کاتێک کەسێک بە فۆڕمی داواکاری لە ماسنجەرەوە داوای بەرهەمێک لە پەیجێک دەکات، ئەم زانیارییانە لە جیاتی خاوەنی پەیجەکە وەردەگرین و هەڵیاندەگرین:", points: [
+          "ناوی کڕیار وەک لە فەیسبووک دەردەکەوێت، ژمارەی مۆبایل، شار و ناونیشان، و ناسنامەی ماسنجەرەکەی بۆ ئەوەی نامەی بۆ بنێرین.",
+          "وردەکاری داواکارییەکە: بەرهەم، قەبارە، ڕەنگ، ژمارەی دانە و تێبینی.",
+          "تەنها بۆ گەیاندنی داواکارییەکە بە خاوەنی پەیج و ناردنی نامە دەربارەی داواکارییەکە بۆ کڕیار بەکاریان دەهێنین. بۆ ڕیکلام بەکاریان ناهێنین و هەرگیز نایانفرۆشین.",
+          "تەنها خاوەنی پەیجەکە دەیانبینێت، لەگەڵ ئەو ستافەی بۆ پشتگیری پێویستیان پێیەتی. خاوەنی پەیج دەتوانێت داواکارییەکان بە فایلی Excel دابگرێت، بۆ نموونە بۆ کۆمپانیای گەیاندن، و لەو کاتەوە بەرپرسیاری ئەو فایلەیە.",
+          "داواکارییەکی ناتەواو دوای 30 ڕۆژ بە شێوەی خۆکار دەسڕدرێتەوە. داواکارییەکانی تر دەمێننەوە هەتا خاوەنی پەیج دەیانسڕێتەوە یان داوای سڕینەوەی داتاکانی دەکات.",
+          "کڕیار دەتوانێت داوا لە پەیجەکە بکات زانیارییەکانی بسڕێتەوە، یان نامەمان بۆ بنووسێت: support@welambot.com.",
+        ] },
         { id: "meta", title: "داتای فەیسبووک", body: "پابەندی مەرجەکانی پلاتفۆرم و سیاسەتەکانی گەشەپێدەری Meta ین. تەنها ئەو دەسەڵاتانە داوا دەکەین کە بۆ خوێندنەوەی کۆمێنت، وەڵامدانەوە، لایک و ناردنی نامە لەسەر ئەو پەیجانەی پەیوەستیان دەکەیت پێویستن. هەر کاتێک بتەوێت دەتوانیت دەسەڵاتی Welambot لە ڕێکخستنەکانی فەیسبووک، بەشی Business integrations، لابەریت." },
         { id: "sharing", title: "لەگەڵ کێ هاوبەشی دەکەین", body: "لەگەڵ هیچ کەسێک، تەنها ئەو دابینکەرانەی یارمەتیمان دەدەن خزمەتگوزارییەکە بەڕێوە ببەین، وەک هۆستینگ و پرۆسەی پارەدان، کە تەنها بۆ ئەو مەبەستە بەکاری دەهێنن و دەبێت بە نهێنی بیهێڵنەوە، یان ئەو کاتەی یاسا داوای دەکات." },
         { id: "security", title: "چۆن دەیپارێزین", body: "هەموو پەیوەندییەکان بە HTTPS شفرە دەکرێن، دەسەڵاتی پەیجەکان بە شفرەکراوی هەڵدەگیرێن، و تەنها ئەو ستافەی بۆ پشتگیری پێویستیان پێیەتی دەگەنە داتاکانت." },
@@ -73,7 +82,7 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
           "پارەی مانگی بێبەرامبەر و پلانە گوازراوەکان ناگەڕێندرێتەوە.",
           "بۆ داواکردنی گەڕاندنەوە، ئیمەیڵ بنێرە بۆ support@welambot.com لەگەڵ ناوی پەیجەکە و بەرواری کڕین. لە ماوەی 14 ڕۆژدا پارەکە بە هەمان ڕێگای پارەدانەکەت دەگەڕێندرێتەوە.",
         ] },
-        { id: "transfer", title: "گواستنەوەی پلان بۆ پەیجێکی تر", body: "پلانی پارەدار دەگوازرێتەوە بۆ پەیجێکی تری هەمان هەژمار کە پلانی پارەداری چالاکی نییە. ڕۆژە ماوەکان لەگەڵی دەگوازرێنەوە و پۆستەکانی پەیجی یەکەم وەڵامدانەوەیان دەوەستێت. مانگی بێبەرامبەر ناگوازرێتەوە." },
+        { id: "transfer", title: "گواستنەوەی پلان بۆ پەیجێکی تر", body: "پلانی پارەپێدراو دەگوازرێتەوە بۆ پەیجێکی تری هەمان هەژمار کە پلانێکی پارەپێدراوی چالاکی نییە. ڕۆژە ماوەکان لەگەڵی دەگوازرێنەوە و پۆستەکانی پەیجی یەکەم وەڵامدانەوەیان دەوەستێت. مانگی بێبەرامبەر ناگوازرێتەوە." },
         { id: "cancel", title: "وەستاندن", body: "هەر کاتێک بتەوێت دەتوانیت پۆستەکان بکوژێنیتەوە یان پەیوەندییەکە بپچڕێنیت. پلانەکەت هەتا بەرواری کۆتایی دەمێنێت؛ پارە تەنها بەپێی بەشی «گەڕاندنەوەی پارە» دەگەڕێندرێتەوە." },
         { id: "acceptable", title: "بەکارهێنانی ڕێگەپێدراو", body: "Welambot بۆ سپام، هەراسانکردن، ناوەڕۆکی هەڵخەڵەتێنەر یان نایاسایی، یان هەر شتێک کە سیاسەتەکانی Meta دەشکێنێت بەکارمەهێنە. دەکرێت ئەو هەژمارانەی وا دەکەن ڕابگرین." },
         { id: "availability", title: "بەردەستبوون", body: "خزمەتگوزارییەکە پشت بە سیستەمەکانی Meta دەبەستێت، کە دەکرێت بگۆڕێن یان دەسەڵات سنووردار بکەن. هەوڵ دەدەین بەردەوام کار بکات، بەڵام ناتوانین بەڵێن بدەین کە هەرگیز نەوەستێت." },
@@ -93,11 +102,20 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
           "حسابك في فيسبوك: الاسم وصورة الملف الشخصي ومعرّف الحساب، عبر تسجيل الدخول بفيسبوك.",
           "الصفحات التي تختار ربطها، والصلاحية التي تتيح لنا الرد عليها.",
           "منشورات وريلز تلك الصفحات (النص والصورة والتاريخ)، والتعليقات التي نرد عليها مع اسم كاتبها.",
+          "المعلومات التي يكتبها المشترون في استمارة الطلب في ماسنجر، كما يوضح قسم «الطلبات عبر ماسنجر».",
           "القوالب والردود والرسائل والصور التي تنشئها.",
           "مشترياتك: الباقة والمبلغ والتاريخ. لا نرى بيانات البطاقات المصرفية ولا نحفظها أبدًا.",
           "إعدادات مثل اللغة والمظهر، وسجلات تقنية أساسية (الوقت والأخطاء) للحفاظ على أمان الخدمة.",
         ] },
         { id: "use", title: "كيف نستخدمه", body: "فقط لتقديم الخدمة لك: الرد على التعليقات والإعجاب بها، وإرسال الرسائل والصور الخاصة التي تحددها، وعرض لوحة التحكم، والدفع والدعم، وإرسال الإشعارات التي تفعّلها. لا نستخدم بياناتك للإعلانات ولا نبيعها أبدًا." },
+        { id: "orders", title: "الطلبات عبر ماسنجر", body: "عندما يطلب شخص منتجًا من صفحة عبر استمارة الطلب في ماسنجر، نجمع المعلومات التالية ونحفظها نيابةً عن صاحب الصفحة:", points: [
+          "اسم المشتري كما يظهر في فيسبوك، ورقم الموبايل، والمدينة، والعنوان، ومعرّفه في ماسنجر لنتمكن من مراسلته.",
+          "تفاصيل الطلب: المنتج والقياس واللون والكمية والملاحظات.",
+          "نستخدمها فقط لإيصال الطلب إلى صاحب الصفحة ولمراسلة المشتري بشأن طلبه. لا نستخدمها للإعلانات ولا نبيعها أبدًا.",
+          "لا يراها إلا صاحب الصفحة، والموظفون الذين يحتاجونها للدعم. يمكن لصاحب الصفحة تنزيل الطلبات بملف Excel، مثلًا لشركة التوصيل، ويصبح عندها مسؤولًا عن ذلك الملف.",
+          "يُحذف الطلب غير المكتمل تلقائيًا بعد 30 يومًا، وتبقى الطلبات الأخرى حتى يحذفها صاحب الصفحة أو يطلب حذف بياناته.",
+          "يمكن للمشتري أن يطلب من الصفحة حذف معلوماته، أو أن يراسلنا على support@welambot.com.",
+        ] },
         { id: "meta", title: "بيانات فيسبوك", body: "نلتزم بشروط منصة Meta وسياسات المطورين. نطلب فقط الصلاحيات اللازمة لقراءة التعليقات والرد والإعجاب وإرسال الرسائل على الصفحات التي تربطها. يمكنك إزالة صلاحية Welambot في أي وقت من إعدادات فيسبوك، قسم Business integrations." },
         { id: "sharing", title: "مع من نشاركه", body: "لا أحد، سوى المزوّدين الذين يساعدوننا في تشغيل الخدمة، مثل الاستضافة ومعالجة الدفع، والذين لا يستخدمونه إلا لهذا الغرض وعليهم الحفاظ على سريته، أو عندما يطلب القانون ذلك." },
         { id: "security", title: "كيف نحميه", body: "كل الاتصالات مشفّرة بـ HTTPS، وصلاحيات الصفحات محفوظة مشفّرة، ولا يصل إلى بياناتك إلا الموظفون الذين يحتاجونها للدعم." },
@@ -156,11 +174,20 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
           "Your Facebook account: name, profile photo and account ID, from Facebook Login.",
           "The pages you choose to connect, and the access that lets us reply on them.",
           "Posts and reels of those pages (text, image and date), and the comments we reply to, with the name of the person who wrote them.",
+          "What buyers write in the order form in Messenger, as described under Orders through Messenger.",
           "The templates, replies, messages and images you create.",
           "Your purchases: package, amount and date. We never see or store card details.",
           "Settings such as language and theme, and basic technical logs (time and errors) to keep the service safe.",
         ] },
         { id: "use", title: "How we use it", body: "Only to run the service for you: replying to and liking comments, sending the private messages and images you set, showing your dashboard, handling payments and support, and sending the notices you turn on. We do not use your data for advertising and we never sell it." },
+        { id: "orders", title: "Orders through Messenger", body: "When someone orders from a page through the order form in Messenger, we collect and keep the following on behalf of the page owner:", points: [
+          "The buyer's name as shown on Facebook, mobile number, city and address, and their Messenger ID so we can message them.",
+          "The order's details: product, size, colour, quantity and notes.",
+          "We use them only to pass the order to the page owner and to message the buyer about their order. We do not use them for advertising and we never sell them.",
+          "Only the page owner sees them, and the staff who need them for support. The page owner can download orders as an Excel file, for example for a delivery company, and is then responsible for that file.",
+          "An unfinished order is deleted automatically after 30 days. Other orders stay until the page owner deletes them or asks us to delete their data.",
+          "A buyer can ask the page to delete their details, or write to us at support@welambot.com.",
+        ] },
         { id: "meta", title: "Facebook data", body: "We follow Meta's Platform Terms and Developer Policies. We ask only for the permissions needed to read comments, reply, like and send messages on the pages you connect. You can remove Welambot's access at any time in Facebook settings, under Business integrations." },
         { id: "sharing", title: "Who we share it with", body: "No one, except the providers that help us run the service, such as hosting and payment processing, who may use it only for that purpose and must keep it confidential, or where the law requires it." },
         { id: "security", title: "How we protect it", body: "All traffic is encrypted with HTTPS, page access is stored encrypted, and only the staff who need it for support can reach your data." },

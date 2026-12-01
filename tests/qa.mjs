@@ -494,8 +494,9 @@ async function landingFlows() {
       h1: document.querySelector('h1').textContent,
       sections: document.querySelectorAll('main section h2').length,
       deletion: Boolean(document.getElementById('delete-data')),
+      orders: Boolean(document.getElementById('orders')?.querySelectorAll('li').length === 6),
     }))
-    check('Privacy policy page: title, 12 sections, and a data-deletion section with its own address', privacy.h1 === 'Privacy policy' && privacy.sections === 12 && privacy.deletion, JSON.stringify(privacy))
+    check('Privacy policy page: title, 13 sections (orders through Messenger among them), and a data-deletion section with its own address', privacy.h1 === 'Privacy policy' && privacy.sections === 13 && privacy.deletion && privacy.orders, JSON.stringify(privacy))
     await page.click('main a[href="/terms"]')
     await page.waitForURL('**/terms')
     const terms = await page.evaluate(() => ({ sections: document.querySelectorAll('main section h2').length, refunds: document.getElementById('refunds')?.querySelectorAll('li').length ?? 0 }))
@@ -1495,25 +1496,126 @@ async function shopFlows() {
     await context.close()
   })
 
-  await step('Without a paid plan: what paid plans add, and the way to them', async () => {
-    const { context, page } = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+  // Every page on the free plan (and, with `noOrders`, no orders yet): the app as such an account sees it.
+  const freePlan = async (page, noOrders = false) => {
     await page.waitForTimeout(300)
-    await page.evaluate((key) => {
-      const data = JSON.parse(localStorage.getItem(key))
-      data.pages = data.pages.map((p) => (p.plan ? { ...p, plan: { ...p.plan, packageId: 'free' } } : p))
-      localStorage.setItem(key, JSON.stringify(data))
-    }, DEMO)
+    await page.evaluate(
+      ({ key, noOrders }) => {
+        const data = JSON.parse(localStorage.getItem(key))
+        data.pages = data.pages.map((p) => (p.plan ? { ...p, plan: { ...p.plan, packageId: 'free' } } : p))
+        localStorage.setItem(key, JSON.stringify(data))
+        if (noOrders) localStorage.setItem('welambot.demo.orders.v1', '[]')
+      },
+      { key: DEMO, noOrders },
+    )
     await page.reload()
+  }
+  // A plans' card as drawn: the mark beside the title, the line under it, three points under a rule, the button
+  // last; the gaps between them, the sizes of the words, and what the words say.
+  const lockOf = (page, qa) =>
+    page.evaluate((qa) => {
+      const card = document.querySelector(`[data-qa=${qa}]`)
+      if (!card) return null
+      const icon = card.querySelector(':scope > div > span')
+      const title = card.querySelector('h2')
+      const body = card.querySelector('h2 + p')
+      const list = card.querySelector(`[data-qa=${qa}-points]`)
+      const button = card.querySelector(`[data-qa=${qa}-plans]`)
+      const [c, i, t, b, l, n] = [card, icon, title, body, list, button].map((el) => el.getBoundingClientRect())
+      const rtl = getComputedStyle(card).direction === 'rtl'
+      return {
+        points: list.querySelectorAll('li').length,
+        beside: Math.abs(i.top - t.top) <= 6 && (rtl ? i.left >= t.right : i.right <= t.left),
+        order: t.bottom <= b.top && Math.max(i.bottom, b.bottom) <= l.top && l.bottom <= n.top,
+        gaps: { titleBody: Math.round(b.top - t.bottom), headList: Math.round(l.top - Math.max(i.bottom, b.bottom)), listButton: Math.round(n.top - l.bottom) },
+        inside: [i, t, b, l, n].every((r) => r.left >= c.left - 0.5 && r.right <= c.right + 0.5),
+        sizes: [title, body, list.querySelector('li')].map((el) => parseFloat(getComputedStyle(el).fontSize)),
+        href: button.getAttribute('href'),
+        primary: button.className.includes('text-on-accent'),
+        words: card.innerText,
+      }
+    }, qa)
+  const lockRight = (l) =>
+    l !== null &&
+    l.points === 3 &&
+    l.beside &&
+    l.order &&
+    l.inside &&
+    l.gaps.titleBody >= 6 &&
+    l.gaps.headList >= 16 &&
+    l.gaps.listButton >= 20 &&
+    JSON.stringify(l.sizes) === '[18,14,14]' &&
+    l.href === '/plans' &&
+    !l.words.includes('پارەدار')
+
+  await step('Without a paid plan: what the plans add, and the way to them (template editor, Orders)', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+    await freePlan(page)
     await go(page, '/templates/new', '[data-qa=template-form]')
     await page.locator('[data-qa=paid-lock]').waitFor()
     check(
       'The free plan: one card in place of questions, Arabic and the order form, with a link to the plans',
       (await count(page, '[data-qa=topics-section]')) === 0 && (await count(page, '[data-qa=arabic-switch]')) === 0 && (await page.getAttribute('[data-qa=paid-lock-plans]', 'href')) === '/plans',
     )
+    const editor = await lockOf(page, 'paid-lock')
+    check(
+      'The editor’s card: mark beside the title, a line, three points, then the button (secondary: the form’s save stays the one primary)',
+      lockRight(editor) && !editor.primary && editor.words.includes('بێبەرامبەر'),
+      JSON.stringify(editor).slice(0, 220),
+    )
     await go(page, '/orders', '[data-qa=orders-screen]')
     await page.locator('[data-qa=orders-list]').waitFor()
     check('Orders already there stay in view (the plan ended after they came)', (await count(page, '[data-qa=order-row]')) === 5)
+    await freePlan(page, true)
+    await page.locator('[data-qa=orders-lock]').waitFor()
+    const orders = await lockOf(page, 'orders-lock')
+    check(
+      'No orders on the free plan: “not available on the free plan”, what a plan adds, and a primary button to the plans',
+      lockRight(orders) && orders.primary && orders.words.includes('داواکاری بۆ پلانی بێبەرامبەر بەردەست نییە') && (await count(page, '[data-qa=empty-state]')) === 0,
+      JSON.stringify(orders).slice(0, 220),
+    )
+    await page.click('[data-qa=orders-lock-plans]')
+    await page.locator('[data-qa=plans-screen]').waitFor()
+    check('Its button opens the plans', page.url().endsWith('/plans'))
     await context.close()
+  })
+
+  await step('The plans’ cards: balanced and within the design rules in every language, width and theme', async () => {
+    const fails = []
+    const combos = []
+    for (const width of [320, 360, 390, 768, 1024, 1440]) for (const lang of LANGS) combos.push({ width, lang, theme: 'light' })
+    for (const width of [390, 1440]) for (const lang of LANGS) combos.push({ width, lang, theme: 'dark' })
+    for (const { width, lang, theme } of combos) {
+      const { context, page } = await openPage({ width, lang, theme, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+      await freePlan(page, true)
+      for (const [route, qa] of [
+        ['/templates/new', 'paid-lock'],
+        ['/orders', 'orders-lock'],
+      ]) {
+        await go(page, route, `[data-qa=${qa}]`)
+        await settle(page)
+        const label = `${qa} ${width}px ${lang} ${theme}`
+        const lock = await lockOf(page, qa)
+        if (!lockRight(lock)) fails.push(`${label}: ${JSON.stringify(lock).slice(0, 160)}`)
+        const a = await page.evaluate(auditInPage, { minTarget: width < 1024 ? 44 : 40, palette: [...PALETTE[theme], ...PALETTE.shared], iconColors: ICON_COLORS[theme], contentIcons: CONTENT_ICONS })
+        const offScale = Object.keys(a.typeScale).filter((k) => !TYPE_SCALE.has(k))
+        const problems = [
+          a.overflowX > 0 && `${a.overflowX}px too wide`,
+          a.small.length && `small ${a.small.slice(0, 2).map((t) => `${t.el} ${t.w}×${t.h}`).join('; ')}`,
+          a.unnamed.length && `unnamed ${a.unnamed[0].el}`,
+          a.truncated.length && FONTS_PRESENT && `clipped ${a.truncated[0]}`,
+          a.contrastFails.length && `contrast ${a.contrastFails[0].el} ${a.contrastFails[0].ratio}`,
+          offScale.length && `type ${offScale.join(', ')}`,
+          a.rounded.length && `radius ${a.rounded[0]}`,
+          a.offPalette.length && `colour ${a.offPalette[0]}`,
+          (a.icons.misplaced.length || a.icons.offColor.length || a.icons.offStroke) && `icons ${[...a.icons.misplaced, ...a.icons.offColor].join('; ')} ${a.icons.offStroke}`,
+        ].filter(Boolean)
+        if (problems.length) fails.push(`${label}: ${problems.join(' | ')}`)
+        if (width === 390 && theme === 'light') await shot(page, `plan-lock-${qa}-${lang}`, false)
+      }
+      await context.close()
+    }
+    check(`Both cards right in ${combos.length} widths, languages and themes: layout, sizes, contrast, colours, corners, icons, touch targets`, fails.length === 0, fails.slice(0, 3).join(' ‖ '))
   })
 
   await step('Orders: the menu’s count, the lists, a buyer’s details, statuses, deleting, Excel', async () => {
@@ -1579,8 +1681,11 @@ async function shopFlows() {
     check('Instagram: orders are for Facebook pages (Messenger), it says', (await text(instagram.page, '[data-qa=empty-state]')).includes('فەیسبووک'))
     await instagram.context.close()
     const free = await openPage({ width: 390, route: '/orders', session: true, pageId: 'p2', waitFor: '[data-qa=orders-screen]' })
-    await free.page.locator('[data-qa=empty-state]').waitFor()
-    check('The free plan: orders come with paid plans, with the way to them', (await free.page.getAttribute('[data-qa=empty-state] a', 'href')) === '/plans')
+    await free.page.locator('[data-qa=orders-lock]').waitFor()
+    check(
+      'A page with no paid plan: orders are not on the free plan, with the way to the plans',
+      (await free.page.getAttribute('[data-qa=orders-lock-plans]', 'href')) === '/plans' && (await text(free.page, '[data-qa=orders-lock] h2')) === 'داواکاری بۆ پلانی بێبەرامبەر بەردەست نییە',
+    )
     await free.context.close()
   })
 

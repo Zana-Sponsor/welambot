@@ -20,9 +20,13 @@ export interface ShopMessages {
   imagesOnlyNote: string
   /** What that short text says (the app's, as the commenter receives it in Kurdish). */
   imagesOnlyText: string
+  /** Beside the title of a part only the plans open. */
   paid: string
+  /** For an account with no plan beyond the free one, in place of those parts: what they are, three of what they
+   * add, the way to the plans. */
   lockedTitle: string
   lockedBody: string
+  lockedPoints: readonly [string, string, string]
   lockedAction: string
   arabic: string
   arabicHint: string
@@ -100,8 +104,10 @@ export interface ShopMessages {
   emptyFilter: string
   instagramTitle: string
   instagramBody: string
+  /** The Orders screen of a page with no plan beyond the free one (and no orders yet). */
   freeTitle: string
   freeBody: string
+  freePoints: readonly [string, string, string]
   freeAction: string
   loadMore: string
   failed: string
@@ -137,9 +143,10 @@ const ckb: ShopMessages = {
   send: { text: 'تەنها دەق', both: 'دەق و وێنە', images: 'تەنها وێنە' },
   imagesOnlyNote: 'فەیسبووک بۆ هەر کۆمێنتێک تەنها یەک نامە ڕێگە دەدات: نامەیەکی کورت لەگەڵ دوگمەی وێنەکان دەچێت و وێنەکان دوای دانانی دوگمەکە دەگەن.',
   imagesOnlyText: 'سڵاو 👋 وێنەکانمان بۆت ئامادە کردووە، دوگمەی خوارەوە دابگرە.',
-  paid: 'پلانی پارەدار',
-  lockedTitle: 'تایبەت بە پلانە پارەدارەکان',
-  lockedBody: 'وەڵام بەپێی پرسیار، فۆڕمی داواکاری و وەڵامی عەرەبی لە هەموو پلانە پارەدارەکاندا هەن.',
+  paid: 'پلانی پارەپێدراو',
+  lockedTitle: 'ئەم تایبەتمەندییانە بۆ پلانی بێبەرامبەر بەردەست نین',
+  lockedBody: 'بە بەشداریکردن لە یەکێک لە پلانەکان، ئەم بەشانە لە قاڵبەکانتدا دەکرێنەوە.',
+  lockedPoints: ['وەڵامی خۆکار بەپێی پرسیار، وەک «نرخ» و «ناونیشان»', 'فۆڕمی داواکاری لە ماسنجەر', 'وەڵامدانەوەی کۆمێنتی عەرەبی بە عەرەبی'],
   lockedAction: 'بینینی پلانەکان',
   arabic: 'وەڵامی عەرەبی',
   arabicHint: 'کۆمێنتێک کە بە عەرەبی نووسرابێت، وەڵامی عەرەبی وەردەگرێت.',
@@ -246,8 +253,9 @@ const ckb: ShopMessages = {
   emptyFilter: 'هیچ داواکارییەک بەم دۆخە نییە',
   instagramTitle: 'داواکاری تەنها بۆ پەیجی فەیسبووکە',
   instagramBody: 'فۆڕمی داواکاری لە ماسنجەری فەیسبووکدا کار دەکات؛ پەیجێکی فەیسبووک هەڵبژێرە.',
-  freeTitle: 'داواکاری بۆ پلانە پارەدارەکانە',
-  freeBody: 'فۆڕمی داواکاری و داواکارییەکان لە هەموو پلانە پارەدارەکاندا هەن.',
+  freeTitle: 'داواکاری بۆ پلانی بێبەرامبەر بەردەست نییە',
+  freeBody: 'بە بەشداریکردن لە یەکێک لە پلانەکان، داواکارییەکان لە ماسنجەرەوە وەردەگریت و لێرە بەڕێوەیان دەبەیت.',
+  freePoints: ['وەرگرتنی مۆبایل، شار و ناونیشانی کڕیار لە ماسنجەر', 'گۆڕینی دۆخی داواکاری و ئاگادارکردنەوەی کڕیار', 'داگرتنی داواکارییەکان بە Excel بۆ کۆمپانیای گەیاندن'],
   freeAction: 'بینینی پلانەکان',
   loadMore: 'زیاتر',
   failed: 'داواکارییەکان بار نەبوون؛ تکایە دووبارە هەوڵ بدەرەوە.',
@@ -284,8 +292,9 @@ const ar: ShopMessages = {
   imagesOnlyNote: 'يسمح فيسبوك برسالة واحدة فقط لكل تعليق: تُرسل رسالة قصيرة مع زر الصور، وتصل الصور بعد الضغط عليه.',
   imagesOnlyText: 'أهلاً 👋 جهّزنا لك الصور، اضغط الزر في الأسفل.',
   paid: 'خطة مدفوعة',
-  lockedTitle: 'للخطط المدفوعة',
-  lockedBody: 'الرد حسب السؤال واستمارة الطلب والردود بالعربية متوفرة في كل الخطط المدفوعة.',
+  lockedTitle: 'هذه الميزات غير متاحة في الخطة المجانية',
+  lockedBody: 'اشترك في إحدى الخطط لتُفتح هذه الأقسام في قوالبك.',
+  lockedPoints: ['رد تلقائي حسب السؤال، مثل «السعر» و«العنوان»', 'استمارة الطلب في ماسنجر', 'الرد على التعليقات العربية بالعربية'],
   lockedAction: 'عرض الخطط',
   arabic: 'ردود بالعربية',
   arabicHint: 'التعليق المكتوب بالعربية يتلقى ردًا بالعربية.',
@@ -384,8 +393,9 @@ const ar: ShopMessages = {
   emptyFilter: 'لا توجد طلبات بهذه الحالة',
   instagramTitle: 'الطلبات لصفحات فيسبوك فقط',
   instagramBody: 'تعمل استمارة الطلب في ماسنجر فيسبوك؛ اختر صفحة فيسبوك.',
-  freeTitle: 'الطلبات للخطط المدفوعة',
-  freeBody: 'استمارة الطلب والطلبات متوفرة في كل الخطط المدفوعة.',
+  freeTitle: 'الطلبات غير متاحة في الخطة المجانية',
+  freeBody: 'اشترك في إحدى الخطط لتستقبل الطلبات عبر ماسنجر وتديرها من هنا.',
+  freePoints: ['استلام رقم موبايل المشتري ومدينته وعنوانه في ماسنجر', 'تغيير حالة الطلب وإبلاغ المشتري', 'تنزيل الطلبات بملف Excel لشركة التوصيل'],
   freeAction: 'عرض الخطط',
   loadMore: 'المزيد',
   failed: 'تعذّر تحميل الطلبات، حاول مجددًا.',
@@ -422,8 +432,9 @@ const en: ShopMessages = {
   imagesOnlyNote: 'Facebook allows one message per comment: a short message goes with the images button, and the images arrive once it is tapped.',
   imagesOnlyText: 'Hello 👋 your images are ready, tap the button below.',
   paid: 'Paid plan',
-  lockedTitle: 'For paid plans',
-  lockedBody: 'Answers by question, the order form and Arabic replies come with every paid plan.',
+  lockedTitle: 'These features aren’t available on the free plan',
+  lockedBody: 'Subscribe to one of the plans to open these sections in your templates.',
+  lockedPoints: ['Automatic answers by question, like “price” and “address”', 'Order form in Messenger', 'Arabic replies to Arabic comments'],
   lockedAction: 'See plans',
   arabic: 'Arabic replies',
   arabicHint: 'A comment written in Arabic gets an Arabic reply.',
@@ -514,8 +525,9 @@ const en: ShopMessages = {
   emptyFilter: 'No orders with this status',
   instagramTitle: 'Orders are for Facebook pages',
   instagramBody: 'The order form works in Facebook Messenger; choose a Facebook page.',
-  freeTitle: 'Orders come with paid plans',
-  freeBody: 'The order form and orders come with every paid plan.',
+  freeTitle: 'Orders aren’t available on the free plan',
+  freeBody: 'Subscribe to one of the plans to receive orders through Messenger and manage them here.',
+  freePoints: ['The buyer’s mobile, city and address, collected in Messenger', 'Order statuses, with a message to the buyer', 'Orders as an Excel file for your delivery company'],
   freeAction: 'See plans',
   loadMore: 'Show more',
   failed: 'Orders could not load; please try again.',

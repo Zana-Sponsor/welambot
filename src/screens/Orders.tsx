@@ -5,6 +5,7 @@ import { MessageCircle, ShoppingBag } from '../components/icons'
 import { Copy, Download, MapPin, Phone } from '../components/shopIcons'
 import { ScreenLoader } from '../components/Loader'
 import { Modal, PanelHeader } from '../components/Overlay'
+import { PlanLock } from '../components/PlanLock'
 import { Avatar, buttonClass, EmptyState, ScreenHeader, Switch, toast } from '../components/ui'
 import { deleteOrder, exportOrders, listOrders, OWNER_STATUSES, phoneIntl, phoneShown, setOrderStatus, type Counts, type ShopOrder } from '../data/shop'
 import { hasActivePaidPlan, selectedPage, setNewOrders, useApp } from '../data/store'
@@ -364,16 +365,7 @@ export function OrdersScreen({ filter }: { filter: OrderFilter }) {
     <div data-qa="orders-screen" className="max-w-[880px]">
       {header}
       {nothing && !paid ? (
-        <EmptyState
-          icon={ShoppingBag}
-          title={w.freeTitle}
-          body={w.freeBody}
-          action={
-            <Link to="/plans" className={buttonClass('secondary')}>
-              {w.freeAction}
-            </Link>
-          }
-        />
+        <PlanLock qa="orders-lock" icon={ShoppingBag} title={w.freeTitle} body={w.freeBody} points={w.freePoints} action={w.freeAction} className="lg:max-w-[640px]" />
       ) : nothing ? (
         <EmptyState
           icon={ShoppingBag}
