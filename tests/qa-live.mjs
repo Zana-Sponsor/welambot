@@ -93,12 +93,21 @@ class FakeGraph {
   async like(commentId) {
     this.calls.push(['like', commentId])
   }
+  /** The private message as sent: its text (null for a voice note or cards), its first quick reply, who sent it, and the whole message. */
   async privateReply(sender, _token, commentId, message) {
-    this.calls.push(['privateReply', commentId, message.text, message.button ?? null, sender])
+    this.calls.push(['privateReply', commentId, message.text ?? null, message.quickReplies?.[0] ?? null, sender, structuredClone(message)])
     return { recipientId: sender === IG_ACCOUNT ? 'igsid_42' : 'psid_42' }
   }
   async sendImages(platform, sender, _token, recipientId, urls) {
     this.calls.push(['sendImages', platform, sender, recipientId, [...urls]])
+  }
+  /** One file (a voice note, a PDF, a picture) by its address, with quick replies if any. */
+  async sendAttachment(platform, sender, _token, recipientId, attachment, quickReplies = null) {
+    this.calls.push(['sendAttachment', platform, sender, recipientId, { ...attachment }, quickReplies ? structuredClone(quickReplies) : null])
+  }
+  /** Product cards (a generic template): each message is one call. */
+  async sendCards(platform, sender, _token, recipientId, cards) {
+    this.calls.push(['sendCards', platform, sender, recipientId, structuredClone(cards)])
   }
   /** A message in the buyer's Messenger conversation (the order form's questions, a status change). */
   async sendMessage(sender, _token, recipientId, message) {
@@ -151,7 +160,11 @@ async function main() {
   const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `live-${name}.jpg`), type: 'jpeg', quality: 80, fullPage: true })
   const server = await startServer()
   ctx.BASE = `http://127.0.0.1:${server.address().port}`
-  ctx.browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'] })
+  // A fake microphone (a tone), allowed without asking: the template editor's recorder is tested for real.
+  ctx.browser = await chromium.launch({
+    executablePath: process.env.CHROME_PATH || undefined,
+    args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  })
   const graph = new FakeGraph()
   const api = await startRealApi({ facebook: { appSecret: SECRET, tokenKey: randomBytes(32), siteUrl: ctx.BASE, igConfigId: IG_CONFIG }, graph })
 
@@ -173,9 +186,10 @@ async function main() {
     await api.app.replier.idle()
     return response.status
   }
-  /** The person taps the private message's button (a quick reply carrying its payload). */
+  /** The person taps the private message's button (a quick reply carrying its payload); Meta gives every message its own id. */
+  let taps = 0
   const tap = (object, account, sender, payload) =>
-    deliver({ object, entry: [{ id: account, time: 1, messaging: [{ sender: { id: sender }, recipient: { id: account }, timestamp: 1, message: { mid: 'm_qa', text: 'وێنەکان ببینە', quick_reply: { payload } } }] }] })
+    deliver({ object, entry: [{ id: account, time: 1, messaging: [{ sender: { id: sender }, recipient: { id: account }, timestamp: 1, message: { mid: `m_qa_${(taps += 1)}`, text: 'وێنەکان ببینە', quick_reply: { payload } } }] }] })
 
   const notify = async (commentId, postId, fromId = 'psid_42', message = 'نرخی چەندە؟') => {
     const body = JSON.stringify({
@@ -225,17 +239,21 @@ async function main() {
       await page.fill(`${dialog('reply')} [data-qa=reply-text]`, 'سوپاس، نرخەکەمان بۆ ناردیت')
       await page.click(`${dialog('reply')} [data-qa=dm-switch]`)
       await page.fill(`${dialog('reply')} [data-qa=dm-text]`, 'نرخی ئەم جلە ٢٥ هەزار دینارە.')
-      // Pictures with the private message: made JPEGs in the browser, sent to the server, shown at once.
-      await page.click(`${dialog('reply')} [data-qa=send-choice] [data-qa=segment][data-value=both]`)
-      await page.setInputFiles(`${dialog('reply')} [data-qa=image-input]`, [
+      // The free plan has text and pictures: the ready layout “text and pictures”; its pictures are made JPEGs in
+      // the browser, sent to the server and shown at once.
+      await page.click(`${dialog('reply')} [data-qa=preset][data-preset=textPictures]`)
+      await page.setInputFiles(`${dialog('reply')} [data-qa=picture-input]`, [
         { name: 'red.png', mimeType: 'image/png', buffer: solidPng(96, [220, 40, 60]) },
         { name: 'blue.png', mimeType: 'image/png', buffer: solidPng(80, [30, 90, 220]) },
       ])
-      await page.waitForFunction(() => document.querySelectorAll('[data-qa=template-image][data-state=kept]').length === 2, null, { timeout: 10000 })
-      const shown = await page.evaluate(() => [...document.querySelectorAll('[data-qa=template-image] [data-qa=picture] img:not([data-qa=picture-mark])')].map((img) => img.getAttribute('src')))
+      await page.waitForFunction(() => document.querySelectorAll('[data-qa=picture-item]').length === 2 && document.querySelectorAll('[data-qa=picture-uploading]').length === 0, null, { timeout: 10000 })
+      const shown = await page.evaluate(() => [...document.querySelectorAll('[data-qa=picture-item] [data-qa=picture] img:not([data-qa=picture-mark])')].map((img) => img.getAttribute('src')))
       check('Live, pictures go to the server and show from their address there', shown.length === 2 && shown.every((src) => /^https:\/\/api\.welambot\.com\/v1\/media\/[A-Za-z0-9_-]{22}\.jpg$/.test(src ?? '')), JSON.stringify(shown))
-      check('The button that brings them has its words ready (they can be changed)', (await page.inputValue(`${dialog('reply')} [data-qa=image-button]`)) === 'وێنەکان ببینە')
-      check('The preview shows the message’s button, then the pictures after the tap', (await page.locator(`${dialog('reply')} [data-qa=preview-button]`).innerText()).includes('وێنەکان ببینە'))
+      check('The button that brings them has its words ready (they can be changed)', (await page.getAttribute(`${dialog('reply')} [data-qa=more-button]`, 'placeholder')) === 'وێنەکان ببینە')
+      check('The preview shows the message’s button, then the pictures after the tap', (await page.locator(`${dialog('reply')} [data-qa=preview-button]`).first().innerText()).includes('وێنەکان ببینە'))
+      check('The free plan locks voice and products behind the plan card, not behind an error', (await page.locator(`${dialog('reply')} [data-qa=block-add][data-block=voice]`).count()) === 1 && (await page.locator(`${dialog('reply')} [data-qa=composer-lock]`).count()) === 0)
+      await page.click(`${dialog('reply')} [data-qa=block-add][data-block=voice]`)
+      check('…a tap on one opens the plan lock card, with the way to the plans', (await page.locator(`${dialog('reply')} [data-qa=composer-lock]`).count()) === 1 && (await page.locator(`${dialog('reply')} [data-qa=block][data-block=voice]`).count()) === 0)
       await page.click(`${dialog('reply')} [data-qa=template-save]`)
       await page.locator(`${dialog('reply')} [data-qa=template-option]`).first().waitFor()
       await page.click('[data-qa=reply-save]')
@@ -250,8 +268,8 @@ async function main() {
       check('The template and the switch are saved on the server', setting?.active === true && templates.length === 1 && setting.templateId === templates[0]?.id, JSON.stringify({ active: setting?.active, template: setting?.templateId, templates: templates.map((t) => t.id) }))
       const media = await Promise.all((templates[0]?.images ?? []).map((id) => api.store.findMedia(id)))
       check(
-        'The template keeps its 2 pictures (JPEGs the browser made, at most 1600 pixels) and the button’s words',
-        templates[0]?.imageButton === 'وێنەکان ببینە' && media.length === 2 && media.every((m) => m?.type === 'image/jpeg' && m.width >= 80 && m.width <= 1600 && m.data[0] === 0xff && m.data[1] === 0xd8),
+        'The template keeps its blocks (text, pictures), its 2 pictures (JPEGs the browser made, at most 1600 pixels) and an empty button (the ready words are used)',
+        templates[0]?.blocks?.join() === 'text,images' && templates[0]?.moreButton === '' && media.length === 2 && media.every((m) => m?.type === 'image/jpeg' && m.width >= 80 && m.width <= 1600 && m.data[0] === 0xff && m.data[1] === 0xd8),
         JSON.stringify(media.map((m) => m && [m.type, m.width, m.height, m.size])),
       )
 
@@ -262,7 +280,7 @@ async function main() {
       // New templates mention the commenter by default: their name starts the reply.
       const mention = templates[0]?.tag ? '@[psid_42] ' : ''
       check('The comment gets the template’s reply (the commenter mentioned first) and the private message', reply?.[2] === `${mention}سوپاس، نرخەکەمان بۆ ناردیت` && dm?.[2] === 'نرخی ئەم جلە ٢٥ هەزار دینارە.', JSON.stringify([reply, dm]))
-      check('…which carries the button for the pictures (Meta allows one message per comment)', dm?.[3]?.title === 'وێنەکان ببینە' && /^WB_IMG:io_[0-9a-f]{24}$/.test(dm?.[3]?.payload ?? ''), JSON.stringify(dm?.[3]))
+      check('…which carries the continue button as a quick reply (Meta allows one message per comment)', dm?.[3]?.title === 'وێنەکان ببینە' && /^WB_MORE:io_[0-9a-f]{24}$/.test(dm?.[3]?.payload ?? ''), JSON.stringify(dm?.[3]))
       // The person taps it: the pictures go, in one message, from the addresses Meta fetches.
       check('The tap’s notification is accepted', (await tap('page', PAGE_FB, 'psid_42', dm?.[3]?.payload)) === 200)
       const sent = graph.calls.find(([name]) => name === 'sendImages')
@@ -427,7 +445,7 @@ async function main() {
       // The price, answered by itself; the order form on, for a winter coat.
       await page.click('[data-qa=topic-add]')
       await page.click('[data-qa=topic-kind][data-kind=price]')
-      await page.fill('[data-qa=topic][data-kind=price] [data-qa=topic-message]', 'نرخی قاپووتەکە 25,000 دینارە.')
+      await page.fill('[data-qa=topic][data-kind=price] [data-qa=dm-text]', 'نرخی قاپووتەکە 25,000 دینارە.')
       await page.click('[data-qa=order-switch]')
       await page.fill('[data-qa=order-product]', 'قاپووتی زستانە')
       await page.fill('[data-qa=order-price]', '25,000 دینار')
@@ -501,20 +519,27 @@ async function main() {
       const toldBuyer = graph.calls.filter(([name]) => name === 'sendMessage').slice(before)
       const stored = (await api.store.listShopOrders({ limit: 5, pageId }))[0]
       check('Approved in the app: the server has it, and the buyer is told in Messenger, with the code', stored?.status === 'approved' && toldBuyer[0]?.[3]?.text.includes('پەسەند کرا') && toldBuyer[0]?.[3]?.text.includes(stored.code), JSON.stringify(toldBuyer[0]?.[3]))
-      // The receipt's picture, drawn by the app, goes after it (through the server, by its address).
-      let picture = null
-      for (let i = 0; i < 80 && !picture; i++) {
-        picture = graph.calls.find((call) => call[0] === 'sendImages' && /\/v1\/receipts\//.test(call[4]?.[0] ?? ''))
-        if (!picture) await page.waitForTimeout(100)
+      // The receipt, a PDF the app drew in the buyer's language (Kurdish), goes after it as a file: the server keeps it
+      // and Messenger is sent its address.
+      let sentFile = null
+      for (let i = 0; i < 80 && !sentFile; i++) {
+        sentFile = graph.calls.find((call) => call[0] === 'sendAttachment' && call[4]?.type === 'file' && /\/v1\/receipts\//.test(call[4]?.url ?? ''))
+        if (!sentFile) await page.waitForTimeout(100)
       }
-      const receiptUrl = picture?.[4]?.[0] ?? ''
+      const receiptUrl = sentFile?.[4]?.url ?? ''
       const fetched = receiptUrl ? await fetch(api.base + new URL(receiptUrl).pathname) : null
-      const png = fetched?.ok ? Buffer.from(await fetched.arrayBuffer()) : Buffer.alloc(0)
+      const pdf = fetched?.ok ? Buffer.from(await fetched.arrayBuffer()) : Buffer.alloc(0)
       check(
-        '…and the receipt’s picture: the app draws it, the server keeps it and Messenger is sent its address (a 1080 px PNG)',
-        /^https:\/\/api\.welambot\.com\/v1\/receipts\/[A-Za-z0-9_-]{22}\.png$/.test(receiptUrl) && picture?.[3] === 'psid_42' && fetched?.headers.get('content-type') === 'image/png' && png.readUInt32BE(0) === 0x89504e47 && png.readUInt32BE(16) === 1080,
-        `${receiptUrl} ${fetched?.status} ${fetched?.headers.get('content-type')} ${png.length} bytes`,
+        '…and the receipt: the app draws a PDF, the server keeps it and Messenger gets its address as a file named by the order’s code',
+        new RegExp(`^https://api\\.welambot\\.com/v1/receipts/[A-Za-z0-9_-]{22}/welambot-${stored?.code}\\.pdf$`).test(receiptUrl) &&
+          sentFile?.[3] === 'psid_42' &&
+          fetched?.headers.get('content-type') === 'application/pdf' &&
+          pdf.subarray(0, 5).toString('latin1') === '%PDF-' &&
+          pdf.subarray(-1024).toString('latin1').includes('%%EOF') &&
+          pdf.length < 3 * 1024 * 1024,
+        `${receiptUrl} ${fetched?.status} ${fetched?.headers.get('content-type')} ${pdf.length} bytes`,
       )
+      check('…and no picture of it goes (new receipts are PDF only)', !graph.calls.some((call) => call[0] === 'sendImages' && /\/v1\/receipts\//.test(call[4]?.[0] ?? '')))
       await shot(page, 'order-details')
       await page.goBack()
       await waitClosed(page, 'order')
@@ -574,7 +599,7 @@ async function main() {
       const toasts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=toast]')].map((t) => t.innerText))
       check('Back from Instagram: “connected” says so once, and the address loses the note', toasts.some((t) => t.includes('ئینستاگرام بەسترایەوە')), JSON.stringify(toasts))
       const account = await api.store.findPageByExternalId('instagram', IG_ACCOUNT)
-      check('The server keeps the account like a page (no plan yet), asking it for its comments and taps', account?.platform === 'instagram' && account.plan === null && graph.calls.some(([name, id, fields]) => name === 'subscribeInstagram' && id === IG_ACCOUNT && fields.join() === 'comments,messages'))
+      check('The server keeps the account like a page (no plan yet), asking it for its comments, messages and the taps on its cards', account?.platform === 'instagram' && account.plan === null && graph.calls.some(([name, id, fields]) => name === 'subscribeInstagram' && id === IG_ACCOUNT && fields.join() === 'comments,messages,messaging_postbacks'))
       await page.click('[data-qa=home-page-switch]')
       await waitOpen(page, 'pages')
       const option = page.locator(`${dialog('pages')} [data-qa=page-option][data-page="${account?.id}"]`)
@@ -612,6 +637,189 @@ async function main() {
       check('A tap sends the pictures on Instagram too', sent?.[1] === 'instagram' && sent?.[2] === IG_ACCOUNT && sent?.[3] === 'igsid_42' && sent?.[4]?.length === 2, JSON.stringify(sent))
       const bad = unexpected(log)
       check('Instagram: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
+      await context.close()
+    })
+
+    await step('Products in Messenger: the first card and «See all kinds», the parts in order, «Order» on a card with its own sizes, the PDF receipt', async () => {
+      let mid = 0
+      const { context, page, log } = await openPage({ width: 390, route: '/login', api, waitFor: '[data-qa=login]' })
+      await standInFacebook(context)
+      await context.grantPermissions(['microphone'], { origin: ctx.BASE })
+      await api.store.updatePage(pageId, { plan: { packageId: 'basic', postLimit: 1_000_000, startsAt: new Date(), endsAt: new Date(Date.now() + 20 * DAY), orderId: null, source: 'admin', closedAt: null } }, new Date())
+      await page.click('[data-qa=facebook-login]')
+      // The Instagram account of the step before is a second page of this owner: the Facebook page is chosen.
+      await page.locator('[data-qa=home], [data-qa=select-page]').first().waitFor()
+      if (await page.locator('[data-qa=select-page]').count()) {
+        await page.click(`[data-qa=select-page-option][data-page="${pageId}"]`)
+        await page.waitForURL(`${ctx.BASE}/home`)
+      }
+      await page.locator('[data-qa=home]').waitFor()
+      await page.waitForLoadState('networkidle')
+
+      // ---- the owner makes the template: products first, then the text, then a voice recording
+      await page.goto(`${ctx.BASE}/templates/new`)
+      await page.locator('[data-qa=template-form]').waitFor()
+      await page.fill('[data-qa=template-name]', 'پێڵاوی زستان')
+      await page.fill('[data-qa=reply-text]', 'سوپاس، جۆرەکانمان بۆ ناردیت')
+      await page.click('[data-qa=dm-switch]')
+      await page.click('[data-qa=block-add][data-block=products]')
+      await page.click('[data-qa=block-add][data-block=voice]')
+      await page.click('[data-qa=block][data-block=products] [data-qa=block-up]')
+      check('The parts are in the owner’s order: products, text, voice (a paid plan: nothing locked)', (await page.getAttribute('[data-qa=blocks]', 'data-blocks')) === 'products,text,voice' && (await page.locator('[data-qa=composer-lock]').count()) === 0)
+      await page.fill('[data-qa=dm-text]', 'کۆکراوەی نوێی پێڵاوی زستان گەیشت')
+      await page.click('[data-qa=voice-record]')
+      await page.waitForTimeout(1500)
+      await page.click('[data-qa=voice-stop]')
+      await page.locator('[data-qa=voice-slot][data-state=ready]').waitFor({ timeout: 15000 })
+      const recorded = await page.evaluate(() => document.querySelector('[data-qa=voice-time]')?.textContent ?? '')
+      check('The voice is recorded in the browser (the fake microphone), kept on the server and ready to play', /^0:00 \/ 0:0[1-3]$/.test(recorded.trim()), recorded)
+      // The order form, for shoes: its sizes are asked, and each product may have its own.
+      await page.click('[data-qa=order-switch]')
+      // Turning the form on opens the kinds of shop; the owner picks shoes.
+      if ((await page.getAttribute('[data-qa=order-category-change]', 'aria-expanded')) !== 'true') await page.click('[data-qa=order-category-change]')
+      await page.click('[data-qa=order-category][data-category=shoes]')
+      for (let i = 1; i <= 5; i++) {
+        await page.click('[data-qa=product-add]')
+        const open = page.locator('[data-qa=product][data-state=open]')
+        await open.locator('[data-qa=product-name]').fill(`پێڵاوی ${i}`)
+        await open.locator('[data-qa=product-price]').fill(`${i + 20},000 دینار`)
+        await open.locator('[data-qa=picture-input]').setInputFiles(
+          i === 1
+            ? [
+                { name: 'a.png', mimeType: 'image/png', buffer: solidPng(120, [220, 40, 60]) },
+                { name: 'b.png', mimeType: 'image/png', buffer: solidPng(90, [200, 90, 40]) },
+              ]
+            : [{ name: `p${i}.png`, mimeType: 'image/png', buffer: solidPng(100 + i, [30 + i * 30, 90, 220 - i * 20]) }],
+        )
+        await page.waitForFunction(() => document.querySelectorAll('[data-qa=product][data-state=open] [data-qa=picture-uploading]').length === 0 && document.querySelectorAll('[data-qa=product][data-state=open] [data-qa=picture-item]').length > 0, null, { timeout: 10000 })
+        if (i === 2) {
+          for (const size of ['38', '39', '40']) {
+            await open.locator('[data-qa=product-sizes] [data-qa=word-input]').fill(size)
+            await open.locator('[data-qa=product-sizes] [data-qa=word-input]').press('Enter')
+          }
+        }
+      }
+      check('Five products, each with its name, price and picture (the first with two)', (await page.locator('[data-qa=product]').count()) === 5)
+      await page.click('[data-qa=template-save]')
+      await page.locator('[data-qa=templates-screen]').waitFor({ timeout: 15000 })
+      const owner = (await api.store.findPage(pageId))?.ownerId ?? ''
+      let made = null
+      for (let i = 0; i < 80 && !made; i++) {
+        await page.waitForTimeout(100)
+        made = (await api.store.listTemplates(owner)).find((template) => template.name === 'پێڵاوی زستان') ?? null
+      }
+      check(
+        'The server keeps the template as composed: its parts in order, the voice (a WAV, mono), five products with their own ids',
+        made?.blocks?.join() === 'products,text,voice' && Boolean(made.voice?.media) && made.voice.seconds >= 1 && made.products?.length === 5 && made.products.every((item) => /^pr_[0-9a-f]{8}$/.test(item.id)) && made.products[1].sizes.join() === '38,39,40' && made.products[0].images.length === 2,
+        JSON.stringify(made && { blocks: made.blocks, voice: made.voice, products: made.products?.map((item) => [item.id, item.name, item.sizes]) }).slice(0, 300),
+      )
+      const wav = made?.voice?.media ? await api.store.findMedia(made.voice.media) : null
+      check('The voice file is a mono 16-bit WAV (RIFF), small enough for Messenger', Boolean(wav) && wav.type === 'audio/wav' && wav.data.subarray(0, 4).toString('latin1') === 'RIFF' && wav.data.subarray(8, 12).toString('latin1') === 'WAVE' && wav.data.readUInt16LE(22) === 1 && wav.data.readUInt16LE(34) === 16 && wav.size < 6 * 1024 * 1024, JSON.stringify(wav && [wav.type, wav.size]))
+
+      // ---- the template goes on a post
+      await page.goto(`${ctx.BASE}/home`)
+      await page.locator('[data-qa=post-card]').first().waitFor()
+      await page.click(`[data-post="${PAGE_FB}_9003"] [data-qa=post-switch]`)
+      await waitOpen(page, 'reply')
+      await page.locator(`${dialog('reply')} [data-qa=template-option]`, { hasText: 'پێڵاوی زستان' }).click()
+      await page.click('[data-qa=reply-save]')
+      await waitClosed(page, 'reply')
+      for (let i = 0; i < 50 && !(await api.store.findPostSetting(pageId, `${PAGE_FB}_9003`))?.active; i++) await page.waitForTimeout(100)
+
+      // ---- a comment: the first message is a card, with «See all kinds»
+      check('Facebook’s notification for the comment is accepted', (await notify('cmt_shop', `${PAGE_FB}_9003`, 'psid_42', 'نرخی پێڵاوەکان؟')) === 200)
+      const shopDm = graph.calls.find(([name, id]) => name === 'privateReply' && id === 'cmt_shop')
+      const cover = shopDm?.[5]?.cards?.[0]
+      check(
+        'The one private message is a card: the first kind’s picture, how many kinds, the lowest price, and «See all kinds»',
+        shopDm?.[5]?.cards?.length === 1 && /5 جۆر/.test(cover?.title ?? '') && /21,000/.test(cover?.subtitle ?? '') && cover?.buttons?.length === 1 && cover.buttons[0].title === 'هەموو جۆرەکان ببینە' && /^WB_MORE:io_[0-9a-f]{24}$/.test(cover.buttons[0].payload) && /^https:\/\/api\.welambot\.com\/v1\/media\/[A-Za-z0-9_-]{22}\.jpg$/.test(cover.imageUrl),
+        JSON.stringify(shopDm?.[5]).slice(0, 300),
+      )
+
+      // ---- the buyer taps it: the owner's order, one message each
+      const before = graph.calls.length
+      const postback = async (payload, title) => {
+        const status = await deliver({ object: 'page', entry: [{ id: PAGE_FB, time: 1, messaging: [{ sender: { id: 'psid_42' }, recipient: { id: PAGE_FB }, timestamp: 1, postback: { title, payload } }] }] })
+        await api.app.desk.idle()
+        return status
+      }
+      check('The tap on the card’s button is accepted', (await postback(cover?.buttons?.[0]?.payload, 'هەموو جۆرەکان ببینە')) === 200)
+      const sentAfter = graph.calls.slice(before)
+      const kinds = sentAfter.map(([name, , , , what]) => (name === 'sendAttachment' ? `${name}:${what?.type}` : name))
+      check('Five cards (one message each), then the text, then the voice note: the owner’s order', kinds.join() === 'sendCards,sendCards,sendCards,sendCards,sendCards,sendMessage,sendAttachment:audio', kinds.join())
+      const cards = sentAfter.filter(([name]) => name === 'sendCards').map((call) => call[4][0])
+      check(
+        'Each card: its picture, name, price and its «Order» button (the form is on); the first, with two pictures, also «More pictures»',
+        cards.length === 5 && cards.every((card, index) => card.title === `پێڵاوی ${index + 1}` && card.subtitle.includes(`${index + 21},000`) && card.buttons[0].title === '🛒 داواکردن' && new RegExp(`^WB_BUY:io_[0-9a-f]{24}:${made?.products[index].id}$`).test(card.buttons[0].payload)) && cards[0].buttons[1]?.title === 'وێنەی زیاتر' && cards[1].buttons.length === 1,
+        JSON.stringify(cards.map((card) => card.buttons.map((b) => b.title))),
+      )
+      const textStep = sentAfter.find(([name]) => name === 'sendMessage')
+      check('The text part reads as the owner wrote it', textStep?.[3]?.text === 'کۆکراوەی نوێی پێڵاوی زستان گەیشت', JSON.stringify(textStep?.[3]))
+      const voiceStep = sentAfter.find(([name, , , , what]) => name === 'sendAttachment' && what?.type === 'audio')
+      const voiceFile = voiceStep?.[4]?.url ? await fetch(api.base + new URL(voiceStep[4].url).pathname) : null
+      const voiceBytes = voiceFile?.ok ? Buffer.from(await voiceFile.arrayBuffer()) : Buffer.alloc(0)
+      check(
+        'The voice note’s address answers audio/wav, with the recording inside (Meta fetches it from there)',
+        /^https:\/\/api\.welambot\.com\/v1\/media\/[A-Za-z0-9_-]{22}\.wav$/.test(voiceStep?.[4]?.url ?? '') && voiceFile?.headers.get('content-type') === 'audio/wav' && voiceBytes.subarray(0, 4).toString('latin1') === 'RIFF',
+        `${voiceStep?.[4]?.url} ${voiceFile?.status} ${voiceFile?.headers.get('content-type')} ${voiceBytes.length} bytes`,
+      )
+      const afterFirst = graph.calls.length
+      const again = (await postback(cover?.buttons?.[0]?.payload, 'هەموو جۆرەکان ببینە')) === 200
+      check('Tapping the cover again within 24 hours sends only the five cards again, not the text and the voice', again && graph.calls.slice(afterFirst).map(([name]) => name).join() === 'sendCards,sendCards,sendCards,sendCards,sendCards', graph.calls.slice(afterFirst).map(([name]) => name).join())
+      const afterSecond = graph.calls.length
+      await postback(cards[0].buttons[1].payload, 'وێنەی زیاتر')
+      const more = graph.calls.slice(afterSecond).find(([name]) => name === 'sendImages')
+      check('«More pictures» on the first card sends its other picture', more?.[4]?.length === 1 && more[4][0].startsWith('https://api.welambot.com/v1/media/'), JSON.stringify(more))
+
+      // ---- «Order» on the second card: the form asks that product's own sizes
+      let turn = null
+      const say = async (message) => {
+        const first = graph.calls.filter(([name]) => name === 'sendMessage').length
+        const status = await deliver({ object: 'page', entry: [{ id: PAGE_FB, time: 1, messaging: [{ sender: { id: 'psid_42' }, recipient: { id: PAGE_FB }, timestamp: 1, message: { mid: `m_shop_${(mid += 1)}`, ...message } }] }] })
+        await api.app.desk.idle()
+        return { status, sent: graph.calls.filter(([name]) => name === 'sendMessage').slice(first).map(([, , , body]) => body) }
+      }
+      const buy = graph.calls.length
+      await postback(cards[1].buttons[0].payload, '🛒 داواکردن')
+      const started = graph.calls.slice(buy).filter(([name]) => name === 'sendMessage').map(([, , , body]) => body)
+      check('«Order» on card 2 starts the form for that product: the phone first', started[0]?.askPhone === true && started[0]?.text.includes('ژمارەی مۆبایل'), JSON.stringify(started[0]).slice(0, 160))
+      await say({ text: '+964 750 123 4567', quick_reply: { payload: '+9647501234567' } })
+      await say({ text: 'هەولێر', quick_reply: { payload: 'WB_ANS:v:هەولێر' } })
+      turn = await say({ text: 'گەڕەکی ئازادی، نزیک مزگەوتی گەورە' })
+      check('The size question offers that product’s own sizes (38, 39, 40), not the shop’s list', turn.sent[0]?.buttons?.map((b) => b.title).slice(0, 3).join() === '38,39,40' && turn.sent[0].buttons.length >= 3 && !turn.sent[0].buttons.some((b) => b.title === '37'), JSON.stringify(turn.sent[0]?.buttons?.map((b) => b.title)))
+      await say({ text: '39', quick_reply: { payload: 'WB_ANS:v:39' } })
+      await say({ text: 'ڕەش' })
+      await say({ text: 'یەک' })
+      turn = await say({ text: 'نییە', quick_reply: { payload: 'WB_ANS:skip' } })
+      check('The summary names the product the buyer chose, its price, and the size', ['پێڵاوی 2', '22,000', '39'].every((part) => turn.sent[0]?.text.includes(part)), turn.sent[0]?.text?.replace(/\n/g, ' ').slice(0, 200))
+      turn = await say({ text: '✅ بەڵێ، بینێرە', quick_reply: { payload: 'WB_ANS:yes' } })
+      const orders = await api.store.listShopOrders({ limit: 10, pageId })
+      const placed = orders.find((order) => order.productId === made?.products[1].id)
+      check('Confirmed: the order keeps the product’s id, name and price as they were, with its own code', Boolean(placed) && placed.product === 'پێڵاوی 2' && placed.price === '22,000 دینار' && placed.size === '39' && /^[2-9A-HJ-NP-Z]{6}$/.test(placed.code) && turn.sent[0]?.text.includes(placed.code), JSON.stringify(placed && [placed.productId, placed.product, placed.price, placed.size, placed.code]))
+
+      // ---- the owner approves it in the app: the buyer is told and gets the receipt as a PDF
+      await page.goto(`${ctx.BASE}/orders`)
+      await page.locator('[data-qa=orders-list]').waitFor({ timeout: 10000 })
+      await page.click(`[data-qa=order-row][data-order="${placed?.id}"]`)
+      await waitOpen(page, 'order')
+      check('The order’s details show the chosen product with its price', (await page.innerText(`${dialog('order')} [data-qa=order-details]`)).includes('پێڵاوی 2'))
+      await page.click(`${dialog('order')} [data-qa=order-set-status][data-status=approved]`)
+      let file = null
+      for (let i = 0; i < 100 && !file; i++) {
+        file = graph.calls.find((call) => call[0] === 'sendAttachment' && call[4]?.type === 'file' && call[4].url.includes(`welambot-${placed?.code}.pdf`))
+        if (!file) await page.waitForTimeout(100)
+      }
+      const pdfFile = file?.[4]?.url ? await fetch(api.base + new URL(file[4].url).pathname) : null
+      const pdfBytes = pdfFile?.ok ? Buffer.from(await pdfFile.arrayBuffer()) : Buffer.alloc(0)
+      check(
+        'Approved: a file attachment whose address answers application/pdf (the receipt, named by the code)',
+        Boolean(file) && file[3] === 'psid_42' && pdfFile?.headers.get('content-type') === 'application/pdf' && pdfBytes.subarray(0, 5).toString('latin1') === '%PDF-' && pdfBytes.length < 3 * 1024 * 1024,
+        `${file?.[4]?.url} ${pdfFile?.status} ${pdfFile?.headers.get('content-type')} ${pdfBytes.length} bytes`,
+      )
+      const toast = await page.locator('[data-qa=toast]').last().innerText()
+      check('The owner is told the buyer got the receipt as a PDF', toast.includes('PDF'), toast)
+      const bad = unexpected(log, [/409 \/v1\/my\/pages/, /status of 409/])
+      check('Products and voice: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
       await context.close()
     })
 

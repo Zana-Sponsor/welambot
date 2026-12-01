@@ -488,7 +488,9 @@ export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 
   'smartphone', 'tablet', 'monitor', 'log-out', 'brush-cleaning', 'circle-pause',
   // the template editor's paid parts (questions, the order form, the plans' lock); Orders (its empty states, a
   // buyer's city, the Excel download)
-  'message-circle-question', 'clipboard-list', 'lock', 'shopping-bag', 'map-pin', 'download']
+  'message-circle-question', 'clipboard-list', 'lock', 'shopping-bag', 'map-pin', 'download',
+  // the message composer: recording and playing a voice, moving a part, uploading a file, copying a product
+  'mic', 'pause', 'square', 'arrow-up', 'arrow-down', 'upload', 'trash-2', 'copy']
 
 // ---------------------------------------------------------------- in-page audit
 export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {

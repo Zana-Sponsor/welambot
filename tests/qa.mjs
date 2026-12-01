@@ -48,6 +48,7 @@ import {
   warnIf,
 } from './qa-lib.mjs'
 import { adminConsoleFlows, adminLayout } from './qa-admin.mjs'
+import { composerDesign, composerFlows, composerStatic, ordersChosenProduct, previewMatchesServer, productFlows, voiceFlows, wavEncoder } from './qa-composer.mjs'
 
 const MOBILE_WIDTHS = [320, 360, 390, 414, 768]
 const DESKTOP_WIDTHS = [1024, 1280, 1440, 1920]
@@ -96,7 +97,8 @@ async function main() {
   ctx.BASE = `http://127.0.0.1:${server.address().port}`
   ctx.browser = await chromium.launch({
     executablePath: process.env.CHROME_PATH || undefined,
-    args: ['--no-sandbox', '--force-color-profile=srgb', '--font-render-hinting=none', '--autoplay-policy=no-user-gesture-required'],
+    // The fake microphone (a beeping sound, no permission question) is what the voice recorder's tests record with.
+    args: ['--no-sandbox', '--force-color-profile=srgb', '--font-render-hinting=none', '--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   })
   const only = process.env.QA_ONLY ? new Set(process.env.QA_ONLY.split(',')) : null
   const run = async (name, fn) => {
@@ -112,6 +114,16 @@ async function main() {
     await run('pictures', pictureFlows)
     await run('pages', pageSwitching)
     await run('templates', templateFlows)
+    await run('composer', async () => {
+      await composerStatic()
+      await previewMatchesServer()
+      await wavEncoder()
+      await composerFlows()
+      await productFlows()
+      await ordersChosenProduct()
+    })
+    await run('voice', voiceFlows)
+    await run('composer-design', composerDesign)
     await run('plans', planFlows)
     await run('stats', statsFlows)
     await run('shop', shopFlows)
@@ -494,7 +506,7 @@ async function landingFlows() {
       h1: document.querySelector('h1').textContent,
       sections: document.querySelectorAll('main section h2').length,
       deletion: Boolean(document.getElementById('delete-data')),
-      orders: Boolean(document.getElementById('orders')?.querySelectorAll('li').length === 7),
+      orders: Boolean(document.getElementById('orders')?.querySelectorAll('li').length === 8),
     }))
     check('Privacy policy page: title, 13 sections (orders through Messenger among them), and a data-deletion section with its own address', privacy.h1 === 'Privacy policy' && privacy.sections === 13 && privacy.deletion && privacy.orders, JSON.stringify(privacy))
     await page.click('main a[href="/terms"]')
@@ -1063,47 +1075,51 @@ async function templateFlows() {
     check('A reply can be removed', (await count(page, '[data-qa=reply-text]')) === 9)
     for (let i = 0; i < 3; i++) await page.locator('[data-qa=reply-text]').nth(i).fill(`Reply ${i + 1}`)
     await page.click('[data-qa=dm-switch]')
-    // The private message carries its text and pictures (Meta's one message: the pictures come on a tap).
-    await page.click('[data-qa=send-choice] [data-qa=segment][data-value=both]')
+    // The private message is made of parts in order; it starts as one text, and a ready layout sets the parts.
+    await page.locator('[data-qa=composer]').waitFor()
+    check(
+      'The private message starts as one text part, with the ready layout “text” chosen',
+      (await page.getAttribute('[data-qa=blocks]', 'data-blocks')) === 'text' && (await page.getAttribute('[data-qa=preset][data-preset=text]', 'aria-pressed')) === 'true',
+    )
+    await page.click('[data-qa=preset][data-preset=textPictures]')
+    check('A ready layout puts the parts in order: the text, then the pictures', (await page.getAttribute('[data-qa=blocks]', 'data-blocks')) === 'text,images')
     await page.click('[data-qa=template-save]')
     const alerts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=template-form] [role=alert]')].map((e) => e.textContent))
-    check('Turned-on extras must be filled (message text, at least one image)', alerts.length === 2, alerts.join(' | '))
+    check('Turned-on parts must be filled (the message text, at least one picture)', alerts.length === 2, alerts.join(' | '))
     await page.fill('[data-qa=dm-text]', 'Hello')
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
     const img = (n) => ({ name: `photo-${n}.png`, mimeType: 'image/png', buffer: png })
-    await page.setInputFiles('[data-qa=image-input]', [img(1), img(2)])
-    await page.locator('[data-qa=remove-image]').nth(1).waitFor()
-    check('Images: two added, shown as thumbnails', (await count(page, '[data-qa=remove-image]')) === 2)
-    await page.setInputFiles('[data-qa=image-input]', [img(3), img(4), img(5), img(6)])
+    await page.setInputFiles('[data-qa=picture-input]', [img(1), img(2)])
+    await page.locator('[data-qa=picture-remove]').nth(1).waitFor()
+    check('Pictures: two added, shown as thumbnails', (await count(page, '[data-qa=picture-remove]')) === 2)
+    await page.setInputFiles('[data-qa=picture-input]', [img(3), img(4), img(5), img(6)])
     await page.waitForTimeout(150)
-    const five = await count(page, '[data-qa=remove-image]')
-    const tooMany = await page.evaluate(() => document.querySelector('[data-qa=image-error]')?.textContent ?? '')
-    check('At most 5 images; extra ones are refused with a message', five === 5 && tooMany.includes('5') && (await count(page, '[data-qa=add-images]')) === 0, `${five} · ${tooMany}`)
-    await page.click('[data-qa=remove-image] >> nth=0')
-    await page.setInputFiles('[data-qa=image-input]', [{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') }])
+    const five = await count(page, '[data-qa=picture-remove]')
+    const tooMany = await page.evaluate(() => document.querySelector('[data-qa=picture-error]')?.textContent ?? '')
+    check('At most 5 pictures; extra ones are refused with a message', five === 5 && tooMany.includes('5') && (await count(page, '[data-qa=picture-add]')) === 0, `${five} · ${tooMany}`)
+    await page.click('[data-qa=picture-remove] >> nth=0')
+    await page.setInputFiles('[data-qa=picture-input]', [{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') }])
     await page.waitForTimeout(100)
-    const typeError = await page.evaluate(() => document.querySelector('[data-qa=image-error]')?.textContent ?? '')
-    await page.setInputFiles('[data-qa=image-input]', [{ name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(20 * 1024 * 1024 + 10) }])
+    const typeError = await page.evaluate(() => document.querySelector('[data-qa=picture-error]')?.textContent ?? '')
+    await page.setInputFiles('[data-qa=picture-input]', [{ name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(20 * 1024 * 1024 + 10) }])
     await page.waitForTimeout(100)
-    const sizeError = await page.evaluate(() => document.querySelector('[data-qa=image-error]')?.textContent ?? '')
-    check('Only image files under 20 MB are accepted (each is made a small JPEG before it is kept)', (await count(page, '[data-qa=remove-image]')) === 4 && typeError.length > 0 && sizeError.length > 0 && typeError !== sizeError, `${typeError} | ${sizeError}`)
-    const button = await page.inputValue('[data-qa=image-button]')
-    const preview = await text(page, '[data-qa=preview-dm]')
-    check('The message’s button for the pictures has its words ready, and the preview shows it with the pictures after the tap', button.length > 0 && preview.includes(button) && (await count(page, '[data-qa=preview-dm] [data-qa=picture]')) === 4, `${button} | ${preview.replace(/\s+/g, ' ').slice(0, 80)}`)
-    await page.fill('[data-qa=image-button]', '')
-    await page.click('[data-qa=template-save]')
-    await page.waitForFunction(() => document.activeElement?.dataset.qa === 'image-button', null, { timeout: 2000 }).catch(() => {})
-    const refused = await page.evaluate(() => ({
-      alerts: [...document.querySelectorAll('[data-qa=template-form] [role=alert]')].map((e) => e.textContent),
-      focus: document.activeElement?.dataset.qa,
-      path: location.pathname,
-    }))
-    check('Without the button’s words the template is not saved: the reason shows and focus goes to the field', refused.alerts.length === 1 && refused.focus === 'image-button' && refused.path === '/templates/new', JSON.stringify(refused))
-    await page.fill('[data-qa=image-button]', 'See the photos')
+    const sizeError = await page.evaluate(() => document.querySelector('[data-qa=picture-error]')?.textContent ?? '')
+    check('Only picture files under 20 MB are accepted (each is made a small JPEG before it is kept)', (await count(page, '[data-qa=picture-remove]')) === 4 && typeError.length > 0 && sizeError.length > 0 && typeError !== sizeError, `${typeError} | ${sizeError}`)
+    // The word on the button that brings the rest has its ready words; the buyer's preview shows it, and the pictures after the tap.
+    const button = (await page.getAttribute('[data-qa=more-button]', 'placeholder')) ?? ''
+    const firstStep = await text(page, '[data-qa=preview-dm]')
+    await page.click('[data-qa=preview-step] [data-value=after]')
+    check(
+      'The continue button has its words ready; the preview shows it on the first message and the pictures after the tap',
+      button.length > 0 && firstStep.includes(button) && (await count(page, '[data-qa=preview-dm] [data-qa=preview-album] [data-qa=picture]')) === 4,
+      `${button} | ${firstStep.replace(/\s+/g, ' ').slice(0, 80)}`,
+    )
+    // Left empty, the continue button keeps its ready words: the template is saved without asking for them.
+    await page.fill('[data-qa=more-button]', '')
     await page.click('[data-qa=template-save]')
     await page.locator('[data-qa=templates-screen]').waitFor()
     const first = await text(page, '[data-qa=template-card]')
-    check('Saved: back on the list, the new template first with its summary', first.startsWith('Test') && first.includes('4'), first.replace(/\s+/g, ' '))
+    check('Saved with the continue button empty: back on the list, the new template first with its summary', first.startsWith('Test') && first.includes('4'), first.replace(/\s+/g, ' '))
     check('Template list after saving: 3', (await count(page, '[data-qa=template-card]')) === 3)
 
     await page.click('[data-qa=template-card][data-template=t1] a >> nth=0')
@@ -1458,16 +1474,25 @@ async function shopFlows() {
     await address.locator('[data-qa=word]').first().click()
     check('…and a tap on one takes it out', (await address.locator('[data-qa=word]').count()) === words)
     await page.click('[data-qa=template-save]')
-    await page.waitForFunction(() => document.activeElement?.dataset.qa === 'topic-message', null, { timeout: 2000 }).catch(() => {})
-    const refused = await page.evaluate(() => ({ focus: document.activeElement?.dataset.qa, path: location.pathname }))
-    check('A question without its message is not saved: it says so, its field takes the focus', refused.focus === 'topic-message' && refused.path === '/templates/t2', JSON.stringify(refused))
-    await address.locator('[data-qa=topic-message]').fill('هەولێر، شەقامی 60 مەتری، نزیک بازاڕی نیشتمان')
-    await address.locator('[data-qa=send-choice] [data-qa=segment][data-value=images]').click()
-    check('“Images only” hides the message and asks for pictures, saying the short text that goes with them', (await address.locator('[data-qa=topic-message]').count()) === 0 && (await address.locator('[data-qa=topic-add-images]').count()) === 1)
-    await address.locator('[data-qa=send-choice] [data-qa=segment][data-value=text]').click()
+    await page.waitForFunction(() => document.activeElement?.dataset.qa === 'dm-text' && Boolean(document.activeElement.closest('[data-qa=topic]')), null, { timeout: 2000 }).catch(() => {})
+    const refused = await page.evaluate(() => ({ focus: document.activeElement?.dataset.qa, inTopic: Boolean(document.activeElement?.closest('[data-qa=topic]')), path: location.pathname }))
+    check('A question without its message is not saved: it says so, its text box takes the focus', refused.focus === 'dm-text' && refused.inTopic && refused.path === '/templates/t2', JSON.stringify(refused))
+    await address.locator('[data-qa=dm-text]').fill('هەولێر، شەقامی 60 مەتری، نزیک بازاڕی نیشتمان')
+    const parts = await address.locator('[data-qa=block-add]').evaluateAll((els) => els.map((e) => e.dataset.block))
+    check(
+      'A question’s answer is made of the same parts as the message (text, voice, pictures; no products) and has no ready layouts',
+      parts.includes('voice') && parts.includes('images') && !parts.includes('products') && (await address.locator('[data-qa=composer-presets]').count()) === 0,
+      parts.join(','),
+    )
+    await address.locator('[data-qa=block-add][data-block=images]').click()
+    await address.locator('[data-qa=block][data-block=text] [data-qa=block-remove]').click()
+    check('Taking the text out leaves pictures only: the text box is gone and the answer asks for a picture', (await address.locator('[data-qa=blocks]').getAttribute('data-blocks')) === 'images' && (await address.locator('[data-qa=dm-text]').count()) === 0)
+    await address.locator('[data-qa=block-add][data-block=text]').click()
+    check('Adding the text again brings its words back as they were', (await address.locator('[data-qa=dm-text]').inputValue()).startsWith('هەولێر'))
+    await address.locator('[data-qa=block][data-block=images] [data-qa=block-remove]').click()
     await page.click('[data-qa=arabic-switch]')
     await page.locator('[data-qa=reply-text-ar]').first().fill('شكراً لتعليقك، أرسلنا لك التفاصيل')
-    check('Arabic: replies and the message in Arabic, and each question’s', (await count(page, '[data-qa=dm-text-ar]')) === 1 && (await address.locator('[data-qa=topic-reply-ar]').count()) === 1)
+    check('Arabic: replies and the message in Arabic, and each question’s reply and answer', (await count(page, '[data-qa=dm-text-ar]')) === 2 && (await address.locator('[data-qa=dm-text-ar]').count()) === 1 && (await address.locator('[data-qa=topic-reply-ar]').count()) === 1)
     const kind = await page.evaluate(() => ({
       current: document.querySelector('[data-qa=order-category-current]')?.dataset.category,
       words: document.querySelector('[data-qa=order-category-field]')?.innerText.replace(/\s+/g, ' ').trim(),
@@ -1760,7 +1785,7 @@ async function shopFlows() {
     // Approved with "tell the buyer" on (its buyer wrote within 24 hours): the news and the receipt go.
     await page.click(`${dialog('order')} [data-qa=order-set-status][data-status=approved]`)
     const told = await toastText(page)
-    check('Approved, the buyer told: the message and the receipt’s picture go to Messenger, it says', told === 'کڕیار ئاگادار کرایەوە و پسووڵەکەی بۆ چوو', told)
+    check('Approved, the buyer told: the message and the receipt as a PDF go to Messenger, it says so', told === 'کڕیار ئاگادار کرایەوە و پسووڵەکەی وەک PDF بۆ چوو', told)
     await page.goBack()
     await waitClosed(page, 'order')
     // A buyer whose 24 hours have passed.
