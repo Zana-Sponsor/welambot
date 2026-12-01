@@ -159,11 +159,11 @@ for (const [device, viewport] of [['desktop', { width: 1280, height: 900 }], ['p
           body: document.body.getAttribute('style') ?? '',
           // Wider than the screen: the innermost elements that stick out (the console's own words, no one's data).
           width: [document.documentElement.scrollWidth, innerWidth],
-          wide: [...document.querySelectorAll('[data-qa=admin] *')]
+          // A phone's page is 390 px; the innermost elements wider than its content (390 less the 2 × 16 px edges).
+          wide: [...document.querySelectorAll('[data-qa=admin] main *')]
             .filter((el) => {
-              const r = el.getBoundingClientRect()
-              const out = (rect) => rect.width > 0 && (rect.left < -1 || rect.right > innerWidth + 1)
-              return out(r) && ![...el.children].some((child) => out(child.getBoundingClientRect()))
+              const wide = (node) => node.getBoundingClientRect().width > 390 - 32 + 1
+              return wide(el) && ![...el.children].some(wide)
             })
             .slice(0, 6)
             .map((el) => `${describe(el)}.${String(el.className).slice(0, 60)} [${Math.round(el.getBoundingClientRect().left)}..${Math.round(el.getBoundingClientRect().right)}] ${el.closest('[data-qa^=backups]') ? (el.textContent ?? '').slice(0, 60) : ''}`),
