@@ -17,7 +17,8 @@ concurrency:
 jobs:
   build-and-qa:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # The QA takes about 22 minutes with the composer, the voice (a recording of two minutes) and the design checks.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
