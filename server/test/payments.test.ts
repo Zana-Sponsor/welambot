@@ -296,6 +296,37 @@ describe('paying online with FastPay', () => {
     assert.equal((await cancel(customer, paidThere.id)).body.error, 'order_paid')
   })
 
+  test('cancelled on FastPay’s side: its page’s Cancel button, or a QR it says was declined (while the customer watches)', async () => {
+    const fastpay = new FakeFastpay()
+    const { customer, page } = await setup(fastpay)
+    // FastPay's page: its Cancel button brings the customer back, and the summary cancels the order (said in the log).
+    const there = await order(customer, page.id)
+    await pay(customer, there.id)
+    const back = await call(app.base, 'POST', `/v1/my/orders/${there.id}/cancel?from=fastpay`, { cookie: customer })
+    assert.equal(back.body.order.status, 'cancelled')
+    const said = (await app.store.listEvents({ limit: 10, kind: 'activity' })).find((entry) => entry.action === 'order.cancelled')
+    assert.deepEqual([said?.details.orderId, said?.details.from], [there.id, 'fastpay'])
+    // The app: a QR FastPay says was declined. The server's own checks leave it be...
+    const inApp = await order(customer, page.id)
+    await payInApp(customer, inApp.id)
+    fastpay.decline(fastpay.qrs.at(-1)?.orderId ?? '', 35000)
+    await app.app.payments.sync(new Date(0))
+    assert.equal((await app.store.findOrder(inApp.id))?.status, 'pending')
+    // ...the customer's own check (the summary watching) cancels it, as theirs.
+    const seen = await check(customer, inApp.id)
+    assert.equal(seen.status, 200)
+    assert.equal(seen.body.order.status, 'cancelled')
+    assert.equal((await app.store.findOrder(inApp.id))?.cancelledBy, 'customer')
+    const logged = (await app.store.listEvents({ limit: 10, kind: 'activity' })).filter((entry) => entry.action === 'order.cancelled')
+    assert.ok(logged.some((entry) => entry.details.orderId === inApp.id && entry.details.from === 'fastpay' && entry.details.declined === true))
+    // A declined QR, then FastPay's page tried: the newest try is the page's, so the order still waits.
+    const again = await order(customer, page.id)
+    await payInApp(customer, again.id)
+    fastpay.decline(fastpay.qrs.at(-1)?.orderId ?? '', 35000)
+    await pay(customer, again.id)
+    assert.equal((await check(customer, again.id)).body.order.status, 'pending')
+  })
+
   test('cancelled by its customer, then paid after all (the app left open, an old QR): the money came, so it is paid', async () => {
     const fastpay = new FakeFastpay()
     const { admin, customer, page } = await setup(fastpay)

@@ -124,10 +124,10 @@ function openApp(link: string): void {
  * at the payment; on a computer, a button that shows FastPay's QR to scan with it) and FastPay's website, the
  * other way. A payment in the app is made only when asked for (the button), then its link and QR stay the same
  * for a while. Once the app may be paying, the summary asks every few seconds while it is in view, and at once
- * when it comes back into view (back from the app); paid, `onPaid`. Below 1,000 dinars, or when FastPay cannot
- * make a QR now, its website only.
+ * when it comes back into view (back from the app); paid, `onPaid`; cancelled meanwhile (its QR declined in the
+ * app, say), `onCancelled`. Below 1,000 dinars, or when FastPay cannot make a QR now, its website only.
  */
-export function FastpayPanel({ order, onPaid }: { order: Purchase; onPaid: () => void }) {
+export function FastpayPanel({ order, onPaid, onCancelled }: { order: Purchase; onPaid: () => void; onCancelled: () => void }) {
   const { lang } = useSettings()
   const l = liveText[lang].fastpay
   const [phone] = useState(onPhone)
@@ -143,8 +143,13 @@ export function FastpayPanel({ order, onPaid }: { order: Purchase; onPaid: () =>
     let done = false
     const ask = async () => {
       if (done || document.visibilityState !== 'visible' || Date.now() > until) return
-      // Paid: said even if this card is already gone (the summary shows the order paid as the answer comes).
-      if ((await checkPayment(order.id, true)) === 'paid') onPaid()
+      // Paid (or cancelled): said even if this card is already gone (the summary shows it as the answer comes).
+      const status = await checkPayment(order.id, true)
+      if (status === 'paid') onPaid()
+      if (status === 'cancelled') {
+        done = true
+        onCancelled()
+      }
     }
     const timer = window.setInterval(() => void ask(), ASK_EVERY_MS)
     const back = () => {
@@ -158,7 +163,7 @@ export function FastpayPanel({ order, onPaid }: { order: Purchase; onPaid: () =>
       document.removeEventListener('visibilitychange', back)
       window.removeEventListener('focus', back)
     }
-  }, [watching, order.id, onPaid])
+  }, [watching, order.id, onPaid, onCancelled])
 
   // The app's way: its link and QR asked for (once, then the same for a while); on a phone the app opens.
   const payWithApp = async () => {

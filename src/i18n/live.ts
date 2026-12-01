@@ -49,6 +49,8 @@ export interface LiveMessages {
     paidBody: (page: string, date: string) => string
     cancelled: string
     cancelledBody: string
+    /** Cancelled on FastPay's page (its Cancel button): the order is cancelled too. */
+    cancelledThere: string
     unconfirmed: string
     unconfirmedBody: string
     checkAgain: string
@@ -155,6 +157,7 @@ const ckb: LiveMessages = {
     paidBody: (page, date) => `سوپاس! پلانی ${page} چالاکە تا ${date}.`,
     cancelled: 'پارەدانەکە تەواو نەبوو',
     cancelledBody: 'داواکارییەکەت چاوەڕێی پارەدانە؛ دەتوانیت ئێستا پارەکەی بدەیت.',
+    cancelledThere: 'پارەدانەکەت لە FastPay هەڵوەشاندەوە، بۆیە داواکارییەکەش هەڵوەشایەوە. هەر کاتێک بتەوێت دەتوانیت داواکارییەکی نوێ بکەیت.',
     unconfirmed: 'پارەدانەکە هێشتا پشتڕاست نەکراوەتەوە',
     unconfirmedBody: 'ئەگەر پارەت داوە، هەر کە FastPay پشتڕاستی بکاتەوە پلانەکەت چالاک دەبێت.',
     checkAgain: 'دووبارە پشکنینەوە',
@@ -259,6 +262,7 @@ const ar: LiveMessages = {
     paidBody: (page, date) => `شكرًا لك! خطة ${page} فعّالة حتى ${date}.`,
     cancelled: 'لم يكتمل الدفع',
     cancelledBody: 'طلبك بانتظار الدفع؛ يمكنك الدفع الآن.',
+    cancelledThere: 'ألغيت الدفع في FastPay، فأُلغي الطلب أيضاً. يمكنك تقديم طلب جديد متى شئت.',
     unconfirmed: 'لم يتم تأكيد الدفع بعد',
     unconfirmedBody: 'إن كنت قد دفعت، تُفعَّل خطتك فور تأكيد FastPay للدفعة.',
     checkAgain: 'التحقق مجددًا',
@@ -363,6 +367,7 @@ const en: LiveMessages = {
     paidBody: (page, date) => `Thank you! ${page}'s plan is active until ${date}.`,
     cancelled: "The payment wasn't completed",
     cancelledBody: 'Your order is waiting for payment; you can pay it now.',
+    cancelledThere: 'You cancelled the payment on FastPay, so the order was cancelled too. You can place a new order any time.',
     unconfirmed: "The payment isn't confirmed yet",
     unconfirmedBody: 'If you paid, your plan starts as soon as FastPay confirms it.',
     checkAgain: 'Check again',

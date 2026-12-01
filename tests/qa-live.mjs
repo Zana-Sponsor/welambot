@@ -540,23 +540,38 @@ async function main() {
         check('Its owner is told in the bell, once', (await paying.store.listNotices({ limit: 10, userId: paidInApp?.userId, kind: 'plan_active' })).length === 1)
         await shot(page, 'fastpay-paid')
 
-        // FastPay's website: cancelled there, back on the summary; then paid from Plans' waiting order.
+        // FastPay's website, its Cancel button: back on the summary, the order is cancelled too (FastPay asked
+        // first), and Plans again, the packages on sale.
         await endPlan()
         await buy('basic')
         await page.click('[data-qa=pay]')
         await until('[data-qa=fastpay-panel] [data-qa=fastpay-web]', 'the summary’s FastPay card')
-        await page.click('[data-qa=fastpay-panel] [data-qa=fastpay-web]')
-        await until('[data-qa=fastpay-result][data-state=cancelled]', 'back from FastPay’s website, cancelled')
         const [second] = await paying.store.listOrders({ limit: 10, pageId, status: 'pending' })
+        let askedBefore = fastpay.asked.length
+        choice = 'cancel'
+        await page.click('[data-qa=fastpay-panel] [data-qa=fastpay-web]')
+        await page.waitForURL(`${ctx.BASE}/plans`, { timeout: 15000 })
+        await until('[data-qa=package-option]', 'Plans again, back from FastPay’s Cancel')
         const sent = fastpay.started[0]
+        const cancelledThere = await paying.store.findOrder(second?.id ?? '')
+        let toasts = await page.locator('[data-qa=toast]').allInnerTexts()
         check(
-          'FastPay’s website: its page for the order’s amount, coming back to its summary; cancelled there, the order waits',
-          second?.status === 'pending' && sent?.amount === 15000 && sent.successUrl === `${ctx.BASE}/plans/history/${second.id}?fastpay=done` && sent.cancelUrl === `${ctx.BASE}/plans/history/${second.id}?fastpay=cancel`,
-          JSON.stringify({ status: second?.status, sent }).slice(0, 240),
+          'FastPay’s website: its page for the order’s amount, coming back to its summary; its Cancel button cancels the order too (FastPay asked first), and says so',
+          sent?.amount === 15000 && sent.successUrl === `${ctx.BASE}/plans/history/${second?.id}?fastpay=done` && sent.cancelUrl === `${ctx.BASE}/plans/history/${second?.id}?fastpay=cancel` && cancelledThere?.status === 'cancelled' && cancelledThere.cancelledBy === 'customer' && fastpay.asked.length > askedBefore && toasts.some((text) => text.includes('لە FastPay هەڵوەشاندەوە')),
+          JSON.stringify({ status: cancelledThere?.status, by: cancelledThere?.cancelledBy, sent, toasts }).slice(0, 260),
         )
-        const cancelled = await page.evaluate(() => ({ path: location.pathname + location.search, text: document.querySelector('[data-qa=fastpay-result]')?.innerText ?? '', panel: document.querySelectorAll('[data-qa=receipt] [data-qa=fastpay-panel]').length }))
-        check('…the summary says it was not completed, offers to pay again, and the address loses the note', cancelled.text.includes('تەواو نەبوو') && cancelled.panel === 1 && cancelled.path === `/plans/history/${second?.id}`, JSON.stringify(cancelled).slice(0, 200))
+        check(
+          '…Plans again: no waiting order, the packages on sale; the console’s log says it was cancelled on FastPay',
+          (await page.locator('[data-qa=plans-pending]').count()) === 0 && (await paying.store.listEvents({ limit: 10, kind: 'activity' })).some((entry) => entry.action === 'order.cancelled' && entry.details.orderId === second?.id && entry.details.from === 'fastpay'),
+        )
         await shot(page, 'fastpay-cancelled')
+
+        // A waiting order paid from Plans: its FastPay button, then FastPay's website.
+        await buy('basic')
+        await page.click('[data-qa=pay]')
+        await until('[data-qa=fastpay-panel] [data-qa=fastpay-web]', 'the summary’s FastPay card')
+        const [third] = await paying.store.listOrders({ limit: 10, pageId, status: 'pending' })
+        check('A waiting order’s summary offers to cancel it, below the ways to pay', (await page.locator('[data-qa=receipt] [data-qa=order-cancel]').count()) === 1 && (await page.innerText('[data-qa=receipt] [data-qa=order-cancel]')).includes('هەڵوەشاندنەوەی داواکاری'))
         await page.goto(`${ctx.BASE}/plans`)
         await until('[data-qa=plans-pending] [data-qa=fastpay-pay]', 'the waiting order with its FastPay button')
         check('Plans: the waiting order says it can be paid with FastPay now', (await page.innerText('[data-qa=plans-pending]')).includes('بە FastPay پارەکەی بدە'))
@@ -566,19 +581,39 @@ async function main() {
         choice = 'pay'
         await page.click('[data-qa=fastpay-panel] [data-qa=fastpay-web]')
         await until('[data-qa=fastpay-result][data-state=paid]', 'back from FastPay’s website, paid')
-        const paidOnWeb = await paying.store.findOrder(second?.id ?? '')
+        const paidOnWeb = await paying.store.findOrder(third?.id ?? '')
         check('Paid on FastPay’s website: the order paid under its newest page id', paidOnWeb?.status === 'paid' && paidOnWeb.fastpay?.paidId === fastpay.started.at(-1)?.orderId && paidOnWeb.fastpay.payer === '+9647501112233', JSON.stringify(paidOnWeb?.fastpay).slice(0, 200))
 
-        // Not wanted after all: tried on FastPay's website, back unpaid; cancelled from Plans' waiting order.
+        // The FastPay app: its payment declined there (FastPay says DECLINED). Back on the summary (which watches),
+        // the order is cancelled too.
         await endPlan()
         await buy('basic')
         await page.click('[data-qa=pay]')
-        await until('[data-qa=fastpay-panel] [data-qa=fastpay-web]', 'the summary’s FastPay card')
-        choice = 'cancel'
-        await page.click('[data-qa=fastpay-panel] [data-qa=fastpay-web]')
-        await until('[data-qa=fastpay-result][data-state=cancelled]', 'back from FastPay’s website, unpaid')
+        await until('[data-qa=fastpay-panel][data-way=app] [data-qa=fastpay-app]', 'the FastPay app’s button')
+        await page.evaluate(() => document.addEventListener('click', (event) => event.target.closest?.('a[href^="appFpp:"]') && event.preventDefault(), true))
+        await page.click('[data-qa=fastpay-app]')
+        await until('[data-qa=fastpay-waiting]', 'waiting for the app')
+        const [declinedOrder] = await paying.store.listOrders({ limit: 10, pageId, status: 'pending' })
+        fastpay.decline(fastpay.qrs.at(-1)?.orderId ?? '', 15000)
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+        await page.waitForURL(`${ctx.BASE}/plans`, { timeout: 15000 })
+        await until('[data-qa=package-option]', 'Plans again, declined in the app')
+        const declined = await paying.store.findOrder(declinedOrder?.id ?? '')
+        toasts = await page.locator('[data-qa=toast]').allInnerTexts()
+        check(
+          'The FastPay app: its payment declined there; back on the summary, the order is cancelled too (as its customer’s), said so; Plans again',
+          declined?.status === 'cancelled' && declined.cancelledBy === 'customer' && toasts.some((text) => text.includes('هەڵوەشایەوە')) && (await page.locator('[data-qa=plans-pending]').count()) === 0,
+          JSON.stringify({ status: declined?.status, by: declined?.cancelledBy, toasts }).slice(0, 220),
+        )
+
+        // Not wanted after all: the app opened, not paid; cancelled from Plans' waiting order, asked first.
+        await buy('basic')
+        await page.click('[data-qa=pay]')
+        await until('[data-qa=fastpay-panel][data-way=app] [data-qa=fastpay-app]', 'the FastPay app’s button')
+        await page.evaluate(() => document.addEventListener('click', (event) => event.target.closest?.('a[href^="appFpp:"]') && event.preventDefault(), true))
+        await page.click('[data-qa=fastpay-app]')
+        await until('[data-qa=fastpay-waiting]', 'waiting for the app')
         const unwanted = (await paying.store.listOrders({ limit: 10, pageId, status: 'pending' }))[0]
-        check('A waiting order’s summary offers to cancel it, below the ways to pay', (await page.locator('[data-qa=receipt] [data-qa=order-cancel]').count()) === 1 && (await page.innerText('[data-qa=receipt] [data-qa=order-cancel]')).includes('هەڵوەشاندنەوەی داواکاری'))
         await page.goto(`${ctx.BASE}/plans`)
         await until('[data-qa=plans-pending] [data-qa=order-cancel]', 'the waiting order’s cancel button')
         await shot(page, 'plans-pending-cancel')
@@ -591,12 +626,12 @@ async function main() {
         await page.click('[data-qa=confirm-no]')
         await page.locator('[data-qa=confirm-yes]').waitFor({ state: 'detached' })
         check('“No, keep it”: nothing changes, the order still waits', (await paying.store.findOrder(unwanted?.id ?? ''))?.status === 'pending' && (await page.locator('[data-qa=plans-pending]').count()) === 1)
-        const askedBefore = fastpay.asked.length
+        askedBefore = fastpay.asked.length
         await page.click('[data-qa=plans-pending] [data-qa=order-cancel]')
         await page.click('[data-qa=confirm-yes]')
         await page.locator('[data-qa=plans-pending]').waitFor({ state: 'detached', timeout: 15000 })
         const gone = await paying.store.findOrder(unwanted?.id ?? '')
-        const toasts = await page.locator('[data-qa=toast]').allInnerTexts()
+        toasts = await page.locator('[data-qa=toast]').allInnerTexts()
         check(
           'Cancelled: FastPay asked first (nothing paid), the order cancelled by its customer, said so; Plans has no waiting order and the packages are on sale again',
           gone?.status === 'cancelled' && gone.cancelledBy === 'customer' && fastpay.asked.length > askedBefore && toasts.some((text) => text.includes('هەڵوەشایەوە')) && (await page.locator('[data-qa=package-option]').count()) > 0,

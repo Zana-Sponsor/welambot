@@ -47,6 +47,11 @@ export class FakeFastpay implements Fastpay {
     return { refundId: `RF${input.orderId.slice(-6).toUpperCase()}` }
   }
 
+  /** The customer declines the payment of a QR in the FastPay app (FastPay's status: DECLINED). */
+  decline(orderId: string, amount: number): void {
+    this.payments.set(orderId, { status: 'DECLINED', paid: false, amount, currency: 'IQD', transactionId: null, payer: null })
+  }
+
   /** The customer pays on FastPay's page or in its app (in dinars, unless said otherwise), from their FastPay account. */
   pay(orderId: string, amount: number, currency = 'IQD', payer = '+9647501112233'): void {
     this.payments.set(orderId, { status: 'Success', paid: true, amount, currency, transactionId: `GW${orderId.slice(-8).toUpperCase()}`, payer })

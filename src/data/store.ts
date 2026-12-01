@@ -519,7 +519,7 @@ export function payInApp(orderId: string): Promise<{ link: string; qr: string | 
  * Live, back from FastPay: whether the order is paid now (the server asks FastPay); null if it could not ask
  * (`quiet`: without a message, for the checks made again and again while the app may be paying).
  */
-export function checkPayment(orderId: string, quiet = false): Promise<'paid' | 'pending' | null> {
+export function checkPayment(orderId: string, quiet = false): Promise<'paid' | 'pending' | 'cancelled' | null> {
   return live ? live.checkPayment(orderId, quiet) : Promise.resolve(null)
 }
 
@@ -527,8 +527,8 @@ export function checkPayment(orderId: string, quiet = false): Promise<'paid' | '
  * Live: cancels an order that waits for its payment; 'paid' if FastPay had it paid already (it is paid, not
  * cancelled); null if it could not be cancelled (said in a message).
  */
-export function cancelOrder(orderId: string): Promise<'cancelled' | 'paid' | null> {
-  return live ? live.cancelOrder(orderId) : Promise.resolve(null)
+export function cancelOrder(orderId: string, from?: 'fastpay'): Promise<'cancelled' | 'paid' | null> {
+  return live ? live.cancelOrder(orderId, from) : Promise.resolve(null)
 }
 
 export function buyPackage(packageId: PackageId, pageId: string): Purchase | null {

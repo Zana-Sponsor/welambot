@@ -63,6 +63,10 @@ admin marks them paid). `GET /health` says which: `"fastpay":"production"`, `"st
    but paid (`order_paid`), and FastPay not answering leaves it waiting (`payment_unavailable`). Its special
    offer goes back to the page. A payment that still comes afterwards (the FastPay app left open, an old QR)
    makes it paid after all: the server keeps checking orders its customer cancelled, as it does waiting ones.
+   Cancelled on FastPay's own page (its Cancel button brings the customer back to the summary), the summary
+   cancels the order the same way (`?from=fastpay`, said in the log). FastPay sends nothing when a payment in
+   its app is not made; when it says the order's newest QR was `DECLINED`, the customer's own check (the
+   summary watching) cancels it the same way. The server's own checks leave such an order waiting.
 
 In FastPay's merchant panel, set the IPN address to `https://api.welambot.com/v1/fastpay/ipn` (each notice shows
 in the console's activity log). To try it with FastPay's test store, add `FASTPAY_ENVIRONMENT` = `staging` (a

@@ -10,6 +10,7 @@ import {
   canBuyFor,
   canBuyWith,
   canStartFree,
+  cancelOrder,
   checkPayment,
   offerFor,
   pendingOrder,
@@ -601,37 +602,59 @@ function ReceiptScreen({ id }: { id: string }) {
   const { t, lang } = useSettings()
   const w = plansText[lang]
   const app = useApp()
-  const { back } = useRouterActions()
+  const { back, navigate } = useRouterActions()
   // Shown once, for the purchase just made.
   const [fresh] = useState(() => justPlaced === id)
   useEffect(() => {
     if (justPlaced === id) justPlaced = null
   }, [id])
-  // Back from FastPay: checking; then paid, or still waiting (cancelled there, or not confirmed yet).
+  // Back from FastPay: checking; then paid, or still waiting (not confirmed yet). Cancelled there (its Cancel
+  // button), the order is cancelled too (the server asks FastPay first: paid there, it is paid), back to Plans.
   const [fastpay] = useState(() => (__LIVE__ ? backFromFastpay() : null))
   const [result, setResult] = useState<'checking' | 'paid' | 'waiting' | null>(fastpay ? 'checking' : null)
   const asked = useRef(false)
+  // Cancelled (there, or its QR declined in the app): it leaves the list; Plans, to order again.
+  const cancelledNow = useCallback(
+    (words: string) => {
+      toast(words)
+      navigate('/plans', { replace: true })
+    },
+    [navigate],
+  )
   useEffect(() => {
-    if (!fastpay || asked.current) return
-    asked.current = true
-    fastpayBack = null
-    void (async () => {
-      // Paid there, FastPay's confirmation can take a moment: asked twice more, a little apart.
-      for (let attempt = 0; attempt < (fastpay === 'done' ? 3 : 1); attempt++) {
-        if (attempt) await new Promise((resolve) => window.setTimeout(resolve, 2500))
-        const status = await checkPayment(id)
-        if (status === 'paid') return setResult('paid')
-        if (status === null) break
-      }
-      setResult('waiting')
-    })()
-  }, [fastpay, id])
+    // A block the demo's bundler drops whole (an early return would keep the live words in its download).
+    if (__LIVE__ && fastpay && !asked.current) {
+      asked.current = true
+      fastpayBack = null
+      void (async () => {
+        if (fastpay === 'cancel') {
+          const outcome = await cancelOrder(id, 'fastpay')
+          if (outcome === 'cancelled') return cancelledNow(liveText[lang].fastpay.cancelledThere)
+          return setResult(outcome === 'paid' ? 'paid' : 'waiting')
+        }
+        // Paid there, FastPay's confirmation can take a moment: asked twice more, a little apart.
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt) await new Promise((resolve) => window.setTimeout(resolve, 2500))
+          const status = await checkPayment(id)
+          if (status === 'paid') return setResult('paid')
+          if (status === 'cancelled') return cancelledNow(liveText[lang].cancelOrder.done)
+          if (status === null) break
+        }
+        setResult('waiting')
+      })()
+    }
+  }, [fastpay, id, lang, cancelledNow])
   const checkAgain = async () => {
     setResult('checking')
-    setResult((await checkPayment(id)) === 'paid' ? 'paid' : 'waiting')
+    const status = await checkPayment(id)
+    if (__LIVE__ && status === 'cancelled') return cancelledNow(liveText[lang].cancelOrder.done)
+    setResult(status === 'paid' ? 'paid' : 'waiting')
   }
-  // Paid in the FastPay app, found by the summary's own checks.
+  // Paid in the FastPay app, found by the summary's own checks; or cancelled meanwhile.
   const paidNow = useCallback(() => setResult('paid'), [])
+  const appCancelled = useCallback(() => {
+    if (__LIVE__) cancelledNow(liveText[lang].cancelOrder.done)
+  }, [cancelledNow, lang])
   const purchase = app.purchases.find((item) => item.id === id)
   const header = <ScreenHeader title={w.receipt.title} back={{ label: t.common.back, onClick: () => back('/plans/history') }} />
   if (!purchase) {
@@ -700,7 +723,7 @@ function ReceiptScreen({ id }: { id: string }) {
         (__LIVE__ && payable ? (
           // Paid online here (unless it is being checked, or may already be paid); support, quietly, below.
           <>
-            <FastpayPanel order={purchase} onPaid={paidNow} />
+            <FastpayPanel order={purchase} onPaid={paidNow} onCancelled={appCancelled} />
             <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" data-qa="receipt-support" className={buttonClass('ghost', 'mt-2 w-full')}>
               <Send size={18} />
               {w.receipt.support}

@@ -25,6 +25,10 @@ import { customerOrderJson } from './views.ts'
  *   4. A customer who does not want to pay cancels the order (POST /v1/my/orders/:id/cancel). FastPay is asked
  *      first, so a payment already made is never cancelled (the order becomes paid instead). One that still
  *      comes afterwards (the FastPay app left open, an old QR) makes it paid after all: the money came.
+ *      Cancelled on FastPay's own page (its Cancel button brings the customer back to the summary), the
+ *      summary cancels the order the same way (`?from=fastpay`). FastPay tells nothing when a payment in its
+ *      app is not made; but when it says the order's newest QR was DECLINED, the customer's own check (the
+ *      summary watching) cancels it the same way. The server's own checks leave it be.
  */
 
 /** Tries to pay one order, at most (each gets its own id at FastPay). */
@@ -117,21 +121,44 @@ export function paymentRoutes(kit: Kit, log: Logger): Payments {
   /**
    * Asks FastPay about each of the order's ids (the newest first); a confirmed payment settles it. FastPay not
    * answering about one does not stop the others; it is said (thrown) only when none was found paid.
+   * `declined`: not paid, and its newest id is a QR FastPay says was declined (in its app).
    */
-  async function check(context: Context, order: Order, via: Via): Promise<Order> {
+  async function check(context: Context, order: Order, via: Via): Promise<{ order: Order; declined: boolean }> {
     // Waiting, or cancelled by its customer (a payment may still come): FastPay is asked.
-    if (!fastpay || !payable(order)) return order
+    if (!fastpay || !payable(order)) return { order, declined: false }
     let failure: unknown = null
-    for (const fastpayId of [...(order.fastpay?.attempts ?? [])].reverse()) {
+    let declined = false
+    const tries = [...(order.fastpay?.attempts ?? [])].reverse()
+    for (const [index, fastpayId] of tries.entries()) {
       try {
         const payment = await fastpay.validate(fastpayId)
-        if (payment?.paid) return settle(context, order, fastpayId, payment, via)
+        if (payment?.paid) return { order: await settle(context, order, fastpayId, payment, via), declined: false }
+        if (index === 0 && fastpayId.startsWith('WQ') && payment?.status.toUpperCase() === 'DECLINED') declined = true
       } catch (error) {
         failure = error
       }
     }
     if (failure) throw failure
-    return order
+    return { order, declined }
+  }
+
+  /**
+   * Cancels a waiting order as its customer's (under the page's lock): its QR for the app is not offered again,
+   * its special offer goes back to the page. `details`: where it was cancelled, said in the log.
+   */
+  async function cancelWaiting(context: Context, order: Order, details: Record<string, unknown>): Promise<Order> {
+    return pageLock.run(order.pageId, async () => {
+      const current = await store.findOrder(order.id)
+      if (!current) throw new HttpError(404, 'not_found')
+      if (current.status === 'cancelled') return current
+      if (current.status === 'paid') throw new HttpError(409, 'order_paid')
+      if (current.status !== 'pending') throw new HttpError(409, 'order_not_waiting', { extra: { status: current.status } })
+      const saved = await store.updateOrder(current.id, { status: 'cancelled', cancelledBy: 'customer', ...(current.fastpay ? { fastpay: { ...current.fastpay, app: null } } : {}) }, context.now, 'pending')
+      if (!saved) throw new HttpError(409, 'order_changed')
+      await giveOfferBack(store, current, context.now)
+      event(context, 'activity', 'order.cancelled', { details: { orderId: current.id, pageId: current.pageId, packageId: current.packageId, amount: current.amount, by: 'customer', ...details } })
+      return saved
+    })
   }
 
   const ownOrder = async (context: Context): Promise<Order> => {
@@ -208,13 +235,25 @@ export function paymentRoutes(kit: Kit, log: Logger): Payments {
     const limit = checksPerMinute.hit(user.id)
     if (!limit.ok) throw new HttpError(429, 'too_many_requests', { headers: { 'Retry-After': String(Math.max(1, limit.retryAfter)) } })
     const order = await ownOrder(context)
+    let answer: { order: Order; declined: boolean }
     try {
-      const after = await check(context, order, 'return')
-      return { status: 200, body: { order: customerOrderJson(after) } }
+      answer = await check(context, order, 'return')
     } catch (error) {
       event(context, 'error', 'fastpay.check_failed', { details: { orderId: order.id, code: error instanceof FastpayError ? error.code : null }, message: error instanceof Error ? error.message : String(error) })
       throw new HttpError(502, 'payment_unavailable')
     }
+    // Its newest QR declined in the FastPay app: cancelled, as if on FastPay's page (the summary is watching).
+    if (answer.declined && answer.order.status === 'pending') {
+      try {
+        return { status: 200, body: { order: customerOrderJson(await cancelWaiting(context, answer.order, { from: 'fastpay', declined: true })) } }
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error
+        // Changed meanwhile: as it is now.
+        const now = await store.findOrder(order.id)
+        return { status: 200, body: { order: customerOrderJson(now ?? answer.order) } }
+      }
+    }
+    return { status: 200, body: { order: customerOrderJson(answer.order) } }
   })
 
   // ------------------------------------------------------------------ the customer cancels an order still waiting
@@ -223,6 +262,8 @@ export function paymentRoutes(kit: Kit, log: Logger): Payments {
     const limit = checksPerMinute.hit(user.id)
     if (!limit.ok) throw new HttpError(429, 'too_many_requests', { headers: { 'Retry-After': String(Math.max(1, limit.retryAfter)) } })
     const found = await ownOrder(context)
+    // Cancelled on FastPay's own page (its Cancel button), or here.
+    const where = context.url.searchParams.get('from') === 'fastpay' ? { from: 'fastpay' } : {}
     // A second click: cancelled already.
     if (found.status === 'cancelled') return { status: 200, body: { order: customerOrderJson(found) } }
     if (found.status === 'paid') throw new HttpError(409, 'order_paid')
@@ -232,27 +273,14 @@ export function paymentRoutes(kit: Kit, log: Logger): Payments {
       if (!fastpay) throw new HttpError(503, 'payments_off')
       let after: Order
       try {
-        after = await check(context, found, 'cancel')
+        after = (await check(context, found, 'cancel')).order
       } catch (error) {
         event(context, 'error', 'fastpay.check_failed', { details: { orderId: found.id, code: error instanceof FastpayError ? error.code : null }, message: error instanceof Error ? error.message : String(error) })
         throw new HttpError(502, 'payment_unavailable')
       }
       if (after.status === 'paid') throw new HttpError(409, 'order_paid')
     }
-    const cancelled = await pageLock.run(found.pageId, async () => {
-      const current = await store.findOrder(found.id)
-      if (!current) throw new HttpError(404, 'not_found')
-      if (current.status === 'cancelled') return current
-      if (current.status === 'paid') throw new HttpError(409, 'order_paid')
-      if (current.status !== 'pending') throw new HttpError(409, 'order_not_waiting', { extra: { status: current.status } })
-      // Its QR for the app is not offered again.
-      const saved = await store.updateOrder(current.id, { status: 'cancelled', cancelledBy: 'customer', ...(current.fastpay ? { fastpay: { ...current.fastpay, app: null } } : {}) }, context.now, 'pending')
-      if (!saved) throw new HttpError(409, 'order_changed')
-      await giveOfferBack(store, current, context.now)
-      event(context, 'activity', 'order.cancelled', { details: { orderId: current.id, pageId: current.pageId, packageId: current.packageId, amount: current.amount, by: 'customer' } })
-      return saved
-    })
-    return { status: 200, body: { order: customerOrderJson(cancelled) } }
+    return { status: 200, body: { order: customerOrderJson(await cancelWaiting(context, found, where)) } }
   })
 
   // ------------------------------------------------------------------ FastPay's notice of a payment
@@ -303,7 +331,7 @@ export function paymentRoutes(kit: Kit, log: Logger): Payments {
       for (const order of await store.listWaitingFastpayOrders(since, SYNC_BATCH)) {
         const context = background()
         try {
-          if ((await check(context, order, 'sync')).status === 'paid') paid += 1
+          if ((await check(context, order, 'sync')).order.status === 'paid') paid += 1
         } catch (error) {
           // FastPay not answering now: the next sync asks again.
           log.warn('fastpay.sync_failed', { orderId: order.id, code: error instanceof FastpayError ? error.code : null })

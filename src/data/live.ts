@@ -429,7 +429,7 @@ export function createLive(host: LiveHost) {
    * page's plan, the bell's notice); otherwise the order as it is. Null if the server could not be asked
    * (said in a message, unless `quiet`: asked again and again while the app may be paying).
    */
-  async function checkPayment(orderId: string, quiet = false): Promise<'paid' | 'pending' | null> {
+  async function checkPayment(orderId: string, quiet = false): Promise<'paid' | 'pending' | 'cancelled' | null> {
     try {
       const { order: now } = await apiCall<{ order: ApiOrder }>(`/v1/my/orders/${encodeURIComponent(orderId)}/check`, { method: 'POST', timeout: 30000 })
       if (now.status === 'paid') {
@@ -438,7 +438,8 @@ export function createLive(host: LiveHost) {
       }
       const [purchase] = toPurchases([now])
       host.set({ purchases: host.get().purchases.flatMap((p) => (p.id !== orderId ? [p] : purchase ? [purchase] : [])) })
-      return now.status === 'pending' ? 'pending' : null
+      // Cancelled (its QR declined in the FastPay app, say): it leaves the list.
+      return now.status === 'pending' ? 'pending' : now.status === 'cancelled' ? 'cancelled' : null
     } catch (error) {
       if (!quiet || codeOf(error) === 'signed_out') fail(error)
       return null
@@ -448,12 +449,12 @@ export function createLive(host: LiveHost) {
   /**
    * Cancels an order that waits for its payment (the customer does not want to pay it). The server asks FastPay
    * first: one paid there already is not cancelled but paid ('paid'; everything is read again). Null if it could
-   * not be cancelled (said in a message).
+   * not be cancelled (said in a message). `from`: cancelled on FastPay's own page (its Cancel button).
    */
-  async function cancelOrder(orderId: string): Promise<'cancelled' | 'paid' | null> {
+  async function cancelOrder(orderId: string, from?: 'fastpay'): Promise<'cancelled' | 'paid' | null> {
     const special = host.get().purchases.find((p) => p.id === orderId)?.special
     try {
-      await apiCall(`/v1/my/orders/${encodeURIComponent(orderId)}/cancel`, { method: 'POST', timeout: 30000 })
+      await apiCall(`/v1/my/orders/${encodeURIComponent(orderId)}/cancel${from ? `?from=${from}` : ''}`, { method: 'POST', timeout: 30000 })
       host.set({ purchases: host.get().purchases.filter((p) => p.id !== orderId) })
       // Its special offer is the page's again.
       if (special) await boot()
