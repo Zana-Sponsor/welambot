@@ -16,7 +16,7 @@ import {
 } from './kit.ts'
 import { changesForAudit, checkPackageChange, isPackageId, packageJson } from './packages.ts'
 import { planNotice, sendNotice } from './notices.ts'
-import { applyPaidOrder as applyPaid, tellPlanActive } from './orders.ts'
+import { applyPaidOrder as applyPaid, giveOfferBack, tellPlanActive } from './orders.ts'
 import { currentPrice, grantPlan, planAfterRefund, transferProblem } from './plans.ts'
 import { OFFER_NOTE_MAX, offerNotice, specialOfferJson } from './special-offers.ts'
 import { hashPassword, newId, normaliseEmail, passwordProblem } from './security.ts'
@@ -744,7 +744,7 @@ export function adminRoutes(kit: Kit): void {
       // Only while it still has the status read above: a second click changes nothing.
       const saved = await store.updateOrder(
         order.id,
-        defined({ status, note, paidAt: status === 'paid' ? context.now : undefined, fastpay: toFastpay && order.fastpay ? { ...order.fastpay, refundId } : undefined }),
+        defined({ status, note, paidAt: status === 'paid' ? context.now : undefined, fastpay: toFastpay && order.fastpay ? { ...order.fastpay, refundId } : undefined, cancelledBy: status === 'cancelled' ? ('admin' as const) : undefined }),
         context.now,
         order.status,
       )
@@ -761,11 +761,7 @@ export function adminRoutes(kit: Kit): void {
       if (status === 'paid') await planActive(context, page)
       if (status === 'cancelled' && page) await sendNotice(store, context.log, planNotice('order_cancelled', page, { packageId: order.packageId }, context.now))
       // An order turned down gives its special offer back, while the offer lasts (and no other was sent since).
-      if (status === 'cancelled' && order.specialOfferId) {
-        const offer = await store.findSpecialOffer(order.specialOfferId)
-        const [newer] = await store.openSpecialOffers([order.pageId])
-        if (offer && offer.orderId === order.id && offer.endsAt > context.now && !newer) await store.updateSpecialOffer(offer.id, { status: 'open', orderId: null }, context.now, 'used')
-      }
+      if (status === 'cancelled') await giveOfferBack(store, order, context.now)
       await audit(context, admin.id, `order.${status}`, order.id, {
         pageId: order.pageId,
         amount: order.amount,

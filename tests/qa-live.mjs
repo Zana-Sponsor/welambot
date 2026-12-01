@@ -569,6 +569,40 @@ async function main() {
         const paidOnWeb = await paying.store.findOrder(second?.id ?? '')
         check('Paid on FastPay’s website: the order paid under its newest page id', paidOnWeb?.status === 'paid' && paidOnWeb.fastpay?.paidId === fastpay.started.at(-1)?.orderId && paidOnWeb.fastpay.payer === '+9647501112233', JSON.stringify(paidOnWeb?.fastpay).slice(0, 200))
 
+        // Not wanted after all: tried on FastPay's website, back unpaid; cancelled from Plans' waiting order.
+        await endPlan()
+        await buy('basic')
+        await page.click('[data-qa=pay]')
+        await until('[data-qa=fastpay-panel] [data-qa=fastpay-web]', 'the summary’s FastPay card')
+        choice = 'cancel'
+        await page.click('[data-qa=fastpay-panel] [data-qa=fastpay-web]')
+        await until('[data-qa=fastpay-result][data-state=cancelled]', 'back from FastPay’s website, unpaid')
+        const unwanted = (await paying.store.listOrders({ limit: 10, pageId, status: 'pending' }))[0]
+        check('A waiting order’s summary offers to cancel it, below the ways to pay', (await page.locator('[data-qa=receipt] [data-qa=order-cancel]').count()) === 1 && (await page.innerText('[data-qa=receipt] [data-qa=order-cancel]')).includes('هەڵوەشاندنەوەی داواکاری'))
+        await page.goto(`${ctx.BASE}/plans`)
+        await until('[data-qa=plans-pending] [data-qa=order-cancel]', 'the waiting order’s cancel button')
+        await shot(page, 'plans-pending-cancel')
+        await page.click('[data-qa=plans-pending] [data-qa=order-cancel]')
+        await until('[data-qa=confirm] [data-qa=confirm-yes]', 'the question before cancelling')
+        const question = (await page.innerText('[data-qa=confirm]')).replace(/\s+/g, ' ')
+        check('Cancelling asks first: which order and its price, nothing charged, a new order any time; “No, keep it”', question.includes('هەڵدەوەشێنیتەوە') && question.includes('15,000') && question.includes('هیچ پارەیەکت لێ وەرناگیرێت') && question.includes('نا، با بمێنێت'), question.slice(0, 220))
+        await settle(page)
+        await shot(page, 'order-cancel-question')
+        await page.click('[data-qa=confirm-no]')
+        await page.locator('[data-qa=confirm-yes]').waitFor({ state: 'detached' })
+        check('“No, keep it”: nothing changes, the order still waits', (await paying.store.findOrder(unwanted?.id ?? ''))?.status === 'pending' && (await page.locator('[data-qa=plans-pending]').count()) === 1)
+        const askedBefore = fastpay.asked.length
+        await page.click('[data-qa=plans-pending] [data-qa=order-cancel]')
+        await page.click('[data-qa=confirm-yes]')
+        await page.locator('[data-qa=plans-pending]').waitFor({ state: 'detached', timeout: 15000 })
+        const gone = await paying.store.findOrder(unwanted?.id ?? '')
+        const toasts = await page.locator('[data-qa=toast]').allInnerTexts()
+        check(
+          'Cancelled: FastPay asked first (nothing paid), the order cancelled by its customer, said so; Plans has no waiting order and the packages are on sale again',
+          gone?.status === 'cancelled' && gone.cancelledBy === 'customer' && fastpay.asked.length > askedBefore && toasts.some((text) => text.includes('هەڵوەشایەوە')) && (await page.locator('[data-qa=package-option]').count()) > 0,
+          JSON.stringify({ status: gone?.status, by: gone?.cancelledBy, asked: fastpay.asked.length - askedBefore, toasts }).slice(0, 240),
+        )
+
         // The order sent to be paid another way (through support), as before; its summary can still pay it online.
         await endPlan()
         await buy('basic')

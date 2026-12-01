@@ -523,6 +523,14 @@ export function checkPayment(orderId: string, quiet = false): Promise<'paid' | '
   return live ? live.checkPayment(orderId, quiet) : Promise.resolve(null)
 }
 
+/**
+ * Live: cancels an order that waits for its payment; 'paid' if FastPay had it paid already (it is paid, not
+ * cancelled); null if it could not be cancelled (said in a message).
+ */
+export function cancelOrder(orderId: string): Promise<'cancelled' | 'paid' | null> {
+  return live ? live.cancelOrder(orderId) : Promise.resolve(null)
+}
+
 export function buyPackage(packageId: PackageId, pageId: string): Purchase | null {
   const pkg = findPackage(packageId)
   const page = state.pages.find((p) => p.id === pageId)

@@ -157,6 +157,11 @@ export interface Order {
   specialOfferId?: string | null
   /** Paid (or being paid) online with FastPay (see fastpay.ts); orders paid otherwise have none. */
   fastpay?: OrderPayment | null
+  /**
+   * Who cancelled it (status `cancelled`): its customer, who may still pay it after all (it is paid then: the
+   * money came), or an admin (a payment that still comes is left to an admin).
+   */
+  cancelledBy?: 'customer' | 'admin' | null
 }
 
 /** An order's payment with FastPay. */

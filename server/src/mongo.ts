@@ -468,7 +468,7 @@ export class MongoStore implements Store {
 
   async listWaitingFastpayOrders(since: Date, limit: number): Promise<Order[]> {
     const docs = await this.orders
-      .find(where<OrderDoc>({ status: 'pending', 'fastpay.attempts.0': { $exists: true }, updatedAt: { $gte: since } }))
+      .find(where<OrderDoc>({ $or: [{ status: 'pending' }, { status: 'cancelled', cancelledBy: 'customer' }], 'fastpay.attempts.0': { $exists: true }, updatedAt: { $gte: since } }))
       .sort({ updatedAt: -1 })
       .limit(limit)
       .toArray()

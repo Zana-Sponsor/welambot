@@ -342,6 +342,12 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       assert.equal(await store.updateOrder('ord_a', { status: 'paid' }, at, 'pending'), null, 'once')
       assert.deepEqual(await store.listWaitingFastpayOrders(new Date(0), 10), [], 'paid: no longer waiting')
       assert.equal((await store.findOrder('ord_b'))?.fastpay, undefined)
+      // Cancelled by its customer: still checked on (a payment may still come); by an admin: not.
+      await store.createOrder(order('ord_c'))
+      await store.createOrder(order('ord_d'))
+      await store.updateOrder('ord_c', { status: 'cancelled', cancelledBy: 'customer', fastpay: { attempts: ['WQthird12345'], paidId: null, transactionId: null } }, at, 'pending')
+      await store.updateOrder('ord_d', { status: 'cancelled', cancelledBy: 'admin', fastpay: { attempts: ['WQfourth1234'], paidId: null, transactionId: null } }, at, 'pending')
+      assert.deepEqual((await store.listWaitingFastpayOrders(new Date(0), 10)).map((item) => item.id), ['ord_c'])
     } finally {
       await store.dropDatabaseForTests()
       await store.close()

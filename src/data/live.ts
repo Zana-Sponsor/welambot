@@ -445,6 +445,32 @@ export function createLive(host: LiveHost) {
     }
   }
 
+  /**
+   * Cancels an order that waits for its payment (the customer does not want to pay it). The server asks FastPay
+   * first: one paid there already is not cancelled but paid ('paid'; everything is read again). Null if it could
+   * not be cancelled (said in a message).
+   */
+  async function cancelOrder(orderId: string): Promise<'cancelled' | 'paid' | null> {
+    const special = host.get().purchases.find((p) => p.id === orderId)?.special
+    try {
+      await apiCall(`/v1/my/orders/${encodeURIComponent(orderId)}/cancel`, { method: 'POST', timeout: 30000 })
+      host.set({ purchases: host.get().purchases.filter((p) => p.id !== orderId) })
+      // Its special offer is the page's again.
+      if (special) await boot()
+      return 'cancelled'
+    } catch (error) {
+      const code = codeOf(error)
+      if (code === 'order_paid') {
+        await boot()
+        return 'paid'
+      }
+      fail(error)
+      // Changed meanwhile (an admin cancelled it, say): read again.
+      if (code === 'order_not_waiting') void boot()
+      return null
+    }
+  }
+
   /** Starts the page's free plan; the page comes back with it. Returns null, or the reason it was refused. */
   async function startFree(pageId: string): Promise<string | null> {
     try {
@@ -498,6 +524,7 @@ export function createLive(host: LiveHost) {
     payOnline,
     payInApp,
     checkPayment,
+    cancelOrder,
     startFree,
     transfer,
     markRead,

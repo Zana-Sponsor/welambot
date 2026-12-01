@@ -27,7 +27,7 @@ import {
 import { formatNumber, parseDate } from '../i18n'
 import { liveText } from '../i18n/live'
 import { plansText, type PurchaseStatus } from '../i18n/plans'
-import { FastpayPanel, FastpayResult, PendingOrder } from './LiveBits'
+import { CancelOrderButton, FastpayPanel, FastpayResult, PendingOrder } from './LiveBits'
 import { cx } from '../lib/cx'
 import { freeMessage, PlanCard } from './Home'
 import { badgeOf, lengthOf, limitText, limitValue, PackageBadge, PackageIcon, PackageIncludes, PackageTag, perMonthText, perPeriod, WasPrice, type BadgeKind } from './packages'
@@ -705,6 +705,8 @@ function ReceiptScreen({ id }: { id: string }) {
               <Send size={18} />
               {w.receipt.support}
             </a>
+            {/* Not wanted after all: cancelled (asked first; the server asks FastPay before it cancels). */}
+            <CancelOrderButton order={purchase} className="mt-2 w-full" />
           </>
         ) : (
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
@@ -712,6 +714,7 @@ function ReceiptScreen({ id }: { id: string }) {
               <Send size={18} className="text-icon" />
               {w.receipt.support}
             </a>
+            {__LIVE__ && result !== 'checking' && <CancelOrderButton order={purchase} className="sm:ms-auto sm:min-w-40" />}
           </div>
         ))}
     </div>

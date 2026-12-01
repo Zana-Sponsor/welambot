@@ -34,6 +34,7 @@ const payInApp = (cookie: string, orderId: string) => call(app.base, 'POST', `/v
 const refund = (cookie: string, orderId: string, toFastpay?: unknown) =>
   call(app.base, 'POST', `/v1/admin/orders/${orderId}/status`, { cookie, body: toFastpay === undefined ? { status: 'refunded' } : { status: 'refunded', toFastpay } })
 const check = (cookie: string, orderId: string) => call(app.base, 'POST', `/v1/my/orders/${orderId}/check`, { cookie })
+const cancel = (cookie: string, orderId: string) => call(app.base, 'POST', `/v1/my/orders/${orderId}/cancel`, { cookie })
 /** FastPay's notice of a payment, as a form (no cookie, no origin: FastPay's server). */
 const ipn = (fields: Record<string, string>, json = false) =>
   fetch(`${app.base}/v1/fastpay/ipn`, {
@@ -154,10 +155,15 @@ describe('paying online with FastPay', () => {
     const lateId = fastpay.started.at(-1)?.orderId ?? ''
     const adminAgain = await signIn(app.base, ADMIN.email, ADMIN.password)
     await call(app.base, 'POST', `/v1/admin/orders/${late.id}/status`, { cookie: adminAgain, body: { status: 'cancelled' } })
+    assert.equal((await app.store.findOrder(late.id))?.cancelledBy, 'admin')
     fastpay.pay(lateId, 25000)
     assert.equal((await ipn({ merchant_order_id: lateId })).status, 200)
     assert.equal((await app.store.findOrder(late.id))?.status, 'cancelled')
     assert.ok((await app.store.listEvents({ limit: 10, kind: 'error' })).some((event) => event.action === 'fastpay.paid_not_waiting'))
+    // The server's own checks leave it alone too (unlike an order its customer cancelled).
+    const askedBefore = fastpay.asked.length
+    await app.app.payments.sync(new Date(0))
+    assert.ok(!fastpay.asked.slice(askedBefore).includes(lateId))
     // A paid order is not paid again.
     assert.equal((await pay(again, made.id)).body.error, 'order_not_waiting')
   })
@@ -240,6 +246,85 @@ describe('paying online with FastPay', () => {
     assert.equal(made.amount, 35000)
     fastpay.refuse = true
     assert.equal((await payInApp(customer, made.id)).body.error, 'payment_unavailable')
+  })
+
+  test('the customer cancels an order still waiting: FastPay is asked first; one paid there is kept, paid', async () => {
+    const fastpay = new FakeFastpay()
+    const { customer, page } = await setup(fastpay)
+    // Never tried online: cancelled at once, FastPay not asked; a second click changes nothing.
+    const plain = await order(customer, page.id)
+    const first = await cancel(customer, plain.id)
+    assert.equal(first.status, 200, JSON.stringify(first.body))
+    assert.equal(first.body.order.status, 'cancelled')
+    assert.equal(fastpay.asked.length, 0)
+    assert.equal((await cancel(customer, plain.id)).body.order.status, 'cancelled')
+    const said = (await app.store.listEvents({ limit: 10, kind: 'activity' })).find((entry) => entry.action === 'order.cancelled')
+    assert.deepEqual([said?.details.orderId, said?.details.by, said?.details.amount], [plain.id, 'customer', 35000])
+    assert.equal((await app.store.findOrder(plain.id))?.cancelledBy, 'customer')
+    // Not someone else's order.
+    const mine = await order(customer, page.id)
+    const other = await signIn(app.base, OTHER.email, OTHER.password)
+    assert.equal((await cancel(other, mine.id)).status, 404)
+    assert.equal((await app.store.findOrder(mine.id))?.status, 'pending')
+    // Tried in the app, not paid: FastPay asked, then cancelled; its QR is not offered again.
+    await payInApp(customer, mine.id)
+    const triedId = fastpay.qrs[0]?.orderId ?? ''
+    assert.equal((await cancel(customer, mine.id)).body.order.status, 'cancelled')
+    assert.deepEqual(fastpay.asked, [triedId])
+    assert.equal((await app.store.findOrder(mine.id))?.fastpay?.app, null)
+    assert.equal((await payInApp(customer, mine.id)).body.error, 'order_not_waiting')
+    // FastPay not answering: not cancelled (it might be paid), said plainly; later it is.
+    const unsure = await order(customer, page.id)
+    await pay(customer, unsure.id)
+    fastpay.down = true
+    const down = await cancel(customer, unsure.id)
+    assert.equal(down.status, 502)
+    assert.equal(down.body.error, 'payment_unavailable')
+    assert.equal((await app.store.findOrder(unsure.id))?.status, 'pending')
+    fastpay.down = false
+    assert.equal((await cancel(customer, unsure.id)).body.order.status, 'cancelled')
+    // Paid on FastPay's page, not yet known here: not cancelled; it is paid, its plan started.
+    const paidThere = await order(customer, page.id)
+    await pay(customer, paidThere.id)
+    fastpay.pay(fastpay.started.at(-1)?.orderId ?? '', 35000)
+    const refused = await cancel(customer, paidThere.id)
+    assert.equal(refused.status, 409)
+    assert.equal(refused.body.error, 'order_paid')
+    assert.equal((await app.store.findOrder(paidThere.id))?.status, 'paid')
+    assert.equal((await app.store.findPage(page.id))?.plan?.orderId, paidThere.id)
+    assert.equal((await app.store.listAudit(5)).find((entry) => entry.action === 'order.paid')?.details.via, 'cancel')
+    assert.equal((await cancel(customer, paidThere.id)).body.error, 'order_paid')
+  })
+
+  test('cancelled by its customer, then paid after all (the app left open, an old QR): the money came, so it is paid', async () => {
+    const fastpay = new FakeFastpay()
+    const { admin, customer, page } = await setup(fastpay)
+    await call(app.base, 'POST', `/v1/admin/pages/${page.id}/offer`, { cookie: admin, body: { packageId: 'pro3', price: 28000, endsAt: new Date(app.clock.now().getTime() + 5 * DAY).toISOString() } })
+    const made = await order(customer, page.id)
+    assert.equal(made.amount, 28000)
+    await payInApp(customer, made.id)
+    const fastpayId = fastpay.qrs[0]?.orderId ?? ''
+    assert.equal((await cancel(customer, made.id)).body.order.status, 'cancelled')
+    assert.equal((await app.store.findOrder(made.id))?.cancelledBy, 'customer')
+    // Its special offer is the page's again.
+    assert.equal((await app.store.openSpecialOffers([page.id])).length, 1)
+    // Paid with the QR still open: the server's own check finds it (FastPay's notice may never come).
+    fastpay.pay(fastpayId, 28000)
+    assert.equal(await app.app.payments.sync(new Date(app.clock.now().getTime() - 30 * 60 * 1000)), 1)
+    const paid = await app.store.findOrder(made.id)
+    assert.equal(paid?.status, 'paid')
+    assert.equal(paid?.fastpay?.paidId, fastpayId)
+    assert.equal(paid?.cancelledBy, null)
+    assert.equal((await app.store.findPage(page.id))?.plan?.orderId, made.id)
+    assert.equal((await app.store.openSpecialOffers([page.id])).length, 0, 'its offer taken again')
+    const audit = (await app.store.listAudit(5)).find((entry) => entry.action === 'order.paid')
+    assert.equal(audit?.details.from, 'cancelled')
+    assert.equal(audit?.details.via, 'sync')
+    assert.equal((await app.store.listNotices({ limit: 10, userId: paid?.userId, kind: 'plan_active' })).length, 1)
+    // FastPay's notice afterwards changes nothing.
+    assert.equal((await ipn({ merchant_order_id: fastpayId })).status, 200)
+    assert.equal((await app.store.findOrder(made.id))?.status, 'paid')
+    assert.equal((await app.store.listNotices({ limit: 10, userId: paid?.userId, kind: 'plan_active' })).length, 1)
   })
 
   test('the server checks by itself on payments the customer never came back from', async () => {

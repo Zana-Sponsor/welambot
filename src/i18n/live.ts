@@ -62,6 +62,17 @@ export interface LiveMessages {
     waiting: string
     qrAlt: string
   }
+  /** A customer who does not want to pay cancels an order that waits for its payment (asked first). */
+  cancelOrder: {
+    button: string
+    title: string
+    body: (pkg: string, price: string) => string
+    special: string
+    confirm: string
+    keep: string
+    done: string
+    paid: string
+  }
 }
 
 const ckb: LiveMessages = {
@@ -155,6 +166,16 @@ const ckb: LiveMessages = {
     web: 'پارەدان لە ماڵپەڕی FastPay',
     waiting: 'چاوەڕێی پارەدانەکەتین…',
     qrAlt: 'QR ـی پارەدان بە FastPay',
+  },
+  cancelOrder: {
+    button: 'هەڵوەشاندنەوەی داواکاری',
+    title: 'داواکارییەکە هەڵدەوەشێنیتەوە؟',
+    body: (pkg, price) => `داواکاریی ${pkg} (${price}) هەڵدەوەشێتەوە و هیچ پارەیەکت لێ وەرناگیرێت. هەر کاتێک بتەوێت دەتوانیت داواکارییەکی نوێ بکەیت.`,
+    special: 'ئۆفەرە تایبەتەکەش دەگەڕێتەوە بۆ پەیجەکەت تا کاتەکەی تەواو دەبێت.',
+    confirm: 'بەڵێ، هەڵیبوەشێنەوە',
+    keep: 'نا، با بمێنێت',
+    done: 'داواکارییەکە هەڵوەشایەوە.',
+    paid: 'ئەم داواکارییە پێشتر پارەی دراوە؛ پلانەکەت چالاک کرا.',
   },
 }
 
@@ -250,6 +271,16 @@ const ar: LiveMessages = {
     waiting: 'بانتظار دفعتك…',
     qrAlt: 'رمز QR للدفع عبر FastPay',
   },
+  cancelOrder: {
+    button: 'إلغاء الطلب',
+    title: 'هل تريد إلغاء الطلب؟',
+    body: (pkg, price) => `سيُلغى طلب ${pkg} (${price}) ولن يُؤخذ منك أي مبلغ. يمكنك تقديم طلب جديد متى شئت.`,
+    special: 'ويعود العرض الخاص إلى صفحتك حتى انتهاء مدته.',
+    confirm: 'نعم، ألغِه',
+    keep: 'لا، أبقِه',
+    done: 'أُلغي الطلب.',
+    paid: 'هذا الطلب مدفوع بالفعل؛ فُعّلت خطتك.',
+  },
 }
 
 const en: LiveMessages = {
@@ -343,6 +374,16 @@ const en: LiveMessages = {
     web: "Pay on FastPay's website",
     waiting: 'Waiting for your payment…',
     qrAlt: 'FastPay payment QR',
+  },
+  cancelOrder: {
+    button: 'Cancel order',
+    title: 'Cancel this order?',
+    body: (pkg, price) => `The ${pkg} order (${price}) will be cancelled and nothing will be charged. You can place a new order any time.`,
+    special: 'Your special offer comes back to your page while it lasts.',
+    confirm: 'Yes, cancel it',
+    keep: 'No, keep it',
+    done: 'Order cancelled.',
+    paid: 'This order was already paid; your plan is active.',
   },
 }
 

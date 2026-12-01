@@ -89,6 +89,7 @@ export interface OrderPatch {
   note?: string
   method?: PaymentMethod
   fastpay?: OrderPayment
+  cancelledBy?: 'customer' | 'admin' | null
 }
 
 export type SpecialOfferPatch = Partial<Pick<SpecialOffer, 'status' | 'orderId'>>
@@ -150,7 +151,10 @@ export interface Store {
   updateOrder(id: string, patch: OrderPatch, now: Date, whenStatus?: OrderStatus): Promise<Order | null>
   /** The order one of whose FastPay ids this is (see OrderPayment), or null. */
   findOrderByFastpayId(fastpayId: string): Promise<Order | null>
-  /** Orders still waiting that were tried with FastPay and changed since `since` (newest first), to check on. */
+  /**
+   * Orders tried with FastPay and not paid (still waiting, or cancelled by their customer: a payment may still
+   * come, from the app left open or an old QR) that changed since `since` (newest first), to check on.
+   */
   listWaitingFastpayOrders(since: Date, limit: number): Promise<Order[]>
   /** Newest first. */
   listOrders(query: OrderQuery): Promise<Order[]>
@@ -503,7 +507,7 @@ export class MemoryStore implements Store {
 
   async listWaitingFastpayOrders(since: Date, limit: number): Promise<Order[]> {
     return [...this.orders.values()]
-      .filter((order) => order.status === 'pending' && (order.fastpay?.attempts.length ?? 0) > 0 && order.updatedAt >= since)
+      .filter((order) => (order.status === 'pending' || (order.status === 'cancelled' && order.cancelledBy === 'customer')) && (order.fastpay?.attempts.length ?? 0) > 0 && order.updatedAt >= since)
       .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
       .slice(0, limit)
       .map(copy)

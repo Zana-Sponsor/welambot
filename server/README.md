@@ -32,7 +32,7 @@ last super admin cannot be made a customer or blocked.
 
 Customers: `GET /v1/notifications`, `GET /v1/my/pages`, `GET/POST /v1/my/orders` (an order for their own page,
 at its special offer's price if the page has one for that package; paid online with FastPay, below, or an admin
-marks it paid), `POST /v1/my/orders/:id/pay` and `…/check`. `GET /v1/my/state` also lists their pages' special
+marks it paid), `POST /v1/my/orders/:id/pay`, `…/check` and `…/cancel`. `GET /v1/my/state` also lists their pages' special
 offers while they last, and whether orders can be paid online (`payments.fastpay`).
 
 ## Paying online (FastPay)
@@ -56,8 +56,13 @@ admin marks them paid). `GET /health` says which: `"fastpay":"production"`, `"st
    proof: a payment in dinars of at least the order's amount makes the order paid, once. The plan starts (with
    a special offer, its months go on the end of the running plan), the customer is told in the bell, the
    FastPay account that paid is kept with the order (for a refund), and the audit record says FastPay paid it.
-   A payment that does not cover the order, or comes for an order no longer waiting, is left in the log
-   (errors) for an admin.
+   A payment that does not cover the order, or comes for an order paid, refunded or turned down by an admin,
+   is left in the log (errors) for an admin.
+4. A customer who does not want to pay cancels the waiting order (`POST /v1/my/orders/:id/cancel`, from Plans
+   or its summary, asked first). Tried online, FastPay is asked first: one paid there already is not cancelled
+   but paid (`order_paid`), and FastPay not answering leaves it waiting (`payment_unavailable`). Its special
+   offer goes back to the page. A payment that still comes afterwards (the FastPay app left open, an old QR)
+   makes it paid after all: the server keeps checking orders its customer cancelled, as it does waiting ones.
 
 In FastPay's merchant panel, set the IPN address to `https://api.welambot.com/v1/fastpay/ipn` (each notice shows
 in the console's activity log). To try it with FastPay's test store, add `FASTPAY_ENVIRONMENT` = `staging` (a

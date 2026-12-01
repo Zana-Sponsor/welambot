@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Link } from '../app/router'
+import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
-import { Clock, ExternalLink, RefreshCw, Wallet } from '../components/icons'
+import { Clock, ExternalLink, RefreshCw, Wallet, X } from '../components/icons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
 import { buttonClass, CheckBadge, EmptyState, type ButtonVariant } from '../components/ui'
 import { cx } from '../lib/cx'
@@ -245,8 +245,8 @@ export function PendingOrder({ order }: { order: Purchase }) {
         </p>
         <p className="mt-0.5 text-body text-fg">{l.pendingTitle}</p>
         <p className="mt-1 text-label text-fg-2">{online ? l.fastpay.pendingBody : l.pendingBody}</p>
-        {/* Two buttons: one above the other, as wide as the words, on a phone; side by side on a wider screen. */}
-        <div className={online ? 'mt-3 flex flex-col gap-2 sm:flex-row' : 'mt-3 flex'}>
+        {/* The buttons: one above the other on a phone; side by side on a wider screen, cancelling at the far end. */}
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
           {/* Paid on its summary: the FastPay app, its QR, or its website. */}
           {online && (
             <Link to={`/plans/history/${order.id}`} data-qa="fastpay-pay" className={buttonClass('primary')}>
@@ -257,9 +257,22 @@ export function PendingOrder({ order }: { order: Purchase }) {
           <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary')}>
             {l.contact}
           </a>
+          <CancelOrderButton order={order} className="sm:ms-auto" />
         </div>
       </div>
     </div>
+  )
+}
+
+/** Cancels an order that waits for its payment, for a customer who does not want to pay it (asked first). */
+export function CancelOrderButton({ order, className }: { order: Purchase; className?: string }) {
+  const { lang } = useSettings()
+  const { openOverlay } = useRouterActions()
+  return (
+    <button type="button" onClick={() => openOverlay('confirm', `cancelOrder:${order.id}`)} data-qa="order-cancel" className={buttonClass('danger', className)}>
+      <X size={18} />
+      {liveText[lang].cancelOrder.button}
+    </button>
   )
 }
 
