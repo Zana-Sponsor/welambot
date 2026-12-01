@@ -1,6 +1,7 @@
 import { ApiError, apiCall, apiUpload, API_URL } from './api'
 import { isPackageId, type PackageId } from './catalog'
-import type { Notice, OrderForm, Page, Post, Purchase, ReplySend, SpecialOffer, Template, TemplateImage, TemplateTopic } from './demo'
+import type { Notice, OrderForm, Page, Post, Purchase, SpecialOffer, Template, TemplateMedia } from './demo'
+import { normalizeTemplate, type RawTemplate } from './template'
 import type { AppState } from './store'
 
 /*
@@ -31,23 +32,8 @@ interface ApiPage {
   problem?: string | null
   canLike?: boolean
 }
-interface ApiTemplate {
-  id: string
-  name: string
-  replies: string[]
-  tag: boolean
-  dm: boolean
-  dmText: string
-  /** Older servers send neither: no pictures. */
-  images?: TemplateImage[]
-  imageButton?: string
-  /** Older servers send none of these: no Arabic, no questions, no order form. */
-  repliesAr?: string[]
-  dmTextAr?: string
-  dmSend?: ReplySend
-  topics?: TemplateTopic[]
-  order?: OrderForm | null
-}
+/** A template as the server sends it (older servers send fewer fields: see data/template.ts). */
+type ApiTemplate = RawTemplate
 interface ApiOrder {
   id: string
   pageId: string
@@ -148,25 +134,9 @@ function toPage(page: ApiPage): Page {
   }
 }
 
-const pictures = (list: TemplateImage[] | undefined) => (list ?? []).filter((image) => typeof image?.id === 'string' && typeof image.url === 'string')
-
 const toTemplate = (template: ApiTemplate): Template => {
-  const images = pictures(template.images)
-  return {
-    id: template.id,
-    name: template.name,
-    replies: template.replies,
-    repliesAr: template.repliesAr ?? [],
-    tag: template.tag,
-    dm: template.dm,
-    dmText: template.dmText,
-    dmTextAr: template.dmTextAr ?? '',
-    dmSend: template.dmSend ?? (images.length ? 'both' : 'text'),
-    images,
-    imageButton: template.imageButton ?? '',
-    topics: (template.topics ?? []).map((topic) => ({ ...topic, images: pictures(topic.images) })),
-    order: template.order ? withLists(template.order) : null,
-  }
+  const read = normalizeTemplate(template)
+  return { ...read, order: read.order ? withLists(read.order) : null }
 }
 
 /** An order form's lists of answers; an older server sends fewer (none for the newer questions). */
@@ -352,20 +322,49 @@ export function createLive(host: LiveHost) {
 
   /** A new template keeps its stand-in id until the server's comes back; then every use of it follows. */
   function saveTemplate(template: Template, isNew: boolean): void {
-    // Pictures go with the private message, and need their button's words.
-    const images = template.dm && template.dmSend !== 'text' ? template.images.map((image) => image.id) : []
+    // Only what the message's blocks carry goes (the server refuses a picture or a recording without its block).
+    const has = (block: Template['blocks'][number]) => template.dm && template.blocks.includes(block)
+    const voice = has('voice') ? template.voice : null
     const body = {
       name: template.name,
       replies: template.replies,
       repliesAr: template.repliesAr ?? [],
       tag: template.tag,
       dm: template.dm,
-      dmText: template.dmText,
-      dmTextAr: template.dmTextAr ?? '',
-      dmSend: template.dmSend,
-      images,
-      imageButton: images.length ? template.imageButton : '',
-      topics: (template.topics ?? []).map((topic) => ({ ...topic, images: topic.images.map((image) => image.id) })),
+      blocks: template.dm ? template.blocks : [],
+      dmText: has('text') ? template.dmText : '',
+      dmTextAr: has('text') ? (template.dmTextAr ?? '') : '',
+      headline: template.dm ? template.headline : '',
+      moreButton: template.dm ? template.moreButton : '',
+      voice: voice ? { media: voice.media.id, mediaAr: voice.mediaAr?.id ?? null, seconds: voice.seconds } : null,
+      images: has('images') ? template.images.map((image) => image.id) : [],
+      products: has('products')
+        ? template.products.map((product) => ({
+            id: product.id,
+            name: product.name,
+            nameAr: product.nameAr,
+            price: product.price,
+            line: product.line,
+            lineAr: product.lineAr,
+            images: product.images.map((image) => image.id),
+            sizes: product.sizes,
+            colors: product.colors,
+            inStock: product.inStock,
+          }))
+        : [],
+      topics: (template.topics ?? []).map((topic) => ({
+        id: topic.id,
+        kind: topic.kind,
+        name: topic.name,
+        words: topic.words,
+        replies: topic.replies,
+        repliesAr: topic.repliesAr,
+        blocks: topic.blocks,
+        message: topic.message,
+        messageAr: topic.messageAr,
+        voice: topic.voice && topic.blocks.includes('voice') ? { media: topic.voice.media.id, mediaAr: topic.voice.mediaAr?.id ?? null, seconds: topic.voice.seconds } : null,
+        images: topic.blocks.includes('images') ? topic.images.map((image) => image.id) : [],
+      })),
       order: template.order ?? null,
     }
     if (!isNew) {
@@ -526,14 +525,27 @@ export function createLive(host: LiveHost) {
   }
 
   /** A picture for a template, kept on the server: its id and its address there. */
-  async function uploadImage(blob: Blob): Promise<TemplateImage> {
+  async function uploadImage(blob: Blob): Promise<TemplateMedia> {
     try {
-      const { image } = await apiUpload<{ image: TemplateImage }>('/v1/my/media', blob)
+      const { image } = await apiUpload<{ image: TemplateMedia }>('/v1/my/media', blob)
       return { id: image.id, url: image.url }
     } catch (error) {
       const code = codeOf(error)
       if (code === 'signed_out') host.set({ session: null })
       // 413: larger than the server (or Caddy in front of it) takes.
+      throw new Error(error instanceof ApiError && error.status === 413 ? 'size' : code)
+    }
+  }
+
+  /** A voice recording for a template, kept on the server: its id, its address and its length (the server reads it from the file). */
+  async function uploadVoice(blob: Blob): Promise<TemplateMedia & { seconds: number }> {
+    try {
+      // Up to about 5 MB: on a slow line it takes longer than a picture.
+      const { voice } = await apiUpload<{ voice: TemplateMedia & { seconds: number } }>('/v1/my/media', blob, 120_000)
+      return { id: voice.id, url: voice.url, seconds: voice.seconds }
+    } catch (error) {
+      const code = codeOf(error)
+      if (code === 'signed_out') host.set({ session: null })
       throw new Error(error instanceof ApiError && error.status === 413 ? 'size' : code)
     }
   }
@@ -589,6 +601,7 @@ export function createLive(host: LiveHost) {
     transfer,
     markRead,
     uploadImage,
+    uploadVoice,
     rememberPage: (pageId: string) => keep(PAGE_KEY, pageId),
     /** The template's id now: its real one once the server has given it. */
     alias: (id: string) => aliases.get(id) ?? id,

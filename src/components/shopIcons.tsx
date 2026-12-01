@@ -10,3 +10,11 @@ export const MapPin = /* @__PURE__ */ createIcon('map-pin', [["path",{"d":"M20 1
 export const Lock = /* @__PURE__ */ createIcon('lock', [["rect",{"width":"18","height":"11","x":"3","y":"11","rx":"2","ry":"2"}],["path",{"d":"M7 11V7a5 5 0 0 1 10 0v4"}]])
 export const MessageCircleQuestion = /* @__PURE__ */ createIcon('message-circle-question', [["path",{"d":"M7.9 20A9 9 0 1 0 4 16.1L2 22Z"}],["path",{"d":"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"}],["path",{"d":"M12 17h.01"}]])
 export const ClipboardList = /* @__PURE__ */ createIcon('clipboard-list', [["rect",{"width":"8","height":"4","x":"8","y":"2","rx":"1","ry":"1"}],["path",{"d":"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"}],["path",{"d":"M12 11h4"}],["path",{"d":"M12 16h4"}],["path",{"d":"M8 11h.01"}],["path",{"d":"M8 16h.01"}]])
+
+// The message composer's: recording and listening to a voice, moving a part up or down, uploading an audio file.
+export const Mic = /* @__PURE__ */ createIcon('mic', [["path",{"d":"M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"}],["path",{"d":"M19 10v2a7 7 0 0 1-14 0v-2"}],["line",{"x1":"12","x2":"12","y1":"19","y2":"22"}]])
+export const Pause = /* @__PURE__ */ createIcon('pause', [["rect",{"x":"14","y":"4","width":"4","height":"16","rx":"1"}],["rect",{"x":"6","y":"4","width":"4","height":"16","rx":"1"}]])
+export const Square = /* @__PURE__ */ createIcon('square', [["rect",{"width":"18","height":"18","x":"3","y":"3","rx":"2"}]])
+export const ArrowUp = /* @__PURE__ */ createIcon('arrow-up', [["path",{"d":"m5 12 7-7 7 7"}],["path",{"d":"M12 19V5"}]])
+export const ArrowDown = /* @__PURE__ */ createIcon('arrow-down', [["path",{"d":"M12 5v14"}],["path",{"d":"m19 12-7 7-7-7"}]])
+export const Upload = /* @__PURE__ */ createIcon('upload', [["path",{"d":"M12 3v12"}],["path",{"d":"m17 8-5-5-5 5"}],["path",{"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}]])

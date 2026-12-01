@@ -15,12 +15,6 @@ export type ShopStatus = 'incomplete' | 'received' | 'approved' | 'rejected' | '
 
 export interface ShopMessages {
   // ---------------------------------------------------------------- the editor
-  sendLegend: string
-  send: { text: string; both: string; images: string }
-  /** Under "images only": Meta's one message per comment, so a short text goes with the button. */
-  imagesOnlyNote: string
-  /** What that short text says (the app's, as the commenter receives it in Kurdish). */
-  imagesOnlyText: string
   /** Beside the title of a part only the plans open. */
   paid: string
   /** For an account with no plan beyond the free one, in place of those parts: what they are, three of what they
@@ -168,10 +162,6 @@ export interface ShopMessages {
 }
 
 const ckb: ShopMessages = {
-  sendLegend: 'چی بنێردرێت؟',
-  send: { text: 'تەنها دەق', both: 'دەق و وێنە', images: 'تەنها وێنە' },
-  imagesOnlyNote: 'فەیسبووک بۆ هەر کۆمێنتێک تەنها یەک نامە ڕێگە دەدات: نامەیەکی کورت لەگەڵ دوگمەی وێنەکان دەچێت و وێنەکان دوای دانانی دوگمەکە دەگەن.',
-  imagesOnlyText: 'سڵاو 👋 وێنەکانمان بۆت ئامادە کردووە، دوگمەی خوارەوە دابگرە.',
   paid: 'پلانی پارەپێدراو',
   lockedTitle: 'ئەم تایبەتمەندییانە بۆ پلانی بێبەرامبەر بەردەست نین',
   lockedBody: 'بە بەشداریکردن لە یەکێک لە پلانەکان، ئەم بەشانە لە قاڵبەکانتدا دەکرێنەوە.',
@@ -352,7 +342,7 @@ const ckb: ShopMessages = {
   told: 'کڕیار لە ماسنجەر ئاگادار کرایەوە',
   notTold: 'دۆخ گۆڕا، بەڵام کڕیار ئاگادار نەکرایەوە',
   queued: 'دۆخ گۆڕا؛ کاتێک کڕیار نامە بنووسێت ئاگادار دەکرێتەوە',
-  toldReceipt: 'کڕیار ئاگادار کرایەوە و پسووڵەکەی بۆ چوو',
+  toldReceipt: 'کڕیار ئاگادار کرایەوە و پسووڵەکەی وەک PDF بۆ چوو',
   waiting: 'ئاگادارکردنەوەیەک چاوەڕێی نامەی کڕیارە',
   code: 'کۆدی داواکاری',
   receipt: 'پسووڵە',
@@ -381,10 +371,6 @@ const ckb: ShopMessages = {
 }
 
 const ar: ShopMessages = {
-  sendLegend: 'ماذا يُرسل؟',
-  send: { text: 'نص فقط', both: 'نص وصور', images: 'صور فقط' },
-  imagesOnlyNote: 'يسمح فيسبوك برسالة واحدة فقط لكل تعليق: تُرسل رسالة قصيرة مع زر الصور، وتصل الصور بعد الضغط عليه.',
-  imagesOnlyText: 'أهلاً 👋 جهّزنا لك الصور، اضغط الزر في الأسفل.',
   paid: 'خطة مدفوعة',
   lockedTitle: 'هذه الميزات غير متاحة في الخطة المجانية',
   lockedBody: 'اشترك في إحدى الخطط لتُفتح هذه الأقسام في قوالبك.',
@@ -557,7 +543,7 @@ const ar: ShopMessages = {
   told: 'أُبلغ الزبون في ماسنجر',
   notTold: 'تغيّرت الحالة، لكن لم يُبلَّغ الزبون',
   queued: 'تغيّرت الحالة؛ سيُبلَّغ الزبون عندما يراسل الصفحة',
-  toldReceipt: 'أُبلغ الزبون ووصله الإيصال',
+  toldReceipt: 'أُبلغ الزبون ووصله الإيصال بصيغة PDF',
   waiting: 'إشعار ينتظر رسالة من الزبون',
   code: 'رمز الطلب',
   receipt: 'الإيصال',
@@ -586,10 +572,6 @@ const ar: ShopMessages = {
 }
 
 const en: ShopMessages = {
-  sendLegend: 'What to send',
-  send: { text: 'Text', both: 'Both', images: 'Images' },
-  imagesOnlyNote: 'Facebook allows one message per comment: a short message goes with the images button, and the images arrive once it is tapped.',
-  imagesOnlyText: 'Hello 👋 your images are ready, tap the button below.',
   paid: 'Paid plan',
   lockedTitle: 'These features aren’t available on the free plan',
   lockedBody: 'Subscribe to one of the plans to open these sections in your templates.',
@@ -754,7 +736,7 @@ const en: ShopMessages = {
   told: 'The buyer was told in Messenger',
   notTold: 'Status changed; the buyer was not told',
   queued: 'Status changed; the buyer is told when they next write to the page',
-  toldReceipt: 'The buyer was told and got the receipt',
+  toldReceipt: 'The buyer was told and got the receipt as a PDF',
   waiting: 'A message is waiting for the buyer',
   code: 'Order code',
   receipt: 'Receipt',

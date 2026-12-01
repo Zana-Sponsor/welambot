@@ -16,9 +16,12 @@ import {
   type SpecialOffer,
   type Template,
   type TemplateImage,
+  type TemplateMedia,
 } from './demo'
 import { createLive } from './live'
+import { normalizeTemplate, type RawTemplate } from './template'
 import type { PreparedImage } from '../lib/images'
+import type { PreparedVoice } from '../lib/wav'
 
 export type {
   MediaType,
@@ -32,11 +35,15 @@ export type {
   Platform,
   Post,
   Purchase,
-  ReplySend,
+  ReplyBlock,
   SpecialOffer,
   Template,
   TemplateImage,
+  TemplateMedia,
+  TemplateProduct,
   TemplateTopic,
+  TemplateVoice,
+  TopicBlock,
   TopicKind,
 } from './demo'
 
@@ -137,16 +144,13 @@ function load(): AppState {
       pages: data.pages as Page[],
       // A plan that ended while the demo was closed: its posts are off when it opens.
       posts: stopEnded(data.pages as Page[], data.posts as Post[]),
-      // Templates saved by an older demo: pictures as plain addresses, no button, a switch for the pictures.
-      templates: (data.templates as (Template & { sendImages?: boolean })[]).map(({ sendImages, ...template }) => {
-        const images = (Array.isArray(template.images) ? (template.images as unknown[]) : []).flatMap((image, index) =>
-          typeof image === 'string' ? [{ id: `img-${index}`, url: image }] : image && typeof image === 'object' && typeof (image as TemplateImage).url === 'string' ? [image as TemplateImage] : [],
-        )
+      // Templates saved by an older demo: pictures as plain addresses, no blocks (text, pictures or both), no products.
+      templates: (data.templates as RawTemplate[]).map((template) => {
         // An order form from before more questions: their lists empty.
         const order = template.order
           ? { ...template.order, ...Object.fromEntries((['models', 'sizes', 'ages', 'colors', 'flavors', 'weights', 'dates', 'cities'] as const).map((list) => [list, template.order?.[list] ?? []])) }
           : (template.order ?? null)
-        return { ...template, images, imageButton: typeof template.imageButton === 'string' ? template.imageButton : '', dmSend: template.dmSend ?? (sendImages && images.length ? 'both' : 'text'), order }
+        return normalizeTemplate({ ...template, order })
       }),
       purchases: data.purchases as Purchase[],
       notices: data.notices as Notice[],
@@ -172,13 +176,22 @@ function write() {
   } catch {
     // Storage full (large images) or unavailable: keep everything but the images.
     try {
-      const light = { ...state, templates: state.templates.map((t) => ({ ...t, images: [] })) }
+      const light = { ...state, templates: state.templates.map(withoutFiles) }
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(light))
     } catch {
       // Private mode: the demo still works for this visit.
     }
   }
 }
+
+/** A template without its pictures and recordings (the demo keeps them as data: addresses, which are large). */
+const withoutFiles = (template: Template): Template => ({
+  ...template,
+  images: [],
+  voice: null,
+  products: template.products.map((product) => ({ ...product, images: [] })),
+  topics: template.topics?.map((topic) => ({ ...topic, images: [], voice: null })),
+})
 
 /** Saves shortly after a change, so a burst of taps is written once. */
 function persist() {
@@ -467,6 +480,22 @@ export function saveTemplate(input: Omit<Template, 'id'> & { id?: string }): Tem
 export async function keepTemplateImage(prepared: PreparedImage): Promise<TemplateImage> {
   if (live) return live.uploadImage(prepared.blob)
   return { id: `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, url: prepared.dataUrl }
+}
+
+/**
+ * A voice recording for a template, made ready in the browser (lib/wav.ts: mono 16-bit WAV at 22.05 kHz) and then
+ * kept like a picture: live, on Welambot's server (which reads its length from the file); the demo keeps it here.
+ * Throws an Error whose message is the server's code.
+ */
+export async function keepTemplateVoice(prepared: PreparedVoice): Promise<TemplateMedia & { seconds: number }> {
+  if (live) return live.uploadVoice(prepared.blob)
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error ?? new Error('read'))
+    reader.readAsDataURL(prepared.blob)
+  })
+  return { id: `voice-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, url, seconds: Math.max(1, Math.ceil(prepared.seconds)) }
 }
 
 /**

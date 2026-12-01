@@ -10,11 +10,11 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'sha256-cD6twWHE2vT8ZULvofEFe1bUrHqC3U6w9ocNWyTf3CI='; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://api.welambot.com; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+          "value": "default-src 'self'; script-src 'self' 'sha256-cD6twWHE2vT8ZULvofEFe1bUrHqC3U6w9ocNWyTf3CI='; style-src 'self'; img-src 'self' data: https:; font-src 'self'; media-src 'self' blob: https://api.welambot.com; connect-src 'self' https://api.welambot.com; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
         },
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), browsing-topics=()" },
         { "key": "X-Frame-Options", "value": "DENY" },
         { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" }
       ]

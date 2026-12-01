@@ -1,34 +1,26 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
-import { ChevronDown, ImagePlus, Plus, X } from '../components/icons'
+import { ChevronDown, Plus, X } from '../components/icons'
 import { ClipboardList, Lock, MessageCircleQuestion } from '../components/shopIcons'
-import { LoaderMark } from '../components/Loader'
-import { Picture } from '../components/Picture'
 import { PlanLock } from '../components/PlanLock'
-import { buttonClass, Field, inputClass, Segmented, Switch } from '../components/ui'
+import { buttonClass, Field, inputClass, Switch } from '../components/ui'
 import { CATEGORIES, CATEGORY_FIELDS, CHOICE_LISTS, isChoice, LISTS, markOf, ORDER_FIELDS, readyChoices } from '../data/orderForm'
-import { keepTemplateImage, type ChoiceList, type OrderCategory, type OrderField, type OrderForm, type ReplySend, type TemplateImage, type TemplateTopic, type TopicKind } from '../data/store'
-import type { Messages } from '../i18n'
+import type { ChoiceList, OrderCategory, OrderField, OrderForm, TemplateTopic, TopicBlock, TopicKind } from '../data/store'
+import { composerText, type ComposerMessages } from '../i18n/composer'
 import { shopText, type ShopMessages } from '../i18n/shop'
 import { cx } from '../lib/cx'
-import { IMAGE_FILE_MAX, prepareImage } from '../lib/images'
+import { BUTTON_MAX, checkComposer, CHOICES_MAX, cleanComposer, formImage, formVoice, hasComposerErrors, NO_ERRORS, type ComposerErrors, type ComposerState, type FormImage, type FormVoiceFile } from './compose'
+import { Composer } from './Composer'
+import { WordsInput } from './WordsInput'
 
 /*
- * The template editor's parts for paid plans: what a private message sends (text, pictures, or both), Arabic
- * replies, answers by question (a reply and a message for comments with the question's words), and the order
- * form (Messenger asks the buyer's details; the order shows under Orders). The server checks the same rules
+ * The template editor's parts for paid plans: Arabic replies, answers by question (a reply and a message, made of
+ * the same parts as a template's, for comments with the question's words), and the order form (Messenger asks the
+ * buyer's details; the order shows under Orders). The server checks the same rules
  * (server/src/answers.ts); its suggested words are the same as these (a QA check compares them).
  */
 
-/** Meta's limit for a quick reply's words; Instagram's for a message, in bytes (UTF-8). */
-export const BUTTON_MAX = 20
-export const MESSAGE_BYTES = 1000
-export const messageBytes = (text: string) => new TextEncoder().encode(text.trim()).length
 export const TOPICS_MAX = 10
-const WORDS_MAX = 40
-const WORD_MAX = 40
-const CHOICES_MAX = 12
-const TOPIC_IMAGES_MAX = 5
 
 /** The words the app suggests for each question and for an order (server/src/words.ts has the same). */
 export const PRESET_WORDS = {
@@ -80,18 +72,45 @@ export function newTopicId(): string {
   return `t_${Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')}`
 }
 
-/** A picture in the form: kept (it has its id), or still being made ready and sent (`uploading`). */
-export interface FormImage extends TemplateImage {
-  key: string
-  uploading: boolean
-}
-
-/** A question in the form: its pictures may still be on their way. */
-export interface FormTopic extends Omit<TemplateTopic, 'images'> {
+/** A question in the form: its recording and its pictures may still be on their way. */
+export interface FormTopic extends Omit<TemplateTopic, 'images' | 'voice' | 'blocks'> {
+  blocks: TopicBlock[]
+  voice: FormVoiceFile | null
+  voiceAr: FormVoiceFile | null
   images: FormImage[]
 }
 
-export const toFormTopic = (topic: TemplateTopic): FormTopic => ({ ...topic, images: topic.images.map((image) => ({ ...image, key: image.id, uploading: false })) })
+export const toFormTopic = (topic: TemplateTopic): FormTopic => ({
+  ...topic,
+  blocks: [...topic.blocks],
+  voice: topic.voice ? formVoice(topic.voice.media, topic.voice.seconds) : null,
+  voiceAr: topic.voice?.mediaAr ? formVoice(topic.voice.mediaAr, topic.voice.seconds) : null,
+  images: topic.images.map(formImage),
+})
+
+/** A question's answer as the composer edits it: the same parts as a message's (text, voice, pictures), nothing else. */
+export const topicComposer = (topic: FormTopic): ComposerState => ({
+  blocks: topic.blocks,
+  text: topic.message,
+  textAr: topic.messageAr,
+  headline: '',
+  moreButton: '',
+  voice: topic.voice,
+  voiceAr: topic.voiceAr,
+  images: topic.images,
+  products: [],
+})
+
+/** The question with what the composer changed in its answer. */
+export const withComposer = (topic: FormTopic, state: ComposerState): FormTopic => ({
+  ...topic,
+  blocks: state.blocks.filter((block): block is TopicBlock => block !== 'products'),
+  message: state.text,
+  messageAr: state.textAr,
+  voice: state.voice,
+  voiceAr: state.voiceAr,
+  images: state.images,
+})
 
 /** A new question of a kind, with the app's words and a reply ready (the owner writes the message). */
 export function newTopic(kind: TopicKind, w: ShopMessages): FormTopic {
@@ -102,9 +121,11 @@ export function newTopic(kind: TopicKind, w: ShopMessages): FormTopic {
     words: kind === 'custom' ? [] : presetWords(kind),
     replies: [w.defaultReply[kind]],
     repliesAr: [w.defaultReplyAr[kind]],
-    send: 'text',
+    blocks: ['text'],
     message: '',
     messageAr: '',
+    voice: null,
+    voiceAr: null,
     images: [],
   }
 }
@@ -119,28 +140,27 @@ export const topicName = (topic: Pick<TemplateTopic, 'kind' | 'name'>, w: ShopMe
 
 // ------------------------------------------------------------------ checks (as the server's)
 
-export type TopicErrors = Partial<Record<'name' | 'words' | 'reply' | 'message' | 'messageAr' | 'replyAr' | 'images', string>>
+/** What is wrong with a question: its own fields, and (`answer`) its answer's parts. */
+export type TopicErrors = Partial<Record<'name' | 'words' | 'reply', string>> & { answer?: ComposerErrors }
 export interface ExtraErrors {
   topics: Record<string, TopicErrors>
   order: Partial<Record<'product' | 'words', string>>
 }
 
-export function checkExtras(topics: readonly FormTopic[], order: OrderForm | null, arabic: boolean, w: ShopMessages, t: Messages): ExtraErrors {
+/** The checks for the questions and the order form; with products in the message, the form needs no product of its own. */
+export function checkExtras(topics: readonly FormTopic[], order: OrderForm | null, arabic: boolean, w: ShopMessages, c: ComposerMessages['errors'], hasProducts: boolean): ExtraErrors {
   const errors: ExtraErrors = { topics: {}, order: {} }
   for (const topic of topics) {
     const found: TopicErrors = {}
     if (topic.kind === 'custom' && !topic.name.trim()) found.name = w.errors.name
     if (!topic.words.some((word) => word.trim())) found.words = w.errors.words
     if (!topic.replies.some((reply) => reply.trim())) found.reply = w.errors.reply
-    if (topic.send !== 'images' && !topic.message.trim()) found.message = w.errors.message
-    else if (topic.send !== 'images' && messageBytes(topic.message) > MESSAGE_BYTES) found.message = t.editor.errors.dmLong
-    if (arabic && topic.send !== 'images' && messageBytes(topic.messageAr) > MESSAGE_BYTES) found.messageAr = t.editor.errors.dmLong
-    if (topic.send !== 'text' && topic.images.length === 0) found.images = w.errors.images
-    else if (topic.send !== 'text' && topic.images.some((image) => image.uploading)) found.images = t.editor.errors.uploading
+    const answer = checkComposer(topicComposer(topic), arabic, c)
+    if (hasComposerErrors(answer)) found.answer = answer
     if (Object.keys(found).length) errors.topics[topic.id] = found
   }
   if (order?.on) {
-    if (!order.product.trim()) errors.order.product = w.errors.product
+    if (!hasProducts && !order.product.trim()) errors.order.product = w.errors.product
     if (!order.words.some((word) => word.trim())) errors.order.words = w.errors.words
   }
   return errors
@@ -148,20 +168,24 @@ export function checkExtras(topics: readonly FormTopic[], order: OrderForm | nul
 
 export const hasErrors = (errors: ExtraErrors) => Object.keys(errors.topics).length > 0 || Object.keys(errors.order).length > 0
 
-/** The questions as they are kept: trimmed, the Arabic only when it is on, pictures only when they go. */
+/** The questions as they are kept: trimmed, the Arabic only when it is on, the answer's parts as the composer keeps them. */
 export function cleanTopics(topics: readonly FormTopic[], arabic: boolean): TemplateTopic[] {
-  return topics.map((topic) => ({
-    id: topic.id,
-    kind: topic.kind,
-    name: topic.kind === 'custom' ? topic.name.trim() : '',
-    words: topic.words.map((word) => word.trim()).filter(Boolean),
-    replies: topic.replies.map((reply) => reply.trim()).filter(Boolean),
-    repliesAr: arabic ? topic.repliesAr.map((reply) => reply.trim()).filter(Boolean) : [],
-    send: topic.send,
-    message: topic.send === 'images' ? '' : topic.message.trim(),
-    messageAr: arabic && topic.send !== 'images' ? topic.messageAr.trim() : '',
-    images: topic.send === 'text' ? [] : topic.images.map(({ id, url }) => ({ id, url })),
-  }))
+  return topics.map((topic) => {
+    const answer = cleanComposer(topicComposer(topic), true, arabic)
+    return {
+      id: topic.id,
+      kind: topic.kind,
+      name: topic.kind === 'custom' ? topic.name.trim() : '',
+      words: topic.words.map((word) => word.trim()).filter(Boolean),
+      replies: topic.replies.map((reply) => reply.trim()).filter(Boolean),
+      repliesAr: arabic ? topic.repliesAr.map((reply) => reply.trim()).filter(Boolean) : [],
+      blocks: answer.blocks.filter((block): block is TopicBlock => block !== 'products'),
+      message: answer.dmText,
+      messageAr: answer.dmTextAr,
+      voice: answer.voice,
+      images: answer.images,
+    }
+  })
 }
 
 export function cleanOrder(order: OrderForm | null): OrderForm | null {
@@ -172,200 +196,6 @@ export function cleanOrder(order: OrderForm | null): OrderForm | null {
 }
 
 // ------------------------------------------------------------------ pieces
-
-/** What a private message sends: its text, its pictures, or both. */
-export function SendChoice({ value, onChange, name, w }: { value: ReplySend; onChange: (value: ReplySend) => void; name: string; w: ShopMessages }) {
-  return (
-    <div data-qa="send-choice">
-      <Segmented
-        name={name}
-        legend={w.sendLegend}
-        value={value}
-        onChange={onChange}
-        options={[
-          { value: 'text', label: w.send.text },
-          { value: 'both', label: w.send.both },
-          { value: 'images', label: w.send.images },
-        ]}
-      />
-    </div>
-  )
-}
-
-/** Words as chips: typed and added (Enter, a comma or the button), removed with their X. */
-export function WordsInput({
-  label,
-  hint,
-  value,
-  onChange,
-  error,
-  max = WORDS_MAX,
-  maxLength = WORD_MAX,
-  qa,
-}: {
-  label: string
-  hint?: string
-  value: string[]
-  onChange: (value: string[]) => void
-  error?: string
-  max?: number
-  maxLength?: number
-  qa: string
-}) {
-  const { lang } = useSettings()
-  const w = shopText[lang]
-  const [draft, setDraft] = useState('')
-  const id = useId()
-  const add = () => {
-    const words = draft
-      .split(/[,،\n]/)
-      .map((word) => word.trim().replace(/\s+/g, ' '))
-      .filter(Boolean)
-    if (!words.length) return
-    const next = [...value]
-    for (const word of words) if (!next.some((kept) => kept.toLowerCase() === word.toLowerCase()) && next.length < max) next.push([...word].slice(0, maxLength).join(''))
-    onChange(next)
-    setDraft('')
-  }
-  const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter' || event.key === ',' || event.key === '،') {
-      event.preventDefault()
-      add()
-    } else if (event.key === 'Backspace' && !draft && value.length) onChange(value.slice(0, -1))
-  }
-  return (
-    <div data-qa={qa} className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-label text-fg">
-        {label}
-      </label>
-      <div className={cx('flex flex-wrap items-center gap-1.5 rounded-control border bg-surface p-1.5', error ? 'border-danger' : 'border-line-strong')}>
-        {/* Each word is its own button: a tap takes it out (its X says so). */}
-        {value.map((word, index) => (
-          <button
-            key={`${word}-${index}`}
-            type="button"
-            aria-label={w.removeWord(word)}
-            onClick={() => onChange(value.filter((_, at) => at !== index))}
-            data-qa="word"
-            className="inline-flex h-11 max-w-full items-center gap-1.5 rounded-pill bg-tint ps-3.5 pe-2.5 text-label text-accent-text transition-colors duration-100 hover:bg-line"
-          >
-            <bdi className="min-w-0 break-words">{word}</bdi>
-            <X size={16} className="shrink-0" />
-          </button>
-        ))}
-        <span className="flex min-w-40 flex-1 items-center gap-1">
-          <input
-            id={id}
-            value={draft}
-            dir="auto"
-            maxLength={maxLength}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={onKey}
-            onBlur={add}
-            placeholder={w.newWord}
-            aria-invalid={Boolean(error)}
-            disabled={value.length >= max}
-            data-qa="word-input"
-            className="h-11 min-w-0 flex-1 bg-transparent px-2 text-body text-fg outline-none placeholder:text-fg-3"
-          />
-          <button type="button" onClick={add} disabled={!draft.trim()} data-qa="word-add" className="inline-flex h-11 shrink-0 items-center rounded-control px-3 text-label text-accent-text hover:bg-tint disabled:opacity-45">
-            {w.addWord}
-          </button>
-        </span>
-      </div>
-      {hint && <p className="text-caption text-fg-3">{hint}</p>}
-      {error && (
-        <p role="alert" className="text-caption text-danger">
-          {error}
-        </p>
-      )}
-    </div>
-  )
-}
-
-/** A question's pictures: added from the device (made ready and kept as the message's are), at most five. */
-function TopicImages({ images, onChange, error }: { images: FormImage[]; onChange: (update: (images: FormImage[]) => FormImage[]) => void; error?: string }) {
-  const { t } = useSettings()
-  const fileRef = useRef<HTMLInputElement>(null)
-  const [problem, setProblem] = useState<string | null>(null)
-  const count = useRef(0)
-  const onFiles = (files: FileList | null) => {
-    if (!files?.length) return
-    const room = TOPIC_IMAGES_MAX - images.length
-    let failure: string | null = files.length > room ? t.editor.errors.tooMany(TOPIC_IMAGES_MAX) : null
-    for (const file of Array.from(files).slice(0, Math.max(0, room))) {
-      if (!file.type.startsWith('image/')) {
-        failure = t.editor.errors.imageType
-        continue
-      }
-      if (file.size > IMAGE_FILE_MAX) {
-        failure = t.editor.errors.imageSize
-        continue
-      }
-      const key = `topic-${Date.now().toString(36)}-${(count.current += 1)}`
-      void prepareImage(file).then(
-        async (prepared) => {
-          onChange((list) => [...list, { key, id: '', url: prepared.dataUrl, uploading: true }])
-          try {
-            const kept = await keepTemplateImage(prepared)
-            onChange((list) => list.map((image) => (image.key === key ? { key, id: kept.id, url: kept.url, uploading: false } : image)))
-          } catch {
-            onChange((list) => list.filter((image) => image.key !== key))
-            setProblem(t.editor.errors.upload)
-          }
-        },
-        () => setProblem(t.editor.errors.imageType),
-      )
-    }
-    setProblem(failure)
-    if (fileRef.current) fileRef.current.value = ''
-  }
-  return (
-    <div>
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-        {images.map((image, index) => (
-          <div key={image.key} data-qa="topic-image" data-state={image.uploading ? 'uploading' : 'kept'} className="relative aspect-square overflow-hidden rounded-control border border-line">
-            <Picture src={image.url} lazy={false} className="size-full" />
-            {image.uploading && (
-              <span role="status" className="absolute inset-0 flex items-center justify-center bg-[#ffffffb3] dark:bg-[#101828b3]">
-                <LoaderMark size={28} />
-                <span className="sr-only">{t.editor.uploading}</span>
-              </span>
-            )}
-            <button
-              type="button"
-              aria-label={t.editor.removeImage(index + 1)}
-              onClick={() => onChange((list) => list.filter((entry) => entry.key !== image.key))}
-              className="absolute end-0 top-0 inline-flex size-11 items-center justify-center"
-            >
-              <span className="inline-flex size-7 items-center justify-center rounded-pill bg-[#101828b3] text-white">
-                <X size={16} />
-              </span>
-            </button>
-          </div>
-        ))}
-        {images.length < TOPIC_IMAGES_MAX && (
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            data-qa="topic-add-images"
-            aria-invalid={Boolean(error)}
-            className="flex aspect-square flex-col items-center justify-center gap-1 rounded-control border border-dashed border-line-strong text-caption text-accent-text transition-colors duration-100 hover:border-accent hover:bg-tint"
-          >
-            <ImagePlus size={22} className="text-icon" />
-            {t.editor.addImages}
-          </button>
-        )}
-      </div>
-      <input ref={fileRef} type="file" accept="image/*" multiple className="sr-only" tabIndex={-1} aria-hidden="true" data-qa="topic-image-input" onChange={(event) => onFiles(event.target.files)} />
-      {(error || problem) && (
-        <p role="alert" className="mt-1.5 text-caption text-danger">
-          {error ?? problem}
-        </p>
-      )}
-    </div>
-  )
-}
 
 const textArea = (invalid: boolean, tall = false) => cx(inputClass(invalid), tall ? 'max-h-72 min-h-24' : 'max-h-60 min-h-12', 'resize-none py-[11px] [field-sizing:content]')
 
@@ -387,12 +217,15 @@ function TopicCard({
   arabic: boolean
   errors?: TopicErrors
 }) {
-  const { t, lang } = useSettings()
+  const { lang } = useSettings()
   const w = shopText[lang]
+  const c = composerText[lang]
   const name = topicName(topic, w)
   const panel = useId()
   const invalid = Boolean(errors && Object.keys(errors).length)
   const set = (patch: Partial<FormTopic>) => onChange((current) => ({ ...current, ...patch }))
+  // Once a save has found a problem in the answer, its lines follow what the owner fixes.
+  const answer = errors?.answer ? checkComposer(topicComposer(topic), arabic, c.errors) : NO_ERRORS
   return (
     <li data-qa="topic" data-kind={topic.kind} className={cx('overflow-hidden rounded-card border bg-surface shadow-card', invalid ? 'border-danger' : 'border-line')}>
       <button type="button" aria-expanded={open} aria-controls={panel} onClick={onToggle} data-qa="topic-toggle" className="flex w-full items-center gap-3 p-3.5 text-start transition-colors duration-100 hover:bg-subtle">
@@ -404,7 +237,7 @@ function TopicCard({
           <span className="block break-words text-caption text-fg-3">
             <bdi>{topic.words.slice(0, 3).join('، ') || w.errors.words}</bdi>
             {' · '}
-            {w.send[topic.send]}
+            {topic.blocks.map((block) => c.blocks[block]).join(' + ')}
           </span>
         </span>
         <ChevronDown size={20} className={cx('shrink-0 text-icon transition-transform duration-150', open && 'rotate-180')} />
@@ -462,51 +295,19 @@ function TopicCard({
               )}
             </Field>
           )}
-          <SendChoice name={`send-${topic.id}`} value={topic.send} onChange={(send) => set({ send })} w={w} />
-          {topic.send !== 'images' && (
-            <Field label={w.topicMessage} error={errors?.message}>
-              {({ id, describedBy, invalid: bad }) => (
-                <textarea
-                  id={id}
-                  aria-describedby={describedBy}
-                  aria-invalid={bad}
-                  data-qa="topic-message"
-                  rows={3}
-                  maxLength={1000}
-                  placeholder={w.topicMessagePlaceholder[topic.kind]}
-                  value={topic.message}
-                  onChange={(event) => set({ message: event.target.value })}
-                  className={textArea(bad, true)}
-                />
-              )}
-            </Field>
-          )}
-          {arabic && topic.send !== 'images' && (
-            <Field label={w.topicMessageAr} hint={w.arabicEmpty} error={errors?.messageAr}>
-              {({ id, describedBy, invalid: bad }) => (
-                <textarea
-                  id={id}
-                  aria-describedby={describedBy}
-                  aria-invalid={bad}
-                  dir="rtl"
-                  lang="ar"
-                  data-qa="topic-message-ar"
-                  rows={3}
-                  maxLength={1000}
-                  value={topic.messageAr}
-                  onChange={(event) => set({ messageAr: event.target.value })}
-                  className={textArea(bad, true)}
-                />
-              )}
-            </Field>
-          )}
-          {topic.send !== 'text' && (
-            <div>
-              <p className="mb-1.5 text-label text-fg">{t.editor.images}</p>
-              <TopicImages images={topic.images} onChange={(update) => onChange((current) => ({ ...current, images: update(current.images) }))} error={errors?.images} />
-              {topic.send === 'images' && <p className="mt-2 text-caption text-fg-3">{w.imagesOnlyNote}</p>}
-            </div>
-          )}
+          <div>
+            <p className="mb-2.5 text-label text-fg">{w.topicMessage}</p>
+            <Composer
+              mode="topic"
+              state={topicComposer(topic)}
+              onChange={(update) => onChange((current) => withComposer(current, update(topicComposer(current))))}
+              arabic={arabic}
+              paid
+              order={null}
+              errors={answer}
+              text={{ label: w.topicMessage, placeholder: w.topicMessagePlaceholder[topic.kind], arabicLabel: w.topicMessageAr, arabicHint: w.arabicEmpty }}
+            />
+          </div>
           <button type="button" onClick={onRemove} data-qa="topic-remove" className={buttonClass('danger', 'self-start')}>
             {w.removeTopic(name)}
           </button>
@@ -617,9 +418,10 @@ export function TopicsSection({
 }
 
 /** The order form: on or off; when on, what is sold, the kind of shop, the questions and the choices offered as buttons. */
-export function OrderSection({ order, setOrder, errors }: { order: OrderForm | null; setOrder: (order: OrderForm | null) => void; errors: ExtraErrors['order'] }) {
+export function OrderSection({ order, setOrder, errors, hasProducts }: { order: OrderForm | null; setOrder: (order: OrderForm | null) => void; errors: ExtraErrors['order']; hasProducts: boolean }) {
   const { lang } = useSettings()
   const w = shopText[lang]
+  const c = composerText[lang]
   const [showWords, setShowWords] = useState(false)
   // The kinds of shop open when the form is first turned on (its kind comes first), and on "change".
   const [picking, setPicking] = useState(false)
@@ -723,39 +525,46 @@ export function OrderSection({ order, setOrder, errors }: { order: OrderForm | n
               </div>
             )}
           </div>
-          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_200px]">
-            <Field label={w.product} error={errors.product}>
-              {({ id, describedBy, invalid }) => (
-                <input
-                  id={id}
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid}
-                  data-qa="order-product"
-                  dir="auto"
-                  value={order.product}
-                  maxLength={80}
-                  placeholder={w.productPlaceholder}
-                  onChange={(event) => set({ product: event.target.value })}
-                  className={cx(inputClass(invalid), 'h-12')}
-                />
-              )}
-            </Field>
-            <Field label={`${w.price} (${w.optional})`}>
-              {({ id, describedBy }) => (
-                <input
-                  id={id}
-                  aria-describedby={describedBy}
-                  data-qa="order-price"
-                  dir="auto"
-                  value={order.price}
-                  maxLength={40}
-                  placeholder={w.pricePlaceholder}
-                  onChange={(event) => set({ price: event.target.value })}
-                  className={cx(inputClass(false), 'h-12')}
-                />
-              )}
-            </Field>
-          </div>
+          {hasProducts ? (
+            // With products in the message each card is its own thing to order (its name, its price, its sizes).
+            <p data-qa="order-products-note" className="rounded-control bg-subtle px-3.5 py-3 text-label text-fg-2">
+              {c.products.orderNote}
+            </p>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_200px]">
+              <Field label={w.product} error={errors.product}>
+                {({ id, describedBy, invalid }) => (
+                  <input
+                    id={id}
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid}
+                    data-qa="order-product"
+                    dir="auto"
+                    value={order.product}
+                    maxLength={80}
+                    placeholder={w.productPlaceholder}
+                    onChange={(event) => set({ product: event.target.value })}
+                    className={cx(inputClass(invalid), 'h-12')}
+                  />
+                )}
+              </Field>
+              <Field label={`${w.price} (${w.optional})`}>
+                {({ id, describedBy }) => (
+                  <input
+                    id={id}
+                    aria-describedby={describedBy}
+                    data-qa="order-price"
+                    dir="auto"
+                    value={order.price}
+                    maxLength={40}
+                    placeholder={w.pricePlaceholder}
+                    onChange={(event) => set({ price: event.target.value })}
+                    className={cx(inputClass(false), 'h-12')}
+                  />
+                )}
+              </Field>
+            </div>
+          )}
           <fieldset>
             <legend className="text-label text-fg">{w.questions}</legend>
             <p className="mb-2 mt-0.5 text-caption text-fg-3">{w.questionsHint}</p>
@@ -833,22 +642,8 @@ export function OrderSection({ order, setOrder, errors }: { order: OrderForm | n
   )
 }
 
-/** Arabic replies and the Arabic private message (Arabic comments get these; empty: the Kurdish ones). */
-export function ArabicFields({
-  replies,
-  setReplies,
-  dm,
-  dmTextAr,
-  setDmTextAr,
-  dmError,
-}: {
-  replies: string[]
-  setReplies: (replies: string[]) => void
-  dm: boolean
-  dmTextAr: string
-  setDmTextAr: (text: string) => void
-  dmError?: string
-}) {
+/** Arabic replies (Arabic comments get these; empty: the Kurdish ones). The Arabic private message is in the composer. */
+export function ArabicFields({ replies, setReplies }: { replies: string[]; setReplies: (replies: string[]) => void }) {
   const { t, lang } = useSettings()
   const w = shopText[lang]
   const list = replies.length ? replies : ['']
@@ -892,25 +687,6 @@ export function ArabicFields({
         )}
         <p className="text-caption text-fg-3">{w.arabicEmpty}</p>
       </fieldset>
-      {dm && (
-        <Field label={w.arabicDm} hint={w.arabicEmpty} error={dmError}>
-          {({ id, describedBy, invalid }) => (
-            <textarea
-              id={id}
-              aria-describedby={describedBy}
-              aria-invalid={invalid}
-              dir="rtl"
-              lang="ar"
-              data-qa="dm-text-ar"
-              rows={3}
-              maxLength={1000}
-              value={dmTextAr}
-              onChange={(event) => setDmTextAr(event.target.value)}
-              className={textArea(invalid, true)}
-            />
-          )}
-        </Field>
-      )}
     </div>
   )
 }

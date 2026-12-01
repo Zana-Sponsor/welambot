@@ -196,7 +196,7 @@ export interface Messages {
     manage: string
   }
   /** A template in the list: its replies, its extras, its questions and order form (paid plans), where it is used. */
-  summary: { replies: N; tag: string; dm: string; images: N; topics: N; order: string; usedBy: N }
+  summary: { replies: N; tag: string; dm: string; voice: string; images: N; products: N; topics: N; order: string; usedBy: N }
   templates: { title: string; new: string; empty: string; emptyHint: string }
   editor: {
     newTitle: string
@@ -215,17 +215,9 @@ export interface Messages {
     dm: string
     dmHint: string
     dmPlaceholder: string
-    images: string
-    imagesHint: N
     addImages: string
     removeImage: N
-    /** The private message's button that brings the pictures (Meta allows one message per comment). */
-    imageButton: string
-    imageButtonHint: string
-    imageButtonDefault: string
     uploading: string
-    /** Under the preview's button: the pictures that come after the tap. */
-    previewAfterTap: string
     /** The private message is close to Instagram's limit (1000 bytes). */
     dmNearLimit: string
     errors: {
@@ -235,7 +227,6 @@ export interface Messages {
       /** Longer than Instagram takes (1000 bytes: about 500 Kurdish or Arabic letters). */
       dmLong: string
       images: string
-      imageButton: string
       imageSize: string
       imageType: string
       tooMany: N

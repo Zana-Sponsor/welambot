@@ -200,20 +200,21 @@ function OrderDetails({ order, w, onChanged, onDeleted, onClose }: { order: Shop
     try {
       const { order: saved, told } = await setOrderStatus(order.id, status, notify)
       let shown = { ...order, ...saved }
-      // Approved, and the buyer is told: the receipt's picture goes too (sent now, or waiting with the news).
-      let pictured: Told = 'off'
+      // Approved, and the buyer is told: the receipt goes too, as a PDF in the buyer's own language (sent now, or
+      // waiting with the news).
+      let receipt: Told = 'off'
       if (status === 'approved' && notify && told !== 'off' && told !== 'failed') {
         try {
-          const picture = await receiptImage({ order: shown, pageName, lang: order.lang })
-          const sent = await sendReceipt(order.id, picture)
-          pictured = sent.told
+          const pdf = await receiptPdf({ order: shown, pageName, lang: order.lang })
+          const sent = await sendReceipt(order.id, pdf)
+          receipt = sent.told
           shown = { ...shown, ...sent.order }
         } catch {
-          // The status and its message went; the picture did not.
+          // The status and its message went; the receipt did not.
         }
       }
       onChanged(shown)
-      toast(told === 'queued' ? w.queued : told === 'sent' ? (pictured === 'sent' ? w.toldReceipt : w.told) : notify && told !== 'off' ? w.notTold : w.changed(w.statuses[status]))
+      toast(told === 'queued' ? w.queued : told === 'sent' ? (receipt === 'sent' ? w.toldReceipt : w.told) : notify && told !== 'off' ? w.notTold : w.changed(w.statuses[status]))
     } catch {
       toast(w.saveFailed)
     } finally {

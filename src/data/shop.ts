@@ -20,8 +20,11 @@ export interface ShopOrder {
   /** The language the buyer was asked in. */
   lang: 'ckb' | 'ar'
   category: OrderCategory
+  /** The product's name and price as they were when the order was placed (a later edit of the template never rewrites them). */
   product: string
   price: string
+  /** The product's id in the template, when the buyer ordered from a card (`pr_` and 8 hex characters). */
+  productId: string | null
   phone: string | null
   city: string | null
   address: string | null
@@ -107,6 +110,7 @@ function seed(): ShopOrder[] {
     category: 'bags' as const,
     product: 'جانتای چەرمی دەستکرد',
     price: '35,000 دینار',
+    productId: null,
     model: null,
     size: null,
     age: null,
@@ -138,6 +142,7 @@ function demoOrders(): ShopOrder[] {
         ...Object.fromEntries(ORDER_FIELDS.map((field) => [field, null])),
         ...order,
         waiting: order.waiting ?? 0,
+        productId: order.productId ?? null,
         code: order.code || `DEMO${String(index + 10).slice(-2)}`,
       })) as ShopOrder[]
   } catch {
@@ -191,9 +196,12 @@ export async function setOrderStatus(id: string, status: ShopStatus, notify: boo
   return { order: changed, told }
 }
 
-/** The receipt's picture for the buyer (the owner's app draws it): sent in Messenger, or waiting with the news. */
-export async function sendReceipt(id: string, picture: Blob): Promise<{ order: ShopOrder; told: Told }> {
-  if (__LIVE__) return apiUpload(`/v1/my/shop-orders/${encodeURIComponent(id)}/receipt`, picture, 30000, 'PUT')
+/**
+ * The receipt for the buyer, a PDF in their language (the owner's app draws it): sent in Messenger as a file, or
+ * waiting with the news. The server takes only a PDF up to 3 MB.
+ */
+export async function sendReceipt(id: string, pdf: Blob): Promise<{ order: ShopOrder; told: Told }> {
+  if (__LIVE__) return apiUpload(`/v1/my/shop-orders/${encodeURIComponent(id)}/receipt`, pdf, 30000, 'PUT')
   await pause()
   const order = demoOrders().find((entry) => entry.id === id)
   if (!order) throw new ApiError(404, 'not_found')

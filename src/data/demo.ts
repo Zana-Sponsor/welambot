@@ -55,14 +55,49 @@ export interface Post {
   link?: string | null
 }
 
-/** A picture a private message offers: its id (the server's, or the demo's own) and the address it shows from. */
-export interface TemplateImage {
+/** A file a private message carries (a picture or a recording): its id (the server's, or the demo's own) and the address it plays from. */
+export interface TemplateMedia {
   id: string
   url: string
 }
 
-/** What a private message carries: its text, its pictures (after a tap on its button), or both. */
-export type ReplySend = 'text' | 'images' | 'both'
+/** A picture a private message offers. */
+export type TemplateImage = TemplateMedia
+
+/**
+ * What a private message is made of, each kind at most once, in the order the buyer gets them (the first one is the
+ * only message Meta allows before the buyer answers; the rest follows their first tap or reply).
+ */
+export type ReplyBlock = 'text' | 'voice' | 'images' | 'products'
+/** The answers to a question have no products. */
+export type TopicBlock = 'text' | 'voice' | 'images'
+export const REPLY_BLOCKS: readonly ReplyBlock[] = ['text', 'voice', 'images', 'products']
+export const TOPIC_BLOCKS: readonly TopicBlock[] = ['text', 'voice', 'images']
+
+/** The owner's voice recording (mono 16-bit WAV, made in the browser), an optional Arabic one, and the length in seconds. */
+export interface TemplateVoice {
+  media: TemplateMedia
+  mediaAr: TemplateMedia | null
+  seconds: number
+}
+
+/** One product of a template's products block: a card of its own, with its own «Order» button. */
+export interface TemplateProduct {
+  /** `pr_` + 8 hex, made here: it stays while the product is kept (cards and orders name it). */
+  id: string
+  name: string
+  nameAr: string
+  /** The price as the owner writes it; with the short line it fills the card's 80 characters. */
+  price: string
+  line: string
+  lineAr: string
+  /** One to five pictures; the first is the card's. */
+  images: TemplateImage[]
+  /** This product's own sizes and colours as buttons in the order form; none: the template's lists. */
+  sizes: string[]
+  colors: string[]
+  inStock: boolean
+}
 
 /** The questions a template answers by their words (paid plans). */
 export type TopicKind = 'price' | 'address' | 'delivery' | 'phone' | 'hours' | 'size' | 'custom'
@@ -77,9 +112,11 @@ export interface TemplateTopic {
   words: string[]
   replies: string[]
   repliesAr: string[]
-  send: ReplySend
+  /** What the answer is made of, in order (text, a recording, pictures: no products). */
+  blocks: TopicBlock[]
   message: string
   messageAr: string
+  voice: TemplateVoice | null
   images: TemplateImage[]
 }
 
@@ -148,14 +185,20 @@ export interface Template {
   /** Mention the commenter in the reply. */
   tag: boolean
   dm: boolean
+  /** The private message's blocks, in the order the buyer gets them; the first is the only message before the buyer answers. */
+  blocks: ReplyBlock[]
+  /** The text block's message, and its Arabic version. */
   dmText: string
   dmTextAr?: string
-  /** What the private message carries. */
-  dmSend: ReplySend
-  /** At most five, sent when the person taps the private message's button. */
+  /** The title of the first message's card, or its line before a voice note (Instagram); none: the text's first line. */
+  headline: string
+  /** The words on the button that brings the rest after the first message; none: the app's, fitting what comes next. */
+  moreButton: string
+  voice: TemplateVoice | null
+  /** The pictures block: at most five, one message. */
   images: TemplateImage[]
-  /** The words on that button: Meta allows one message per comment, so the pictures follow a tap. */
-  imageButton: string
+  /** The products block: at most ten, a card each (paid plans). */
+  products: TemplateProduct[]
   /** Answers by question (paid plans). */
   topics?: TemplateTopic[]
   /** The order form (paid plans, Facebook); null: none. */
@@ -351,10 +394,13 @@ export function seedTemplates(): Template[] {
       ],
       tag: true,
       dm: true,
+      blocks: ['text'],
       dmText: 'سڵاو، سوپاس بۆ کۆمێنتەکەت. نرخ و وردەکاری لەم نامەیەدان.',
-      dmSend: 'text',
+      headline: '',
+      moreButton: '',
+      voice: null,
       images: [],
-      imageButton: '',
+      products: [],
     },
     {
       id: 't2',
@@ -362,10 +408,13 @@ export function seedTemplates(): Template[] {
       replies: ['نرخەکەمان لە نامەی تایبەت بۆ ناردیت', 'سەیری نامەکانت بکە، نرخەکەی تێدایە', 'لە نامەدا وەڵاممان داوەتەوە'],
       tag: false,
       dm: true,
+      blocks: ['text'],
       dmText: 'نرخ و قەبارەکان لێرەن. بۆ داواکردن وەڵامی ئەم نامەیە بدەوە.',
-      dmSend: 'text',
+      headline: '',
+      moreButton: '',
+      voice: null,
       images: [],
-      imageButton: '',
+      products: [],
       // The demo shop answers the price by itself, and takes orders in Messenger.
       topics: [
         {
@@ -375,9 +424,10 @@ export function seedTemplates(): Template[] {
           words: ['نرخ', 'چەندە', 'بە چەند', 'سعر', 'بكم', 'شكد', 'price'],
           replies: ['سڵاو بەڕێز، نرخەکەمان لە نامەی تایبەت بۆ ناردیت 🌷'],
           repliesAr: [],
-          send: 'text',
+          blocks: ['text'],
           message: 'نرخی جانتاکە 35,000 دینارە، گەیاندن بۆ هەولێر بێبەرامبەرە.',
           messageAr: '',
+          voice: null,
           images: [],
         },
       ],
