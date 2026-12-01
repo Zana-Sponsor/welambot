@@ -510,9 +510,17 @@ export function payOnline(orderId: string): Promise<boolean> {
   return live ? live.payOnline(orderId) : Promise.resolve(false)
 }
 
-/** Live, back from FastPay: whether the order is paid now (the server asks FastPay); null if it could not ask. */
-export function checkPayment(orderId: string): Promise<'paid' | 'pending' | null> {
-  return live ? live.checkPayment(orderId) : Promise.resolve(null)
+/** Live: paying in the FastPay app: the link that opens it and the QR to scan; null if FastPay could not make one. */
+export function payInApp(orderId: string): Promise<{ link: string; qr: string | null } | null> {
+  return live ? live.payInApp(orderId) : Promise.resolve(null)
+}
+
+/**
+ * Live, back from FastPay: whether the order is paid now (the server asks FastPay); null if it could not ask
+ * (`quiet`: without a message, for the checks made again and again while the app may be paying).
+ */
+export function checkPayment(orderId: string, quiet = false): Promise<'paid' | 'pending' | null> {
+  return live ? live.checkPayment(orderId, quiet) : Promise.resolve(null)
 }
 
 export function buyPackage(packageId: PackageId, pageId: string): Purchase | null {

@@ -326,6 +326,7 @@ export const ckb: Messages = {
     email: 'ئیمەیڵ',
     telegram: 'تێلێگرام',
     rights: '© 2026 Welambot. هەموو مافەکان پارێزراون.',
+    partnersTitle: 'هاوبەشەکانمان',
     demoVideo: 'نموونەی کارکردنی Welambot',
     platforms: ['فەیسبووک'],
   },

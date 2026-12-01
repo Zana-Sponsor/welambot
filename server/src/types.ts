@@ -161,11 +161,29 @@ export interface Order {
 
 /** An order's payment with FastPay. */
 export interface OrderPayment {
-  /** The order's ids at FastPay, one for each time its customer started paying (the newest last). */
+  /**
+   * The order's ids at FastPay, one for each time its customer started paying (the newest last): "WB…" on
+   * FastPay's page, "WQ…" in its app (see fastpay.ts).
+   */
   attempts: string[]
   /** The one that was paid, and FastPay's id for that transaction. */
   paidId: string | null
   transactionId: string | null
+  /** The FastPay account that paid (its mobile number, +964…): where a refund goes. */
+  payer?: string | null
+  /** The newest payment in the app: its QR (the link that opens the app is made from it), shown again for a while. */
+  app?: OrderAppPayment | null
+  /** Sent back to the payer's FastPay account: FastPay's id for the refund. */
+  refundId?: string | null
+}
+
+export interface OrderAppPayment {
+  /** Its FastPay id (one of the attempts). */
+  id: string
+  /** The QR's text, and FastPay's picture of it. */
+  text: string
+  image: string | null
+  at: Date
 }
 
 /**

@@ -41,23 +41,35 @@ With the `FASTPAY_STORE_ID` and `FASTPAY_STORE_PASSWORD` secrets set, customers 
 FastPay (`src/fastpay.ts`, `src/payments.ts`); without them, orders are paid as before (through support, and an
 admin marks them paid). `GET /health` says which: `"fastpay":"production"`, `"staging"` or `"off"`.
 
-1. The customer orders a package in the app and taps **Pay with FastPay**: the server asks FastPay for a payment
-   page (`POST /v1/my/orders/:id/pay`) under a new FastPay order id for that order (`WB…`, kept on the order
-   before FastPay is asked), and the browser goes there (FastPay's own pages only).
-2. FastPay brings the customer back to the order's summary on the site, which asks the server to check
-   (`POST /v1/my/orders/:id/check`); FastPay also tells the server of a successful payment (its IPN, to
-   `https://api.welambot.com/v1/fastpay/ipn`).
-3. Either way the server asks FastPay itself (its validate call) and takes nothing else as proof: a payment in
-   dinars of at least the order's amount makes the order paid, once. The plan starts (with a special offer, its
-   months go on the end of the running plan), the customer is told in the bell, and the audit record says
-   FastPay paid it. A payment that does not cover the order, or comes for an order no longer waiting, is left
-   in the log (errors) for an admin.
+1. The customer orders a package in the app and taps **Pay with FastPay**; the order's summary offers FastPay's
+   app (on a phone, a link that opens the app at the payment; on a computer, FastPay's QR to scan with it) and
+   FastPay's website. Each try gets a new FastPay order id, kept on the order before FastPay is asked: `WQ…` in
+   the app (FastPay's QR API, `POST /v1/my/orders/:id/pay?via=app`, 1,000 dinars and more; the same QR again
+   for 15 minutes), `WB…` on the website (its payment gateway, `POST /v1/my/orders/:id/pay`; FastPay's own pages
+   only).
+2. FastPay brings the customer back from its website to the order's summary; from the app they come back by
+   themselves. The summary asks the server to check (`POST /v1/my/orders/:id/check`), every few seconds while
+   the app may be paying and at once when the customer comes back. FastPay also tells the server of a
+   successful payment (its IPN, to `https://api.welambot.com/v1/fastpay/ipn`), and the server checks by itself
+   the orders tried lately that still wait (every 2 minutes for half an hour, then hourly for a day).
+3. Each time the server asks FastPay itself (the id's first letters say which API) and takes nothing else as
+   proof: a payment in dinars of at least the order's amount makes the order paid, once. The plan starts (with
+   a special offer, its months go on the end of the running plan), the customer is told in the bell, the
+   FastPay account that paid is kept with the order (for a refund), and the audit record says FastPay paid it.
+   A payment that does not cover the order, or comes for an order no longer waiting, is left in the log
+   (errors) for an admin.
 
-In FastPay's merchant panel, set the IPN address to `https://api.welambot.com/v1/fastpay/ipn`. To try it with
-FastPay's test store, add `FASTPAY_ENVIRONMENT` = `staging` (a secret or a variable); without it, production.
-Refunds are made in FastPay's merchant panel (the console's refund takes the months off the plan); the console's
-order details show FastPay's transaction id and the order's id there. At most 10 tries to pay one order, and 20
-an hour per customer.
+In FastPay's merchant panel, set the IPN address to `https://api.welambot.com/v1/fastpay/ipn` (each notice shows
+in the console's activity log). To try it with FastPay's test store, add `FASTPAY_ENVIRONMENT` = `staging` (a
+secret or a variable); without it, production. Each deploy asks FastPay about an order that cannot exist and
+says on the run whether it took the keys. At most 10 tries to pay one order, and 20 an hour per customer.
+
+Refunds: the console's refund of an order paid online sends the money back to the FastPay account that paid
+(switched off, it only marks the order, for money given back another way); either way the order's months come
+off the plan. Payments made in the app are refunded through FastPay's QR API with the store's keys; payments
+made on its website need `FASTPAY_REFUND_SECRET_KEY` (FastPay's merchant panel, Store Details). FastPay's
+refusal (its balance too low, say) is shown to the admin in its words, and the order stays paid. The order's
+details show FastPay's transaction id, the order's id there, who paid, and the refund.
 
 ## Security
 
@@ -102,6 +114,7 @@ an hour per customer.
 | `CONTABO_API_USER`, `CONTABO_API_PASSWORD` | the Contabo account's e-mail, and the API password set from that page (all four also go to the server, root only, for the console's full images) |
 | `FASTPAY_STORE_ID`, `FASTPAY_STORE_PASSWORD` | FastPay's merchant panel: the store's id and password, for paying online (sent to the server's `.env`, root only; removed there when the secrets are) |
 | `FASTPAY_ENVIRONMENT` | optional: `staging` to try paying online with FastPay's test store; otherwise production |
+| `FASTPAY_REFUND_SECRET_KEY` | optional: FastPay's refund key (merchant panel, Store Details), so the console can refund payments made on FastPay's website |
 
 ## Deploys
 

@@ -326,6 +326,7 @@ export const ar: Messages = {
     email: 'البريد الإلكتروني',
     telegram: 'تيليغرام',
     rights: '© 2026 Welambot. جميع الحقوق محفوظة.',
+    partnersTitle: 'شركاؤنا',
     demoVideo: 'عرض لطريقة عمل Welambot',
     platforms: ['فيسبوك'],
   },

@@ -2,14 +2,21 @@ import { randomBytes } from 'node:crypto'
 import type { Fetch } from './graph.ts'
 
 /*
- * FastPay, Iraq's wallet, as Welambot's customers pay with it: the server asks FastPay for a payment page for
- * an order (payment initiation) and sends the customer there; FastPay brings them back to the site, and tells
- * the server of a successful payment (the IPN, to the address set in FastPay's merchant panel). Neither the
- * return nor the IPN is trusted: the server asks FastPay itself (payment validation) before an order counts as
- * paid. The store's id and password come from the server's .env (GitHub's FASTPAY_ secrets); they are sent to
- * FastPay over HTTPS in each request's body, as FastPay asks, and never logged.
+ * FastPay, Iraq's wallet, as Welambot's customers pay with it. Two ways, each try with its own FastPay order id:
  *
- * FastPay answers HTTP 200 even when it refuses: its body's `code` is the outcome (200: done).
+ *   web  ("WB…"): FastPay's payment page (its payment gateway). The server asks for a page for the order and
+ *        sends the customer there; FastPay brings them back to the site.
+ *   app  ("WQ…"): a payment QR (FastPay's QR API). On a phone, a link opens the FastPay app at the payment; on
+ *        a computer, the QR is scanned with the app. The customer comes back to the site by themselves.
+ *
+ * FastPay also tells the server of a successful payment (the IPN, to the address set in its merchant panel).
+ * Neither the customer's return nor the IPN is trusted: the server asks FastPay itself about the id (the id's
+ * first letters say which of its APIs) before an order counts as paid. A refund goes back to the FastPay
+ * account that paid, through the API that took the payment.
+ *
+ * The store's id and password come from the server's .env (GitHub's FASTPAY_ secrets); they are sent to
+ * FastPay over HTTPS in each request's body, as FastPay asks, and never logged. FastPay answers HTTP 200 even
+ * when it refuses: its body's `code` is the outcome (200: done).
  */
 
 export interface FastpayConfig {
@@ -17,16 +24,33 @@ export interface FastpayConfig {
   storePassword: string
   /** staging: FastPay's test environment (test wallets, no real money). */
   environment: 'staging' | 'production'
+  /**
+   * FastPay's refund key (merchant panel, Store Details), for refunds of payments made on its page; null: those
+   * are refunded in FastPay's merchant panel. Payments made in the app need none.
+   */
+  refundKey: string | null
 }
 
+/** The payment gateway (payments on FastPay's page). */
 export const FASTPAY_HOSTS = {
   staging: 'https://staging-apigw-merchant.fast-pay.iq',
   production: 'https://apigw-merchant.fast-pay.iq',
 } as const
 
+/** The QR API (payments in FastPay's app). */
+export const FASTPAY_QR_HOSTS = {
+  staging: 'https://staging-qr.fast-pay.iq',
+  production: 'https://qr.fast-pay.iq',
+} as const
+
+/** FastPay takes payments in its app (a QR) of at least this many dinars. */
+export const FASTPAY_APP_MINIMUM = 1000
+
+export type FastpayWay = 'web' | 'app'
+
 /** A payment FastPay reports for one of its order ids. */
 export interface FastpayPayment {
-  /** FastPay: "Success" for a paid order (anything else: not paid). */
+  /** FastPay's word for it: "Success" for a paid order (the QR API: PAID, UNPAID or DECLINED). */
   status: string
   paid: boolean
   /** Iraqi dinars received. */
@@ -34,13 +58,19 @@ export interface FastpayPayment {
   currency: string
   /** FastPay's own id for the transaction. */
   transactionId: string | null
+  /** The FastPay account that paid: its mobile number (+964…), where a refund goes. */
+  payer: string | null
 }
 
 export interface Fastpay {
   /** A payment page for an order, its address to send the customer to. */
   initiate(input: { orderId: string; amount: number; item: string; successUrl: string; cancelUrl: string }): Promise<{ url: string }>
-  /** What FastPay says of an order id; null when it knows of no payment for it. */
+  /** A payment QR for an order, paid in FastPay's app: its text (for the link that opens the app) and its picture. */
+  qr(input: { orderId: string; amount: number }): Promise<{ text: string; image: string | null }>
+  /** What FastPay says of an order id (either way); null when it knows of no payment for it. */
   validate(orderId: string): Promise<FastpayPayment | null>
+  /** Sends a payment back to the FastPay account that paid; FastPay's id for the refund. */
+  refund(input: { orderId: string; payer: string; amount: number }): Promise<{ refundId: string | null }>
 }
 
 export class FastpayError extends Error {
@@ -53,14 +83,20 @@ export class FastpayError extends Error {
   }
 }
 
-/** FastPay's order ids: 8 to 32 letters and digits. Ours: "WB" and 22 random ones, a new one for each try. */
+/** Refunds of payments made on FastPay's page need its refund key, and it is not set. */
+export const REFUND_KEY_MISSING = 'refund key missing'
+
+/** FastPay's order ids: 8 to 32 letters and digits. Ours: "WB" (page) or "WQ" (app), and 22 random ones. */
 export const FASTPAY_ORDER_ID = /^[A-Za-z0-9]{8,32}$/
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
 
-export function fastpayOrderId(): string {
+export function fastpayOrderId(way: FastpayWay = 'web'): string {
   const bytes = randomBytes(22)
-  return `WB${[...bytes].map((byte) => ALPHABET[byte % ALPHABET.length]).join('')}`
+  return `${way === 'app' ? 'WQ' : 'WB'}${[...bytes].map((byte) => ALPHABET[byte % ALPHABET.length]).join('')}`
 }
+
+/** Which way a FastPay order id of ours was paid: its first letters say. */
+export const fastpayWay = (orderId: string): FastpayWay => (orderId.startsWith('WQ') ? 'app' : 'web')
 
 /** FastPay's own domains (its payment pages are on fast-pay.iq, as staging-pgw.fast-pay.iq; it also has fast-pay.cash). */
 export const FASTPAY_DOMAINS = ['fast-pay.iq', 'fast-pay.cash']
@@ -75,6 +111,14 @@ export function isFastpayPage(url: string): boolean {
   }
 }
 
+/**
+ * The link that opens the FastPay app at a QR's payment (FastPay's deep link). The app's way back
+ * ("appfpclientWelambot://") leads nowhere on the web: the customer comes back to the site by themselves.
+ */
+export function fastpayAppLink(qrText: string, orderId: string): string {
+  return `appFpp://fast-pay.cash/qrpay?${new URLSearchParams({ qrdata: qrText, clientUri: 'appfpclientWelambot', transactionId: orderId })}`
+}
+
 const TIMEOUT_MS = 15_000
 
 interface Envelope {
@@ -83,14 +127,14 @@ interface Envelope {
   data?: Record<string, unknown> | null
 }
 
-/** One call to FastPay's API with the store's keys; its answer, with FastPay's `code` (or the HTTP status). */
-async function call(config: FastpayConfig, doFetch: Fetch, path: string, fields: Record<string, unknown>): Promise<Envelope> {
+/** One call to FastPay; its answer, with FastPay's `code` (or the HTTP status). */
+async function call(doFetch: Fetch, url: string, fields: Record<string, unknown>): Promise<Envelope> {
   let response: Response
   try {
-    response = await doFetch(`${FASTPAY_HOSTS[config.environment]}${path}`, {
+    response = await doFetch(url, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ store_id: config.storeId, store_password: config.storePassword, ...fields }),
+      body: JSON.stringify(fields),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
   } catch (error) {
@@ -109,26 +153,64 @@ async function call(config: FastpayConfig, doFetch: Fetch, path: string, fields:
 /** FastPay's words when it refuses (short; never the request, which holds the store's password). */
 const said = (envelope: Envelope) => (Array.isArray(envelope.messages) ? envelope.messages.map(String).join('; ') : '').slice(0, 200)
 
-/**
- * Whether FastPay takes the store's keys (the deploy asks, through `cli.js fastpay-check`): its answer about
- * an order id that cannot exist, a validation that pays or changes nothing. "Not found" (404) means FastPay
- * took the keys and looked; anything else is a refusal. FastPay's words come back; the keys never do.
- */
-export async function checkFastpayKeys(config: FastpayConfig, doFetch: Fetch = fetch): Promise<{ ok: boolean; code: number; said: string }> {
-  try {
-    const envelope = await call(config, doFetch, '/api/v1/public/pgw/payment/validate', { order_id: `WBcheck${randomBytes(8).toString('hex')}` })
-    return { ok: envelope.code === 404, code: envelope.code ?? 502, said: said(envelope) }
-  } catch (error) {
-    return { ok: false, code: error instanceof FastpayError ? error.code : 502, said: error instanceof Error ? error.message : String(error) }
+/** The payment gateway's keys (snake_case) and the QR API's (camelCase): FastPay names them differently. */
+const gatewayKeys = (config: FastpayConfig) => ({ store_id: config.storeId, store_password: config.storePassword })
+const qrKeys = (config: FastpayConfig) => ({ storeId: config.storeId, storePassword: config.storePassword })
+
+const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' && value !== 'N/A' ? value : null)
+
+/** A validation's answer (the same shape from both APIs), checked to be about the order asked for. */
+function paymentOf(data: Record<string, unknown>, orderId: string): FastpayPayment {
+  const about = text(data.merchant_order_id) ?? text(data.order_id)
+  if (about && about !== orderId) throw new FastpayError(502, 'validation: another order in the answer')
+  const status = text(data.status) ?? text(data.payment_status) ?? ''
+  const amount = Number.parseFloat(String(data.received_amount ?? '0'))
+  return {
+    status,
+    paid: status.toLowerCase() === 'success' || status.toUpperCase() === 'PAID',
+    amount: Number.isFinite(amount) ? amount : 0,
+    currency: text(data.currency) ?? '',
+    transactionId: text(data.gw_transaction_id) ?? text(data.transaction_id),
+    payer: text(data.customer_mobile_number),
   }
 }
 
+/**
+ * Whether FastPay takes the store's keys (the deploy asks, through `cli.js fastpay-check`): its answer about
+ * an order id that cannot exist, from its payment gateway (a validation, which pays or changes nothing: "not
+ * found", 404, means it took the keys and looked; anything else is a refusal), and what its QR API (payments in
+ * the app) says of one too, as it said it. FastPay's words come back; the keys never do.
+ */
+export async function checkFastpayKeys(config: FastpayConfig, doFetch: Fetch = fetch): Promise<{ ok: boolean; code: number; said: string; app: { code: number; said: string } }> {
+  const ask = async (url: string, fields: Record<string, unknown>) => {
+    try {
+      const envelope = await call(doFetch, url, fields)
+      return { code: envelope.code ?? 502, said: said(envelope) }
+    } catch (error) {
+      return { code: error instanceof FastpayError ? error.code : 502, said: error instanceof Error ? error.message : String(error) }
+    }
+  }
+  const nonce = randomBytes(8).toString('hex')
+  const web = await ask(`${FASTPAY_HOSTS[config.environment]}/api/v1/public/pgw/payment/validate`, { ...gatewayKeys(config), order_id: `WBcheck${nonce}` })
+  const app = await ask(`${FASTPAY_QR_HOSTS[config.environment]}/api/v1/public/vending/status`, { ...qrKeys(config), orderId: `WQcheck${nonce}` })
+  return { ok: web.code === 404, ...web, app }
+}
+
 export function createFastpay(config: FastpayConfig, doFetch: Fetch = fetch): Fastpay {
-  const post = (path: string, fields: Record<string, unknown>) => call(config, doFetch, path, fields)
+  const gateway = (path: string, fields: Record<string, unknown>) => call(doFetch, `${FASTPAY_HOSTS[config.environment]}${path}`, { ...gatewayKeys(config), ...fields })
+  const qrApi = (path: string, fields: Record<string, unknown>) => call(doFetch, `${FASTPAY_QR_HOSTS[config.environment]}${path}`, { ...qrKeys(config), ...fields })
+
+  /** FastPay's answer to a refund: its id for it (an invoice). */
+  const refunded = (envelope: Envelope) => {
+    if (envelope.code !== 200) throw new FastpayError(envelope.code ?? 502, `refund refused: ${said(envelope)}`)
+    const summary = envelope.data?.summary
+    const fields = summary && typeof summary === 'object' ? (summary as Record<string, unknown>) : {}
+    return { refundId: text(fields.invoice_id) ?? text(fields.refund_invoice_id) }
+  }
 
   return {
     async initiate({ orderId, amount, item, successUrl, cancelUrl }) {
-      const envelope = await post('/api/v1/public/pgw/payment/initiation', {
+      const envelope = await gateway('/api/v1/public/pgw/payment/initiation', {
         order_id: orderId,
         bill_amount: amount,
         currency: 'IQD',
@@ -142,23 +224,38 @@ export function createFastpay(config: FastpayConfig, doFetch: Fetch = fetch): Fa
       return { url }
     },
 
+    async qr({ orderId, amount }) {
+      const envelope = await qrApi('/api/v1/public/vending/qr', { orderId, billAmount: amount, currency: 'IQD' })
+      const qrText = text(envelope.data?.qrText)
+      if (envelope.code !== 200 || !qrText) throw new FastpayError(envelope.code ?? 502, `QR refused: ${said(envelope)}`)
+      // FastPay's picture of the QR, shown as it is (an https address only).
+      const image = text(envelope.data?.qrUrl)
+      return { text: qrText, image: image && /^https:\/\//i.test(image) ? image : null }
+    },
+
     async validate(orderId) {
-      const envelope = await post('/api/v1/public/pgw/payment/validate', { order_id: orderId })
+      if (fastpayWay(orderId) === 'app') {
+        // The QR API: its status first (always answered, paid or not), then, once paid, its validation.
+        const state = await qrApi('/api/v1/public/vending/status', { orderId })
+        if (state.code === 404) return null
+        if (state.code !== 200 || !state.data) throw new FastpayError(state.code ?? 502, `QR status refused: ${said(state)}`)
+        const now = paymentOf(state.data, orderId)
+        if (!now.paid) return now
+        const envelope = await qrApi('/api/v1/public/vending/validate', { orderId })
+        if (envelope.code !== 200 || !envelope.data) throw new FastpayError(envelope.code ?? 502, `QR validation refused: ${said(envelope)}`)
+        return paymentOf(envelope.data, orderId)
+      }
+      const envelope = await gateway('/api/v1/public/pgw/payment/validate', { order_id: orderId })
       // 404: FastPay knows of no payment for it (not paid, or not yet).
       if (envelope.code === 404) return null
-      const data = envelope.data
-      if (envelope.code !== 200 || !data) throw new FastpayError(envelope.code ?? 502, `validation refused: ${said(envelope)}`)
-      // The answer is about the order asked for.
-      if (typeof data.merchant_order_id === 'string' && data.merchant_order_id !== orderId) throw new FastpayError(502, 'validation: another order in the answer')
-      const status = typeof data.status === 'string' ? data.status : ''
-      const amount = Number.parseFloat(String(data.received_amount ?? '0'))
-      return {
-        status,
-        paid: status.toLowerCase() === 'success',
-        amount: Number.isFinite(amount) ? amount : 0,
-        currency: typeof data.currency === 'string' ? data.currency : '',
-        transactionId: typeof data.gw_transaction_id === 'string' ? data.gw_transaction_id : null,
-      }
+      if (envelope.code !== 200 || !envelope.data) throw new FastpayError(envelope.code ?? 502, `validation refused: ${said(envelope)}`)
+      return paymentOf(envelope.data, orderId)
+    },
+
+    async refund({ orderId, payer, amount }) {
+      if (fastpayWay(orderId) === 'app') return refunded(await qrApi('/api/v1/public/payment/refund', { orderId, msisdn: payer, amount }))
+      if (!config.refundKey) throw new FastpayError(428, REFUND_KEY_MISSING)
+      return refunded(await gateway('/api/v1/public/pgw/payment/refund', { order_id: orderId, amount, refund_secret_key: config.refundKey, msisdn: payer }))
     },
   }
 }

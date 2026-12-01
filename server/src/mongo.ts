@@ -466,6 +466,15 @@ export class MongoStore implements Store {
     return doc ? fromDoc<Order>(doc) : null
   }
 
+  async listWaitingFastpayOrders(since: Date, limit: number): Promise<Order[]> {
+    const docs = await this.orders
+      .find(where<OrderDoc>({ status: 'pending', 'fastpay.attempts.0': { $exists: true }, updatedAt: { $gte: since } }))
+      .sort({ updatedAt: -1 })
+      .limit(limit)
+      .toArray()
+    return docs.map((doc) => fromDoc<Order>(doc))
+  }
+
   async listOrders({ limit, before, status, userId, pageId }: OrderQuery): Promise<Order[]> {
     const filter: Record<string, unknown> = defined({ status, userId, pageId })
     if (before) filter.createdAt = { $lt: before }

@@ -77,7 +77,7 @@ export interface Order {
    * Paid (or tried) online with FastPay: its ids for the order there, one per try (the newest last), the one
    * paid, and FastPay's transaction id; orders paid otherwise have none.
    */
-  fastpay?: { attempts: string[]; paidId: string | null; transactionId: string | null } | null
+  fastpay?: { attempts: string[]; paidId: string | null; transactionId: string | null; payer?: string | null; refundId?: string | null } | null
 }
 
 /** A special offer an admin sent one page: a package at its own price until a moment, used once. */
@@ -286,8 +286,9 @@ export const admin = {
     apiCall<{ orders: Order[]; people: People; pages: PageNames } & Paged>(`/v1/admin/orders${query(params)}`),
   createOrder: (body: { pageId: string; packageId: PackageId; quantity?: number; amount?: number; method: PaymentMethod; note?: string; paid?: boolean }) =>
     apiCall<{ order: Order; page: AdminPage | null }>('/v1/admin/orders', { method: 'POST', body }),
-  setOrderStatus: (orderId: string, status: OrderStatus, note?: string) =>
-    apiCall<{ order: Order; page: AdminPage | null }>(`/v1/admin/orders/${id(orderId)}/status`, { method: 'POST', body: note ? { status, note } : { status } }),
+  /** `toFastpay`: a refund sent back to the FastPay account that paid (orders paid online). */
+  setOrderStatus: (orderId: string, status: OrderStatus, note?: string, toFastpay?: boolean) =>
+    apiCall<{ order: Order; page: AdminPage | null }>(`/v1/admin/orders/${id(orderId)}/status`, { method: 'POST', body: { status, ...(note ? { note } : {}), ...(toFastpay ? { toFastpay } : {}) } }),
 
   notices: (before?: string | null) => apiCall<{ notices: Notice[]; people: People } & Paged>(`/v1/admin/notifications${query({ before })}`),
   sendNotice: (body: { audience: 'all' | 'user'; userId?: string; title: string; body: string }) => apiCall<{ notice: Notice }>('/v1/admin/notifications', { method: 'POST', body }),

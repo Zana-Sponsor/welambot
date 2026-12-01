@@ -1,27 +1,39 @@
-import { FastpayError, FASTPAY_ORDER_ID, fastpayOrderId, type FastpayPayment } from './fastpay.ts'
+import type { IncomingMessage } from 'node:http'
+import { FASTPAY_APP_MINIMUM, fastpayAppLink, FastpayError, FASTPAY_ORDER_ID, fastpayOrderId, type FastpayPayment, type FastpayWay } from './fastpay.ts'
 import { HttpError, RateLimiter, readRaw } from './http.ts'
 import { type Context, HOUR, type Kit, MINUTE, signedIn } from './kit.ts'
+import type { Logger } from './log.ts'
 import { applyPaidOrder, tellPlanActive } from './orders.ts'
-import type { Order } from './types.ts'
+import { newId } from './security.ts'
+import type { Order, OrderPayment } from './types.ts'
 import { customerOrderJson } from './views.ts'
 
 /*
- * Paying an order online with FastPay (see fastpay.ts).
+ * Paying an order online with FastPay (see fastpay.ts), on FastPay's page or in its app.
  *
- *   1. The customer has an order waiting (POST /v1/my/orders) and asks to pay it: the server asks FastPay for
- *      a payment page under a new FastPay id for the order (kept on it first) and answers with its address.
- *   2. FastPay brings the customer back to the order's summary on the site, which asks the server to check
- *      (POST /v1/my/orders/:id/check); and FastPay tells the server of a successful payment (its IPN, to
- *      /v1/fastpay/ipn, the address set in FastPay's merchant panel).
- *   3. Either way the server asks FastPay itself about the order's ids; a payment it confirms, in dinars and
- *      at least the order's amount, makes the order paid once: its plan starts (or grows) and its owner is
- *      told, as when an admin marks it paid. Nothing the customer's browser or the IPN says is taken as proof.
+ *   1. The customer has an order waiting (POST /v1/my/orders) and asks to pay it (POST /v1/my/orders/:id/pay):
+ *      on FastPay's page (the answer: its address) or in its app (?via=app; the answer: the link that opens
+ *      the app, and the QR to scan from a computer). Each try gets a new FastPay id, kept on the order first.
+ *   2. FastPay brings the customer back from its page to the order's summary on the site; from the app they
+ *      come back by themselves. Either way the summary asks the server to check (POST /v1/my/orders/:id/check),
+ *      and keeps asking while it waits for the app. FastPay also tells the server of a successful payment (its
+ *      IPN, to /v1/fastpay/ipn, the address set in its merchant panel), and the server checks on orders tried
+ *      lately by itself (sync, every few minutes from main.ts), for a customer who never comes back.
+ *   3. Each time, the server asks FastPay itself about the order's ids; a payment it confirms, in dinars and at
+ *      least the order's amount, makes the order paid once: its plan starts (or grows) and its owner is told,
+ *      as when an admin marks it paid. Nothing the customer's browser or the IPN says is taken as proof.
  */
 
 /** Tries to pay one order, at most (each gets its own id at FastPay). */
 const ATTEMPTS_MAX = 10
 /** An IPN's body, at most. */
 const NOTICE_LIMIT = 16 * 1024
+/** A QR for the app is shown again (no new try) for this long. */
+const APP_REUSE_MS = 15 * MINUTE
+/** Orders checked by one sync, at most (the newest first). */
+const SYNC_BATCH = 50
+
+type Via = 'ipn' | 'return' | 'sync'
 
 /** What an IPN says (JSON or a form, as FastPay sends it): the FastPay order id it is about. */
 function noticeOrderId(raw: Buffer, type: string): string | null {
@@ -41,16 +53,21 @@ function noticeOrderId(raw: Buffer, type: string): string | null {
   return typeof id === 'string' && FASTPAY_ORDER_ID.test(id) ? id : null
 }
 
-export function paymentRoutes(kit: Kit): void {
+export interface Payments {
+  /** Checks with FastPay the orders still waiting that were tried since `since`; how many became paid. */
+  sync(since: Date): Promise<number>
+}
+
+export function paymentRoutes(kit: Kit, log: Logger): Payments {
   const { store, config, route, audit, event, pageLock, fastpay } = kit
   const startsPerHour = new RateLimiter(20, HOUR)
-  const checksPerMinute = new RateLimiter(20, MINUTE)
+  const checksPerMinute = new RateLimiter(30, MINUTE)
 
   /**
    * The order paid through FastPay, once, while it waits: its plan starts (or grows) and its owner is told. A
    * payment that does not cover it, or one for an order no longer waiting, is left for an admin (in the log).
    */
-  async function settle(context: Context, order: Order, fastpayId: string, payment: FastpayPayment, via: 'ipn' | 'return'): Promise<Order> {
+  async function settle(context: Context, order: Order, fastpayId: string, payment: FastpayPayment, via: Via): Promise<Order> {
     return pageLock.run(order.pageId, async () => {
       const current = (await store.findOrder(order.id)) ?? order
       if (current.status !== 'pending') {
@@ -63,17 +80,14 @@ export function paymentRoutes(kit: Kit): void {
         event(context, 'error', 'fastpay.amount_mismatch', { userId: current.userId, details: { orderId: current.id, amount: current.amount, received: payment.amount, currency: payment.currency } })
         return current
       }
-      const paid = await store.updateOrder(
-        current.id,
-        { status: 'paid', paidAt: context.now, method: 'fastpay', fastpay: { attempts: current.fastpay?.attempts ?? [fastpayId], paidId: fastpayId, transactionId: payment.transactionId } },
-        context.now,
-        'pending',
-      )
+      const record: OrderPayment = { ...(current.fastpay ?? { attempts: [fastpayId] }), paidId: fastpayId, transactionId: payment.transactionId, payer: payment.payer, app: null }
+      const paid = await store.updateOrder(current.id, { status: 'paid', paidAt: context.now, method: 'fastpay', fastpay: record }, context.now, 'pending')
       if (!paid) return (await store.findOrder(order.id)) ?? current
       const applied = await applyPaidOrder(store, paid, context.now)
       await audit(context, null, 'order.paid', paid.id, {
         by: 'fastpay',
         via,
+        way: fastpayId.startsWith('WQ') ? 'app' : 'web',
         pageId: paid.pageId,
         amount: paid.amount,
         transactionId: payment.transactionId,
@@ -86,7 +100,7 @@ export function paymentRoutes(kit: Kit): void {
   }
 
   /** Asks FastPay about each of the order's ids (the newest first); a confirmed payment settles it. */
-  async function check(context: Context, order: Order, via: 'ipn' | 'return'): Promise<Order> {
+  async function check(context: Context, order: Order, via: Via): Promise<Order> {
     if (!fastpay || order.status !== 'pending') return order
     for (const fastpayId of [...(order.fastpay?.attempts ?? [])].reverse()) {
       const payment = await fastpay.validate(fastpayId)
@@ -103,15 +117,26 @@ export function paymentRoutes(kit: Kit): void {
     return order
   }
 
+  /** The app's way in for a QR payment: the link that opens the FastPay app, and the QR to scan. */
+  const appAnswer = (app: { id: string; text: string; image: string | null }) => ({ link: fastpayAppLink(app.text, app.id), qr: app.image })
+
   // ------------------------------------------------------------------ the customer pays an order
   route('POST', '/v1/my/orders/:id/pay', 'customer', async (context) => {
     const { user } = signedIn(context)
     if (!fastpay) throw new HttpError(503, 'payments_off')
-    const limit = startsPerHour.hit(user.id)
-    if (!limit.ok) throw new HttpError(429, 'too_many_requests', { headers: { 'Retry-After': String(Math.max(1, limit.retryAfter)) } })
+    const way: FastpayWay = context.url.searchParams.get('via') === 'app' ? 'app' : 'web'
     const found = await ownOrder(context)
     // Plans paused by an admin (being worked on): no payments until it is back.
     if ((await kit.appSettings()).paused.some((entry) => entry.screen === 'plans')) throw new HttpError(409, 'screen_paused', { extra: { screen: 'plans' } })
+    if (found.status !== 'pending') throw new HttpError(409, 'order_not_waiting', { extra: { status: found.status } })
+    if (way === 'app') {
+      if (found.amount < FASTPAY_APP_MINIMUM) throw new HttpError(409, 'amount_too_low')
+      // The same QR again for a while (the summary opened again, the app opened twice): no new try.
+      const recent = found.fastpay?.app
+      if (recent && context.now.getTime() - recent.at.getTime() < APP_REUSE_MS) return { status: 200, body: appAnswer(recent) }
+    }
+    const limit = startsPerHour.hit(user.id)
+    if (!limit.ok) throw new HttpError(429, 'too_many_requests', { headers: { 'Retry-After': String(Math.max(1, limit.retryAfter)) } })
     // A new FastPay id for this try, kept on the order before FastPay is asked (so a payment under it is
     // always found); FastPay is then asked outside the page's lock.
     const { order, fastpayId } = await pageLock.run(found.pageId, async () => {
@@ -119,13 +144,24 @@ export function paymentRoutes(kit: Kit): void {
       if (current.status !== 'pending') throw new HttpError(409, 'order_not_waiting', { extra: { status: current.status } })
       const attempts = current.fastpay?.attempts ?? []
       if (attempts.length >= ATTEMPTS_MAX) throw new HttpError(409, 'too_many_attempts')
-      const id = fastpayOrderId()
-      const saved = await store.updateOrder(current.id, { fastpay: { attempts: [...attempts, id], paidId: null, transactionId: null } }, context.now, 'pending')
+      const id = fastpayOrderId(way)
+      const saved = await store.updateOrder(current.id, { fastpay: { ...(current.fastpay ?? { paidId: null, transactionId: null }), attempts: [...attempts, id] } }, context.now, 'pending')
       if (!saved) throw new HttpError(409, 'order_not_waiting')
       return { order: saved, fastpayId: id }
     })
-    const back = (outcome: 'done' | 'cancel') => `${config.facebook.siteUrl}/plans/history/${encodeURIComponent(order.id)}?fastpay=${outcome}`
     try {
+      if (way === 'app') {
+        const qr = await fastpay.qr({ orderId: fastpayId, amount: order.amount })
+        const app = { id: fastpayId, text: qr.text, image: qr.image, at: context.now }
+        // Kept, to be shown again for a while (unless the order was paid meanwhile).
+        await pageLock.run(order.pageId, async () => {
+          const current = await store.findOrder(order.id)
+          if (current?.status === 'pending' && current.fastpay) await store.updateOrder(current.id, { fastpay: { ...current.fastpay, app } }, context.now, 'pending')
+        })
+        event(context, 'activity', 'fastpay.started', { details: { orderId: order.id, amount: order.amount, way } })
+        return { status: 200, body: appAnswer(app) }
+      }
+      const back = (outcome: 'done' | 'cancel') => `${config.facebook.siteUrl}/plans/history/${encodeURIComponent(order.id)}?fastpay=${outcome}`
       const page = await fastpay.initiate({
         orderId: fastpayId,
         amount: order.amount,
@@ -133,10 +169,10 @@ export function paymentRoutes(kit: Kit): void {
         successUrl: back('done'),
         cancelUrl: back('cancel'),
       })
-      event(context, 'activity', 'fastpay.started', { details: { orderId: order.id, amount: order.amount } })
+      event(context, 'activity', 'fastpay.started', { details: { orderId: order.id, amount: order.amount, way } })
       return { status: 200, body: { url: page.url } }
     } catch (error) {
-      event(context, 'error', 'fastpay.start_failed', { details: { orderId: order.id, code: error instanceof FastpayError ? error.code : null }, message: error instanceof Error ? error.message : String(error) })
+      event(context, 'error', 'fastpay.start_failed', { details: { orderId: order.id, way, code: error instanceof FastpayError ? error.code : null }, message: error instanceof Error ? error.message : String(error) })
       throw new HttpError(502, 'payment_unavailable')
     }
   })
@@ -182,4 +218,35 @@ export function paymentRoutes(kit: Kit): void {
     }
     return { status: 200, body: { ok: true } }
   })
+
+  // ------------------------------------------------------------------ the server checks by itself
+  /** A request-like context for work the server does by itself (the log says "server", from no address). */
+  const background = (): Context => ({
+    request: null as unknown as IncomingMessage,
+    url: new URL('/v1/fastpay/sync', config.facebook.apiUrl),
+    params: {},
+    ip: '',
+    requestId: newId('job'),
+    log,
+    now: new Date(),
+    session: null,
+    user: null,
+  })
+
+  return {
+    async sync(since) {
+      if (!fastpay) return 0
+      let paid = 0
+      for (const order of await store.listWaitingFastpayOrders(since, SYNC_BATCH)) {
+        const context = background()
+        try {
+          if ((await check(context, order, 'sync')).status === 'paid') paid += 1
+        } catch (error) {
+          // FastPay not answering now: the next sync asks again.
+          log.warn('fastpay.sync_failed', { orderId: order.id, code: error instanceof FastpayError ? error.code : null })
+        }
+      }
+      return paid
+    },
+  }
 }

@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useSettings } from '../../app/settings'
 import { Plus } from '../../components/icons'
 import { buttonClass, Field, inputClass, Switch, toast } from '../../components/ui'
-import { fetchPackageRows, type PackageRow } from '../../data/api'
+import { ApiError, fetchPackageRows, type PackageRow } from '../../data/api'
 import { getPackages, paidPackages } from '../../data/catalog'
 import { cx } from '../../lib/cx'
 import { OrderStatusPill } from './Accounts'
@@ -167,17 +167,25 @@ function OrderDialog({ order, names, onClose, onChanged }: { order: Order | null
   const [ask, setAsk] = useState<Ask>(null)
   const [page, setPage] = useState<AdminPage | null>(null)
   const pageName = order ? (names.pages[order.pageId]?.name ?? '—') : ''
+  // Paid online: its refund goes back to the FastPay account that paid, unless the admin says otherwise.
+  const payer = order?.fastpay?.paidId ? (order.fastpay.payer ?? null) : null
+  const [toFastpay, setToFastpay] = useState(true)
+  useEffect(() => {
+    if (ask === 'refunded') setToFastpay(true)
+  }, [ask])
 
   const change = async (status: OrderStatus, done: string) => {
     if (!order) return
     try {
-      const result = await admin.setOrderStatus(order.id, status)
+      const result = await admin.setOrderStatus(order.id, status, undefined, status === 'refunded' && payer !== null && toFastpay)
       setPage(result.page)
       onChanged(result.order)
       toast(done)
       setAsk(null)
     } catch (error) {
-      toast(problem(error))
+      // FastPay's own words when it does not send a refund back.
+      const reason = error instanceof ApiError && error.code === 'refund_failed' && typeof error.details.reason === 'string' && error.details.reason ? ` (${error.details.reason})` : ''
+      toast(`${problem(error)}${reason}`)
       setAsk(null)
     }
   }
@@ -226,6 +234,16 @@ function OrderDialog({ order, names, onClose, onChanged }: { order: Order | null
                   <span className="block text-caption text-fg-3">
                     {order.fastpay.paidId ? a.orders.fastpayPaid(order.fastpay.paidId) : a.orders.fastpayTried(order.fastpay.attempts.length)}
                   </span>
+                  {order.fastpay.payer && (
+                    <span data-qa="order-fastpay-payer" className="block text-caption text-fg-3">
+                      <bdi>{a.orders.fastpayPayer(order.fastpay.payer)}</bdi>
+                    </span>
+                  )}
+                  {order.fastpay.refundId && (
+                    <span data-qa="order-fastpay-refund" className="block text-caption text-fg-3">
+                      <bdi>{a.orders.fastpayRefunded(order.fastpay.refundId)}</bdi>
+                    </span>
+                  )}
                 </Fact>
               </div>
             )}
@@ -286,12 +304,25 @@ function OrderDialog({ order, names, onClose, onChanged }: { order: Order | null
           <Confirm
             open={ask === 'refunded'}
             title={a.orders.refundTitle}
-            body={a.orders.refundBody}
+            body={payer ? a.orders.refundFastpayBody : a.orders.refundBody}
             confirm={a.orders.refund}
             variant="destructive"
             onClose={() => setAsk(null)}
             onConfirm={() => change('refunded', a.orders.refunded)}
-          />
+          >
+            {/* Paid online: the money goes back to that FastPay account (or, switched off, the order is only marked). */}
+            {payer && (
+              <div data-qa="refund-to-fastpay" className="flex items-center gap-3 rounded-control border border-line px-3.5 py-2">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-body text-fg">{a.orders.toFastpay}</span>
+                  <span className="block text-caption text-fg-2">
+                    <bdi>{a.orders.toFastpayHint(payer)}</bdi>
+                  </span>
+                </span>
+                <Switch checked={toFastpay} onChange={() => setToFastpay((value) => !value)} label={a.orders.toFastpay} qa="refund-to-fastpay-switch" />
+              </div>
+            )}
+          </Confirm>
         </>
       )}
     </FormDialog>

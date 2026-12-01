@@ -4,8 +4,8 @@
 // switched on; a comment is answered, and a tap on the message's button sends the pictures; a change the
 // server refuses is undone with the reason; an order waits for its payment; a plan that ends switches the
 // posts off and says so in the bell; an Instagram account is connected through Unified Login and answered
-// like a page; an order is paid online with FastPay (stood in for) and checked on the way back; a sign-in error
-// is explained; signing out ends it. Run after the production build:
+// like a page; an order is paid with FastPay (stood in for) in its app, by its QR and on its website, and
+// refunded from the console; a sign-in error is explained; signing out ends it. Run after the production build:
 // node tests/qa-live.mjs
 import { createHmac, randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -456,112 +456,178 @@ async function main() {
       await context.close()
     })
 
-    await step('FastPay: an order paid online from the app, checked with FastPay on the way back', async () => {
+    await step('FastPay: paid in the FastPay app (phone), its QR (computer) or its website; refunded from the console', async () => {
       // A server of its own, with FastPay stood in for (server/test/fake-fastpay.ts): the same customer and page.
       const { FakeFastpay } = await import('../server/test/fake-fastpay.ts')
       const fastpay = new FakeFastpay()
       const paying = await startRealApi({ facebook: { appSecret: SECRET, tokenKey: randomBytes(32), siteUrl: ctx.BASE, igConfigId: IG_CONFIG }, graph: new FakeGraph(), fastpay })
-      try {
-        const { context, page, log } = await openPage({ width: 390, route: '/login', api: paying, waitFor: '[data-qa=login]' })
-        await standInFacebook(context)
-        // FastPay's payment page, stood in for: the customer pays there, or cancels; FastPay brings them back.
-        let choice = 'cancel'
-        await context.route('https://*.fast-pay.iq/**', (route) => {
-          const id = new URL(route.request().url()).pathname.split('/').pop()
+      const ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
+      // FastPay's website and QR pictures, stood in for: on its page the customer pays, or cancels, and is brought back.
+      let choice = 'cancel'
+      const standInFastpay = (context) =>
+        context.route('https://*.fast-pay.iq/**', (route) => {
+          const url = new URL(route.request().url())
+          if (url.pathname.endsWith('.png')) return route.fulfill({ status: 200, contentType: 'image/png', body: solidPng(184, [20, 20, 20]) })
+          const id = url.pathname.split('/').pop()
           const sent = fastpay.started.find((item) => item.orderId === id)
           if (!sent) return route.fulfill({ status: 404, contentType: 'text/plain', body: 'unknown payment' })
           if (choice === 'pay') fastpay.pay(sent.orderId, sent.amount)
           return route.fulfill({ status: 200, contentType: 'text/html', body: redirectPage(choice === 'pay' ? sent.successUrl : sent.cancelUrl) })
         })
-        await page.click('[data-qa=facebook-login]')
-        await page.waitForURL(`${ctx.BASE}/home`)
-        await page.locator('[data-qa=home]').waitFor()
-        await page.locator('[data-qa=post-card]').first().waitFor()
+      const signedIn = async (options) => {
+        const opened = await openPage({ route: '/login', api: paying, waitFor: '[data-qa=login]', ...options })
+        await standInFacebook(opened.context)
+        await standInFastpay(opened.context)
+        await opened.page.click('[data-qa=facebook-login]')
+        await opened.page.waitForURL(`${ctx.BASE}/home`)
+        await opened.page.locator('[data-qa=home]').waitFor()
+        await opened.page.locator('[data-qa=post-card]').first().waitFor()
+        return opened
+      }
+      try {
+        const { context, page, log } = await signedIn({ width: 390, userAgent: ANDROID })
         const owner = await paying.store.findPageByExternalId('facebook', PAGE_FB)
         const pageId = owner?.id ?? ''
-        const until = (selector, what) =>
-          page.locator(selector).first().waitFor({ timeout: 15000 }).catch(async (error) => {
-            const state = await page.evaluate(() => ({ path: location.pathname + location.search, main: (document.querySelector('main') ?? document.body).innerText.replace(/\s+/g, ' ').slice(0, 300) })).catch(() => ({}))
+        const until = (selector, what, where = page) =>
+          where.locator(selector).first().waitFor({ timeout: 15000 }).catch(async (error) => {
+            const state = await where.evaluate(() => ({ path: location.pathname + location.search, main: (document.querySelector('main') ?? document.body).innerText.replace(/\s+/g, ' ').slice(0, 300) })).catch(() => ({}))
             throw new Error(`${error.message.split('\n')[0]} waiting for ${what} — at ${state.path}: ${state.main} | errors: ${[...log.errors, ...log.failed].slice(-3).join(' | ')}`)
           })
+        const buy = async (packageId) => {
+          await page.goto(`${ctx.BASE}/plans`)
+          await until('[data-qa=package-option]', 'the packages')
+          await page.click(`[data-qa=package-option][data-package=${packageId}]`)
+          await page.click('[data-qa=buy]')
+          await until('[data-qa=checkout]', 'the order summary')
+        }
+        const endPlan = async () => {
+          const now = await paying.store.findPage(pageId)
+          await paying.store.updatePage(pageId, { plan: { ...now.plan, startsAt: new Date(Date.now() - 40 * DAY), endsAt: new Date(Date.now() - DAY) } }, new Date())
+        }
 
-        await page.goto(`${ctx.BASE}/plans`)
-        await until('[data-qa=package-option]', 'the packages')
-        await page.click('[data-qa=package-option][data-package=basic]')
-        await page.click('[data-qa=buy]')
-        await page.waitForURL('**/plans/checkout/basic')
-        await until('[data-qa=checkout]', 'the order summary')
+        // A phone: the checkout pays with FastPay; the order's summary opens the FastPay app.
+        await buy('basic')
         const checkout = await page.evaluate(() => ({ text: document.querySelector('[data-qa=checkout]')?.innerText ?? '', pay: document.querySelector('[data-qa=pay]')?.innerText ?? '', other: document.querySelector('[data-qa=pay-other-way]')?.innerText ?? '' }))
         check('With FastPay, the checkout pays online (its main button) and says how; the order can still be paid another way', checkout.pay.includes('پارەدان بە FastPay') && checkout.text.includes('پەڕەی پارێزراوی FastPay') && checkout.other.includes('ڕێگایەکی تر'), JSON.stringify(checkout).slice(0, 200))
         await shot(page, 'checkout-fastpay')
-
-        // Paid online, then cancelled on FastPay's page: back on the order's summary, still waiting.
         await page.click('[data-qa=pay]')
-        await until('[data-qa=fastpay-result][data-state=cancelled]', 'back from FastPay, cancelled')
+        await until('[data-qa=fastpay-panel][data-way=app] [data-qa=fastpay-app]', 'the FastPay app’s button')
+        check('On a phone the order’s summary offers the FastPay app, and FastPay’s website the other way; nothing asked of FastPay yet', (await page.locator('[data-qa=fastpay-panel] [data-qa=fastpay-web]').count()) === 1 && (await page.innerText('[data-qa=fastpay-panel]')).includes('کردنەوەی ئەپی FastPay') && fastpay.qrs.length === 0)
+        await shot(page, 'fastpay-app')
+        // The app opens (its link is not followed here) and is paid; back on the summary, it is found at once.
+        await page.evaluate(() => document.addEventListener('click', (event) => event.target.closest?.('a[href^="appFpp:"]') && event.preventDefault(), true))
+        await page.click('[data-qa=fastpay-app]')
+        await until('[data-qa=fastpay-waiting]', 'waiting for the app')
         const [first] = await paying.store.listOrders({ limit: 10, pageId })
+        const qr = fastpay.qrs[0]
+        const link = await page.getAttribute('a[data-qa=fastpay-app]', 'href')
+        check(
+          'A tap opens the FastPay app: a payment QR for the order’s amount, its link to the app (the button is that link now)',
+          first?.status === 'pending' && first.method === 'fastpay' && qr?.amount === 15000 && first.fastpay?.attempts[0] === qr.orderId && link === `appFpp://fast-pay.cash/qrpay?qrdata=fpqr-${qr.orderId}&clientUri=appfpclientWelambot&transactionId=${qr.orderId}`,
+          JSON.stringify({ status: first?.status, method: first?.method, qr, link }).slice(0, 260),
+        )
+        fastpay.pay(qr.orderId, 15000, 'IQD', '+9647504445566')
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+        await until('[data-qa=fastpay-result][data-state=paid]', 'paid in the app')
+        const paidInApp = await paying.store.findOrder(first?.id ?? '')
+        check(
+          'Paid in the app: the server checks it with FastPay itself; the order paid once, who paid kept for a refund, the plan started',
+          paidInApp?.status === 'paid' && paidInApp.fastpay?.paidId === qr.orderId && paidInApp.fastpay.payer === '+9647504445566' && (await paying.store.findPage(pageId))?.plan?.orderId === paidInApp.id,
+          JSON.stringify({ status: paidInApp?.status, fastpay: paidInApp?.fastpay }).slice(0, 240),
+        )
+        const receipt = await page.evaluate(() => ({ text: document.querySelector('[data-qa=fastpay-result]')?.innerText ?? '', status: document.querySelector('[data-qa=receipt] [data-qa=order-status]')?.dataset.status, panel: document.querySelectorAll('[data-qa=fastpay-panel]').length }))
+        check('…and the summary says the payment was received, with the page and its plan’s end; nothing more to pay', receipt.text.includes('پارەکە وەرگیرا') && receipt.text.includes('شیلان شۆپ') && receipt.status === 'paid' && receipt.panel === 0, JSON.stringify(receipt).slice(0, 200))
+        check('Its owner is told in the bell, once', (await paying.store.listNotices({ limit: 10, userId: paidInApp?.userId, kind: 'plan_active' })).length === 1)
+        await shot(page, 'fastpay-paid')
+
+        // FastPay's website: cancelled there, back on the summary; then paid from Plans' waiting order.
+        await endPlan()
+        await buy('basic')
+        await page.click('[data-qa=pay]')
+        await until('[data-qa=fastpay-panel] [data-qa=fastpay-web]', 'the summary’s FastPay card')
+        await page.click('[data-qa=fastpay-panel] [data-qa=fastpay-web]')
+        await until('[data-qa=fastpay-result][data-state=cancelled]', 'back from FastPay’s website, cancelled')
+        const [second] = await paying.store.listOrders({ limit: 10, pageId, status: 'pending' })
         const sent = fastpay.started[0]
         check(
-          'The order is placed for FastPay, and its summary opens FastPay’s page for its amount, coming back to it',
-          first?.status === 'pending' && first.method === 'fastpay' && first.fastpay?.attempts.length === 1 && sent?.amount === 15000 && sent.successUrl === `${ctx.BASE}/plans/history/${first.id}?fastpay=done` && sent.cancelUrl === `${ctx.BASE}/plans/history/${first.id}?fastpay=cancel`,
-          JSON.stringify({ status: first?.status, method: first?.method, sent }).slice(0, 240),
+          'FastPay’s website: its page for the order’s amount, coming back to its summary; cancelled there, the order waits',
+          second?.status === 'pending' && sent?.amount === 15000 && sent.successUrl === `${ctx.BASE}/plans/history/${second.id}?fastpay=done` && sent.cancelUrl === `${ctx.BASE}/plans/history/${second.id}?fastpay=cancel`,
+          JSON.stringify({ status: second?.status, sent }).slice(0, 240),
         )
-        const cancelled = await page.evaluate(() => ({ path: location.pathname + location.search, text: document.querySelector('[data-qa=fastpay-result]')?.innerText ?? '', status: document.querySelector('[data-qa=receipt] [data-qa=order-status]')?.dataset.status, pay: document.querySelectorAll('[data-qa=receipt] [data-qa=fastpay-pay]').length }))
-        check('Cancelled there: the summary says it was not completed, the order waits with the button to pay it, the address loses the note', cancelled.text.includes('تەواو نەبوو') && cancelled.status === 'pending' && cancelled.pay === 1 && cancelled.path === `/plans/history/${first?.id}`, JSON.stringify(cancelled).slice(0, 200))
+        const cancelled = await page.evaluate(() => ({ path: location.pathname + location.search, text: document.querySelector('[data-qa=fastpay-result]')?.innerText ?? '', panel: document.querySelectorAll('[data-qa=receipt] [data-qa=fastpay-panel]').length }))
+        check('…the summary says it was not completed, offers to pay again, and the address loses the note', cancelled.text.includes('تەواو نەبوو') && cancelled.panel === 1 && cancelled.path === `/plans/history/${second?.id}`, JSON.stringify(cancelled).slice(0, 200))
         await shot(page, 'fastpay-cancelled')
-
-        // Plans shows the order waiting, with FastPay's button: paid this time.
         await page.goto(`${ctx.BASE}/plans`)
         await until('[data-qa=plans-pending] [data-qa=fastpay-pay]', 'the waiting order with its FastPay button')
         check('Plans: the waiting order says it can be paid with FastPay now', (await page.innerText('[data-qa=plans-pending]')).includes('بە FastPay پارەکەی بدە'))
         await shot(page, 'plans-pending-fastpay')
-        choice = 'pay'
         await page.click('[data-qa=plans-pending] [data-qa=fastpay-pay]')
-        await until('[data-qa=fastpay-result][data-state=paid]', 'back from FastPay, paid')
-        const paid = await paying.store.findOrder(first?.id ?? '')
-        const stored = await paying.store.findPage(pageId)
-        check(
-          'Paid on FastPay: the server checks it with FastPay itself; the order is paid online once, the plan started',
-          paid?.status === 'paid' && paid.method === 'fastpay' && paid.fastpay?.attempts.length === 2 && paid.fastpay.paidId === paid.fastpay.attempts[1] && Boolean(paid.fastpay.transactionId) && stored?.plan?.packageId === 'basic' && stored.plan.orderId === paid.id,
-          JSON.stringify({ status: paid?.status, method: paid?.method, fastpay: paid?.fastpay, plan: stored?.plan?.packageId }).slice(0, 240),
-        )
-        const receipt = await page.evaluate(() => ({ text: document.querySelector('[data-qa=fastpay-result]')?.innerText ?? '', status: document.querySelector('[data-qa=receipt] [data-qa=order-status]')?.dataset.status, pay: document.querySelectorAll('[data-qa=fastpay-pay]').length, method: document.querySelector('[data-qa=receipt]')?.innerText.includes('FastPay') }))
-        check('…and the summary says the payment was received, with the page and its plan’s end; nothing more to pay', receipt.text.includes('پارەکە وەرگیرا') && receipt.text.includes('شیلان شۆپ') && receipt.status === 'paid' && receipt.pay === 0 && receipt.method, JSON.stringify(receipt).slice(0, 200))
-        const notices = await paying.store.listNotices({ limit: 10, userId: paid?.userId, kind: 'plan_active' })
-        check('Its owner is told in the bell, once', notices.length === 1)
-        await shot(page, 'fastpay-paid')
-        await page.goto(`${ctx.BASE}/home`)
-        await page.waitForFunction(() => document.querySelector('[data-qa=plan-card]')?.dataset.status === 'active', null, { timeout: 8000 })
-        check('Home shows the plan running', true)
+        await until('[data-qa=fastpay-panel] [data-qa=fastpay-web]', 'the waiting order’s summary')
+        choice = 'pay'
+        await page.click('[data-qa=fastpay-panel] [data-qa=fastpay-web]')
+        await until('[data-qa=fastpay-result][data-state=paid]', 'back from FastPay’s website, paid')
+        const paidOnWeb = await paying.store.findOrder(second?.id ?? '')
+        check('Paid on FastPay’s website: the order paid under its newest page id', paidOnWeb?.status === 'paid' && paidOnWeb.fastpay?.paidId === fastpay.started.at(-1)?.orderId && paidOnWeb.fastpay.payer === '+9647501112233', JSON.stringify(paidOnWeb?.fastpay).slice(0, 200))
 
-        // The plan ended: the order sent to be paid another way (through support), as before.
-        await paying.store.updatePage(pageId, { plan: { ...stored.plan, startsAt: new Date(Date.now() - 40 * DAY), endsAt: new Date(Date.now() - DAY) } }, new Date())
-        await page.goto(`${ctx.BASE}/plans`)
-        await until('[data-qa=package-option]', 'the packages again')
-        await page.click('[data-qa=package-option][data-package=basic]')
-        await page.click('[data-qa=buy]')
-        await until('[data-qa=pay-other-way]', 'the order summary again')
+        // The order sent to be paid another way (through support), as before; its summary can still pay it online.
+        await endPlan()
+        await buy('basic')
         await page.click('[data-qa=pay-other-way]')
         await until('[data-qa=checkout-success]', 'the order sent')
         const other = (await paying.store.listOrders({ limit: 10, pageId, status: 'pending' }))[0]
-        check('Another way: the order is sent (no FastPay), and its summary still offers to pay it online', other?.method === 'transfer' && !other.fastpay && (await page.locator('[data-qa=receipt] [data-qa=fastpay-pay]').count()) === 1 && (await page.innerText('[data-qa=checkout-success]')).includes('داواکارییەکە نێردرا'), JSON.stringify(other && { method: other.method, fastpay: other.fastpay }))
+        check('Another way: the order is sent (no FastPay), and its summary still offers to pay it online', other?.method === 'transfer' && !other.fastpay && (await page.locator('[data-qa=receipt] [data-qa=fastpay-panel]').count()) === 1 && (await page.innerText('[data-qa=checkout-success]')).includes('داواکارییەکە نێردرا'), JSON.stringify(other && { method: other.method, fastpay: other.fastpay }))
         // Pictures still on their way when the page moves on (to Plans, to FastPay's page) are dropped by the browser.
         const bad = unexpected(log, [/\.jpg: net::ERR_ABORTED/])
-        check('FastPay: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
+        check('FastPay on a phone: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
         await context.close()
 
-        // The console: the order paid online shows what to look for in FastPay's merchant panel.
+        // A computer: FastPay's QR to scan with the app; paid there, the summary finds it by itself.
+        const desk = await signedIn({ width: 1280 })
+        await desk.page.goto(`${ctx.BASE}/plans/history/${other?.id}`)
+        await until('[data-qa=fastpay-panel][data-way=qr] [data-qa=fastpay-app]', 'the button that shows the QR', desk.page)
+        check('On a computer the summary offers the FastPay app by its QR', (await desk.page.innerText('[data-qa=fastpay-app]')).includes('QR'))
+        await desk.page.click('[data-qa=fastpay-app]')
+        await until('[data-qa=fastpay-panel][data-way=qr] [data-qa=fastpay-qr] img', 'the QR', desk.page)
+        const scan = fastpay.qrs.at(-1)
+        check('On a computer the summary shows FastPay’s QR, to scan with the app, and waits', (await desk.page.getAttribute('[data-qa=fastpay-qr] img', 'src')) === `https://staging-qr.fast-pay.iq/qr/${scan?.orderId}.png` && (await desk.page.locator('[data-qa=fastpay-waiting]').count()) === 1)
+        await settle(desk.page)
+        await shot(desk.page, 'fastpay-qr')
+        fastpay.pay(scan?.orderId ?? '', 15000, 'IQD', '+9647507778899')
+        await until('[data-qa=fastpay-result][data-state=paid]', 'paid with the QR', desk.page)
+        check('Scanned and paid: the summary finds it by itself', (await paying.store.findOrder(other?.id ?? ''))?.status === 'paid')
+        const badDesk = unexpected(desk.log, [/\.jpg: net::ERR_ABORTED/])
+        check('FastPay on a computer: no console errors or failed requests', badDesk.errors.length === 0 && badDesk.failed.length === 0, [...badDesk.errors, ...badDesk.failed].slice(0, 3).join(' | '))
+        await desk.context.close()
+
+        // The console: who paid and FastPay's ids; a refund goes back to the FastPay account that paid.
         const consoleTab = await openPage({ width: 1280, route: '/admin/orders', api: paying, waitFor: '[data-qa=admin]' })
         await consoleTab.page.locator('[data-qa=admin-sign-in]').waitFor()
         await consoleTab.page.fill('[data-qa=admin-sign-in] input[type=email]', QA_ADMIN.email)
         await consoleTab.page.fill('[data-qa=admin-sign-in] input[type=password]', QA_ADMIN.password)
         await consoleTab.page.click('[data-qa=admin-sign-in-button]')
-        await consoleTab.page.click(`[data-qa=admin-row][data-id="${paid?.id}"] [data-qa=admin-row-open]`)
+        await consoleTab.page.click(`[data-qa=admin-row][data-id="${other?.id}"] [data-qa=admin-row-open]`)
         await waitOpen(consoleTab.page, 'admin-order')
         await consoleTab.page.locator('[data-qa=order-fastpay]').waitFor({ timeout: 10000 })
+        const paidByQr = await paying.store.findOrder(other?.id ?? '')
         const facts = (await consoleTab.page.innerText('[data-qa=admin-order]')).replace(/\s+/g, ' ')
-        check('The console’s order details show FastPay’s transaction id and the order’s id there', facts.includes(paid?.fastpay?.transactionId ?? '?') && facts.includes(paid?.fastpay?.paidId ?? '?'), facts.slice(0, 240))
+        check('The console’s order details show FastPay’s transaction id, the order’s id there and who paid', facts.includes(paidByQr?.fastpay?.transactionId ?? '?') && facts.includes(paidByQr?.fastpay?.paidId ?? '?') && facts.includes('+9647507778899'), facts.slice(0, 240))
         await settle(consoleTab.page)
         await consoleTab.page.screenshot({ path: path.join(SHOTS, 'live-console-order-fastpay.jpg'), type: 'jpeg', quality: 80 })
+        await consoleTab.page.click('[data-qa=order-refund]')
+        await waitOpen(consoleTab.page, 'admin-confirm')
+        const offered = await consoleTab.page.innerText(`${dialog('admin-confirm')} [data-qa=refund-to-fastpay]`)
+        check('Its refund offers to send the money back to that FastPay account (on)', offered.includes('+9647507778899') && (await consoleTab.page.getAttribute('[data-qa=refund-to-fastpay-switch]', 'aria-checked')) === 'true', offered.replace(/\s+/g, ' ').slice(0, 160))
+        await settle(consoleTab.page)
+        await consoleTab.page.screenshot({ path: path.join(SHOTS, 'live-console-refund-fastpay.jpg'), type: 'jpeg', quality: 80 })
+        await consoleTab.page.click('[data-qa=admin-confirm-button]')
+        await waitClosed(consoleTab.page, 'admin-confirm')
+        for (let i = 0; i < 40 && (await paying.store.findOrder(other?.id ?? ''))?.status !== 'refunded'; i++) await consoleTab.page.waitForTimeout(100)
+        const refunded = await paying.store.findOrder(other?.id ?? '')
+        check(
+          'Refunded: the money sent back through FastPay to the account that paid, the order refunded',
+          refunded?.status === 'refunded' && fastpay.refunds.length === 1 && fastpay.refunds[0]?.payer === '+9647507778899' && fastpay.refunds[0]?.orderId === paidByQr?.fastpay?.paidId && fastpay.refunds[0]?.amount === 15000 && Boolean(refunded.fastpay?.refundId),
+          JSON.stringify({ status: refunded?.status, refunds: fastpay.refunds }).slice(0, 240),
+        )
         await consoleTab.context.close()
       } finally {
         await paying.close()

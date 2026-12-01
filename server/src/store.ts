@@ -150,6 +150,8 @@ export interface Store {
   updateOrder(id: string, patch: OrderPatch, now: Date, whenStatus?: OrderStatus): Promise<Order | null>
   /** The order one of whose FastPay ids this is (see OrderPayment), or null. */
   findOrderByFastpayId(fastpayId: string): Promise<Order | null>
+  /** Orders still waiting that were tried with FastPay and changed since `since` (newest first), to check on. */
+  listWaitingFastpayOrders(since: Date, limit: number): Promise<Order[]>
   /** Newest first. */
   listOrders(query: OrderQuery): Promise<Order[]>
   countOrders(filter: { status?: OrderStatus }): Promise<number>
@@ -497,6 +499,14 @@ export class MemoryStore implements Store {
   async findOrderByFastpayId(fastpayId: string): Promise<Order | null> {
     for (const order of this.orders.values()) if (order.fastpay?.attempts.includes(fastpayId)) return copy(order)
     return null
+  }
+
+  async listWaitingFastpayOrders(since: Date, limit: number): Promise<Order[]> {
+    return [...this.orders.values()]
+      .filter((order) => order.status === 'pending' && (order.fastpay?.attempts.length ?? 0) > 0 && order.updatedAt >= since)
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+      .slice(0, limit)
+      .map(copy)
   }
 
   async listOrders({ limit, before, status, userId, pageId }: OrderQuery): Promise<Order[]> {

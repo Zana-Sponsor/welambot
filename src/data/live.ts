@@ -409,10 +409,27 @@ export function createLive(host: LiveHost) {
   }
 
   /**
-   * Back from FastPay: the server asks FastPay whether the order was paid. Paid, everything is read again (the
-   * page's plan, the bell's notice); otherwise the order as it is. Null if the server could not be asked.
+   * Paying in the FastPay app: the link that opens the app at the payment, and FastPay's QR to scan from a
+   * computer (the same for a while). Null if FastPay could not make one: paying on its page still works, so
+   * nothing is said.
    */
-  async function checkPayment(orderId: string): Promise<'paid' | 'pending' | null> {
+  async function payInApp(orderId: string): Promise<{ link: string; qr: string | null } | null> {
+    try {
+      const answer = await apiCall<{ link: string; qr: string | null }>(`/v1/my/orders/${encodeURIComponent(orderId)}/pay?via=app`, { method: 'POST', timeout: 30000 })
+      // Only FastPay's own app link (the server makes it), and its QR only from an https address.
+      if (!/^appFpp:\/\/fast-pay\.cash\/qrpay\?/i.test(answer.link)) return null
+      return { link: answer.link, qr: answer.qr && /^https:\/\//i.test(answer.qr) ? answer.qr : null }
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Back from FastPay: the server asks FastPay whether the order was paid. Paid, everything is read again (the
+   * page's plan, the bell's notice); otherwise the order as it is. Null if the server could not be asked
+   * (said in a message, unless `quiet`: asked again and again while the app may be paying).
+   */
+  async function checkPayment(orderId: string, quiet = false): Promise<'paid' | 'pending' | null> {
     try {
       const { order: now } = await apiCall<{ order: ApiOrder }>(`/v1/my/orders/${encodeURIComponent(orderId)}/check`, { method: 'POST', timeout: 30000 })
       if (now.status === 'paid') {
@@ -423,7 +440,7 @@ export function createLive(host: LiveHost) {
       host.set({ purchases: host.get().purchases.flatMap((p) => (p.id !== orderId ? [p] : purchase ? [purchase] : [])) })
       return now.status === 'pending' ? 'pending' : null
     } catch (error) {
-      fail(error)
+      if (!quiet || codeOf(error) === 'signed_out') fail(error)
       return null
     }
   }
@@ -479,6 +496,7 @@ export function createLive(host: LiveHost) {
     pageOff,
     order,
     payOnline,
+    payInApp,
     checkPayment,
     startFree,
     transfer,

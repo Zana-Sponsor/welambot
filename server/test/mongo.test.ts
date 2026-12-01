@@ -334,9 +334,13 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       assert.equal((await store.findOrderByFastpayId('WBfirst12345'))?.id, 'ord_a')
       assert.equal((await store.findOrderByFastpayId('WBsecond1234'))?.id, 'ord_a')
       assert.equal(await store.findOrderByFastpayId('WBother12345'), null)
+      // Waiting and tried with FastPay since a moment: only ord_a (ord_b was never tried).
+      assert.deepEqual((await store.listWaitingFastpayOrders(new Date(at.getTime() - 60_000), 10)).map((item) => item.id), ['ord_a'])
+      assert.deepEqual(await store.listWaitingFastpayOrders(new Date(at.getTime() + 60_000), 10), [])
       const paid = await store.updateOrder('ord_a', { status: 'paid', paidAt: at, fastpay: { attempts: ['WBfirst12345', 'WBsecond1234'], paidId: 'WBsecond1234', transactionId: 'GW123' } }, at, 'pending')
       assert.deepEqual(paid?.fastpay, { attempts: ['WBfirst12345', 'WBsecond1234'], paidId: 'WBsecond1234', transactionId: 'GW123' })
       assert.equal(await store.updateOrder('ord_a', { status: 'paid' }, at, 'pending'), null, 'once')
+      assert.deepEqual(await store.listWaitingFastpayOrders(new Date(0), 10), [], 'paid: no longer waiting')
       assert.equal((await store.findOrder('ord_b'))?.fastpay, undefined)
     } finally {
       await store.dropDatabaseForTests()

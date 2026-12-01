@@ -1,3 +1,4 @@
+import { FastpayError, REFUND_KEY_MISSING } from './fastpay.ts'
 import { HttpError, readJson } from './http.ts'
 import {
   asObject,
@@ -146,7 +147,7 @@ function booleanField(body: Record<string, unknown>, field: string): boolean | u
 }
 
 export function adminRoutes(kit: Kit): void {
-  const { store, config, route, audit, pageLock } = kit
+  const { store, config, route, audit, event, pageLock } = kit
 
   /** Tells the page's owner their plan is active (an order paid, a plan given or moved to the page). */
   const planActive = (context: Context, page: Page | null) => tellPlanActive(store, context.log, page, context.now)
@@ -709,17 +710,44 @@ export function adminRoutes(kit: Kit): void {
 
   route('POST', '/v1/admin/orders/:id/status', 'super_admin', async (context) => {
     const { user: admin } = signedIn(context)
-    const input = await body(context, ['status', 'note'])
+    const input = await body(context, ['status', 'note', 'toFastpay'])
     const status = choiceField(input, 'status', ORDER_STATUSES)
     const note = textField(input, 'note', { max: NOTE_MAX, optional: true })
+    // A refund of an order paid online: the money goes back to the FastPay account that paid (or, without
+    // this, only the order is marked, for money given back another way).
+    if (input.toFastpay !== undefined && typeof input.toFastpay !== 'boolean') throw new HttpError(400, 'invalid', { field: 'toFastpay' })
+    const toFastpay = input.toFastpay === true
+    if (toFastpay && status !== 'refunded') throw new HttpError(400, 'invalid', { field: 'toFastpay' })
     const found = context.params.id ? await store.findOrder(context.params.id) : null
     if (!found) throw new HttpError(404, 'not_found')
     return pageLock.run(found.pageId, async () => {
       const order = await store.findOrder(found.id)
       if (!order) throw new HttpError(404, 'not_found')
       if (!NEXT_STATUS[order.status].includes(status)) throw new HttpError(409, 'bad_transition', { extra: { from: order.status, to: status } })
+      // Sent back through FastPay first (under the page's lock: a second click finds the order refunded).
+      let refundId: string | null = null
+      if (toFastpay) {
+        const paidWith = order.fastpay
+        if (!paidWith?.paidId) throw new HttpError(409, 'not_paid_online')
+        // FastPay did not say which account paid: refunded in its merchant panel, then only marked here.
+        if (!paidWith.payer) throw new HttpError(409, 'payer_unknown')
+        if (!kit.fastpay) throw new HttpError(503, 'payments_off')
+        try {
+          refundId = (await kit.fastpay.refund({ orderId: paidWith.paidId, payer: paidWith.payer, amount: order.amount })).refundId
+        } catch (error) {
+          if (error instanceof FastpayError && error.message === REFUND_KEY_MISSING) throw new HttpError(409, 'refund_key_missing')
+          event(context, 'error', 'fastpay.refund_failed', { details: { orderId: order.id, code: error instanceof FastpayError ? error.code : null }, message: error instanceof Error ? error.message : String(error) })
+          // FastPay's own words, for the admin.
+          throw new HttpError(502, 'refund_failed', { extra: { reason: error instanceof FastpayError ? error.message.replace(/^refund refused: /, '') : '' } })
+        }
+      }
       // Only while it still has the status read above: a second click changes nothing.
-      const saved = await store.updateOrder(order.id, defined({ status, note, paidAt: status === 'paid' ? context.now : undefined }), context.now, order.status)
+      const saved = await store.updateOrder(
+        order.id,
+        defined({ status, note, paidAt: status === 'paid' ? context.now : undefined, fastpay: toFastpay && order.fastpay ? { ...order.fastpay, refundId } : undefined }),
+        context.now,
+        order.status,
+      )
       if (!saved) throw new HttpError(409, 'order_changed')
       let page = await store.findPage(order.pageId)
       const planBefore = page?.plan ?? null
@@ -742,6 +770,7 @@ export function adminRoutes(kit: Kit): void {
         pageId: order.pageId,
         amount: order.amount,
         from: order.status,
+        ...(toFastpay ? { toFastpay: true, refundId } : {}),
         planBefore: planForAudit(planBefore),
         planAfter: planForAudit(page?.plan ?? null),
       })

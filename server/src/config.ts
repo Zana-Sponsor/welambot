@@ -45,7 +45,8 @@ export interface Config {
   opsDir: string | null
   /**
    * Paying online with FastPay: the store's id and password (FASTPAY_STORE_ID, FASTPAY_STORE_PASSWORD, from
-   * GitHub's secrets) and FASTPAY_ENVIRONMENT (production, or staging to test); null until both are set.
+   * GitHub's secrets), FASTPAY_ENVIRONMENT (production, or staging to test) and, for refunds of payments made on
+   * FastPay's page, FASTPAY_REFUND_SECRET_KEY; null until the id and password are set.
    */
   fastpay: FastpayConfig | null
 }
@@ -96,6 +97,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const storeId = (env.FASTPAY_STORE_ID ?? '').trim()
   const storePassword = (env.FASTPAY_STORE_PASSWORD ?? '').trim()
   const fastpayEnvironment = (env.FASTPAY_ENVIRONMENT ?? '').trim() || 'production'
+  const refundKey = (env.FASTPAY_REFUND_SECRET_KEY ?? '').trim()
   if (fastpayEnvironment !== 'production' && fastpayEnvironment !== 'staging') throw new ConfigError('FASTPAY_ENVIRONMENT must be production or staging')
   for (const [name, value] of [['SITE_URL', siteUrl], ['API_URL', apiUrl]]) {
     if (!/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(value as string)) throw new ConfigError(`${name} must be an origin`)
@@ -119,6 +121,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       tokenKey: rawKey ? Buffer.from(rawKey, 'hex') : null,
     },
     opsDir: opsDir || null,
-    fastpay: storeId && storePassword ? { storeId, storePassword, environment: fastpayEnvironment } : null,
+    fastpay: storeId && storePassword ? { storeId, storePassword, environment: fastpayEnvironment, refundKey: refundKey || null } : null,
   }
 }

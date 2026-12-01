@@ -103,7 +103,9 @@ async function fastpayCheck(config: Config): Promise<string> {
   if (!config.fastpay) return 'fastpay: off (no keys in .env)'
   const answer = await checkFastpayKeys(config.fastpay)
   const words = `${answer.code} "${answer.said || 'no message'}"`
-  if (answer.ok) return `fastpay (${config.fastpay.environment}): FastPay took the keys (asked about an order that does not exist: ${words})`
+  const refunds = `refunds of page payments ${config.fastpay.refundKey ? 'on' : 'off (no FASTPAY_REFUND_SECRET_KEY)'}`
+  const app = `the app (QR API) answered ${answer.app.code} "${answer.app.said || 'no message'}"`
+  if (answer.ok) return `fastpay (${config.fastpay.environment}): FastPay took the keys (asked about an order that does not exist: ${words}); ${app}; ${refunds}`
   throw new Error(`fastpay (${config.fastpay.environment}): FastPay answered ${words}`)
 }
 

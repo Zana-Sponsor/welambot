@@ -265,6 +265,13 @@ export interface AdminText {
     fastpay: string
     fastpayPaid: (id: string) => string
     fastpayTried: N
+    /** Who paid online (their FastPay account's number), and a refund sent back there. */
+    fastpayPayer: (phone: string) => string
+    fastpayRefunded: (id: string) => string
+    /** In the refund's confirmation: send the money back to that account (on by default), or only mark it. */
+    toFastpay: string
+    toFastpayHint: (phone: string) => string
+    refundFastpayBody: string
   }
   sales: {
     range: string
@@ -698,6 +705,11 @@ const ckb: AdminText = {
     fastpay: 'FastPay',
     fastpayPaid: (id) => `پارەدراوە · ئۆردەر لە FastPay: ${id}`,
     fastpayTried: (n) => `${n} هەوڵ، هێشتا پارە نەدراوە`,
+    fastpayPayer: (phone) => `هەژماری FastPay ـی پارەدەر: \u2066${phone}\u2069`,
+    fastpayRefunded: (id) => `پارەکە گەڕێنرایەوە بۆ FastPay · ${id}`,
+    toFastpay: 'گەڕاندنەوەی پارە بۆ هەژماری FastPay ـی کڕیار',
+    toFastpayHint: (phone) => `پارەکە لە باڵانسی کۆگاکەتەوە دەچێتەوە بۆ \u2066${phone}\u2069.`,
+    refundFastpayBody: 'مانگەکانی ئەم ئۆردەرە لە پلانی پەیجەکە کەم دەکرێنەوە و لە فرۆشەکان دەردەچێت.',
   },
   sales: {
     range: 'ماوە',
@@ -971,6 +983,11 @@ const ckb: AdminText = {
     free_not_for_sale: 'مانگی بەخۆڕایی نافرۆشرێت؛ لە پەیجەکەوە چالاکی بکە.',
     bad_transition: 'ئەم ئۆردەرە ئەم گۆڕانکارییە وەرناگرێت.',
     order_changed: 'ئۆردەرەکە لە هەمان کاتدا گۆڕدرا. لیستەکە نوێ بکەرەوە.',
+    refund_key_missing: 'بۆ گەڕاندنەوەی پارەی پەڕەی FastPay، نهێنیی FASTPAY_REFUND_SECRET_KEY لە GitHub زیاد بکە (پانێڵی FastPay ← Store Details)، پاشان دیپلۆی بکە.',
+    refund_failed: 'FastPay پارەکەی نەگەڕاندەوە. ئۆردەرەکە وەک خۆی ماوە.',
+    not_paid_online: 'ئەم ئۆردەرە بە FastPay ـی ئۆنلاین نەدراوە؛ تەنها وەک گەڕێنراوە دیاری بکە.',
+    payer_unknown: 'FastPay نەیوت کام هەژمار پارەی داوە؛ لە پانێڵی FastPay پارەکە بگەڕێنەرەوە، پاشان تەنها وەک گەڕێنراوە دیاری بکە.',
+    payments_off: 'FastPay لەسەر سێرڤەر کوژاوەتەوە.',
     months_or_end_date: 'یان ژمارەی مانگ یان بەرواری کۆتایی، نەک هەردووکیان.',
     app_closed: 'ئەپەکە داخراوە.',
     backups_busy: 'کارێکی تری باکئەپ یان گەڕاندنەوە هێشتا تەواو نەبووە؛ کەمێک چاوەڕێ بکە.',
@@ -1286,6 +1303,11 @@ const ar: AdminText = {
     fastpay: 'FastPay',
     fastpayPaid: (id) => `مدفوع · رقم الطلب في FastPay: ${id}`,
     fastpayTried: (n) => `${arTries(n)}، لم يُدفع بعد`,
+    fastpayPayer: (phone) => `حساب FastPay الدافع: \u2066${phone}\u2069`,
+    fastpayRefunded: (id) => `أُعيد المبلغ إلى FastPay · ${id}`,
+    toFastpay: 'إعادة المبلغ إلى حساب FastPay للعميل',
+    toFastpayHint: (phone) => `يُعاد المبلغ من رصيد متجرك إلى \u2066${phone}\u2069.`,
+    refundFastpayBody: 'تُخصم أشهر هذا الطلب من باقة الصفحة، ويخرج من المبيعات.',
   },
   sales: {
     range: 'المدة',
@@ -1554,6 +1576,11 @@ const ar: AdminText = {
     free_not_for_sale: 'الشهر المجاني لا يُباع؛ فعّله من الصفحة.',
     bad_transition: 'هذا الطلب لا يقبل هذا التغيير.',
     order_changed: 'تغيّر الطلب في الوقت نفسه. حدّث القائمة.',
+    refund_key_missing: 'لإعادة مبالغ صفحة FastPay أضف السر FASTPAY_REFUND_SECRET_KEY في GitHub (لوحة FastPay ← Store Details)، ثم انشر.',
+    refund_failed: 'لم يُعِد FastPay المبلغ. بقي الطلب كما هو.',
+    not_paid_online: 'لم يُدفع هذا الطلب عبر FastPay إلكترونيًا؛ علّمه مستردًا فقط.',
+    payer_unknown: 'لم يذكر FastPay الحساب الذي دفع؛ أعد المبلغ من لوحة FastPay، ثم علّم الطلب مستردًا فقط.',
+    payments_off: 'FastPay متوقف على الخادم.',
     months_or_end_date: 'إما عدد الأشهر أو تاريخ الانتهاء، لا كلاهما.',
     app_closed: 'التطبيق مغلق.',
     backups_busy: 'لم ينتهِ عمل آخر للنسخ أو الاستعادة بعد؛ انتظر قليلًا.',
@@ -1860,6 +1887,11 @@ const en: AdminText = {
     fastpay: 'FastPay',
     fastpayPaid: (id) => `Paid · order at FastPay: ${id}`,
     fastpayTried: (n) => `${s(n, 'try', 'tries')}, not paid yet`,
+    fastpayPayer: (phone) => `Paid from FastPay account ${phone}`,
+    fastpayRefunded: (id) => `Refunded to FastPay · ${id}`,
+    toFastpay: "Send the money back to the customer's FastPay account",
+    toFastpayHint: (phone) => `It goes from your store's balance to ${phone}.`,
+    refundFastpayBody: 'Its months come off the page’s plan, and it leaves the sales.',
   },
   sales: {
     range: 'Period',
@@ -2128,6 +2160,11 @@ const en: AdminText = {
     free_not_for_sale: 'The free month is not sold; activate it from the page.',
     bad_transition: 'This order does not take that change.',
     order_changed: 'The order changed at the same moment. Refresh the list.',
+    refund_key_missing: "To refund payments made on FastPay's page, add the FASTPAY_REFUND_SECRET_KEY secret in GitHub (FastPay panel → Store Details), then deploy.",
+    refund_failed: 'FastPay did not send the money back. The order is as it was.',
+    not_paid_online: 'This order was not paid online with FastPay; mark it refunded only.',
+    payer_unknown: "FastPay did not say which account paid; refund it in FastPay's panel, then mark it refunded only.",
+    payments_off: 'FastPay is off on the server.',
     months_or_end_date: 'Months or an end date, not both.',
     app_closed: 'The app is closed.',
     backups_busy: 'Another backup or restore has not finished yet; wait a little.',

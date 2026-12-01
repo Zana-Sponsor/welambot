@@ -1,7 +1,7 @@
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import { Link } from '../app/router'
 import { useSettings } from '../app/settings'
-import { BrandMark } from '../components/BrandMark'
+import { BrandMark, type Brand } from '../components/BrandMark'
 import { DemoVideo } from '../components/DemoVideo'
 import { LogIn } from '../components/icons'
 import { buttonClass, CARD_PRESS } from '../components/ui'
@@ -13,6 +13,78 @@ import { LanguageSelect, PublicHeader } from '../shell/PublicHeader'
 import { badgeOf, cardLines, PackageCard, PackageIncludes } from './packages'
 
 const SECTIONS = ['how', 'packages', 'contact', 'about'] as const
+
+/**
+ * Welambot's partners, each by its own mark (the owner's files in public/brand) and its name, as it is in every
+ * language. Marks that are a tile or a circle are 40 px; Meta's open glyph is a little wider, so all four weigh
+ * the same; FastPay's square takes the soft corners of an app icon, like Instagram's.
+ */
+const PARTNERS: readonly { brand: Brand; name: string; width: number; height: number; className?: string }[] = [
+  { brand: 'meta', name: 'Meta', width: 48, height: 32 },
+  { brand: 'facebook', name: 'Facebook', width: 40, height: 40 },
+  { brand: 'instagram', name: 'Instagram', width: 40, height: 40 },
+  { brand: 'fastpay', name: 'FastPay', width: 40, height: 40, className: 'rounded-[11px]' },
+]
+
+/** Copies of the partners in each half of the moving strip: enough to fill the widest screens. */
+const PARTNER_RUNS = 4
+
+/**
+ * Under the opening: Welambot's partners. A quiet title between two fine lines, then the partners on even
+ * pills that glide slowly from left to right; the strip's ends fade into the page, and it stops under the
+ * pointer. It moves by half its length each round (its two halves are the same), so it never ends. With
+ * reduced motion it stands still, each partner once, in the middle. Screen readers hear the list once.
+ */
+function Partners() {
+  const { t } = useSettings()
+  const runs = Array.from({ length: PARTNER_RUNS }, () => PARTNERS).flat()
+  return (
+    <section data-qa="partners" aria-labelledby="partners-title" className="pb-14 lg:pb-20">
+      <div className="mx-auto flex max-w-[1200px] items-center gap-4 px-4 lg:px-8">
+        <span aria-hidden="true" className="h-px flex-1 bg-linear-to-r from-transparent to-line rtl:bg-linear-to-l" />
+        <h2 id="partners-title" className="text-label text-fg-2">
+          {t.landing.partnersTitle}
+        </h2>
+        <span aria-hidden="true" className="h-px flex-1 bg-linear-to-l from-transparent to-line rtl:bg-linear-to-r" />
+      </div>
+      <ul className="sr-only">
+        {PARTNERS.map((partner) => (
+          <li key={partner.brand}>{partner.name}</li>
+        ))}
+      </ul>
+      {/* Left to right whatever the language: the marks and names read left to right. */}
+      <div
+        aria-hidden="true"
+        dir="ltr"
+        className="group mt-6 overflow-hidden py-2 [mask-image:linear-gradient(90deg,transparent,#000_14%,#000_86%,transparent)] lg:mt-8"
+      >
+        <div data-qa="partners-track" className="flex w-max animate-partners group-hover:[animation-play-state:paused] motion-reduce:w-full motion-reduce:animate-none motion-reduce:justify-center">
+          {[0, 1].map((half) => (
+            <ul key={half} className={cx('flex shrink-0 motion-reduce:shrink motion-reduce:flex-wrap motion-reduce:justify-center motion-reduce:gap-y-3', half === 1 && 'motion-reduce:hidden')}>
+              {runs.map((partner, index) => (
+                <li
+                  key={`${partner.brand}-${index}`}
+                  data-qa="partner"
+                  data-partner={partner.brand}
+                  className={cx(
+                    'me-4 flex h-16 shrink-0 items-center gap-3 rounded-pill border border-line bg-surface ps-3 pe-6 shadow-card lg:me-5 motion-reduce:mx-2',
+                    index >= PARTNERS.length && 'motion-reduce:hidden',
+                  )}
+                >
+                  <span className="flex h-10 min-w-10 shrink-0 items-center justify-center">
+                    {/* Loaded at once (four small files, one for every copy): a mark never pops in as the strip moves. */}
+                    <BrandMark brand={partner.brand} size={partner.width} height={partner.height} className={partner.className} />
+                  </span>
+                  <span className="text-title-sm text-fg">{partner.name}</span>
+                </li>
+              ))}
+            </ul>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
 
 const ABOUT_LINK = 'inline-flex min-h-11 min-w-11 items-center text-label text-fg-2 transition-colors duration-100 hover:text-fg'
 
@@ -222,6 +294,8 @@ export function LandingScreen() {
             </div>
           </div>
         </section>
+
+        <Partners />
 
         <HowItWorks />
 

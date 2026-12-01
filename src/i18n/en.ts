@@ -304,6 +304,7 @@ export const en: Messages = {
     email: 'Email',
     telegram: 'Telegram',
     rights: '© 2026 Welambot. All rights reserved.',
+    partnersTitle: 'Our partners',
     demoVideo: 'Welambot in action',
     platforms: ['Facebook'],
   },

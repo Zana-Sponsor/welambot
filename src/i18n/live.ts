@@ -52,6 +52,15 @@ export interface LiveMessages {
     unconfirmed: string
     unconfirmedBody: string
     checkAgain: string
+    /** Paying in the FastPay app: opened from a phone, its QR scanned from a computer; or on FastPay's website. */
+    appBody: string
+    scanBody: string
+    openApp: string
+    showQr: string
+    preparing: string
+    web: string
+    waiting: string
+    qrAlt: string
   }
 }
 
@@ -138,6 +147,14 @@ const ckb: LiveMessages = {
     unconfirmed: 'پارەدانەکە هێشتا پشتڕاست نەکراوەتەوە',
     unconfirmedBody: 'ئەگەر پارەت داوە، هەر کە FastPay پشتڕاستی بکاتەوە پلانەکەت چالاک دەبێت.',
     checkAgain: 'دووبارە پشکنینەوە',
+    appBody: 'ئەپی FastPay دەکرێتەوە؛ پارەکە بدە و بگەڕێوە ئێرە، پلانەکەت یەکسەر چالاک دەبێت.',
+    scanBody: 'بە ئەپی FastPay ـی مۆبایلەکەت ئەم QR ـە سکان بکە و پارەکە بدە؛ پلانەکەت یەکسەر چالاک دەبێت.',
+    openApp: 'کردنەوەی ئەپی FastPay',
+    showQr: 'پیشاندانی QR ـی FastPay',
+    preparing: 'ئامادە دەکرێت…',
+    web: 'پارەدان لە ماڵپەڕی FastPay',
+    waiting: 'چاوەڕێی پارەدانەکەتین…',
+    qrAlt: 'QR ـی پارەدان بە FastPay',
   },
 }
 
@@ -224,6 +241,14 @@ const ar: LiveMessages = {
     unconfirmed: 'لم يتم تأكيد الدفع بعد',
     unconfirmedBody: 'إن كنت قد دفعت، تُفعَّل خطتك فور تأكيد FastPay للدفعة.',
     checkAgain: 'التحقق مجددًا',
+    appBody: 'يُفتح تطبيق FastPay؛ ادفع ثم عُد إلى هنا، وتُفعَّل خطتك فورًا.',
+    scanBody: 'امسح رمز QR هذا بتطبيق FastPay على هاتفك وادفع؛ تُفعَّل خطتك فورًا.',
+    openApp: 'فتح تطبيق FastPay',
+    showQr: 'عرض رمز QR من FastPay',
+    preparing: 'جارٍ التحضير…',
+    web: 'الدفع عبر موقع FastPay',
+    waiting: 'بانتظار دفعتك…',
+    qrAlt: 'رمز QR للدفع عبر FastPay',
   },
 }
 
@@ -310,6 +335,14 @@ const en: LiveMessages = {
     unconfirmed: "The payment isn't confirmed yet",
     unconfirmedBody: 'If you paid, your plan starts as soon as FastPay confirms it.',
     checkAgain: 'Check again',
+    appBody: 'The FastPay app opens; pay there, then come back here. Your plan starts at once.',
+    scanBody: 'Scan this QR with the FastPay app on your phone and pay; your plan starts at once.',
+    openApp: 'Open the FastPay app',
+    showQr: 'Show the FastPay QR',
+    preparing: 'Preparing…',
+    web: "Pay on FastPay's website",
+    waiting: 'Waiting for your payment…',
+    qrAlt: 'FastPay payment QR',
   },
 }
 

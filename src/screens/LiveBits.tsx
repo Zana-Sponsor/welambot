@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Link } from '../app/router'
 import { useSettings } from '../app/settings'
-import { Clock, RefreshCw, Wallet } from '../components/icons'
+import { BrandMark } from '../components/BrandMark'
+import { Clock, ExternalLink, RefreshCw, Wallet } from '../components/icons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
-import { buttonClass, CheckBadge, EmptyState } from '../components/ui'
+import { buttonClass, CheckBadge, EmptyState, type ButtonVariant } from '../components/ui'
+import { cx } from '../lib/cx'
 import { TELEGRAM_URL } from '../data/catalog'
-import { connectInstagram, payOnline, reloadPosts, startSignIn, useApp, type Page, type Purchase } from '../data/store'
+import { checkPayment, connectInstagram, payInApp, payOnline, reloadPosts, startSignIn, useApp, type Page, type Purchase } from '../data/store'
 import { formatNumber, parseDate } from '../i18n'
 import { liveText } from '../i18n/live'
 
@@ -74,20 +77,14 @@ function openFastpay(orderId: string, setOpening: (opening: boolean) => void): v
 }
 
 /**
- * Pays an order online: FastPay's page opens in its place (the button waits meanwhile), and FastPay brings the
- * customer back to the order's summary. `start`: at once, as it appears (the order was just placed for it).
- * Back through the browser's back button (the page as it was left), the button is ready again.
+ * Pays an order on FastPay's website: its page opens in place of this one (the button waits meanwhile), and
+ * FastPay brings the customer back to the order's summary. Back through the browser's back button (the page as
+ * it was left), the button is ready again.
  */
-export function FastpayButton({ order, start = false, className }: { order: Purchase; start?: boolean; className?: string }) {
+export function FastpayButton({ order, variant = 'primary', className }: { order: Purchase; variant?: ButtonVariant; className?: string }) {
   const { lang } = useSettings()
-  const l = liveText[lang]
+  const l = liveText[lang].fastpay
   const [opening, setOpening] = useState(false)
-  const started = useRef(false)
-  useEffect(() => {
-    if (!start || started.current) return
-    started.current = true
-    openFastpay(order.id, setOpening)
-  }, [start, order.id])
   useEffect(() => {
     const shown = (event: PageTransitionEvent) => {
       if (event.persisted) setOpening(false)
@@ -96,10 +93,137 @@ export function FastpayButton({ order, start = false, className }: { order: Purc
     return () => window.removeEventListener('pageshow', shown)
   }, [])
   return (
-    <button type="button" onClick={() => !opening && openFastpay(order.id, setOpening)} data-qa="fastpay-pay" aria-busy={opening} className={buttonClass('primary', className)}>
-      {opening ? <LoaderMark size={22} inverse /> : <Wallet size={18} />}
-      {opening ? l.fastpay.opening : l.fastpay.pay}
+    <button type="button" onClick={() => !opening && openFastpay(order.id, setOpening)} data-qa="fastpay-web" aria-busy={opening} className={buttonClass(variant, className)}>
+      {opening ? <LoaderMark size={22} inverse={variant === 'primary'} /> : <ExternalLink size={18} className={variant === 'primary' ? undefined : 'text-icon'} />}
+      {opening ? l.opening : l.web}
     </button>
+  )
+}
+
+/** FastPay takes payments in its app (a QR) of at least this many dinars (the server's FASTPAY_APP_MINIMUM). */
+const APP_MINIMUM = 1000
+/** How long the summary keeps asking whether the app has paid, and how often. */
+const WATCH_MS = 15 * 60 * 1000
+const ASK_EVERY_MS = 4000
+
+/** A phone or a tablet, where the FastPay app is (a link opens it); a computer scans its QR instead. */
+const onPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+
+/** Opens the FastPay app at a payment (its link: a custom address the phone hands to the app). */
+function openApp(link: string): void {
+  const anchor = document.createElement('a')
+  anchor.href = link
+  anchor.rel = 'noopener'
+  document.body.append(anchor)
+  anchor.click()
+  anchor.remove()
+}
+
+/**
+ * Paying a waiting order with FastPay, on its summary: the FastPay app (on a phone, a button that opens the app
+ * at the payment; on a computer, a button that shows FastPay's QR to scan with it) and FastPay's website, the
+ * other way. A payment in the app is made only when asked for (the button), then its link and QR stay the same
+ * for a while. Once the app may be paying, the summary asks every few seconds while it is in view, and at once
+ * when it comes back into view (back from the app); paid, `onPaid`. Below 1,000 dinars, or when FastPay cannot
+ * make a QR now, its website only.
+ */
+export function FastpayPanel({ order, onPaid }: { order: Purchase; onPaid: () => void }) {
+  const { lang } = useSettings()
+  const l = liveText[lang].fastpay
+  const [phone] = useState(onPhone)
+  const [app, setApp] = useState<{ link: string; qr: string | null } | null>(null)
+  const [preparing, setPreparing] = useState(false)
+  const [unavailable, setUnavailable] = useState(false)
+  const appWay = order.amount >= APP_MINIMUM && !unavailable
+  // Waiting once the app was opened from here, or its QR is on screen.
+  const watching = app !== null
+  useEffect(() => {
+    if (!watching) return
+    const until = Date.now() + WATCH_MS
+    let done = false
+    const ask = async () => {
+      if (done || document.visibilityState !== 'visible' || Date.now() > until) return
+      // Paid: said even if this card is already gone (the summary shows the order paid as the answer comes).
+      if ((await checkPayment(order.id, true)) === 'paid') onPaid()
+    }
+    const timer = window.setInterval(() => void ask(), ASK_EVERY_MS)
+    const back = () => {
+      if (document.visibilityState === 'visible') void ask()
+    }
+    document.addEventListener('visibilitychange', back)
+    window.addEventListener('focus', back)
+    return () => {
+      done = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', back)
+      window.removeEventListener('focus', back)
+    }
+  }, [watching, order.id, onPaid])
+
+  // The app's way: its link and QR asked for (once, then the same for a while); on a phone the app opens.
+  const payWithApp = async () => {
+    if (preparing) return
+    if (app) {
+      if (phone) openApp(app.link)
+      return
+    }
+    setPreparing(true)
+    const answer = await payInApp(order.id)
+    setPreparing(false)
+    if (!answer || (!phone && !answer.qr)) {
+      setUnavailable(true)
+      return
+    }
+    setApp(answer)
+    if (phone) openApp(answer.link)
+  }
+
+  const appButton = (label: string) =>
+    phone && app ? (
+      // Asked for already: the link itself (a second tap opens the app the phone's own way).
+      <a href={app.link} data-qa="fastpay-app" className={buttonClass('primary', 'mt-4 h-12 w-full text-body')}>
+        <Wallet size={18} />
+        {label}
+      </a>
+    ) : (
+      <button type="button" onClick={() => void payWithApp()} data-qa="fastpay-app" aria-busy={preparing} className={buttonClass('primary', 'mt-4 h-12 w-full text-body')}>
+        {preparing ? <LoaderMark size={22} inverse /> : <Wallet size={18} />}
+        {preparing ? l.preparing : label}
+      </button>
+    )
+
+  return (
+    <section data-qa="fastpay-panel" data-way={appWay ? (phone ? 'app' : 'qr') : 'web'} aria-labelledby="fastpay-panel-title" className="mt-6 rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
+      <div className="flex items-center gap-3">
+        <BrandMark brand="fastpay" size={44} className="shrink-0 rounded-[12px]" fallback={<Wallet size={24} className="text-icon" />} />
+        <div className="min-w-0 flex-1">
+          <h2 id="fastpay-panel-title" className="text-title-sm text-fg">
+            {l.pay}
+          </h2>
+          {appWay && <p className="text-label text-fg-2">{phone ? l.appBody : l.scanBody}</p>}
+        </div>
+      </div>
+      {appWay &&
+        (phone ? (
+          appButton(l.openApp)
+        ) : app?.qr ? (
+          <div className="mt-4 flex justify-center">
+            {/* FastPay's own QR picture, on white whatever the theme, so the app's camera reads it. */}
+            <div data-qa="fastpay-qr" className="flex size-52 items-center justify-center rounded-card border border-line bg-white p-3 shadow-card">
+              <img src={app.qr} alt={l.qrAlt} width={184} height={184} className="size-full object-contain" />
+            </div>
+          </div>
+        ) : (
+          appButton(l.showQr)
+        ))}
+      {watching && (
+        <p data-qa="fastpay-waiting" role="status" className="mt-3 flex items-center justify-center gap-2 text-label text-fg-2">
+          <span aria-hidden="true" className="size-2 shrink-0 animate-pulse-soft rounded-pill bg-accent" />
+          {l.waiting}
+        </p>
+      )}
+      <FastpayButton order={order} variant={appWay ? 'secondary' : 'primary'} className={cx('h-12 w-full text-body', appWay ? 'mt-3' : 'mt-4')} />
+    </section>
   )
 }
 
@@ -123,7 +247,13 @@ export function PendingOrder({ order }: { order: Purchase }) {
         <p className="mt-1 text-label text-fg-2">{online ? l.fastpay.pendingBody : l.pendingBody}</p>
         {/* Two buttons: one above the other, as wide as the words, on a phone; side by side on a wider screen. */}
         <div className={online ? 'mt-3 flex flex-col gap-2 sm:flex-row' : 'mt-3 flex'}>
-          {online && <FastpayButton order={order} />}
+          {/* Paid on its summary: the FastPay app, its QR, or its website. */}
+          {online && (
+            <Link to={`/plans/history/${order.id}`} data-qa="fastpay-pay" className={buttonClass('primary')}>
+              <Wallet size={18} />
+              {l.fastpay.pay}
+            </Link>
+          )}
           <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary')}>
             {l.contact}
           </a>

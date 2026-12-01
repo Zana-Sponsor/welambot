@@ -319,6 +319,8 @@ export interface Messages {
     email: string
     telegram: string
     rights: string
+    /** Under the opening: the companies Welambot works with as partners (their names stay as they are). */
+    partnersTitle: string
     demoVideo: string
     /** Facebook, written as people write it in this language. */
     platforms: [string]

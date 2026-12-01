@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, test } from 'node:test'
-import { checkFastpayKeys, createFastpay, FastpayError, fastpayOrderId, isFastpayPage } from '../src/fastpay.ts'
+import { checkFastpayKeys, createFastpay, fastpayAppLink, FastpayError, fastpayOrderId, fastpayWay, isFastpayPage, REFUND_KEY_MISSING } from '../src/fastpay.ts'
 import { FakeFastpay } from './fake-fastpay.ts'
 import { addUser, call, type Running, signIn, startApp } from './helpers.ts'
 
@@ -30,6 +30,9 @@ async function setup(fastpay: FakeFastpay | null) {
 const order = async (cookie: string, pageId: string, packageId = 'pro3') =>
   (await call(app.base, 'POST', '/v1/my/orders', { cookie, body: { pageId, packageId, method: 'fastpay' } })).body.order
 const pay = (cookie: string, orderId: string) => call(app.base, 'POST', `/v1/my/orders/${orderId}/pay`, { cookie })
+const payInApp = (cookie: string, orderId: string) => call(app.base, 'POST', `/v1/my/orders/${orderId}/pay?via=app`, { cookie })
+const refund = (cookie: string, orderId: string, toFastpay?: unknown) =>
+  call(app.base, 'POST', `/v1/admin/orders/${orderId}/status`, { cookie, body: toFastpay === undefined ? { status: 'refunded' } : { status: 'refunded', toFastpay } })
 const check = (cookie: string, orderId: string) => call(app.base, 'POST', `/v1/my/orders/${orderId}/check`, { cookie })
 /** FastPay's notice of a payment, as a form (no cookie, no origin: FastPay's server). */
 const ipn = (fields: Record<string, string>, json = false) =>
@@ -174,15 +177,136 @@ describe('paying online with FastPay', () => {
     assert.equal(plan?.packageId, 'pro3')
     assert.equal(plan?.endsAt.toISOString(), '2027-03-28T10:00:00.000Z', 'the running month, then 3 more')
   })
+
+  test('paid in the FastPay app: a link that opens the app and a QR, the same for a while; paid, the order knows who paid', async () => {
+    const fastpay = new FakeFastpay()
+    const { customer, page } = await setup(fastpay)
+    const made = await order(customer, page.id)
+    const first = await payInApp(customer, made.id)
+    assert.equal(first.status, 200, JSON.stringify(first.body))
+    const [qr] = fastpay.qrs
+    assert.ok(qr)
+    assert.match(qr.orderId, /^WQ[A-Za-z0-9]{22}$/)
+    assert.equal(qr.amount, 35000)
+    assert.equal(first.body.link, fastpayAppLink(`fpqr-${qr.orderId}`, qr.orderId))
+    assert.match(first.body.link, /^appFpp:\/\/fast-pay\.cash\/qrpay\?qrdata=fpqr-WQ[A-Za-z0-9]{22}&clientUri=appfpclientWelambot&transactionId=WQ[A-Za-z0-9]{22}$/)
+    assert.equal(first.body.qr, `https://staging-qr.fast-pay.iq/qr/${qr.orderId}.png`)
+    // Opened again soon: the same QR, no new try.
+    app.clock.advance(5 * 60 * 1000)
+    assert.equal((await payInApp(customer, made.id)).body.link, first.body.link)
+    assert.equal(fastpay.qrs.length, 1)
+    assert.deepEqual((await app.store.findOrder(made.id))?.fastpay?.attempts, [qr.orderId])
+    // Later, a new one.
+    app.clock.advance(11 * 60 * 1000)
+    const second = await payInApp(customer, made.id)
+    assert.notEqual(second.body.link, first.body.link)
+    assert.equal(fastpay.qrs.length, 2)
+    // Paid in the app on the first QR: the summary's check finds it.
+    fastpay.pay(qr.orderId, 35000)
+    assert.equal((await check(customer, made.id)).body.order.status, 'paid')
+    const paid = await app.store.findOrder(made.id)
+    assert.equal(paid?.fastpay?.paidId, qr.orderId)
+    assert.equal(paid?.fastpay?.payer, '+9647501112233')
+    assert.equal(paid?.fastpay?.app, null, 'nothing more to show')
+    assert.equal((await app.store.listAudit(5)).find((entry) => entry.action === 'order.paid')?.details.way, 'app')
+    assert.equal((await payInApp(customer, made.id)).body.error, 'order_not_waiting')
+  })
+
+  test('the app takes payments of 1,000 dinars and more; FastPay refusing a QR is said plainly', async () => {
+    const fastpay = new FakeFastpay()
+    const { admin, customer, page } = await setup(fastpay)
+    await call(app.base, 'POST', `/v1/admin/pages/${page.id}/offer`, { cookie: admin, body: { packageId: 'basic', price: 900, endsAt: new Date(app.clock.now().getTime() + 5 * DAY).toISOString() } })
+    const cheap = await order(customer, page.id, 'basic')
+    assert.equal(cheap.amount, 900)
+    assert.equal((await payInApp(customer, cheap.id)).body.error, 'amount_too_low')
+    assert.equal((await pay(customer, cheap.id)).status, 200, 'its page still takes it')
+    await call(app.base, 'POST', `/v1/admin/orders/${cheap.id}/status`, { cookie: admin, body: { status: 'cancelled' } })
+    // (The offer, given back, is for one month; three months are at their price.)
+    const made = await order(customer, page.id, 'pro3')
+    assert.equal(made.amount, 35000)
+    fastpay.refuse = true
+    assert.equal((await payInApp(customer, made.id)).body.error, 'payment_unavailable')
+  })
+
+  test('the server checks by itself on payments the customer never came back from', async () => {
+    const fastpay = new FakeFastpay()
+    const { customer, page } = await setup(fastpay)
+    const made = await order(customer, page.id)
+    await payInApp(customer, made.id)
+    const fastpayId = fastpay.qrs[0]?.orderId ?? ''
+    // Not paid yet: nothing changes.
+    assert.equal(await app.app.payments.sync(new Date(app.clock.now().getTime() - 30 * 60 * 1000)), 0)
+    fastpay.pay(fastpayId, 35000)
+    // Tried longer ago than asked about: left for the hourly check.
+    app.clock.advance(40 * 60 * 1000)
+    assert.equal(await app.app.payments.sync(new Date(app.clock.now().getTime() - 30 * 60 * 1000)), 0)
+    assert.equal(await app.app.payments.sync(new Date(app.clock.now().getTime() - 24 * 60 * 60 * 1000)), 1)
+    const paid = await app.store.findOrder(made.id)
+    assert.equal(paid?.status, 'paid')
+    assert.equal((await app.store.findPage(page.id))?.plan?.orderId, made.id)
+    assert.equal((await app.store.listAudit(5)).find((entry) => entry.action === 'order.paid')?.details.via, 'sync')
+    assert.equal((await app.store.listNotices({ limit: 10, userId: paid?.userId, kind: 'plan_active' })).length, 1)
+    // Paid: no longer checked.
+    const asked = fastpay.asked.length
+    assert.equal(await app.app.payments.sync(new Date(0)), 0)
+    assert.equal(fastpay.asked.length, asked)
+  })
+
+  test('refunds: back to the FastPay account that paid, once; or only marked; FastPay’s refusal is said', async () => {
+    const fastpay = new FakeFastpay()
+    const { admin, customer, page } = await setup(fastpay)
+    // Paid on FastPay's page.
+    const made = await order(customer, page.id)
+    await pay(customer, made.id)
+    const fastpayId = fastpay.started[0]?.orderId ?? ''
+    fastpay.pay(fastpayId, 35000, 'IQD', '+9647709998877')
+    await check(customer, made.id)
+    // Its refund key not set: nothing happens, and the admin is told why.
+    fastpay.refundKey = false
+    assert.equal((await refund(admin, made.id, true)).body.error, 'refund_key_missing')
+    assert.equal((await app.store.findOrder(made.id))?.status, 'paid')
+    // FastPay refusing: its words, and the order stays paid.
+    fastpay.refundKey = true
+    fastpay.refuseRefunds = true
+    const refused = await refund(admin, made.id, true)
+    assert.equal(refused.status, 502)
+    assert.equal(refused.body.error, 'refund_failed')
+    assert.equal(refused.body.reason, 'Insufficient balance')
+    assert.equal((await app.store.findOrder(made.id))?.status, 'paid')
+    // Sent back: to the account that paid, the order's amount; the order refunded, its months off the plan.
+    fastpay.refuseRefunds = false
+    const done = await refund(admin, made.id, true)
+    assert.equal(done.status, 200, JSON.stringify(done.body))
+    assert.deepEqual(fastpay.refunds, [{ orderId: fastpayId, payer: '+9647709998877', amount: 35000 }])
+    const refunded = await app.store.findOrder(made.id)
+    assert.equal(refunded?.status, 'refunded')
+    assert.equal(refunded?.fastpay?.refundId, `RF${fastpayId.slice(-6).toUpperCase()}`)
+    assert.equal((await app.store.findPage(page.id))?.plan, null)
+    const audit = (await app.store.listAudit(5)).find((entry) => entry.action === 'order.refunded')
+    assert.equal(audit?.details.toFastpay, true)
+    // Once: a second click sends nothing more.
+    assert.equal((await refund(admin, made.id, true)).body.error, 'bad_transition')
+    assert.equal(fastpay.refunds.length, 1)
+
+    // Paid another way: there is no FastPay account to send it to; it can still be marked refunded.
+    const other = await order(customer, page.id, 'basic')
+    await call(app.base, 'POST', `/v1/admin/orders/${other.id}/status`, { cookie: admin, body: { status: 'paid' } })
+    assert.equal((await refund(admin, other.id, true)).body.error, 'not_paid_online')
+    assert.equal((await refund(admin, other.id, 'yes')).body.error, 'invalid')
+    assert.equal((await call(app.base, 'POST', `/v1/admin/orders/${other.id}/status`, { cookie: admin, body: { status: 'cancelled', toFastpay: true } })).body.error, 'invalid')
+    assert.equal((await refund(admin, other.id)).status, 200)
+    assert.equal(fastpay.refunds.length, 1)
+  })
 })
 
 describe('FastPay’s API as the server calls it', () => {
-  const config = { storeId: 'welambot_store', storePassword: 'not-a-real-password', environment: 'staging' as const }
+  const config = { storeId: 'welambot_store', storePassword: 'not-a-real-password', environment: 'staging' as const, refundKey: 'refund-key-not-real' }
 
-  /** A fetch that answers with `body` and keeps what it was sent. */
-  function answering(body: unknown) {
+  /** A fetch that answers with `bodies` in turn (the last one again after), and keeps what it was sent. */
+  function answering(...bodies: unknown[]) {
     const sent: Array<{ url: string; body: Record<string, unknown> }> = []
     const doFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const body = bodies[Math.min(sent.length, bodies.length - 1)]
       sent.push({ url: String(url), body: JSON.parse(String(init?.body)) as Record<string, unknown> })
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }) as typeof fetch
@@ -217,7 +341,7 @@ describe('FastPay’s API as the server calls it', () => {
       data: { gw_transaction_id: 'CUL1NUB713', merchant_order_id: 'WBabc12345', received_amount: '35000.00', currency: 'IQD', status: 'Success', customer_name: 'X', customer_mobile_number: '+9647500000000' },
     })
     const payment = await createFastpay({ ...config, environment: 'production' }, doFetch).validate('WBabc12345')
-    assert.deepEqual(payment, { status: 'Success', paid: true, amount: 35000, currency: 'IQD', transactionId: 'CUL1NUB713' })
+    assert.deepEqual(payment, { status: 'Success', paid: true, amount: 35000, currency: 'IQD', transactionId: 'CUL1NUB713', payer: '+9647500000000' })
     assert.equal(sent[0]?.url, 'https://apigw-merchant.fast-pay.iq/api/v1/public/pgw/payment/validate')
     assert.deepEqual(sent[0]?.body, { store_id: 'welambot_store', store_password: 'not-a-real-password', order_id: 'WBabc12345' })
     assert.equal(await createFastpay(config, answering({ code: 404, messages: ['Order not found'] }).doFetch).validate('WBabc12345'), null)
@@ -226,12 +350,59 @@ describe('FastPay’s API as the server calls it', () => {
     await assert.rejects(createFastpay(config, answering({ code: 200, data: { merchant_order_id: 'WBother1234', status: 'Success', received_amount: '1', currency: 'IQD' } }).doFetch).validate('WBabc12345'))
   })
 
+  test('the app: a QR from FastPay’s QR API (its keys in camelCase), and the link that opens the app', async () => {
+    const { sent, doFetch } = answering({ code: 200, messages: [], data: { qrUrl: 'https://staging-qr.fast-pay.iq/images/WQabc.png', qrText: 'FPQR:abc def' } })
+    const qr = await createFastpay(config, doFetch).qr({ orderId: 'WQabc12345', amount: 35000 })
+    assert.deepEqual(qr, { text: 'FPQR:abc def', image: 'https://staging-qr.fast-pay.iq/images/WQabc.png' })
+    assert.equal(sent[0]?.url, 'https://staging-qr.fast-pay.iq/api/v1/public/vending/qr')
+    assert.deepEqual(sent[0]?.body, { storeId: 'welambot_store', storePassword: 'not-a-real-password', orderId: 'WQabc12345', billAmount: 35000, currency: 'IQD' })
+    // A picture not on https is not shown; no QR text is a refusal.
+    assert.equal((await createFastpay(config, answering({ code: 200, data: { qrUrl: 'http://x/qr.png', qrText: 't' } }).doFetch).qr({ orderId: 'WQabc12345', amount: 1000 })).image, null)
+    await assert.rejects(createFastpay(config, answering({ code: 422, messages: ['Minimum amount is 1000'] }).doFetch).qr({ orderId: 'WQabc12345', amount: 1 }), (error: unknown) => error instanceof FastpayError && error.code === 422)
+    assert.equal(fastpayAppLink('FPQR:abc def', 'WQabc12345'), 'appFpp://fast-pay.cash/qrpay?qrdata=FPQR%3Aabc+def&clientUri=appfpclientWelambot&transactionId=WQabc12345')
+    assert.equal(fastpayWay(fastpayOrderId('app')), 'app')
+    assert.equal(fastpayWay(fastpayOrderId()), 'web')
+  })
+
+  test('the app’s payments: its status first (UNPAID is no payment), then, once PAID, its validation', async () => {
+    const unpaid = answering({ code: 200, data: { order_id: 'WQabc12345', payment_status: 'UNPAID', received_amount: '0', currency: 'IQD', customer_mobile_number: 'N/A' } })
+    const waiting = await createFastpay(config, unpaid.doFetch).validate('WQabc12345')
+    assert.equal(waiting?.paid, false)
+    assert.equal(waiting?.payer, null)
+    assert.equal(unpaid.sent.length, 1)
+    assert.equal(unpaid.sent[0]?.url, 'https://staging-qr.fast-pay.iq/api/v1/public/vending/status')
+    assert.deepEqual(unpaid.sent[0]?.body, { storeId: 'welambot_store', storePassword: 'not-a-real-password', orderId: 'WQabc12345' })
+    const paid = answering(
+      { code: 200, data: { order_id: 'WQabc12345', payment_status: 'PAID', received_amount: '35000.00', currency: 'IQD' } },
+      { code: 200, data: { gw_transaction_id: 'QR7788', merchant_order_id: 'WQabc12345', received_amount: '35000.00', currency: 'IQD', status: 'Success', customer_mobile_number: '+9647711112222' } },
+    )
+    assert.deepEqual(await createFastpay(config, paid.doFetch).validate('WQabc12345'), { status: 'Success', paid: true, amount: 35000, currency: 'IQD', transactionId: 'QR7788', payer: '+9647711112222' })
+    assert.equal(paid.sent[1]?.url, 'https://staging-qr.fast-pay.iq/api/v1/public/vending/validate')
+    assert.equal(await createFastpay(config, answering({ code: 404, messages: ['Not found'] }).doFetch).validate('WQabc12345'), null)
+  })
+
+  test('refunds: on the page’s payments with the refund key, on the app’s without; to the account that paid', async () => {
+    const answer = { code: 200, messages: ['Refund successful'], data: { summary: { invoice_id: 'INV-55', recipient: { name: 'X', mobile_number: '+9647711112222' } } } }
+    const web = answering(answer)
+    assert.deepEqual(await createFastpay(config, web.doFetch).refund({ orderId: 'WBabc12345', payer: '+9647711112222', amount: 35000 }), { refundId: 'INV-55' })
+    assert.equal(web.sent[0]?.url, 'https://staging-apigw-merchant.fast-pay.iq/api/v1/public/pgw/payment/refund')
+    assert.deepEqual(web.sent[0]?.body, { store_id: 'welambot_store', store_password: 'not-a-real-password', order_id: 'WBabc12345', amount: 35000, refund_secret_key: 'refund-key-not-real', msisdn: '+9647711112222' })
+    await assert.rejects(createFastpay({ ...config, refundKey: null }, web.doFetch).refund({ orderId: 'WBabc12345', payer: '+9647711112222', amount: 1 }), (error: unknown) => error instanceof FastpayError && error.message === REFUND_KEY_MISSING)
+    const inApp = answering({ code: 200, data: { summary: { refund_invoice_id: 'INV-66' } } })
+    assert.deepEqual(await createFastpay({ ...config, refundKey: null }, inApp.doFetch).refund({ orderId: 'WQabc12345', payer: '+9647711112222', amount: 35000 }), { refundId: 'INV-66' })
+    assert.equal(inApp.sent[0]?.url, 'https://staging-qr.fast-pay.iq/api/v1/public/payment/refund')
+    assert.deepEqual(inApp.sent[0]?.body, { storeId: 'welambot_store', storePassword: 'not-a-real-password', orderId: 'WQabc12345', msisdn: '+9647711112222', amount: 35000 })
+    await assert.rejects(createFastpay(config, answering({ code: 422, messages: ['Insufficient balance'] }).doFetch).refund({ orderId: 'WQabc12345', payer: '+9647711112222', amount: 1 }), /Insufficient balance/)
+  })
+
   test('the deploy’s check of the keys: an order that cannot exist is “not found” when FastPay takes them', async () => {
-    const found = answering({ code: 404, messages: ['Order not found'] })
-    assert.deepEqual(await checkFastpayKeys(config, found.doFetch), { ok: true, code: 404, said: 'Order not found' })
+    const found = answering({ code: 404, messages: ['Order not found'] }, { code: 404, messages: ['No such order'] })
+    assert.deepEqual(await checkFastpayKeys(config, found.doFetch), { ok: true, code: 404, said: 'Order not found', app: { code: 404, said: 'No such order' } })
     assert.equal(found.sent[0]?.url, 'https://staging-apigw-merchant.fast-pay.iq/api/v1/public/pgw/payment/validate')
     assert.match(String(found.sent[0]?.body.order_id), /^WBcheck[0-9a-f]{16}$/)
-    assert.deepEqual(await checkFastpayKeys(config, answering({ code: 422, messages: ['Invalid store credentials'] }).doFetch), { ok: false, code: 422, said: 'Invalid store credentials' })
+    assert.equal(found.sent[1]?.url, 'https://staging-qr.fast-pay.iq/api/v1/public/vending/status')
+    assert.match(String(found.sent[1]?.body.orderId), /^WQcheck[0-9a-f]{16}$/)
+    assert.deepEqual(await checkFastpayKeys(config, answering({ code: 422, messages: ['Invalid store credentials'] }).doFetch), { ok: false, code: 422, said: 'Invalid store credentials', app: { code: 422, said: 'Invalid store credentials' } })
     const down = (async () => {
       throw new TypeError('fetch failed')
     }) as typeof fetch

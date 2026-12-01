@@ -580,16 +580,54 @@ async function landingFlows() {
     await context.close()
   })
 
-  await step('Landing: the official Facebook logo; the Telegram slot', async () => {
+  await step('Landing: the official Facebook logo; the Telegram slot; our partners', async () => {
     const { context, page } = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]' })
     // The About marks load lazily: scroll down so every slot has tried its file.
     await page.evaluate(() => document.getElementById('about').scrollIntoView())
     await page.waitForTimeout(600)
-    const marks = await page.evaluate(() => [...document.querySelectorAll('[data-qa=brand-mark]')].map((img) => ({ src: img.getAttribute('src'), ok: img.complete && img.naturalWidth > 0 })))
+    // The partners' strip carries its own marks (below); elsewhere only Facebook's.
+    const marks = await page.evaluate(() => [...document.querySelectorAll('[data-qa=brand-mark]')].filter((img) => !img.closest('[data-qa=partners]')).map((img) => ({ src: img.getAttribute('src'), ok: img.complete && img.naturalWidth > 0 })))
     check('Facebook’s own logo shows where Facebook is the subject (hero, header), every one loaded; none in About', marks.length >= 2 && marks.every((m) => m.ok && m.src.includes('facebook-logo')) && (await count(page, '#about [data-qa=brand-mark]')) === 0, JSON.stringify(marks.map((m) => `${m.src}:${m.ok}`)))
-    const instagram = await page.evaluate(() => document.body.innerText.includes('ئینستاگرام') || document.body.innerText.includes('Instagram'))
-    check('Instagram is not mentioned (Welambot works with Facebook pages)', !instagram)
+    const instagram = await page.evaluate(() => {
+      const strip = document.querySelector('[data-qa=partners]')
+      const text = [...document.body.querySelectorAll('main > *, header, footer')].filter((el) => el !== strip).map((el) => el.innerText).join(' ')
+      return text.includes('ئینستاگرام') || text.includes('Instagram')
+    })
+    check('Instagram is not promised outside the partners (Welambot works with Facebook pages)', !instagram)
+
+    // Our partners, under the opening: Meta, Facebook, Instagram and FastPay, each by its own mark and name,
+    // on even pills that glide from left to right; the strip never overflows the page.
+    await page.locator('[data-qa=partners]').scrollIntoViewIfNeeded()
+    await page.waitForTimeout(900)
+    const partners = await page.evaluate(() => {
+      const section = document.querySelector('[data-qa=partners]')
+      const pills = [...section.querySelectorAll('[data-qa=partner]')]
+      const shown = pills.filter((pill) => pill.getBoundingClientRect().right > 0 && pill.getBoundingClientRect().left < innerWidth)
+      return {
+        after: section.previousElementSibling?.getAttribute('aria-labelledby'),
+        before: section.nextElementSibling?.id,
+        title: section.querySelector('h2')?.innerText,
+        order: pills.slice(0, 4).map((pill) => `${pill.dataset.partner}:${pill.innerText.trim()}`),
+        heights: [...new Set(pills.map((pill) => Math.round(pill.getBoundingClientRect().height)))],
+        loaded: shown.every((pill) => { const img = pill.querySelector('img'); return img && img.complete && img.naturalWidth > 0 }),
+        x: section.querySelector('[data-qa=partners-track]').getBoundingClientRect().x,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        named: [...section.querySelectorAll('ul.sr-only li')].map((li) => li.textContent),
+      }
+    })
+    check('Our partners: under the opening, before how it works, titled as such', partners.after === 'screen-title' && partners.before === 'how' && partners.title === 'هاوبەشەکانمان', JSON.stringify(partners).slice(0, 200))
+    check('…Meta, Facebook, Instagram and FastPay, each by its own mark and name, on pills of one height; the ones shown loaded', partners.order.join() === 'meta:Meta,facebook:Facebook,instagram:Instagram,fastpay:FastPay' && partners.heights.length === 1 && partners.loaded && partners.named.join() === 'Meta,Facebook,Instagram,FastPay', JSON.stringify(partners).slice(0, 240))
+    await page.waitForTimeout(700)
+    const moved = await page.evaluate(() => document.querySelector('[data-qa=partners-track]').getBoundingClientRect().x)
+    check('…gliding from left to right, never wider than the page', moved > partners.x && partners.overflow <= 0, `${partners.x} → ${moved}, overflow ${partners.overflow}`)
     await context.close()
+    const still = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]', reducedMotion: 'reduce' })
+    await still.page.locator('[data-qa=partners]').scrollIntoViewIfNeeded()
+    const resting = await still.page.evaluate(() => ({ shown: [...document.querySelectorAll('[data-qa=partner]')].filter((pill) => pill.getBoundingClientRect().width > 0).length, x: document.querySelector('[data-qa=partners-track]').getBoundingClientRect().x }))
+    await still.page.waitForTimeout(500)
+    const rested = await still.page.evaluate(() => document.querySelector('[data-qa=partners-track]').getBoundingClientRect().x)
+    check('With reduced motion the partners stand still, each once', resting.shown === 4 && rested === resting.x, JSON.stringify({ ...resting, rested }))
+    await still.context.close()
     const second = await openPage({ width: 390, route: '/login', waitFor: '[data-qa=login]' })
     await second.page.locator('[data-qa=facebook-login] [data-qa=brand-mark]').waitFor()
     const size = await second.page.locator('[data-qa=facebook-login] [data-qa=brand-mark]').boundingBox()

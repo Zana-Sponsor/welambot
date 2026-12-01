@@ -45,6 +45,8 @@ services:
       FASTPAY_STORE_ID: ${FASTPAY_STORE_ID:-}
       FASTPAY_STORE_PASSWORD: ${FASTPAY_STORE_PASSWORD:-}
       FASTPAY_ENVIRONMENT: ${FASTPAY_ENVIRONMENT:-production}
+      # Refunds of payments made on FastPay's page, sent from the console (payments in the app need no key).
+      FASTPAY_REFUND_SECRET_KEY: ${FASTPAY_REFUND_SECRET_KEY:-}
     # The admin console's backups and full images: the API leaves a request in requests/ for bin/ops.py (root,
     # on the server) and reads what it reports in state/. Nothing else of the server is reachable from here.
     volumes:

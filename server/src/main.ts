@@ -59,6 +59,19 @@ async function main(): Promise<void> {
   setTimeout(sweep, 30_000).unref()
   setInterval(sweep, SWEEP_EVERY_MS).unref()
 
+  // Payments with FastPay the customer never came back from (paid in the app, say): checked with FastPay every
+  // 2 minutes while the order was tried in the last half hour, then every hour for a day.
+  const checkPayments = (since: number) => () => {
+    app.payments
+      .sync(new Date(Date.now() - since))
+      .then((paid) => paid && log.info('fastpay.synced', { paid }))
+      .catch((error: unknown) => log.error('fastpay.sync_failed', { error }))
+  }
+  if (config.fastpay) {
+    setInterval(checkPayments(30 * 60_000), 2 * 60_000).unref()
+    setInterval(checkPayments(24 * 60 * 60_000), 60 * 60_000).unref()
+  }
+
   let stopping = false
   const stop = (signal: string) => {
     if (stopping) return

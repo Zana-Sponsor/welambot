@@ -323,6 +323,8 @@ export async function openPage({
   db: dbOptions,
   /** The real server code (tests/qa-api.mjs) instead of the stand-in. */
   api,
+  /** The browser as a phone says it is (an Android phone, say); none: the headless browser's own. */
+  userAgent,
 } = {}) {
   const mobile = width < 1024
   const context = await ctx.browser.newContext({
@@ -333,6 +335,7 @@ export async function openPage({
     reducedMotion,
     colorScheme,
     locale: 'en-US',
+    ...(userAgent ? { userAgent } : {}),
   })
   await context.addInitScript(
     ({ lang, theme }) => {

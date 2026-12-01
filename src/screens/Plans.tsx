@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { CalendarPlus, ChevronRight, Clock, Info, Receipt, Send, Tag, Wallet } from '../components/icons'
@@ -27,7 +27,7 @@ import {
 import { formatNumber, parseDate } from '../i18n'
 import { liveText } from '../i18n/live'
 import { plansText, type PurchaseStatus } from '../i18n/plans'
-import { FastpayButton, FastpayResult, PendingOrder } from './LiveBits'
+import { FastpayPanel, FastpayResult, PendingOrder } from './LiveBits'
 import { cx } from '../lib/cx'
 import { freeMessage, PlanCard } from './Home'
 import { badgeOf, lengthOf, limitText, limitValue, PackageBadge, PackageIcon, PackageIncludes, PackageTag, perMonthText, perPeriod, WasPrice, type BadgeKind } from './packages'
@@ -452,8 +452,6 @@ function Rows({ rows }: { rows: [string, string][] }) {
 
 /** The purchase just made: its summary greets it once with the result. */
 let justPlaced: string | null = null
-/** Live: the order just placed to be paid online: its summary opens FastPay's page at once. */
-let payNext: string | null = null
 
 /**
  * Live, back from FastPay: how it went, as the address says (fastpay=done or cancel; FastPay may add words of
@@ -474,8 +472,8 @@ function backFromFastpay(): 'done' | 'cancel' | null {
  * The order summary for one package (/plans/checkout/<package>), with its own address so back and reload
  * work: what is bought, for which page, for how long, the total, and the button that pays (demo) or sends the
  * order (live). Done, it goes on to the purchase's summary. A page that cannot buy now goes back to Plans.
- * Live with FastPay: the button pays online (the order is placed, and its summary opens FastPay's page), and
- * the order can still be sent to be paid another way, through support.
+ * Live with FastPay: the button pays online (the order is placed, and its summary offers the FastPay app, its
+ * QR or its website), and the order can still be sent to be paid another way, through support.
  */
 function CheckoutScreen({ page, packageId }: { page: Page; packageId: string }) {
   const { t, lang } = useSettings()
@@ -524,9 +522,8 @@ function CheckoutScreen({ page, packageId }: { page: Page; packageId: string }) 
       return
     }
     placed.current = true
-    // Paid online: its summary opens FastPay's page (and is where FastPay, or the back button, brings one back).
-    if (how === 'online') payNext = purchase.id
-    else justPlaced = purchase.id
+    // Paid online on its summary (where FastPay, or the back button, brings one back); sent: greeted there once.
+    if (how === 'other') justPlaced = purchase.id
     navigate(`/plans/history/${purchase.id}`, { replace: true })
   }
 
@@ -607,11 +604,8 @@ function ReceiptScreen({ id }: { id: string }) {
   const { back } = useRouterActions()
   // Shown once, for the purchase just made.
   const [fresh] = useState(() => justPlaced === id)
-  // Placed to be paid online: FastPay's page opens at once.
-  const [payNow] = useState(() => payNext === id)
   useEffect(() => {
     if (justPlaced === id) justPlaced = null
-    if (payNext === id) payNext = null
   }, [id])
   // Back from FastPay: checking; then paid, or still waiting (cancelled there, or not confirmed yet).
   const [fastpay] = useState(() => (__LIVE__ ? backFromFastpay() : null))
@@ -636,6 +630,8 @@ function ReceiptScreen({ id }: { id: string }) {
     setResult('checking')
     setResult((await checkPayment(id)) === 'paid' ? 'paid' : 'waiting')
   }
+  // Paid in the FastPay app, found by the summary's own checks.
+  const paidNow = useCallback(() => setResult('paid'), [])
   const purchase = app.purchases.find((item) => item.id === id)
   const header = <ScreenHeader title={w.receipt.title} back={{ label: t.common.back, onClick: () => back('/plans/history') }} />
   if (!purchase) {
@@ -700,16 +696,24 @@ function ReceiptScreen({ id }: { id: string }) {
           <Rows rows={rows} />
         </dl>
       </section>
-      {status === 'pending' && (
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-          {/* Paid online, unless it is being checked or may already be paid (not confirmed yet). */}
-          {__LIVE__ && payable && <FastpayButton order={purchase} start={payNow} className="h-12 text-body sm:min-w-56" />}
-          <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" data-qa="receipt-support" className={buttonClass('secondary', payable ? 'h-12 text-body sm:min-w-32' : 'sm:min-w-40')}>
-            <Send size={18} className="text-icon" />
-            {w.receipt.support}
-          </a>
-        </div>
-      )}
+      {status === 'pending' &&
+        (__LIVE__ && payable ? (
+          // Paid online here (unless it is being checked, or may already be paid); support, quietly, below.
+          <>
+            <FastpayPanel order={purchase} onPaid={paidNow} />
+            <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" data-qa="receipt-support" className={buttonClass('ghost', 'mt-2 w-full')}>
+              <Send size={18} />
+              {w.receipt.support}
+            </a>
+          </>
+        ) : (
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+            <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" data-qa="receipt-support" className={buttonClass('secondary', 'sm:min-w-40')}>
+              <Send size={18} className="text-icon" />
+              {w.receipt.support}
+            </a>
+          </div>
+        ))}
     </div>
   )
 }

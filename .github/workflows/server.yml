@@ -183,6 +183,8 @@ jobs:
           FASTPAY_STORE_PASSWORD: ${{ secrets.FASTPAY_STORE_PASSWORD }}
           # production, or staging to test with FastPay's test store (a secret or a variable; left out: production).
           FASTPAY_ENVIRONMENT: ${{ secrets.FASTPAY_ENVIRONMENT || vars.FASTPAY_ENVIRONMENT }}
+          # Refunds of payments made on FastPay's page, from the console (merchant panel: Store Details).
+          FASTPAY_REFUND_SECRET_KEY: ${{ secrets.FASTPAY_REFUND_SECRET_KEY }}
         run: |
           . .github/scripts/server-ssh.sh
           if [[ -z $FASTPAY_STORE_ID || -z $FASTPAY_STORE_PASSWORD ]]; then
@@ -191,7 +193,7 @@ jobs:
             step 'FastPay keys' remote 'bash /opt/welambot/bin/fastpay-secret.sh' </dev/null
           else
             # On stdin (printf is part of bash: no command line holds them); root only on the server.
-            printf 'FASTPAY_STORE_ID=%s\nFASTPAY_STORE_PASSWORD=%s\nFASTPAY_ENVIRONMENT=%s\n' "$FASTPAY_STORE_ID" "$FASTPAY_STORE_PASSWORD" "$FASTPAY_ENVIRONMENT" |
+            printf 'FASTPAY_STORE_ID=%s\nFASTPAY_STORE_PASSWORD=%s\nFASTPAY_ENVIRONMENT=%s\nFASTPAY_REFUND_SECRET_KEY=%s\n' "$FASTPAY_STORE_ID" "$FASTPAY_STORE_PASSWORD" "$FASTPAY_ENVIRONMENT" "$FASTPAY_REFUND_SECRET_KEY" |
               step 'FastPay keys' remote 'bash /opt/welambot/bin/fastpay-secret.sh'
           fi
 

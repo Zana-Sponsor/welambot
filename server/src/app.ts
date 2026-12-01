@@ -12,7 +12,7 @@ import { clientIp, HttpError, parseCookies, RateLimiter, readJson, Router, sessi
 import { type Access, asObject, type Context, DAY, type EventFields, header, HOUR, type Kit, KeyedLock, MINUTE, onlyFields, signedIn } from './kit.ts'
 import type { Logger } from './log.ts'
 import { packageJson } from './packages.ts'
-import { paymentRoutes } from './payments.ts'
+import { paymentRoutes, type Payments } from './payments.ts'
 import { Replier } from './replies.ts'
 import { publicDeviceId } from './devices.ts'
 import { createPlanSweep, type PlanSweep } from './sweep.ts'
@@ -86,6 +86,8 @@ export interface App {
   facebook: FacebookApi
   /** Finishes plans that ended: their posts off, their owners told (main.ts runs it every few minutes). */
   sweep: PlanSweep
+  /** Checks with FastPay the orders tried lately that still wait (main.ts runs it every few minutes). */
+  payments: Payments
 }
 
 const tooMany = (retryAfter: number) => new HttpError(429, 'too_many_requests', { headers: { 'Retry-After': String(Math.max(1, retryAfter)) } })
@@ -356,7 +358,7 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
   const facebook = facebookRoutes(kit)
   adminRoutes(kit)
   backupRoutes(kit)
-  paymentRoutes(kit)
+  const payments = paymentRoutes(kit, log.child({ part: 'fastpay' }))
 
   // ------------------------------------------------------------------ every request
   async function dispatch(request: IncomingMessage, context: Context, allowedOrigin: string | null): Promise<Reply> {
@@ -495,5 +497,5 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
       })
   }
 
-  return { handle, replier, facebook, sweep }
+  return { handle, replier, facebook, sweep, payments }
 }
