@@ -1,4 +1,3 @@
-/* global AudioWorkletProcessor, registerProcessor */
 // The voice recorder's microphone tap (src/lib/audio.ts). It runs in the browser's audio thread, so it does only
 // one thing: collect the samples and hand the page a block of 2,048 of them at a time. A real file of the site's own
 // (not a blob: or inline script), so the page's security policy needs no `unsafe-inline` for it.
