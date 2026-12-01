@@ -138,7 +138,9 @@ for (const [device, viewport] of [['desktop', { width: 1280, height: 900 }], ['p
 
     note(`Site · ${device}`, `landing page ${landingMs} ms; console sign-in ${signInMs} ms; sections opened ${opened.length}/${SECTIONS.length}: ${opened.join(', ')}; signed out`)
   } catch (error) {
-    fail(`Site · ${device}`, String(error.message ?? error).split('\n')[0].slice(0, 300))
+    // Playwright's call log says what stood in the way (hidden, moving, another element over it).
+    const lines = String(error.message ?? error).split('\n').map((line) => line.trim()).filter(Boolean)
+    fail(`Site · ${device}`, lines.slice(0, 10).join(' | ').slice(0, 900))
   }
   if (errors.length) fail(`Site · ${device} · browser console`, [...new Set(errors)].slice(0, 5).join(' | '))
   if (refused.length) fail(`Site · ${device} · refused requests`, [...new Set(refused)].slice(0, 8).join(', '))
