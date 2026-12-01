@@ -159,16 +159,17 @@ for (const [device, viewport] of [['desktop', { width: 1280, height: 900 }], ['p
           body: document.body.getAttribute('style') ?? '',
           // Wider than the screen: the innermost elements that stick out (the console's own words, no one's data).
           width: [document.documentElement.scrollWidth, innerWidth],
-          // A phone's page is 390 px: the innermost elements anywhere that reach past it (the bar on top aside).
+          // A phone's page is 390 px: the innermost elements anywhere reaching the page's far edge (or past the
+          // screen on the left), the bar on top and the page's own frames aside.
           wide: [...document.body.querySelectorAll('*')]
             .filter((el) => {
               const past = (node) => {
                 const rect = node.getBoundingClientRect()
-                return rect.width > 0 && (rect.right > 391 || rect.width > 391) && !node.closest('[data-qa=admin-bar]')
+                return rect.width > 0 && (rect.right > document.documentElement.scrollWidth - 8 || rect.left < -1) && !node.closest('[data-qa=admin-bar]') && !['MAIN', 'BODY', 'HTML'].includes(node.tagName) && node.dataset?.qa !== 'admin'
               }
               return past(el) && ![...el.children].some(past)
             })
-            .slice(0, 8)
+            .slice(0, 10)
             .map((el) => `${describe(el)}.${String(el.className).slice(0, 70)} [${Math.round(el.getBoundingClientRect().left)}..${Math.round(el.getBoundingClientRect().right)}] ${el.closest('[data-qa^=backups]') ? (el.textContent ?? '').slice(0, 60) : ''}`),
         }
       })
