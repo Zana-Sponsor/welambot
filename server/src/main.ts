@@ -16,8 +16,10 @@ async function main(): Promise<void> {
   const app = createApp({ store, config, log: log.child({ release: config.release }) })
 
   const server = createServer({ maxHeaderSize: 16 * 1024 }, app.handle)
-  // Slow or idle clients cannot hold connections open (Caddy in front keeps its own limits too).
-  server.requestTimeout = 15_000
+  // Slow or idle clients cannot hold connections open (Caddy in front keeps its own limits too). A request's
+  // whole body may take up to a minute (a 2-minute voice recording from a phone on a slow line): Caddy's
+  // `read_body 60s` is the cap, this is the backstop a little behind it.
+  server.requestTimeout = 70_000
   server.headersTimeout = 10_000
   server.keepAliveTimeout = 65_000
   server.maxRequestsPerSocket = 1000
@@ -40,7 +42,7 @@ async function main(): Promise<void> {
             ? log.info('facebook.webhook_subscribed', { pageMessages: result.pageMessages, instagram: result.instagram })
             : log.warn('facebook.webhook_not_subscribed', { ok: result.ok, pageMessages: result.pageMessages, instagram: result.instagram, error: result.error }),
         )
-        // Pages connected before pictures could be offered are asked for the taps on their messages' buttons too.
+        // Pages and Instagram accounts connected before cards' buttons (messaging_postbacks) are asked for them too.
         .then(() => app.facebook.resubscribePages())
         .then((pages) => pages && log.info('facebook.pages_resubscribed', { pages }))
         .catch((error: unknown) => log.error('facebook.webhook_failed', { error }))

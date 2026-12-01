@@ -354,7 +354,7 @@ export interface PageLink {
   tasks: string[]
   /** The page sends its comments to the app. */
   subscribed: boolean
-  /** The notifications it sends: 'feed' or 'comments', and 'messages' (a tap on a private message's button). */
+  /** The notifications it sends: 'feed' or 'comments', 'messages' (a tap on a quick reply) and 'messaging_postbacks' (a tap on a card's button). */
   fields: string[]
   /**
    * Why it does not work fully: 'token_gone', 'not_subscribed', 'no_moderate' (Facebook), 'no_comments'
@@ -367,9 +367,54 @@ export interface PageLink {
 /** The most pictures a private message can offer. */
 export const TEMPLATE_IMAGES_MAX = 5
 
-/** What a private message carries: its text, its pictures (after a tap on its button), or both. */
+/**
+ * What a private message carried before blocks (`dmSend`): its text, its pictures (after a tap on its button),
+ * or both. Kept to read templates saved that way, and to accept an app tab opened before the update.
+ */
 export const REPLY_SENDS = ['text', 'images', 'both'] as const
 export type ReplySend = (typeof REPLY_SENDS)[number]
+
+/**
+ * The blocks a template's private message is made of, in the order the buyer gets them (each kind once): the
+ * text, one voice recording, the pictures of the post, and the products. The first block is the one message Meta
+ * allows before the buyer answers; the others follow the buyer's first tap or reply.
+ */
+export const REPLY_BLOCKS = ['text', 'voice', 'images', 'products'] as const
+export type ReplyBlock = (typeof REPLY_BLOCKS)[number]
+/** The answers to a question have no products. */
+export const TOPIC_BLOCKS = ['text', 'voice', 'images'] as const
+export type TopicBlock = (typeof TOPIC_BLOCKS)[number]
+
+/** A voice recording of the owner: Media ids (WAV), the Arabic one for Arabic buyers (optional), and its length. */
+export interface TemplateVoice {
+  media: string
+  mediaAr: string | null
+  /** Whole seconds, rounded up, as the recording's file says (the server reads it from the file). */
+  seconds: number
+}
+
+export const PRODUCTS_MAX = 10
+export const PRODUCT_IMAGES_MAX = 5
+/** A headline, a product's name, and a card's subtitle (its price and short line together): Messenger's 80 characters. */
+export const HEADLINE_MAX = 80
+export const CARD_TEXT_MAX = 80
+
+/** One product of a template's products block: a card of its own, with its own order button. */
+export interface TemplateProduct {
+  /** `pr_` + 8 hex: the same while the product is kept (cards and orders name it). */
+  id: string
+  name: string
+  nameAr: string
+  price: string
+  line: string
+  lineAr: string
+  /** Media ids, 1 to PRODUCT_IMAGES_MAX; the first is the card's picture. */
+  images: string[]
+  /** The sizes and colours offered for this product alone (null: the order form's lists). */
+  sizes: string[] | null
+  colors: string[] | null
+  inStock: boolean
+}
 
 /** The questions a template can answer by their words (paid plans), and the most it answers. */
 export const TOPIC_KINDS = ['price', 'address', 'delivery', 'phone', 'hours', 'size', 'custom'] as const
@@ -390,10 +435,12 @@ export interface TemplateTopic {
   /** Replies under the comment (one at random); the Arabic ones are used for Arabic when there are any. */
   replies: string[]
   repliesAr: string[]
-  send: ReplySend
+  /** What the private message is made of, in order: the text, a voice recording, pictures (no products here). */
+  blocks: TopicBlock[]
   message: string
   messageAr: string
-  /** Media ids (at most TEMPLATE_IMAGES_MAX), sent when the person taps the message's button. */
+  voice: TemplateVoice | null
+  /** Media ids (at most TEMPLATE_IMAGES_MAX), sent after the buyer's first tap. */
   images: string[]
 }
 
@@ -453,7 +500,10 @@ export interface TemplateOrderForm {
   on: boolean
   category: OrderCategory
   words: string[]
-  /** What is ordered and its price, as the buyer and the owner see them. */
+  /**
+   * What is ordered and its price, as the buyer and the owner see them. With a products block each product
+   * brings its own name and price, so these may be empty then.
+   */
   product: string
   price: string
   fields: OrderField[]
@@ -480,17 +530,25 @@ export interface Template {
   tag: boolean
   /** A private message goes to the commenter as well. */
   dm: boolean
+  /** The text block's text, in Kurdish and (for Arabic buyers) in Arabic. */
   dmText: string
   dmTextAr: string
-  /** What the private message carries (pictures need a button, so they go after a tap). */
-  dmSend: ReplySend
   /**
-   * Pictures (Media ids, at most TEMPLATE_IMAGES_MAX) offered in the private message: Meta allows one message
-   * per comment, so the message carries a button, and the pictures go when the person taps it.
+   * What the private message is made of, in the order the buyer gets it (at least one while `dm` is on). Meta
+   * allows one message per comment, so the first block is that message and the others follow the buyer's first
+   * tap or reply. Templates saved before blocks are read as blocks (answers.ts: withParts).
    */
+  blocks: ReplyBlock[]
+  /** The title of the first message's card when the first block is pictures or products (empty: the text's first line). */
+  headline: string
+  /** The words on the button that brings the other blocks (at most 20 characters; empty: the app's own words). */
+  moreButton: string
+  /** The voice block's recording; null: none. */
+  voice: TemplateVoice | null
+  /** The pictures block's pictures (Media ids, at most TEMPLATE_IMAGES_MAX). */
   images: string[]
-  /** The button's words (at most 20 characters); empty when there are no pictures. */
-  imageButton: string
+  /** The products block's products (at most PRODUCTS_MAX), in the order the buyer gets them. */
+  products: TemplateProduct[]
   /** Questions answered by their words (paid plans); a comment without any gets the replies above. */
   topics: TemplateTopic[]
   /** The order form (paid plans, Facebook); null: none. */
@@ -499,45 +557,83 @@ export interface Template {
   updatedAt: Date
 }
 
-export const MEDIA_TYPES = ['image/jpeg', 'image/png'] as const
+export const MEDIA_TYPES = ['image/jpeg', 'image/png', 'audio/wav'] as const
 export type MediaType = (typeof MEDIA_TYPES)[number]
 
 /**
- * A picture a customer uploaded for a template's private message. Served at a public address that cannot be
- * guessed (its id), so Facebook and Instagram can fetch it when they deliver it.
+ * A picture or a voice recording a customer uploaded for a template's private message. Served at a public
+ * address that cannot be guessed (its id), so Facebook and Instagram can fetch it when they deliver it.
  */
 export interface Media {
-  /** Random, with the file's extension: `Q2x…9k.jpg`. */
+  /** Random, with the file's extension: `Q2x…9k.jpg`, `….png` or (a voice recording) `….wav`. */
   id: string
   ownerId: string
   type: MediaType
   size: number
+  /** A picture's sides in pixels; 0 for a recording. */
   width: number
   height: number
+  /** A recording's length in whole seconds (rounded up); 0 for a picture. */
+  seconds: number
   data: Buffer
   createdAt: Date
 }
 
-export const IMAGE_OFFER_STATUSES = ['pending', 'sending', 'sent', 'failed'] as const
-export type ImageOfferStatus = (typeof IMAGE_OFFER_STATUSES)[number]
+export const REPLY_OFFER_STATUSES = ['pending', 'sending', 'sent', 'failed'] as const
+export type ReplyOfferStatus = (typeof REPLY_OFFER_STATUSES)[number]
 
-/** The pictures a private message offered, waiting for the person to tap its button. */
-export interface ImageOffer {
-  /** Random; the button carries it back (`WB_IMG:` + id). */
+/**
+ * What the buyer gets after the first tap, as the message was when it went (a later edit of the template
+ * changes nothing here): the blocks in order, their text for this buyer's language, the voice and pictures
+ * (Media ids) and the products offered (their ids: a product's name, price and stock are read when it is sent).
+ */
+export interface OfferRest {
+  blocks: ReplyBlock[]
+  text: string
+  voice: string | null
+  images: string[]
+  products: string[]
+  /** Whether the last message is the order line, with the order form's own «Order» button (the form is on and no card was sent). */
+  order: boolean
+}
+
+/**
+ * The first message of a private reply, waiting for the person to tap one of its buttons (it names its offer:
+ * `WB_MORE:` + id, `WB_BUY:` + id + product, `WB_PICS:` + id + product). The first tap sends the other blocks,
+ * once; later taps send a product's pictures, start its order, or show the products again. Offers made before
+ * blocks hold only pictures (`rest` is null, `WB_IMG:` + id): their first tap sends them, as it always did.
+ */
+export interface ReplyOffer {
+  /** `io_` + 24 hex. */
   id: string
   pageId: string
-  /** The commenter as the private reply's answer named them (page- or Instagram-scoped id). */
+  platform: 'facebook' | 'instagram'
+  /** The commenter as the private reply's answer named them (page- or Instagram-scoped id); '' when Meta did not say. */
   recipientId: string
   /** The comment it answered (the reply job's id). */
   commentId: string
-  /** The template's pictures when the message went (Media ids). */
+  postId: string
+  /** The commenter's name on Facebook, for the order they place ('' on Instagram, or when not known). */
+  buyerName: string
+  /** The buyer's language: Arabic when the comment was written in it (paid plans). */
+  lang: 'ckb' | 'ar'
+  templateId: string
+  /** The blocks that follow the first tap (null: an old offer, pictures only). */
+  rest: OfferRest | null
+  /** An old offer's pictures (Media ids); [] for the ones with `rest`. */
   images: string[]
-  status: ImageOfferStatus
+  status: ReplyOfferStatus
   attempts: number
   error: string | null
+  /** How many messages of the sequence have gone (a retry goes on from there). */
+  progress: number
+  /** When the first tap took the other blocks for sending (once: null until then). */
+  restSentAt: Date | null
   createdAt: Date
   updatedAt: Date
   sentAt: Date | null
+  /** 7 days after the comment, when Meta's private reply window ends; null: an old offer (it lives until it is deleted). */
+  expiresAt: Date | null
 }
 
 /** How one post or reel answers its comments. */
@@ -625,17 +721,25 @@ export type OrderStep = (typeof ORDER_STEPS)[number]
 /** A message for the buyer that waits until Messenger lets the page write again (the buyer writes to it). */
 export interface PendingNotice {
   status: ShopOrderStatus
-  /** The receipt's picture to send with it (shop_receipts), or null. */
+  /** The receipt (shop_receipts) to send with it, or null. */
   receiptId: string | null
   at: Date
 }
 
-/** A receipt's picture made in the owner's app, kept until Messenger has it (or, waiting, a week). */
+export const RECEIPT_TYPES = ['application/pdf', 'image/png'] as const
+export type ReceiptType = (typeof RECEIPT_TYPES)[number]
+
+/**
+ * A receipt made in the owner's app, kept until Messenger has it (or, waiting, a week): a PDF now; the pictures
+ * (`image/png`) made before PDFs still deliver while they wait.
+ */
 export interface ShopReceipt {
-  /** Random (unguessable: its address is public, for Meta to fetch it) + `.png`. */
+  /** Random (unguessable: its address is public, for Meta to fetch it); an old picture's ends in `.png`. */
   id: string
   orderId: string
   ownerId: string
+  /** What the bytes are; receipts kept before PDFs are pictures. */
+  type: ReceiptType
   data: Buffer
   size: number
   createdAt: Date
@@ -656,11 +760,14 @@ export interface ShopOrder {
   pageId: string
   postId: string
   templateId: string
+  /** The product of the template's products block that was ordered (null: the order form's own product). */
+  productId: string | null
   /** The buyer: Messenger's page-scoped id (to answer in the conversation) and their name on Facebook. */
   buyerId: string
   buyerName: string
   lang: 'ckb' | 'ar'
   category: OrderCategory
+  /** What was ordered and its price, copied when the order started: a later edit of the template never rewrites an order. */
   product: string
   price: string
   phone: string | null

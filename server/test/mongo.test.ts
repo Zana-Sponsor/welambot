@@ -212,7 +212,7 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
     }
   })
 
-  test('pictures come back as the bytes that went in; what templates and waiting offers use is kept; an offer is taken once', async () => {
+  test('pictures and recordings come back as the bytes that went in; what templates and waiting offers use is kept; an offer is taken once', async () => {
     const { connectMongo } = await import('../src/mongo.ts')
     const name = `welambot_test_${randomBytes(4).toString('hex')}`
     const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
@@ -220,23 +220,30 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       const at = new Date('2026-11-01T10:00:00Z')
       const later = new Date('2026-11-02T10:00:00Z')
       const bytes = randomBytes(2048)
-      const media = (id: string) => ({ id, ownerId: 'usr_1', type: 'image/jpeg' as const, size: bytes.length, width: 800, height: 600, data: bytes, createdAt: at })
-      const [a, b, c, d] = [`${'A'.repeat(22)}.jpg`, `${'B'.repeat(22)}.jpg`, `${'C'.repeat(22)}.jpg`, `${'D'.repeat(22)}.jpg`]
-      for (const id of [a, b, c, d]) await store.addMedia(media(id))
+      const media = (id: string) => ({ id, ownerId: 'usr_1', type: 'image/jpeg' as const, size: bytes.length, width: 800, height: 600, seconds: 0, data: bytes, createdAt: at })
+      const recording = (id: string) => ({ id, ownerId: 'usr_1', type: 'audio/wav' as const, size: bytes.length, width: 0, height: 0, seconds: 3, data: bytes, createdAt: at })
+      const [a, b, c, d, e] = [`${'A'.repeat(22)}.jpg`, `${'B'.repeat(22)}.jpg`, `${'C'.repeat(22)}.jpg`, `${'D'.repeat(22)}.jpg`, `${'E'.repeat(22)}.jpg`]
+      const [v1, v2, v3, v4] = [`${'F'.repeat(22)}.wav`, `${'G'.repeat(22)}.wav`, `${'H'.repeat(22)}.wav`, `${'I'.repeat(22)}.wav`]
+      for (const id of [a, b, c, d, e]) await store.addMedia(media(id))
+      for (const id of [v1, v2, v3, v4]) await store.addMedia(recording(id))
       await assert.rejects(store.addMedia(media(a)), 'one id, one picture')
       const found = await store.findMedia(a)
       assert.ok(found && Buffer.isBuffer(found.data), 'a Buffer, whatever the driver gives')
       assert.deepEqual(found?.data, bytes)
       assert.equal(found?.type, 'image/jpeg')
       assert.equal(await store.findMedia('none.jpg'), null)
-      const own = await store.findOwnMedia('usr_1', [a, b, 'other.jpg'])
-      assert.deepEqual(own.map((entry) => entry.id).sort(), [a, b].sort())
+      const heard = await store.findMedia(v1)
+      assert.deepEqual([heard?.type, heard?.seconds], ['audio/wav', 3])
+      const own = await store.findOwnMedia('usr_1', [a, b, v1, 'other.jpg'])
+      assert.deepEqual(own.map((entry) => entry.id).sort(), [a, b, v1].sort())
       assert.equal('data' in (own[0] ?? {}), false, 'no bytes when only the ids are needed')
       assert.equal((await store.findOwnMedia('usr_2', [a])).length, 0, 'someone else’s')
-      assert.equal(await store.countMediaOf('usr_1'), 4)
+      assert.deepEqual([await store.countMediaOf('usr_1'), await store.countMediaOf('usr_1', 'image'), await store.countMediaOf('usr_1', 'voice')], [5, 5, 4], 'pictures and recordings are counted apart')
 
-      // A template uses a (and d, in one of its questions), an offer waiting for its tap uses b, nothing uses c.
-      const sizes = { id: 't_00000001', kind: 'size' as const, name: '', words: ['سایز'], replies: ['Sent'], repliesAr: [], send: 'images' as const, message: '', messageAr: '', images: [d] }
+      // A template uses a, a product's picture e, a recording v1 (and v4 in a question), and d in a question; an offer
+      // waiting for its tap uses b and v2; nothing uses c or v3.
+      const sizes = { id: 't_00000001', kind: 'size' as const, name: '', words: ['سایز'], replies: ['Sent'], repliesAr: [], blocks: ['images' as const, 'voice' as const], message: '', messageAr: '', voice: { media: v4, mediaAr: null, seconds: 3 }, images: [d] }
+      const product = { id: 'pr_0a0a0a0a', name: 'Coat', nameAr: '', price: '45,000', line: '', lineAr: '', images: [e], sizes: null, colors: null, inStock: true }
       await store.saveTemplate({
         id: 'tpl_pics',
         ownerId: 'usr_1',
@@ -247,30 +254,70 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
         dm: true,
         dmText: 'Price',
         dmTextAr: '',
-        dmSend: 'both',
+        blocks: ['text', 'voice', 'images', 'products'],
+        headline: '',
+        moreButton: 'Photos',
+        voice: { media: v1, mediaAr: null, seconds: 3 },
         images: [a],
-        imageButton: 'Photos',
+        products: [product],
         topics: [sizes],
         order: null,
         createdAt: at,
         updatedAt: at,
       })
+      const saved = await store.findTemplate('tpl_pics')
+      assert.deepEqual([saved?.blocks, saved?.voice?.media, saved?.products[0]?.images, saved?.topics[0]?.voice?.media, saved?.moreButton], [['text', 'voice', 'images', 'products'], v1, [e], v4, 'Photos'])
       const offerId = `io_${'a'.repeat(24)}`
-      await store.addImageOffer({ id: offerId, pageId: 'pg_1', recipientId: 'psid_1', commentId: 'c_1', images: [b], status: 'pending', attempts: 0, error: null, createdAt: at, updatedAt: at, sentAt: null })
-      assert.deepEqual(await store.unusedMedia(later, 10), [c])
-      assert.deepEqual(await store.unusedMedia(at, 10), [], 'only pictures older than the time given')
+      const waiting = new Date('2026-11-08T10:00:00Z')
+      await store.addReplyOffer({
+        id: offerId,
+        pageId: 'pg_1',
+        platform: 'facebook',
+        recipientId: 'psid_1',
+        commentId: 'c_1',
+        postId: '1001_5001',
+        buyerName: 'Sara',
+        lang: 'ckb',
+        templateId: 'tpl_pics',
+        rest: { blocks: ['voice', 'images'], text: 'Price', voice: v2, images: [b], products: [], order: false },
+        images: [],
+        status: 'pending',
+        attempts: 0,
+        error: null,
+        progress: 0,
+        restSentAt: null,
+        createdAt: at,
+        updatedAt: at,
+        sentAt: null,
+        expiresAt: waiting,
+      })
+      assert.deepEqual((await store.unusedMedia(later, 10)).sort(), [c, v3].sort())
+      assert.deepEqual(await store.unusedMedia(at, 10), [], 'only files older than the time given')
 
-      const claimed = await store.claimImageOffer(offerId, at)
+      // The person's first written reply finds the offer waiting for them: theirs, with blocks to send, in time.
+      assert.equal((await store.findWaitingReplyOffer('pg_1', 'psid_1', later))?.id, offerId)
+      assert.equal(await store.findWaitingReplyOffer('pg_1', 'psid_2', later), null, 'someone else')
+      assert.equal(await store.findWaitingReplyOffer('pg_2', 'psid_1', later), null, 'another page')
+      assert.equal(await store.findWaitingReplyOffer('pg_1', 'psid_1', new Date('2026-11-09T10:00:00Z')), null, 'after its 7 days')
+
+      const claimed = await store.claimReplyOffer(offerId, at)
       assert.equal(claimed?.status, 'sending')
-      assert.equal(await store.claimImageOffer(offerId, at), null, 'taken once')
-      assert.deepEqual((await store.retryableImageOffers(at, 10)).map((offer) => offer.id), [offerId], 'being sent: picked up after a restart')
-      await store.updateImageOffer(offerId, { status: 'sent', sentAt: later }, later)
-      assert.equal((await store.findImageOffer(offerId))?.status, 'sent')
-      assert.deepEqual(await store.retryableImageOffers(at, 10), [])
-      assert.deepEqual((await store.unusedMedia(later, 10)).sort(), [b, c].sort(), 'once sent, the offer no longer needs its pictures')
+      assert.equal(claimed?.restSentAt?.toISOString(), at.toISOString(), 'the first claim notes when the other blocks were taken')
+      assert.equal(await store.claimReplyOffer(offerId, at), null, 'taken once')
+      assert.equal(await store.findWaitingReplyOffer('pg_1', 'psid_1', later), null, 'no longer waiting')
+      assert.deepEqual((await store.retryableReplyOffers(at, 10)).map((offer) => offer.id), [offerId], 'being sent: picked up after a restart')
+      // A retry goes back to waiting where it stopped, and a second claim keeps the first time.
+      await store.updateReplyOffer(offerId, { status: 'pending', attempts: 1, progress: 1 }, later)
+      const again = await store.claimReplyOffer(offerId, later)
+      assert.deepEqual([again?.progress, again?.restSentAt?.toISOString()], [1, at.toISOString()])
+      assert.deepEqual((await store.unusedMedia(new Date('2026-11-03T10:00:00Z'), 10)).sort(), [c, v3].sort(), 'still needed while it is being sent')
+      await store.updateReplyOffer(offerId, { status: 'sent', sentAt: later }, later)
+      assert.equal((await store.findReplyOffer(offerId))?.status, 'sent')
+      assert.deepEqual(await store.retryableReplyOffers(at, 10), [])
+      assert.deepEqual((await store.unusedMedia(new Date('2026-11-03T10:00:00Z'), 10)).sort(), [b, c, v2, v3].sort(), 'once sent, the offer no longer needs its files')
       assert.equal(await store.deleteMedia([c]), 1)
-      assert.equal(await store.deleteMediaOf('usr_1'), 3)
-      assert.equal(await store.countMediaOf('usr_1'), 0)
+      assert.equal(await store.deleteMediaOf('usr_1'), 8)
+      assert.deepEqual([await store.countMediaOf('usr_1', 'image'), await store.countMediaOf('usr_1', 'voice')], [0, 0])
     } finally {
       await store.dropDatabaseForTests()
       await store.close()
@@ -289,14 +336,49 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       const db = raw.db()
       // As earlier versions saved them.
       await db.collection('templates').insertOne({ _id: 'tpl_old', ownerId: 'usr_1', name: 'Old', replies: ['Hi'], tag: false, dm: true, dmText: 'Price', createdAt: at, updatedAt: at } as never)
+      // From before blocks: its message was text and pictures (`dmSend`), its question sent only pictures, its offer had pictures.
+      const picture = `${'A'.repeat(22)}.jpg`
+      await db.collection('templates').insertOne({
+        _id: 'tpl_both',
+        ownerId: 'usr_1',
+        name: 'Both',
+        replies: ['Hi'],
+        tag: false,
+        dm: true,
+        dmText: 'Price',
+        dmSend: 'both',
+        images: [picture],
+        imageButton: 'Photos',
+        topics: [{ id: 't_00000001', kind: 'size', name: '', words: ['سایز'], replies: ['Sent'], repliesAr: [], send: 'images', message: '', messageAr: '', images: [picture] }],
+        createdAt: at,
+        updatedAt: at,
+      } as never)
+      await db.collection('image_offers').insertOne({ _id: `io_${'c'.repeat(24)}`, pageId: 'pg_on', recipientId: 'psid_1', commentId: 'c_old', images: [picture], status: 'pending', attempts: 0, error: null, createdAt: at, updatedAt: at, sentAt: null } as never)
+      await db.collection('shop_orders').insertOne({ _id: 'so_old', code: 'OLDOLD', ownerId: 'usr_1', pageId: 'pg_on', postId: '1_2', templateId: 'tpl_old', buyerId: 'psid_1', buyerName: 'Sara', lang: 'ckb', category: 'clothing', product: 'Coat', price: '', status: 'received', pending: [], steps: ['phone', 'confirm'], step: null, lastBuyerAt: at, placedAt: at, createdAt: at, updatedAt: at } as never)
+      await db.collection('shop_receipts').insertOne({ _id: 'old.png', orderId: 'so_old', ownerId: 'usr_1', data: Buffer.from([1, 2, 3]), size: 3, createdAt: at, expiresAt: new Date('2027-01-01T00:00:00Z') } as never)
       await db.collection('page_links').insertOne({ _id: 'pg_on', token: null, connectedBy: 'fbu_1', tasks: ['MODERATE'], subscribed: true, problem: null, updatedAt: at } as never)
       await db.collection('page_links').insertOne({ _id: 'pg_off', token: null, connectedBy: 'fbu_1', tasks: [], subscribed: false, problem: 'not_subscribed', updatedAt: at } as never)
       await db.collection('reply_jobs').insertOne({ _id: 'c_old', pageId: 'pg_on', postId: '1_2', fromId: 'psid_1', status: 'pending', attempts: 0, replied: false, liked: false, messaged: false, error: null, createdAt: now, updatedAt: now } as never)
       // Read before the update: the same answers.
       const template = await store.findTemplate('tpl_old')
-      assert.deepEqual([template?.images, template?.imageButton], [[], ''])
+      assert.deepEqual([template?.images, template?.blocks, template?.moreButton, template?.headline, template?.voice, template?.products], [[], ['text'], '', '', null, []])
       // Nor questions, Arabic or an order form: none, and its message is its text.
-      assert.deepEqual([template?.repliesAr, template?.dmTextAr, template?.dmSend, template?.topics, template?.order], [[], '', 'text', [], null])
+      assert.deepEqual([template?.repliesAr, template?.dmTextAr, template?.topics, template?.order], [[], '', [], null])
+      // What `dmSend` and `imageButton` meant, read as blocks (no change of the database).
+      const both = await store.findTemplate('tpl_both')
+      assert.deepEqual([both?.blocks, both?.moreButton, both?.images], [['text', 'images'], 'Photos', [picture]])
+      assert.deepEqual([both?.topics[0]?.blocks, both?.topics[0]?.voice, both?.topics[0]?.images], [['images'], null, [picture]])
+      assert.deepEqual((await store.listTemplates('usr_1')).map((entry) => entry.blocks).sort(), [['text'], ['text', 'images']])
+      // An offer made before blocks: its pictures, no snapshot of blocks, no expiry, the platform it always was.
+      const oldOffer = await store.findReplyOffer(`io_${'c'.repeat(24)}`)
+      assert.deepEqual([oldOffer?.rest, oldOffer?.images, oldOffer?.platform, oldOffer?.expiresAt, oldOffer?.progress, oldOffer?.restSentAt], [null, [picture], 'facebook', null, 0, null])
+      assert.equal((await store.claimReplyOffer(`io_${'c'.repeat(24)}`, at))?.restSentAt?.toISOString(), at.toISOString())
+      // An order and a receipt from before products and PDFs.
+      assert.equal((await store.findShopOrder('so_old'))?.productId, null)
+      const oldReceipt = await store.findShopReceipt('old.png')
+      assert.deepEqual([oldReceipt?.type, oldReceipt?.size], ['image/png', 3])
+      // A picture or recording kept before lengths: none.
+      assert.equal(await store.countMediaOf('usr_1', 'voice'), 0)
       assert.deepEqual((await store.listTemplates('usr_1'))[0]?.images, [])
       assert.deepEqual((await store.findPageLink('pg_on'))?.fields, ['feed'], 'a subscribed page sent its feed')
       assert.deepEqual((await store.findPageLink('pg_off'))?.fields, [])
@@ -304,7 +386,7 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       assert.equal((await store.pendingReplyJobs(at, 10))[0]?.fromName, null)
       await store.prepare(now)
       const doc = await db.collection('templates').findOne({ _id: 'tpl_old' } as never)
-      assert.deepEqual([doc?.images, doc?.imageButton], [[], ''])
+      assert.deepEqual(doc?.images, [])
       assert.deepEqual((await db.collection('page_links').findOne({ _id: 'pg_on' } as never))?.fields, ['feed'])
       assert.deepEqual((await db.collection('page_links').findOne({ _id: 'pg_off' } as never))?.fields, [])
       // Running it again changes nothing.
@@ -338,6 +420,7 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
         pageId: 'pg_1',
         postId: '1001_5001',
         templateId: 'tpl_1',
+        productId: null,
         buyerId: 'psid_1',
         buyerName: 'Sara',
         lang: 'ckb',
@@ -420,6 +503,7 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
         pageId: 'pg_1',
         postId: '1001_5001',
         templateId: 'tpl_1',
+        productId: null,
         buyerId: 'psid_1',
         buyerName: 'Sara',
         lang: 'ckb',
@@ -469,9 +553,10 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
         assert.deepEqual(await each.touchShopBuyer('pg_1', 'psid_1', at(32)), [])
         // A receipt's picture: its bytes back as a Buffer; kept until it expires (never later than set); gone with its order.
         const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 250])
-        await each.addShopReceipt({ id: 'r1.png', orderId: 'so_1', ownerId: 'usr_1', data: bytes, size: bytes.length, createdAt: at(0), expiresAt: at(100) })
+        await each.addShopReceipt({ id: 'r1.png', orderId: 'so_1', ownerId: 'usr_1', type: 'image/png', data: bytes, size: bytes.length, createdAt: at(0), expiresAt: at(100) })
         const kept = await each.findShopReceipt('r1.png')
         assert.ok(kept && Buffer.isBuffer(kept.data) && kept.data.equals(bytes))
+        assert.equal(kept.type, 'image/png')
         await each.expireShopReceipt('r1.png', at(50))
         await each.expireShopReceipt('r1.png', at(90))
         assert.equal((await each.findShopReceipt('r1.png'))?.expiresAt.toISOString(), at(50).toISOString())

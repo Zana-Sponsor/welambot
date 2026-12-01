@@ -4,7 +4,10 @@
 	admin off
 	servers {
 		timeouts {
-			read_body 10s
+			# A request's whole body must arrive within this. Most bodies are tiny; a voice recording (up to
+			# 6 MB) or a receipt (up to 3 MB) comes from a phone on any connection. Caddy has no limit per
+			# route for this: the size limits below keep every other body at 1 MB.
+			read_body 60s
 			read_header 10s
 			write 30s
 			idle 2m
@@ -14,15 +17,30 @@
 
 {$API_DOMAIN} {
 	encode zstd gzip
-	request_body {
-		max_size 1MB
-	}
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		-Server
 		-Via
 	}
-	reverse_proxy api:8080
+	# The only bodies above 1 MB: a picture or a voice recording (POST /v1/my/media: the API takes at most 6 MB
+	# for a recording) and a receipt's PDF (PUT /v1/my/shop-orders/<id>/receipt: at most 3 MB). Every other
+	# route stays at 1 MB.
+	@uploads {
+		method POST PUT
+		path_regexp ^/v1/my/(media|shop-orders/[^/]+/receipt)$
+	}
+	handle @uploads {
+		request_body {
+			max_size 8MB
+		}
+		reverse_proxy api:8080
+	}
+	handle {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy api:8080
+	}
 	# The log keeps addresses without what must not be written down: the code and state of a Facebook
 	# sign-in, and the token Facebook repeats when it checks the webhook.
 	log {

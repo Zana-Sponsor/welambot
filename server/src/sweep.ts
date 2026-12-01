@@ -11,7 +11,7 @@ import type { Store } from './store.ts'
  * the app show the same. A plan that ended long before this was done (an old record) is finished without a
  * notice. Pages are handled under the page lock, so a plan renewed at the same moment is left as it is.
  *
- * The same run deletes the pictures for private messages that nothing uses any more.
+ * The same run deletes the pictures and voice recordings for private messages that nothing uses any more.
  */
 
 /** Pages finished per run (the next run takes the rest). */
@@ -19,8 +19,8 @@ const BATCH = 200
 /** Only plans that ended this recently are worth a notice. */
 const NOTIFY_WITHIN_MS = 7 * 24 * 60 * 60 * 1000
 /**
- * Pictures no template uses (and no offer still waiting needs) are deleted once they are this old: a day
- * leaves time to finish a template after uploading its pictures.
+ * Pictures and recordings no template uses (its blocks, its products, its questions) and no offer still
+ * waiting needs are deleted once they are this old: a day leaves time to finish a template after uploading.
  */
 export const MEDIA_UNUSED_MS = 24 * 60 * 60 * 1000
 
@@ -29,7 +29,7 @@ export interface SweepResult {
   closed: number
   /** Posts switched off. */
   posts: number
-  /** Unused pictures deleted. */
+  /** Unused pictures and recordings deleted. */
   media: number
 }
 
@@ -44,7 +44,7 @@ export function createPlanSweep({ store, lock, log, now }: { store: Store; lock:
   async function sweep(): Promise<SweepResult> {
     const at = now()
     const result: SweepResult = { closed: 0, posts: 0, media: 0 }
-    // Pictures left behind (a template deleted, a picture taken out, an upload never saved).
+    // Pictures and recordings left behind (a template deleted, one taken out, an upload never saved).
     try {
       const unused = await store.unusedMedia(new Date(at.getTime() - MEDIA_UNUSED_MS), BATCH)
       if (unused.length) result.media = await store.deleteMedia(unused)

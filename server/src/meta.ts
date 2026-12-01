@@ -14,15 +14,34 @@ export const INSTAGRAM_SCOPES = {
   engagement: 'instagram_manage_engagement',
 } as const
 
-/** The webhook fields each kind of account is asked for: comments, and taps on a private message's button. */
-export const PAGE_FIELDS = ['feed', 'messages'] as const
-export const INSTAGRAM_FIELDS = ['comments', 'messages'] as const
+/**
+ * The webhook fields each kind of account is asked for: comments, taps on a quick reply (`messages`) and taps on
+ * a card's button (`messaging_postbacks`: a generic template's buttons send those, not messages).
+ */
+export const PAGE_FIELDS = ['feed', 'messages', 'messaging_postbacks'] as const
+export const INSTAGRAM_FIELDS = ['comments', 'messages', 'messaging_postbacks'] as const
+/** The field every connection has had since taps came (a page or account that lacks `messaging_postbacks` is subscribed again). */
+export const POSTBACK_FIELD = 'messaging_postbacks'
+/** Messenger and Instagram let a page write to a person for this long after the person's last message. */
+export const CONVERSATION_WINDOW_MS = 24 * 60 * 60 * 1000
 
-/** The private message's button brings this back, then the offer's id (types.ts: ImageOffer). */
+/**
+ * Buttons of a private reply bring these back, then the offer's id (types.ts: ReplyOffer):
+ * - `WB_MORE:<offer>`: the buyer's first tap; the other blocks go (once per offer).
+ * - `WB_PICS:<offer>:<product>`: that product's other pictures.
+ * - `WB_BUY:<offer>:<product>`: the order form for that product (Facebook).
+ * - `WB_IMG:<offer>`: made before blocks (its offer holds pictures only); still answered.
+ */
+export const MORE_PAYLOAD_PREFIX = 'WB_MORE:'
+export const PICTURES_PAYLOAD_PREFIX = 'WB_PICS:'
+export const BUY_PAYLOAD_PREFIX = 'WB_BUY:'
 export const IMAGE_PAYLOAD_PREFIX = 'WB_IMG:'
 /** An order form's button (+ the offer's id), and the answers its questions offer as buttons (+ the answer). */
 export const ORDER_PAYLOAD_PREFIX = 'WB_ORD:'
 export const ANSWER_PAYLOAD_PREFIX = 'WB_ANS:'
+/** An offer's id, and a product's. */
+export const OFFER_ID = /^io_[0-9a-f]{24}$/
+export const PRODUCT_ID = /^pr_[0-9a-f]{8}$/
 
 /** Meta's limit for a quick reply's words (longer ones are cut by Meta). */
 export const BUTTON_MAX = 20
@@ -77,8 +96,10 @@ export function instagramOffered(user: Pick<User, 'role'>, settings: Pick<AppSet
 /** A picture's public address (Meta fetches it from there when it delivers the message). */
 export const mediaUrl = (apiUrl: string, id: string) => `${apiUrl}/v1/media/${id}`
 
-/** A picture's id: 22 random base64url characters and its extension. */
-export const MEDIA_ID = /^[A-Za-z0-9_-]{22}\.(jpg|png)$/
+/** A picture's id: 22 random base64url characters and its extension; a voice recording's ends in `.wav`. */
+export const IMAGE_ID = /^[A-Za-z0-9_-]{22}\.(jpg|png)$/
+export const VOICE_ID = /^[A-Za-z0-9_-]{22}\.wav$/
+export const MEDIA_ID = /^[A-Za-z0-9_-]{22}\.(jpg|png|wav)$/
 
 /** The text cut to at most `max` UTF-8 bytes, at a whole character, with "…" when cut. */
 export function truncateBytes(text: string, max: number): string {
@@ -127,6 +148,52 @@ export function imageInfo(bytes: Buffer): { type: 'image/jpeg' | 'image/png'; wi
     // The image data starts (SOS) before any frame: not a picture we can read.
     if (marker === 0xda) return null
     offset += 2 + length
+  }
+  return null
+}
+
+/** The longest voice recording (seconds) and the largest file (bytes) a template may carry. */
+export const VOICE_SECONDS_MAX = 120
+export const VOICE_BYTES_MAX = 6 * 1024 * 1024
+/** The shortest a recording may be (seconds): a tap on the microphone that caught nothing is not a message. */
+export const VOICE_SECONDS_MIN = 0.5
+/** The highest sample rate the app's encoder writes (22.05 kHz, mono, 16 bits: about 2.6 MB a minute). */
+export const VOICE_RATE_MAX = 22_050
+
+/**
+ * A voice recording's length and kind from its header: a WAV file of plain 16-bit PCM, one channel, at most
+ * 22,050 Hz, whose data chunk lies whole inside the file. Returns null for anything else (another format, a
+ * stereo file, a cut-off one, a chunk that claims more bytes than there are). The length comes from the data
+ * chunk's size, never from anything the sender says.
+ */
+export function wavInfo(bytes: Buffer): { rate: number; seconds: number } | null {
+  if (bytes.length < 44 || bytes.toString('latin1', 0, 4) !== 'RIFF' || bytes.toString('latin1', 8, 12) !== 'WAVE') return null
+  let rate = 0
+  let byteRate = 0
+  let format = false
+  let offset = 12
+  while (offset + 8 <= bytes.length) {
+    const id = bytes.toString('latin1', offset, offset + 4)
+    const size = bytes.readUInt32LE(offset + 4)
+    const body = offset + 8
+    if (id === 'fmt ') {
+      if (size < 16 || body + size > bytes.length) return null
+      const tag = bytes.readUInt16LE(body)
+      const channels = bytes.readUInt16LE(body + 2)
+      rate = bytes.readUInt32LE(body + 4)
+      byteRate = bytes.readUInt32LE(body + 8)
+      const align = bytes.readUInt16LE(body + 12)
+      const bits = bytes.readUInt16LE(body + 14)
+      // Plain PCM, mono, 16 bits, and a header that agrees with itself.
+      if (tag !== 1 || channels !== 1 || bits !== 16 || rate < 8000 || rate > VOICE_RATE_MAX || align !== 2 || byteRate !== rate * 2) return null
+      format = true
+    } else if (id === 'data') {
+      // The format chunk comes first, and the data lies whole inside the file.
+      if (!format || size === 0 || size % 2 !== 0 || body + size > bytes.length) return null
+      return { rate, seconds: size / byteRate }
+    }
+    // Chunks are padded to an even size.
+    offset = body + size + (size % 2)
   }
   return null
 }

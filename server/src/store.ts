@@ -2,7 +2,7 @@ import type {
   AppSettings,
   AuditEntry,
   EventKind,
-  ImageOffer,
+  ReplyOffer,
   LogEvent,
   Media,
   Notice,
@@ -86,7 +86,7 @@ export interface PageQuery {
 
 export type ReplyJobPatch = Partial<Pick<ReplyJob, 'status' | 'attempts' | 'replied' | 'liked' | 'messaged' | 'error' | 'fromId' | 'fromName'>>
 
-export type ImageOfferPatch = Partial<Pick<ImageOffer, 'status' | 'attempts' | 'error' | 'sentAt'>>
+export type ReplyOfferPatch = Partial<Pick<ReplyOffer, 'status' | 'attempts' | 'error' | 'sentAt' | 'progress' | 'recipientId'>>
 
 export type ShopOrderPatch = Partial<
   Pick<
@@ -278,25 +278,34 @@ export interface Store {
   findMedia(id: string): Promise<Media | null>
   /** The pictures with these ids that belong to `ownerId` (unknown ids and other people's are left out; no bytes). */
   findOwnMedia(ownerId: string, ids: readonly string[]): Promise<Omit<Media, 'data'>[]>
-  countMediaOf(ownerId: string): Promise<number>
+  /** How many pictures (the default) or voice recordings the account keeps. */
+  countMediaOf(ownerId: string, kind?: 'image' | 'voice'): Promise<number>
   /**
-   * Pictures uploaded before `before` that no template uses and no offer still waiting (or being sent) needs,
-   * at most `limit`: safe to delete.
+   * Pictures and recordings uploaded before `before` that no template uses (its message, its products, its
+   * questions) and no offer that can still send needs, at most `limit`: safe to delete.
    */
   unusedMedia(before: Date, limit: number): Promise<string[]>
   deleteMedia(ids: readonly string[]): Promise<number>
   deleteMediaOf(ownerId: string): Promise<number>
 
-  addImageOffer(offer: ImageOffer): Promise<void>
-  findImageOffer(id: string): Promise<ImageOffer | null>
-  /** Takes a waiting offer for sending (pending → sending), once: null if it is not waiting. */
-  claimImageOffer(id: string, now: Date): Promise<ImageOffer | null>
-  updateImageOffer(id: string, patch: ImageOfferPatch, now: Date): Promise<void>
+  addReplyOffer(offer: ReplyOffer): Promise<void>
+  findReplyOffer(id: string): Promise<ReplyOffer | null>
+  /**
+   * Takes a waiting offer for sending (pending → sending), once: null if it is not waiting. The first claim notes
+   * when the other blocks were taken (`restSentAt`).
+   */
+  claimReplyOffer(id: string, now: Date): Promise<ReplyOffer | null>
+  /**
+   * The newest offer of a page's still waiting for its first tap, made for this person (the one the private reply
+   * reached), that has other blocks to send and has not expired: what the person's first written reply brings.
+   */
+  findWaitingReplyOffer(pageId: string, recipientId: string, now: Date): Promise<ReplyOffer | null>
+  updateReplyOffer(id: string, patch: ReplyOfferPatch, now: Date): Promise<void>
   /**
    * Offers a restart interrupted, changed at or after `since`: being sent, or waiting to be tried again (tapped,
    * with a try behind them). Oldest first.
    */
-  retryableImageOffers(since: Date, limit: number): Promise<ImageOffer[]>
+  retryableReplyOffers(since: Date, limit: number): Promise<ReplyOffer[]>
 
   // Order forms and the orders buyers place through them (see shop.ts)
   addOrderOffer(offer: OrderOffer): Promise<void>
@@ -861,7 +870,7 @@ export class MemoryStore implements Store {
 
   // ---------------------------------------------------------------- pictures and offers
   private readonly media = new Map<string, Media>()
-  private readonly offers = new Map<string, ImageOffer>()
+  private readonly offers = new Map<string, ReplyOffer>()
 
   async addMedia(media: Media): Promise<void> {
     if (this.media.has(media.id)) throw new ConflictError('id')
@@ -884,17 +893,28 @@ export class MemoryStore implements Store {
     })
   }
 
-  async countMediaOf(ownerId: string): Promise<number> {
-    return [...this.media.values()].filter((media) => media.ownerId === ownerId).length
+  async countMediaOf(ownerId: string, kind: 'image' | 'voice' = 'image'): Promise<number> {
+    return [...this.media.values()].filter((media) => media.ownerId === ownerId && (media.type === 'audio/wav') === (kind === 'voice')).length
   }
 
   async unusedMedia(before: Date, limit: number): Promise<string[]> {
     const used = new Set<string>()
     for (const template of this.templates.values()) {
       for (const id of template.images) used.add(id)
-      for (const topic of template.topics ?? []) for (const id of topic.images) used.add(id)
+      for (const id of template.voice ? [template.voice.media, template.voice.mediaAr] : []) if (id) used.add(id)
+      for (const product of template.products ?? []) for (const id of product.images) used.add(id)
+      for (const topic of template.topics ?? []) {
+        for (const id of topic.images) used.add(id)
+        for (const id of topic.voice ? [topic.voice.media, topic.voice.mediaAr] : []) if (id) used.add(id)
+      }
     }
-    for (const offer of this.offers.values()) if (offer.status === 'pending' || offer.status === 'sending') for (const id of offer.images) used.add(id)
+    // An offer that has not sent its blocks yet (or is sending them) needs its files; the cards a second tap
+    // sends come from the template's products, which are covered above.
+    for (const offer of this.offers.values()) {
+      if (offer.status !== 'pending' && offer.status !== 'sending') continue
+      for (const id of offer.images) used.add(id)
+      for (const id of offer.rest ? [...offer.rest.images, ...(offer.rest.voice ? [offer.rest.voice] : [])] : []) used.add(id)
+    }
     return [...this.media.values()]
       .filter((media) => media.createdAt < before && !used.has(media.id))
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
@@ -918,29 +938,36 @@ export class MemoryStore implements Store {
     return removed
   }
 
-  async addImageOffer(offer: ImageOffer): Promise<void> {
+  async addReplyOffer(offer: ReplyOffer): Promise<void> {
     if (this.offers.has(offer.id)) throw new ConflictError('id')
     this.offers.set(offer.id, copy(offer))
   }
 
-  async findImageOffer(id: string): Promise<ImageOffer | null> {
+  async findReplyOffer(id: string): Promise<ReplyOffer | null> {
     const offer = this.offers.get(id)
     return offer ? copy(offer) : null
   }
 
-  async claimImageOffer(id: string, now: Date): Promise<ImageOffer | null> {
+  async claimReplyOffer(id: string, now: Date): Promise<ReplyOffer | null> {
     const offer = this.offers.get(id)
     if (!offer || offer.status !== 'pending') return null
-    Object.assign(offer, { status: 'sending', updatedAt: now })
+    Object.assign(offer, { status: 'sending', updatedAt: now, restSentAt: offer.restSentAt ?? now })
     return copy(offer)
   }
 
-  async updateImageOffer(id: string, patch: ImageOfferPatch, now: Date): Promise<void> {
+  async findWaitingReplyOffer(pageId: string, recipientId: string, now: Date): Promise<ReplyOffer | null> {
+    const waiting = [...this.offers.values()]
+      .filter((offer) => offer.pageId === pageId && offer.recipientId === recipientId && offer.status === 'pending' && (offer.rest?.blocks.length ?? 0) > 0 && (!offer.expiresAt || offer.expiresAt > now))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    return waiting[0] ? copy(waiting[0]) : null
+  }
+
+  async updateReplyOffer(id: string, patch: ReplyOfferPatch, now: Date): Promise<void> {
     const offer = this.offers.get(id)
     if (offer) Object.assign(offer, copy(defined(patch)), { updatedAt: now })
   }
 
-  async retryableImageOffers(since: Date, limit: number): Promise<ImageOffer[]> {
+  async retryableReplyOffers(since: Date, limit: number): Promise<ReplyOffer[]> {
     return [...this.offers.values()]
       .filter((offer) => offer.updatedAt >= since && (offer.status === 'sending' || (offer.status === 'pending' && offer.attempts > 0)))
       .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime())
@@ -1080,7 +1107,7 @@ export class MemoryStore implements Store {
   }
 
   /** For tests: every offer. */
-  imageOfferList(): ImageOffer[] {
+  replyOfferList(): ReplyOffer[] {
     return [...this.offers.values()].map(copy)
   }
 

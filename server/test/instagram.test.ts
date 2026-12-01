@@ -5,9 +5,11 @@ import { instagramDialogUrl, openToken, readStateCookie, stateCookieValue } from
 import { withInstagramResult } from '../src/facebook.ts'
 import { handleOf, imageInfo, instagramUsername, truncateBytes } from '../src/meta.ts'
 import { commentsIn, tapsIn } from '../src/replies.ts'
+import { APP_TEXTS } from '../src/answers.ts'
 import { MEDIA_UNUSED_MS } from '../src/sweep.ts'
 import type { Template } from '../src/types.ts'
 import { APP_ID, FakeGraph, GraphError, IG_ACCOUNT, IG_MEDIA, IG_REEL, PAGE_FB, POST } from './fake-graph.ts'
+import { wav } from './fixtures.ts'
 import { addUser, call, FACEBOOK_OFF, type Running, SITE, startApp } from './helpers.ts'
 
 /*
@@ -141,9 +143,23 @@ const fbComment = (id: string) => ({
   entry: [{ id: PAGE_FB, time: 1764320000, changes: [{ field: 'feed', value: { item: 'comment', verb: 'add', comment_id: id, post_id: POST, parent_id: POST, from: { id: 'psid_77', name: 'Sara' } } }] }],
 })
 
-const tap = (object: 'page' | 'instagram', account: string, sender: string, payload: string) => ({
+/** A tap on a quick reply (Meta's `messages` event); each tap has its own message id unless the test says otherwise. */
+let taps = 0
+const tap = (object: 'page' | 'instagram', account: string, sender: string, payload: string, mid = `m_${++taps}`) => ({
   object,
-  entry: [{ id: account, time: 1764320000, messaging: [{ sender: { id: sender }, recipient: { id: account }, timestamp: 1764320000, message: { mid: 'm_1', text: 'See the photos', quick_reply: { payload } } }] }],
+  entry: [{ id: account, time: 1764320000, messaging: [{ sender: { id: sender }, recipient: { id: account }, timestamp: 1764320000, message: { mid, text: 'See the photos', quick_reply: { payload } } }] }],
+})
+
+/** A tap on a card's button (Meta's `messaging_postbacks` event). */
+const postback = (object: 'page' | 'instagram', account: string, sender: string, payload: string, mid = `pb_${++taps}`) => ({
+  object,
+  entry: [{ id: account, time: 1764320000, messaging: [{ sender: { id: sender }, recipient: { id: account }, timestamp: 1764320000, postback: { mid, title: 'Order', payload } }] }],
+})
+
+/** The buyer writing a message of their own instead of tapping. */
+const written = (object: 'page' | 'instagram', account: string, sender: string, text = 'Hello', mid = `w_${++taps}`) => ({
+  object,
+  entry: [{ id: account, time: 1764320000, messaging: [{ sender: { id: sender }, recipient: { id: account }, timestamp: 1764320000, message: { mid, text } }] }],
 })
 
 /** The console's activity log, once the events written in the background are in. */
@@ -216,15 +232,44 @@ describe('the small pieces (Instagram and pictures)', () => {
     assert.deepEqual(commentsIn({ object: 'user', entry: [] }), [])
   })
 
-  test('taps on a private message’s button are read from Facebook and Instagram; echoes and other payloads are not', () => {
-    const payload = `WB_IMG:io_${'a'.repeat(24)}`
-    assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', payload)), [{ platform: 'facebook', accountIds: [PAGE_FB, PAGE_FB], senderId: 'psid_77', offerId: `io_${'a'.repeat(24)}` }])
-    assert.equal(tapsIn(tap('instagram', IG_ACCOUNT, 'igsid_5', payload))[0]?.platform, 'instagram')
+  test('taps on a private reply’s buttons are read from Facebook and Instagram (quick replies and cards’ postbacks); echoes and other payloads are not', () => {
+    const offer = `io_${'a'.repeat(24)}`
+    const product = 'pr_0a1b2c3d'
+    assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', `WB_MORE:${offer}`, 'm_x')), [
+      { platform: 'facebook', accountIds: [PAGE_FB, PAGE_FB], senderId: 'psid_77', action: 'more', offerId: offer, productId: null, mid: 'm_x' },
+    ])
+    assert.equal(tapsIn(tap('instagram', IG_ACCOUNT, 'igsid_5', `WB_MORE:${offer}`))[0]?.platform, 'instagram')
+    // A card's buttons are postbacks: the same payloads, from another event.
+    assert.deepEqual(tapsIn(postback('page', PAGE_FB, 'psid_77', `WB_BUY:${offer}:${product}`, 'pb_x')), [
+      { platform: 'facebook', accountIds: [PAGE_FB, PAGE_FB], senderId: 'psid_77', action: 'buy', offerId: offer, productId: product, mid: 'pb_x' },
+    ])
+    assert.deepEqual(
+      tapsIn(postback('instagram', IG_ACCOUNT, 'igsid_5', `WB_PICS:${offer}:${product}`)).map((entry) => [entry.platform, entry.action, entry.productId]),
+      [['instagram', 'pictures', product]],
+    )
+    // The old pictures button of a message sent before blocks still works.
+    assert.equal(tapsIn(tap('page', PAGE_FB, 'psid_77', `WB_IMG:${offer}`))[0]?.action, 'legacy')
+    // Other payloads, odd ids, a card's button without its product, a product with a wrong id: nothing.
     assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', 'OTHER:1')), [])
-    assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', 'WB_IMG:io_short')), [])
-    const echo = tap('page', PAGE_FB, 'psid_77', payload)
+    assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', 'WB_MORE:io_short')), [])
+    assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', `WB_MORE:${offer}:${product}`)), [], 'a continue button names no product')
+    assert.deepEqual(tapsIn(postback('page', PAGE_FB, 'psid_77', `WB_BUY:${offer}`)), [], 'an order button names its product')
+    assert.deepEqual(tapsIn(postback('page', PAGE_FB, 'psid_77', `WB_BUY:${offer}:pr_zz`)), [])
+    assert.deepEqual(tapsIn(postback('page', PAGE_FB, 'psid_77', `WB_BUY:${offer}:${product}:x`)), [])
+    const echo = tap('page', PAGE_FB, 'psid_77', `WB_MORE:${offer}`)
     ;(echo.entry[0]?.messaging[0]?.message as Record<string, unknown>).is_echo = true
     assert.deepEqual(tapsIn(echo), [])
+  })
+
+  test('a written reply is read as one, never as a button; the account’s own messages and the form’s answers are not', () => {
+    assert.deepEqual(tapsIn(written('page', PAGE_FB, 'psid_77', 'Hello', 'w_x')), [
+      { platform: 'facebook', accountIds: [PAGE_FB, PAGE_FB], senderId: 'psid_77', action: 'written', offerId: '', productId: null, mid: 'w_x' },
+    ])
+    assert.equal(tapsIn(written('instagram', IG_ACCOUNT, 'igsid_5'))[0]?.action, 'written')
+    assert.deepEqual(tapsIn(written('page', PAGE_FB, PAGE_FB)), [], 'the page writing to itself')
+    // The order form's own buttons (an answer, the form’s «Order») carry a payload that is not a reply's: shop.ts answers them.
+    assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', 'WB_ANS:yes')), [])
+    assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', `WB_ORD:oo_${'a'.repeat(24)}`)), [])
   })
 
   test('a picture’s kind and size come from its first bytes; anything else is refused', () => {
@@ -272,7 +317,7 @@ describe('connecting Instagram', () => {
     assert.deepEqual(graph.named('exchangeCode')[1]?.args, ['IG-CODE-1', CALLBACK], 'the same redirect address as the dialog')
     assert.deepEqual(graph.named('tokenInfo')[0]?.args, ['BUSINESS-TOKEN'])
     assert.deepEqual(graph.named('instagramAccounts')[0]?.args, ['BUSINESS-TOKEN'])
-    assert.deepEqual(graph.named('subscribeInstagram')[0]?.args, [IG_ACCOUNT, 'BUSINESS-TOKEN', ['comments', 'messages']])
+    assert.deepEqual(graph.named('subscribeInstagram')[0]?.args, [IG_ACCOUNT, 'BUSINESS-TOKEN', ['comments', 'messages', 'messaging_postbacks']])
 
     const page = await app.store.findPageByExternalId('instagram', IG_ACCOUNT)
     const user = await app.store.findUserByFacebookId('fbu_1')
@@ -286,7 +331,7 @@ describe('connecting Instagram', () => {
     assert.equal(openToken(KEY, link?.token ?? ''), 'BUSINESS-TOKEN')
     assert.ok(!link?.token?.includes('BUSINESS-TOKEN'), 'sealed')
     assert.equal(link?.connectedBy, 'sysu_1')
-    assert.deepEqual(link?.fields, ['comments', 'messages'])
+    assert.deepEqual(link?.fields, ['comments', 'messages', 'messaging_postbacks'])
     assert.equal(link?.problem, null)
     assert.ok(link?.tasks.includes('instagram_manage_comments'))
 
@@ -522,7 +567,7 @@ describe('pictures in private messages', () => {
     assert.equal((await me.post('/v1/my/templates', { ...base, images: ids, imageButton: 'Photos' })).body.field, 'images', 'six')
     assert.equal((await me.post('/v1/my/templates', { ...base, images: [ids[0], ids[0]], imageButton: 'Photos' })).body.field, 'images', 'twice the same')
     assert.equal((await me.post('/v1/my/templates', { ...base, dm: false, dmText: '', images: [ids[0]], imageButton: 'Photos' })).body.field, 'images', 'without the message')
-    assert.equal((await me.post('/v1/my/templates', { ...base, images: [ids[0]] })).body.field, 'imageButton', 'without a button')
+    assert.equal((await me.post('/v1/my/templates', { ...base, images: [ids[0]] })).status, 201, 'without a button: the app’s own words')
     assert.equal((await me.post('/v1/my/templates', { ...base, images: [ids[0]], imageButton: 'x'.repeat(21) })).body.field, 'imageButton', 'longer than Meta shows')
     assert.equal((await me.post('/v1/my/templates', { ...base, dmText: 'ئ'.repeat(501) })).body.field, 'dmText', 'more than Instagram’s 1000 bytes')
     // Someone else's picture.
@@ -543,29 +588,40 @@ describe('pictures in private messages', () => {
     assert.equal(changed.body.template.imageButton, '', 'no pictures, no button')
   })
 
-  test('Facebook: the message carries the button; a tap from the commenter sends the pictures once, in order', async () => {
+  test('Facebook: the text goes first with the continue button; the commenter’s first tap sends the pictures, once, in order', async () => {
     const { pageId, images } = await facebookWithPictures(3)
     await notify(fbComment('c_pics'))
     await app.app.replier.idle()
-    const [, token, commentId, message] = graph.named('privateReply')[0]?.args as [string, string, string, { text: string; button: { title: string; payload: string } }]
+    const [, token, commentId, message] = graph.named('privateReply')[0]?.args as [string, string, string, { text: string; quickReplies: { title: string; payload: string }[] }]
     assert.equal(token, 'PAGE-TOKEN-1001')
     assert.equal(commentId, 'c_pics')
     assert.equal(message.text, 'The price is 25,000 IQD.')
-    assert.equal(message.button.title, 'See the photos')
-    assert.match(message.button.payload, /^WB_IMG:io_[0-9a-f]{24}$/)
-    const [offer] = app.store.imageOfferList()
+    assert.equal(message.quickReplies.length, 1)
+    assert.equal(message.quickReplies[0]?.title, 'See the photos')
+    const payload = message.quickReplies[0]?.payload ?? ''
+    assert.match(payload, /^WB_MORE:io_[0-9a-f]{24}$/)
+    const [offer] = app.store.replyOfferList()
     assert.equal(offer?.status, 'pending')
     assert.equal(offer?.recipientId, 'psid_77')
     assert.equal(offer?.pageId, pageId)
-    assert.deepEqual(offer?.images, images)
-    assert.equal((await activity()).find((entry) => entry.action === 'facebook.reply')?.details.images, 'offered')
+    assert.equal(offer?.platform, 'facebook')
+    assert.deepEqual(offer?.rest?.blocks, ['images'])
+    assert.deepEqual(offer?.rest?.images, images)
+    assert.equal(offer?.expiresAt?.getTime(), app.clock.now().getTime() + 7 * 24 * 60 * 60 * 1000, 'good for the 7 days Meta allows a private reply')
+    assert.equal((await activity()).find((entry) => entry.action === 'facebook.reply')?.details.offer, 'offered')
 
-    // Someone else, or a tap arriving at another page: nothing goes.
-    await notify(tap('page', '9999', 'psid_other', message.button.payload))
+    // A tap arriving at another page: nothing goes.
+    await notify(tap('page', '9999', 'psid_other', payload))
     await app.app.replier.idle()
     assert.equal(graph.named('sendImages').length, 0)
+    // Someone else’s tap on this page’s message: one polite line, and the offer still waits for the commenter.
+    await notify(tap('page', PAGE_FB, 'psid_other', payload))
+    await app.app.replier.idle()
+    assert.equal(graph.named('sendImages').length, 0)
+    assert.deepEqual(graph.named('sendMessage').map((call) => [call.args[2], (call.args[3] as { text: string }).text]), [['psid_other', APP_TEXTS.ckb.expired]])
+    assert.equal(app.store.replyOfferList()[0]?.status, 'pending')
 
-    await notify(tap('page', PAGE_FB, 'psid_77', message.button.payload))
+    await notify(tap('page', PAGE_FB, 'psid_77', payload))
     await app.app.replier.idle()
     assert.deepEqual(graph.named('sendImages')[0]?.args, [
       'facebook',
@@ -574,16 +630,103 @@ describe('pictures in private messages', () => {
       'psid_77',
       images.map((id) => `https://api.welambot.com/v1/media/${id}`),
     ])
-    assert.equal(app.store.imageOfferList()[0]?.status, 'sent')
-    assert.ok(app.store.imageOfferList()[0]?.sentAt)
-    await notify(tap('page', PAGE_FB, 'psid_77', message.button.payload))
+    const sent = app.store.replyOfferList()[0]
+    assert.equal(sent?.status, 'sent')
+    assert.ok(sent?.sentAt)
+    assert.ok(sent?.restSentAt)
+    // Tapped again (a notification of its own): the pictures are sent once.
+    await notify(tap('page', PAGE_FB, 'psid_77', payload))
     await app.app.replier.idle()
     assert.equal(graph.named('sendImages').length, 1, 'tapped again: sent once')
-    const sent = (await activity()).find((entry) => entry.action === 'facebook.images' && entry.details.status === 'sent')
-    assert.equal(sent?.details.images, 3)
+    const event = (await activity()).find((entry) => entry.action === 'facebook.sequence' && entry.details.status === 'sent')
+    assert.equal(event?.details.messages, 1)
+    assert.equal(JSON.stringify(await activity()).includes('psid_'), false, 'no one’s id in the console’s log')
   })
 
-  test('Instagram: the same button and pictures, from the account', async () => {
+  test('the same notification twice is one tap; a tap and the buyer’s written reply bring the pictures once between them', async () => {
+    await facebookWithPictures(2)
+    await notify(fbComment('c_twice'))
+    await app.app.replier.idle()
+    const payload = (graph.named('privateReply')[0]?.args[3] as { quickReplies: { payload: string }[] }).quickReplies[0]?.payload ?? ''
+    await notify(tap('page', PAGE_FB, 'psid_77', payload, 'm_same'))
+    await notify(tap('page', PAGE_FB, 'psid_77', payload, 'm_same'))
+    await app.app.replier.idle()
+    assert.equal(graph.named('sendImages').length, 1)
+    await notify(written('page', PAGE_FB, 'psid_77', 'thanks'))
+    await app.app.replier.idle()
+    assert.equal(graph.named('sendImages').length, 1, 'the other blocks go once per offer')
+  })
+
+  test('a written reply instead of a tap brings the other blocks, as the first tap would; the form’s answers do not', async () => {
+    const { pageId } = await facebookWithPictures(2)
+    await notify(fbComment('c_written'))
+    await app.app.replier.idle()
+    assert.equal(app.store.replyOfferList()[0]?.status, 'pending')
+    // Someone else writing to the page: nothing.
+    await notify(written('page', PAGE_FB, 'psid_other', 'Hi'))
+    await app.app.replier.idle()
+    assert.equal(graph.named('sendImages').length, 0)
+    // The buyer writing while an order form of theirs is under way: those are its answers, the blocks are not pushed in.
+    const order = {
+      id: 'so_form',
+      code: 'AB12CD',
+      ownerId: (await app.store.findPage(pageId))?.ownerId ?? '',
+      pageId,
+      postId: POST,
+      templateId: app.store.replyOfferList()[0]?.templateId ?? '',
+      productId: null,
+      buyerId: 'psid_77',
+      buyerName: 'Sara',
+      lang: 'ckb' as const,
+      category: 'other' as const,
+      product: 'Dress',
+      price: '25,000 IQD',
+      phone: null,
+      city: null,
+      address: null,
+      model: null,
+      size: null,
+      age: null,
+      color: null,
+      flavor: null,
+      weight: null,
+      quantity: null,
+      date: null,
+      message: null,
+      notes: null,
+      status: 'incomplete' as const,
+      pending: [],
+      steps: ['phone' as const],
+      step: 'phone' as const,
+      lastMessageId: null,
+      lastBuyerAt: app.clock.now(),
+      placedAt: null,
+      createdAt: app.clock.now(),
+      updatedAt: app.clock.now(),
+    }
+    await app.store.addShopOrder(order)
+    await notify(written('page', PAGE_FB, 'psid_77', '07701234567'))
+    await app.app.replier.idle()
+    assert.equal(graph.named('sendImages').length, 0, 'the buyer is in the form')
+    await app.store.deleteShopOrder(order.id)
+    await notify(written('page', PAGE_FB, 'psid_77', 'ok, show me'))
+    await app.app.replier.idle()
+    assert.equal(graph.named('sendImages').length, 1)
+    assert.equal(app.store.replyOfferList()[0]?.status, 'sent')
+  })
+
+  test('a written reply after the 7 days of the comment brings nothing', async () => {
+    await facebookWithPictures(1)
+    await notify(fbComment('c_late'))
+    await app.app.replier.idle()
+    app.clock.advance(7 * 24 * 60 * 60 * 1000 + 60_000)
+    await notify(written('page', PAGE_FB, 'psid_77', 'hello again'))
+    await app.app.replier.idle()
+    assert.equal(graph.named('sendImages').length, 0)
+    assert.equal(app.store.replyOfferList()[0]?.status, 'pending')
+  })
+
+  test('Instagram: the same, from the account: text with the button, the pictures after the tap', async () => {
     const session = await signInWithFacebook()
     const me = as(session)
     await connectInstagram(session)
@@ -595,46 +738,49 @@ describe('pictures in private messages', () => {
     graph.recipientId = 'igsid_5'
     await notify(igComment('18000000000000051'))
     await app.app.replier.idle()
-    const message = graph.named('privateReply')[0]?.args[3] as { button: { title: string; payload: string } }
-    assert.equal(message.button.title, 'وێنەکان ببینە')
-    await notify(tap('instagram', IG_ACCOUNT, 'igsid_5', message.button.payload))
+    const message = graph.named('privateReply')[0]?.args[3] as { text: string; quickReplies: { title: string; payload: string }[] }
+    assert.equal(message.text, 'Price: 40,000 IQD')
+    assert.equal(message.quickReplies[0]?.title, 'وێنەکان ببینە')
+    await notify(tap('instagram', IG_ACCOUNT, 'igsid_5', message.quickReplies[0]?.payload ?? ''))
     await app.app.replier.idle()
     assert.deepEqual(graph.named('sendImages')[0]?.args, ['instagram', IG_ACCOUNT, 'BUSINESS-TOKEN', 'igsid_5', [`https://api.welambot.com/v1/media/${image}`]])
   })
 
-  test('a button Meta refuses: the text goes alone (the one message was still unused), and nothing is offered', async () => {
+  test('buttons Meta refuses: the text goes alone (the one message was still unused), and nothing is offered', async () => {
     await facebookWithPictures(1)
     graph.fail('privateReply', new GraphError(400, 100, null, '(#100) Invalid parameter'))
     await notify(fbComment('c_nobutton'))
     await app.app.replier.idle()
     const calls = graph.named('privateReply')
     assert.equal(calls.length, 2)
-    assert.ok((calls[0]?.args[3] as { button?: unknown }).button)
+    assert.ok((calls[0]?.args[3] as { quickReplies?: unknown }).quickReplies)
     assert.deepEqual(calls[1]?.args[3], { text: 'The price is 25,000 IQD.' })
     assert.equal(app.store.replyJobList()[0]?.messaged, true)
-    assert.equal(app.store.imageOfferList().length, 0)
-    assert.equal((await activity()).find((entry) => entry.action === 'facebook.reply')?.details.images, 'dropped')
+    assert.equal(app.store.replyOfferList().length, 0)
+    const reply = (await activity()).find((entry) => entry.action === 'facebook.reply')
+    assert.equal(reply?.details.offer, 'dropped')
+    assert.equal(reply?.details.shape, 'plain')
   })
 
   test('pictures Meta refuses are kept as failed with the code; a lost token marks the page to connect again', async () => {
     const { pageId } = await facebookWithPictures(1)
     await notify(fbComment('c_refused'))
     await app.app.replier.idle()
-    const payload = (graph.named('privateReply')[0]?.args[3] as { button: { payload: string } }).button.payload
+    const payload = (graph.named('privateReply')[0]?.args[3] as { quickReplies: { payload: string }[] }).quickReplies[0]?.payload ?? ''
     graph.fail('sendImages', new GraphError(400, 100, 2018047, 'Upload attachment failure'))
     await notify(tap('page', PAGE_FB, 'psid_77', payload))
     await app.app.replier.idle()
-    assert.equal(app.store.imageOfferList()[0]?.status, 'failed')
-    assert.equal(app.store.imageOfferList()[0]?.error, 'graph_100')
+    assert.equal(app.store.replyOfferList()[0]?.status, 'failed')
+    assert.equal(app.store.replyOfferList()[0]?.error, 'graph_100')
 
     await notify(fbComment('c_lost'))
     await app.app.replier.idle()
-    const second = (graph.named('privateReply')[1]?.args[3] as { button: { payload: string } }).button.payload
+    const second = (graph.named('privateReply')[1]?.args[3] as { quickReplies: { payload: string }[] }).quickReplies[0]?.payload ?? ''
     graph.fail('sendImages', new GraphError(400, 190, 460, 'Session has been invalidated'))
     await notify(tap('page', PAGE_FB, 'psid_77', second))
     await app.app.replier.idle()
     assert.equal((await app.store.findPageLink(pageId))?.problem, 'token_gone')
-    assert.equal(app.store.imageOfferList().find((offer) => offer.commentId === 'c_lost')?.error, 'token_gone')
+    assert.equal(app.store.replyOfferList().find((offer) => offer.commentId === 'c_lost')?.error, 'token_gone')
   })
 
   test('a page that does not send its messages to the app gets no button (its tap could not come back): the text goes alone', async () => {
@@ -644,8 +790,8 @@ describe('pictures in private messages', () => {
     await notify(fbComment('c_notaps'))
     await app.app.replier.idle()
     assert.deepEqual(graph.named('privateReply')[0]?.args[3], { text: 'The price is 25,000 IQD.' })
-    assert.equal(app.store.imageOfferList().length, 0)
-    assert.equal((await activity()).find((entry) => entry.action === 'facebook.reply')?.details.images, 'no_taps')
+    assert.equal(app.store.replyOfferList().length, 0)
+    assert.equal((await activity()).find((entry) => entry.action === 'facebook.reply')?.details.offer, 'no_taps')
   })
 
   test('when Meta does not say who the message reached, the text has gone and there is no one to offer the pictures to', async () => {
@@ -654,88 +800,224 @@ describe('pictures in private messages', () => {
     await notify(fbComment('c_noone'))
     await app.app.replier.idle()
     assert.equal(app.store.replyJobList()[0]?.messaged, true)
-    assert.equal(app.store.imageOfferList().length, 0)
+    assert.equal(app.store.replyOfferList().length, 0)
   })
 
   test('a restart in the middle of sending pictures: they are sent when the API starts again', async () => {
-    const { images } = await facebookWithPictures(1)
-    const pageId = (await app.store.findPageByExternalId('facebook', PAGE_FB))?.id ?? ''
-    await app.store.addImageOffer({ id: `io_${'b'.repeat(24)}`, pageId, recipientId: 'psid_77', commentId: 'c_x', images, status: 'sending', attempts: 0, error: null, createdAt: app.clock.now(), updatedAt: app.clock.now(), sentAt: null })
+    const { images, pageId } = await facebookWithPictures(1)
+    const now = app.clock.now()
+    await app.store.addReplyOffer({
+      id: `io_${'b'.repeat(24)}`,
+      pageId,
+      platform: 'facebook',
+      recipientId: 'psid_77',
+      commentId: 'c_x',
+      postId: POST,
+      buyerName: '',
+      lang: 'ckb',
+      templateId: '',
+      rest: null,
+      images,
+      status: 'sending',
+      attempts: 0,
+      error: null,
+      progress: 0,
+      restSentAt: null,
+      createdAt: now,
+      updatedAt: now,
+      sentAt: null,
+      expiresAt: null,
+    })
     assert.equal(await app.app.replier.resume(), 1)
     await app.app.replier.idle()
     assert.equal(graph.named('sendImages').length, 1)
-    assert.equal(app.store.imageOfferList()[0]?.status, 'sent')
+    assert.equal(app.store.replyOfferList()[0]?.status, 'sent')
   })
 
-  test('pictures nothing uses are deleted after a day; those a template or a waiting offer needs stay', async () => {
+  test('a message sent before blocks (its button is `WB_IMG:`) still sends its pictures on a tap, to whoever taps it at that page', async () => {
+    const { images, pageId } = await facebookWithPictures(2)
+    const now = app.clock.now()
+    const id = `io_${'d'.repeat(24)}`
+    await app.store.addReplyOffer({
+      id,
+      pageId,
+      platform: 'facebook',
+      recipientId: 'psid_77',
+      commentId: 'c_old',
+      postId: '',
+      buyerName: '',
+      lang: 'ckb',
+      templateId: '',
+      rest: null,
+      images,
+      status: 'pending',
+      attempts: 0,
+      error: null,
+      progress: 0,
+      restSentAt: null,
+      createdAt: now,
+      updatedAt: now,
+      sentAt: null,
+      expiresAt: null,
+    })
+    await notify(tap('page', PAGE_FB, 'psid_77', `WB_IMG:${id}`))
+    await app.app.replier.idle()
+    assert.deepEqual(graph.named('sendImages')[0]?.args[4], images.map((image) => `https://api.welambot.com/v1/media/${image}`))
+    assert.equal(app.store.replyOfferList()[0]?.status, 'sent')
+    // A new button (`WB_MORE:`) cannot open an old offer, nor the old one a new offer.
+    await notify(tap('page', PAGE_FB, 'psid_77', `WB_MORE:${id}`))
+    await app.app.replier.idle()
+    assert.equal(graph.named('sendImages').length, 1)
+  })
+
+  test('pictures and recordings nothing uses are deleted after a day; those a template or a waiting offer needs stay', async () => {
     const session = await signInWithFacebook()
     const me = as(session)
+    const user = await app.store.findUserByFacebookId('fbu_1')
     const [kept, offered, unused] = [(await me.upload(jpeg(300, 300), 'image/jpeg')).body.image.id, (await me.upload(jpeg(301, 300), 'image/jpeg')).body.image.id, (await me.upload(jpeg(302, 300), 'image/jpeg')).body.image.id]
+    const heard = (await me.upload(wav(2), 'audio/wav')).body.voice.id as string
+    const forgotten = (await me.upload(wav(2), 'audio/wav')).body.voice.id as string
     await me.post('/v1/my/templates', { name: 'Keep', replies: ['Hi'], dm: true, dmText: 'Price', images: [kept], imageButton: 'Photos' })
-    await app.store.addImageOffer({ id: `io_${'c'.repeat(24)}`, pageId: 'pg_x', recipientId: 'psid_1', commentId: 'c_y', images: [offered], status: 'pending', attempts: 0, error: null, createdAt: app.clock.now(), updatedAt: app.clock.now(), sentAt: null })
+    await me.post('/v1/my/templates', { name: 'Voice', replies: ['Hi'], dm: true, blocks: ['voice'], voice: { media: heard, mediaAr: null } })
+    const now = app.clock.now()
+    await app.store.addReplyOffer({
+      id: `io_${'c'.repeat(24)}`,
+      pageId: 'pg_x',
+      platform: 'facebook',
+      recipientId: 'psid_1',
+      commentId: 'c_y',
+      postId: '',
+      buyerName: '',
+      lang: 'ckb',
+      templateId: '',
+      rest: { blocks: ['images'], text: '', voice: null, images: [offered], products: [], order: false },
+      images: [],
+      status: 'pending',
+      attempts: 0,
+      error: null,
+      progress: 0,
+      restSentAt: null,
+      createdAt: now,
+      updatedAt: now,
+      sentAt: null,
+      expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+    })
     assert.equal((await app.app.sweep.run()).media, 0, 'not yet a day')
     app.clock.advance(MEDIA_UNUSED_MS + 60_000)
-    assert.equal((await app.app.sweep.run()).media, 1)
+    assert.equal((await app.app.sweep.run()).media, 2)
     assert.ok(await app.store.findMedia(kept))
     assert.ok(await app.store.findMedia(offered))
+    assert.ok(await app.store.findMedia(heard))
     assert.equal(await app.store.findMedia(unused), null)
+    assert.equal(await app.store.findMedia(forgotten), null)
+    assert.equal(await app.store.countMediaOf(user?.id ?? '', 'voice'), 1)
   })
 
-  test('an account keeps at most 150 pictures; a deletion request takes them all', async () => {
+  test('an account keeps at most 600 pictures and 60 recordings, counted apart; a deletion request takes them all', async () => {
     const session = await signInWithFacebook()
     const user = await app.store.findUserByFacebookId('fbu_1')
-    for (let n = 0; n < 150; n++) {
-      await app.store.addMedia({ id: `${randomBytes(16).toString('base64url')}.jpg`, ownerId: user?.id ?? '', type: 'image/jpeg', size: 10, width: 20, height: 20, data: Buffer.alloc(10), createdAt: app.clock.now() })
-    }
+    const file = (type: 'image/jpeg' | 'audio/wav', extension: string) => ({
+      id: `${randomBytes(16).toString('base64url')}.${extension}`,
+      ownerId: user?.id ?? '',
+      type,
+      size: 10,
+      width: 20,
+      height: 20,
+      seconds: type === 'audio/wav' ? 2 : 0,
+      data: Buffer.alloc(10),
+      createdAt: app.clock.now(),
+    })
+    for (let n = 0; n < 600; n++) await app.store.addMedia(file('image/jpeg', 'jpg'))
     assert.equal((await as(session).upload(jpeg(300, 300), 'image/jpeg')).body.error, 'too_many_images')
+    assert.equal((await as(session).upload(wav(2), 'audio/wav')).status, 201, 'recordings are counted apart from pictures')
+    for (let n = 0; n < 59; n++) await app.store.addMedia(file('audio/wav', 'wav'))
+    assert.equal((await as(session).upload(wav(2), 'audio/wav')).body.error, 'too_many_recordings')
+    assert.equal(await app.store.countMediaOf(user?.id ?? '', 'image'), 600)
+    assert.equal(await app.store.countMediaOf(user?.id ?? '', 'voice'), 60)
     const body = Buffer.from(JSON.stringify({ algorithm: 'HMAC-SHA256', issued_at: 1764320000, user_id: 'fbu_1' })).toString('base64url')
     const signed = `${createHmac('sha256', SECRET).update(body).digest('base64url')}.${body}`
     const answer = await fetch(`${app.base}/v1/facebook/data-deletion`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ signed_request: signed }).toString() })
     assert.equal(answer.status, 200)
-    assert.equal(await app.store.countMediaOf(user?.id ?? ''), 0)
+    assert.equal(await app.store.countMediaOf(user?.id ?? '', 'image'), 0)
+    assert.equal(await app.store.countMediaOf(user?.id ?? '', 'voice'), 0)
   })
 })
 
 describe('Meta’s notifications for the app and its accounts', () => {
-  test('the app asks for the pages’ comments and taps, and Instagram’s; the comments alone if Meta refuses the taps', async () => {
+  test('the app asks for the pages’ comments, messages and cards’ taps, and Instagram’s; fewer fields if Meta refuses, the comments alone at the last', async () => {
     const first = await app.app.facebook.subscribeApp()
     assert.deepEqual(
       graph.named('subscribeApp').map((entry) => entry.args.slice(2)),
       [
-        ['page', ['feed', 'messages']],
-        ['instagram', ['comments', 'messages']],
+        ['page', ['feed', 'messages', 'messaging_postbacks']],
+        ['instagram', ['comments', 'messages', 'messaging_postbacks']],
       ],
     )
     assert.deepEqual([first.ok, first.pageMessages, first.instagram, first.error], [true, true, true, null])
     graph.calls = []
-    graph.fail('subscribeApp', new GraphError(400, 200, null, 'messages needs pages_messaging'))
+    // The card’s taps refused: the messages and comments still come.
+    graph.fail('subscribeApp', new GraphError(400, 200, null, 'messaging_postbacks needs pages_messaging'))
     const second = await app.app.facebook.subscribeApp()
     assert.deepEqual(
       graph.named('subscribeApp').map((entry) => entry.args.slice(2)),
       [
+        ['page', ['feed', 'messages', 'messaging_postbacks']],
         ['page', ['feed', 'messages']],
-        ['page', ['feed']],
-        ['instagram', ['comments', 'messages']],
+        ['instagram', ['comments', 'messages', 'messaging_postbacks']],
       ],
     )
-    assert.deepEqual([second.ok, second.pageMessages, second.instagram], [true, false, true])
-    assert.match(second.error ?? '', /page messages: graph_200/)
+    assert.deepEqual([second.ok, second.pageMessages, second.instagram], [true, true, true])
+    graph.calls = []
+    // The messages refused too: the comments alone.
+    const refusal = new GraphError(400, 200, null, 'messages needs pages_messaging')
+    graph.fail('subscribeApp', refusal, refusal)
+    const third = await app.app.facebook.subscribeApp()
+    assert.deepEqual(
+      graph.named('subscribeApp').map((entry) => entry.args.slice(2)),
+      [
+        ['page', ['feed', 'messages', 'messaging_postbacks']],
+        ['page', ['feed', 'messages']],
+        ['page', ['feed']],
+        ['instagram', ['comments', 'messages', 'messaging_postbacks']],
+      ],
+    )
+    assert.deepEqual([third.ok, third.pageMessages, third.instagram], [true, false, true])
+    assert.match(third.error ?? '', /page feed\+messages\+messaging_postbacks: graph_200/)
   })
 
-  test('pages connected before the button are asked for its taps too, once', async () => {
+  test('pages connected before cards’ buttons are asked for their taps too, once: a page with comments only, and one that already had messages', async () => {
     await signInWithFacebook()
     const page = await app.store.findPageByExternalId('facebook', PAGE_FB)
     const link = await app.store.findPageLink(page?.id ?? '')
     await app.store.savePageLink({ ...(link as NonNullable<typeof link>), fields: ['feed'] })
     graph.calls = []
     assert.equal(await app.app.facebook.resubscribePages(), 1)
-    assert.deepEqual(graph.named('subscribePage')[0]?.args, [PAGE_FB, 'PAGE-TOKEN-1001', ['feed', 'messages']])
-    assert.deepEqual((await app.store.findPageLink(page?.id ?? ''))?.fields, ['feed', 'messages'])
+    assert.deepEqual(graph.named('subscribePage')[0]?.args, [PAGE_FB, 'PAGE-TOKEN-1001', ['feed', 'messages', 'messaging_postbacks']])
+    assert.deepEqual((await app.store.findPageLink(page?.id ?? ''))?.fields, ['feed', 'messages', 'messaging_postbacks'])
     assert.equal(await app.app.facebook.resubscribePages(), 0, 'already done')
+
+    // A page that had its messages (the pictures’ button) but not the cards’ taps.
+    await app.store.savePageLink({ ...(link as NonNullable<typeof link>), fields: ['feed', 'messages'] })
+    graph.calls = []
+    assert.equal(await app.app.facebook.resubscribePages(), 1)
+    assert.deepEqual((await app.store.findPageLink(page?.id ?? ''))?.fields, ['feed', 'messages', 'messaging_postbacks'])
   })
 
-  test('a page that refuses the taps still sends its comments', async () => {
-    graph.fail('subscribePage', new GraphError(400, 200, null, 'needs pages_messaging'))
+  test('an Instagram account connected before cards’ buttons is asked for their taps too', async () => {
+    const session = await signInWithFacebook()
+    await connectInstagram(session)
+    const account = await app.store.findPageByExternalId('instagram', IG_ACCOUNT)
+    const link = await app.store.findPageLink(account?.id ?? '')
+    await app.store.savePageLink({ ...(link as NonNullable<typeof link>), fields: ['comments', 'messages'] })
+    graph.calls = []
+    assert.ok((await app.app.facebook.resubscribePages()) >= 1)
+    assert.deepEqual(graph.named('subscribeInstagram')[0]?.args, [IG_ACCOUNT, 'BUSINESS-TOKEN', ['comments', 'messages', 'messaging_postbacks']])
+    assert.deepEqual((await app.store.findPageLink(account?.id ?? ''))?.fields, ['comments', 'messages', 'messaging_postbacks'])
+  })
+
+  test('a page that refuses the messages still sends its comments', async () => {
+    const refusal = new GraphError(400, 200, null, 'needs pages_messaging')
+    graph.fail('subscribePage', refusal, refusal)
     await signInWithFacebook()
     const page = await app.store.findPageByExternalId('facebook', PAGE_FB)
     const link = await app.store.findPageLink(page?.id ?? '')

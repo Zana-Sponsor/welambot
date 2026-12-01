@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { readArabic, readDmSend, readOrderForm, readTopics, topicImages } from './answers.ts'
+import { legacyFields, readArabic, readBlocks, readDmSend, readImages, readOrderForm, readProducts, readTopics, readVoice, topicImages, topicVoices } from './answers.ts'
 import { appClosed } from './app.ts'
 import { facebookReady, instagramReady } from './config.ts'
 import { pagePicture } from './fbkit.ts'
@@ -7,13 +7,29 @@ import { pageToken } from './facebook.ts'
 import { GraphError, type GraphPost } from './graph.ts'
 import { HttpError, RateLimiter, readJson, readRaw } from './http.ts'
 import { asObject, type Context, header, HOUR, iso, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
-import { BUTTON_MAX, canLike, canMessage, handleOf, imageInfo, INSTAGRAM_TEXT_BYTES, instagramOffered, MEDIA_ID, mediaUrl } from './meta.ts'
+import { BUTTON_MAX, canLike, canMessage, handleOf, imageInfo, INSTAGRAM_TEXT_BYTES, instagramOffered, MEDIA_ID, mediaUrl, VOICE_BYTES_MAX, VOICE_SECONDS_MAX, VOICE_SECONDS_MIN, wavInfo } from './meta.ts'
 import { customerNotices } from './notices.ts'
 import { freePlan, freeProblem, transferProblem } from './plans.ts'
 import { newId } from './security.ts'
 import { customerOfferJson } from './special-offers.ts'
 import { erbilDay, startOfErbilDay } from './time.ts'
-import { MEDIA_TYPES, TEMPLATE_IMAGES_MAX, type MediaType, type Package, type Page, type PageLink, type PagePlan, type PostSetting, type ReplyStatRow, type Template, type User } from './types.ts'
+import {
+  HEADLINE_MAX,
+  MEDIA_TYPES,
+  REPLY_BLOCKS,
+  type MediaType,
+  type Package,
+  type Page,
+  type PageLink,
+  type PagePlan,
+  type PostSetting,
+  type ReplyBlock,
+  type ReplyStatRow,
+  type Template,
+  type TemplateTopic,
+  type TemplateVoice,
+  type User,
+} from './types.ts'
 import { customerNoticeJson, customerOrderJson } from './views.ts'
 
 /*
@@ -38,15 +54,20 @@ const TEXT_MAX = 1000
 const NAME_MAX = 60
 const DAY_MS = 24 * 60 * 60 * 1000
 /**
- * A picture's largest size. Caddy, in front, takes bodies up to 1 MB (server/deploy/Caddyfile); the app
- * makes each picture a JPEG well under that before it sends it.
+ * A picture's largest size. Caddy, in front, takes bodies up to 1 MB (server/deploy/Caddyfile, 8 MB on this
+ * route for recordings); the app makes each picture a JPEG well under that before it sends it.
  */
 export const MEDIA_BYTES_MAX = 1_000_000
 /** A picture's sides, in pixels. */
 const MEDIA_SIDE_MIN = 16
 const MEDIA_SIDE_MAX = 6000
-/** Pictures one account keeps at most (templates hold five each; the ones no template uses go within a day). */
-export const MEDIA_PER_USER = 150
+/**
+ * Pictures one account keeps at most: a template with ten products holds up to fifty, besides its own five and
+ * its questions' (the ones no template uses go within a day).
+ */
+export const MEDIA_PER_USER = 600
+/** Voice recordings one account keeps at most (a template holds two, its questions two each). */
+export const VOICE_PER_USER = 60
 /** The posts listed under a page's statistics: the ones that answered most. */
 const STATS_POSTS = 5
 
@@ -143,6 +164,9 @@ export function contentRoutes(kit: Kit): void {
   }
 
   const imageJson = (id: string) => ({ id, url: mediaUrl(facebook.apiUrl, id) })
+  const voiceJson = (voice: TemplateVoice | null) =>
+    voice ? { media: imageJson(voice.media), mediaAr: voice.mediaAr ? imageJson(voice.mediaAr) : null, seconds: voice.seconds } : null
+  const topicJson = (topic: TemplateTopic) => ({ ...topic, voice: voiceJson(topic.voice), images: topic.images.map(imageJson) })
   const templateJson = (template: Template) => ({
     id: template.id,
     name: template.name,
@@ -152,11 +176,16 @@ export function contentRoutes(kit: Kit): void {
     dm: template.dm,
     dmText: template.dmText,
     dmTextAr: template.dmTextAr,
-    dmSend: template.dmSend,
+    blocks: template.blocks,
+    headline: template.headline,
+    moreButton: template.moreButton,
+    voice: voiceJson(template.voice),
     images: template.images.map(imageJson),
-    imageButton: template.imageButton,
-    topics: template.topics.map((topic) => ({ ...topic, images: topic.images.map(imageJson) })),
+    products: template.products.map((product) => ({ ...product, images: product.images.map(imageJson) })),
+    topics: template.topics.map((topic) => ({ ...topicJson(topic), send: legacyFields({ blocks: topic.blocks, moreButton: '', images: topic.images }).dmSend })),
     order: template.order,
+    // For one release: the fields an app tab opened before blocks reads (the pictures' button, what is sent).
+    ...legacyFields(template),
     updatedAt: iso(template.updatedAt),
   })
 
@@ -441,14 +470,17 @@ export function contentRoutes(kit: Kit): void {
 
   // ------------------------------------------------------------------ templates
   /**
-   * A template's fields from the app. The private message's text fits Instagram's limit (1000 bytes: about 500
-   * Kurdish letters), so one template works on both. Its pictures (at most five, the customer's own uploads)
-   * need the private message, and a button to bring them; the message carries its text, its pictures, or
-   * both. The questions, the Arabic texts and the order form (answers.ts) are new: an app that does not send
-   * them leaves the template's as they are.
+   * A template's fields from the app. The private message is blocks in the owner's order (text, voice, pictures,
+   * products; each kind once; at least one while the message is on), each with what it carries: the text fits
+   * Instagram's limit (1000 bytes: about 500 Kurdish letters), so one template works on both; the recording is a
+   * WAV file, the pictures and products' pictures are the customer's own uploads. Content without its block is
+   * refused, so nothing is kept that nothing uses. The questions, the Arabic texts and the order form (answers.ts)
+   * come as before: an app that does not send them leaves the template's as they are. An app tab opened before
+   * blocks sends `dmSend` and `imageButton` instead; they are read as the blocks they meant, and the voice and
+   * products the template already has are kept.
    */
   async function readTemplate(body: Record<string, unknown>, user: User, existing: Template | null) {
-    onlyFields(body, ['name', 'replies', 'tag', 'dm', 'dmText', 'images', 'imageButton', 'repliesAr', 'dmTextAr', 'dmSend', 'topics', 'order'])
+    onlyFields(body, ['name', 'replies', 'tag', 'dm', 'dmText', 'images', 'repliesAr', 'dmTextAr', 'topics', 'order', 'blocks', 'headline', 'moreButton', 'voice', 'products', 'dmSend', 'imageButton'])
     const name = typeof body.name === 'string' ? body.name.trim() : ''
     if (!name || name.length > NAME_MAX) throw new HttpError(400, 'invalid', { field: 'name' })
     if (!Array.isArray(body.replies)) throw new HttpError(400, 'invalid', { field: 'replies' })
@@ -459,27 +491,52 @@ export function contentRoutes(kit: Kit): void {
     const dmText = typeof body.dmText === 'string' ? body.dmText.trim() : ''
     if (dmText.length > TEXT_MAX || Buffer.byteLength(dmText, 'utf8') > INSTAGRAM_TEXT_BYTES) throw new HttpError(400, 'invalid', { field: 'dmText' })
 
-    if (body.images !== undefined && !Array.isArray(body.images)) throw new HttpError(400, 'invalid', { field: 'images' })
-    const images = (body.images ?? []) as unknown[]
-    if (images.length > TEMPLATE_IMAGES_MAX || images.some((id) => typeof id !== 'string' || !MEDIA_ID.test(id)) || new Set(images).size !== images.length) {
-      throw new HttpError(400, 'invalid', { field: 'images' })
+    const images = readImages(body.images, 'images')
+    // The blocks: as the app composed them, or (a tab opened before blocks) from what it sends.
+    let blocks: ReplyBlock[]
+    if (body.blocks !== undefined) blocks = readBlocks(body.blocks, 'blocks', REPLY_BLOCKS)
+    else {
+      const send = body.dmSend === undefined ? (images.length ? (existing && legacyFields(existing).dmSend === 'images' ? 'images' : 'both') : 'text') : readDmSend(body.dmSend)
+      const kept = (existing?.blocks ?? []).filter((block) => block === 'voice' || block === 'products')
+      blocks = [...(send === 'images' ? [] : (['text'] as const)), ...(send === 'text' ? [] : (['images'] as const)), ...kept]
     }
-    const ids = images as string[]
-    // Pictures go with the private message only.
-    if (ids.length && !dm) throw new HttpError(400, 'invalid', { field: 'images' })
-    // What the message carries; an app that does not say: its text, with the pictures if there are any.
-    const dmSend = body.dmSend === undefined ? (ids.length ? (existing?.dmSend === 'images' ? 'images' : 'both') : 'text') : readDmSend(body.dmSend)
-    if (dm && dmSend !== 'images' && !dmText) throw new HttpError(400, 'invalid', { field: 'dmText' })
-    if (dm && (dmSend === 'text' ? ids.length > 0 : ids.length === 0)) throw new HttpError(400, 'invalid', { field: 'images' })
-    if (body.imageButton !== undefined && typeof body.imageButton !== 'string') throw new HttpError(400, 'invalid', { field: 'imageButton' })
-    const button = typeof body.imageButton === 'string' ? body.imageButton.trim() : ''
-    if ([...button].length > BUTTON_MAX || (ids.length && !button)) throw new HttpError(400, 'invalid', { field: 'imageButton' })
+    const products = body.products === undefined ? (existing?.products ?? []) : readProducts(body.products)
+    const voice = body.voice === undefined ? (existing?.voice ?? null) : readVoice(body.voice, 'voice')
+    // Content only with its block, and only with the private message; the message, while it is on, needs a block and what each one carries.
+    if (!dm && images.length) throw new HttpError(400, 'invalid', { field: 'images' })
+    if (!dm && voice) throw new HttpError(400, 'invalid', { field: 'voice' })
+    if (!dm && products.length) throw new HttpError(400, 'invalid', { field: 'products' })
+    if (images.length && !blocks.includes('images')) throw new HttpError(400, 'invalid', { field: 'images' })
+    if (voice && !blocks.includes('voice')) throw new HttpError(400, 'invalid', { field: 'voice' })
+    if (products.length && !blocks.includes('products')) throw new HttpError(400, 'invalid', { field: 'products' })
+    if (dm) {
+      if (!blocks.length) throw new HttpError(400, 'invalid', { field: 'blocks' })
+      if (blocks.includes('text') && !dmText) throw new HttpError(400, 'invalid', { field: 'dmText' })
+      if (blocks.includes('images') && !images.length) throw new HttpError(400, 'invalid', { field: 'images' })
+      if (blocks.includes('voice') && !voice) throw new HttpError(400, 'invalid', { field: 'voice' })
+      if (blocks.includes('products') && !products.length) throw new HttpError(400, 'invalid', { field: 'products' })
+    }
+    const headline = body.headline === undefined ? (existing?.headline ?? '') : typeof body.headline === 'string' ? body.headline.trim() : null
+    if (headline === null || [...headline].length > HEADLINE_MAX) throw new HttpError(400, 'invalid', { field: 'headline' })
+    // The button's words (an app tab opened before blocks calls it `imageButton`, and only has one with pictures).
+    const buttonField = body.moreButton !== undefined || body.imageButton === undefined ? 'moreButton' : 'imageButton'
+    const rawButton = body.moreButton !== undefined ? body.moreButton : body.imageButton !== undefined ? body.imageButton : (existing?.moreButton ?? '')
+    if (typeof rawButton !== 'string') throw new HttpError(400, 'invalid', { field: buttonField })
+    if ([...rawButton.trim()].length > BUTTON_MAX) throw new HttpError(400, 'invalid', { field: buttonField })
+    // An older tab has a button only with pictures (no pictures, no button), as before.
+    const moreButton = body.blocks === undefined && body.moreButton === undefined && !images.length ? '' : rawButton.trim()
     const arabic = readArabic(body)
     const topics = body.topics === undefined ? (existing?.topics ?? []) : readTopics(body.topics)
-    const order = body.order === undefined ? (existing?.order ?? null) : readOrderForm(body.order)
-    // Every picture, the message's and the questions', is one of the customer's own uploads.
-    const pictures = [...new Set([...ids, ...topicImages(topics)])]
-    if (pictures.length && (await store.findOwnMedia(user.id, pictures)).length !== pictures.length) throw new HttpError(404, 'not_found', { field: 'images' })
+    const order = body.order === undefined ? (existing?.order ?? null) : readOrderForm(body.order, { products: products.length > 0 })
+    // Every picture and recording, the message's, the products' and the questions', is one of the customer's own uploads.
+    const recordings = [...(voice ? [voice.media, ...(voice.mediaAr ? [voice.mediaAr] : [])] : []), ...topicVoices(topics)]
+    const pictures = [...new Set([...images, ...products.flatMap((product) => product.images), ...topicImages(topics), ...recordings])]
+    const owned = pictures.length ? await store.findOwnMedia(user.id, pictures) : []
+    if (owned.length !== pictures.length) throw new HttpError(404, 'not_found', { field: 'images' })
+    // A recording's length is the file's, not the app's word for it.
+    const secondsOf = new Map(owned.map((media) => [media.id, media.seconds]))
+    const timed = (found: TemplateVoice | null): TemplateVoice | null =>
+      found ? { ...found, seconds: Math.max(secondsOf.get(found.media) ?? 1, found.mediaAr ? (secondsOf.get(found.mediaAr) ?? 1) : 1) } : null
     return {
       name,
       replies,
@@ -488,10 +545,13 @@ export function contentRoutes(kit: Kit): void {
       dm,
       dmText,
       dmTextAr: body.dmTextAr === undefined ? (existing?.dmTextAr ?? '') : arabic.dmTextAr,
-      dmSend,
-      images: ids,
-      imageButton: ids.length ? button : '',
-      topics,
+      blocks,
+      headline,
+      moreButton,
+      voice: timed(voice),
+      images,
+      products,
+      topics: topics.map((topic) => ({ ...topic, voice: timed(topic.voice) })),
       order,
     }
   }
@@ -535,11 +595,13 @@ export function contentRoutes(kit: Kit): void {
     return { status: 200, body: { released } }
   })
 
-  // ------------------------------------------------------------------ pictures for private messages
+  // ------------------------------------------------------------------ pictures and recordings for private messages
   /**
-   * A picture for a template: the bytes as they are (JPEG or PNG, the app makes it a JPEG of at most 1600
-   * pixels first), checked to be what they say. It is kept under a random id that is also its public address.
-   * Pictures no template uses are deleted after a day (sweep.ts).
+   * A picture or a voice recording for a template: the bytes as they are, checked to be what they say. A picture
+   * is a JPEG or PNG (the app makes it a JPEG of at most 1600 pixels first); a recording is a WAV file of plain
+   * 16-bit PCM, one channel, at most 22,050 Hz, 2 minutes and 6 MB, as the app's encoder writes it (its length
+   * comes from the file). It is kept under a random id that is also its public address, so Meta can fetch it.
+   * Files no template uses are deleted after a day (sweep.ts).
    */
   route('POST', '/v1/my/media', 'customer', async (context) => {
     const { user } = signedIn(context)
@@ -547,18 +609,29 @@ export function contentRoutes(kit: Kit): void {
     if (!hit.ok) throw new HttpError(429, 'too_many_requests', { headers: { 'Retry-After': String(Math.max(1, hit.retryAfter)) } })
     const type = (header(context.request, 'content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
     if (!(MEDIA_TYPES as readonly string[]).includes(type)) throw new HttpError(415, 'image_required')
+    if (type === 'audio/wav') {
+      const bytes = await readRaw(context.request, VOICE_BYTES_MAX)
+      const wav = wavInfo(bytes)
+      if (!wav || wav.seconds > VOICE_SECONDS_MAX || wav.seconds < VOICE_SECONDS_MIN) throw new HttpError(400, 'invalid_audio')
+      if ((await store.countMediaOf(user.id, 'voice')) >= VOICE_PER_USER) throw new HttpError(409, 'too_many_recordings')
+      const id = `${randomBytes(16).toString('base64url')}.wav`
+      const seconds = Math.ceil(wav.seconds)
+      await store.addMedia({ id, ownerId: user.id, type: 'audio/wav', size: bytes.length, width: 0, height: 0, seconds, data: bytes, createdAt: context.now })
+      event(context, 'activity', 'media.uploaded', { details: { size: bytes.length, seconds, kind: 'voice' } })
+      return { status: 201, body: { voice: { id, url: mediaUrl(facebook.apiUrl, id), seconds } } }
+    }
     const bytes = await readRaw(context.request, MEDIA_BYTES_MAX)
     const info = imageInfo(bytes)
     if (!info || info.type !== type) throw new HttpError(400, 'invalid_image')
     if (info.width < MEDIA_SIDE_MIN || info.height < MEDIA_SIDE_MIN || info.width > MEDIA_SIDE_MAX || info.height > MEDIA_SIDE_MAX) throw new HttpError(400, 'invalid_image')
-    if ((await store.countMediaOf(user.id)) >= MEDIA_PER_USER) throw new HttpError(409, 'too_many_images')
+    if ((await store.countMediaOf(user.id, 'image')) >= MEDIA_PER_USER) throw new HttpError(409, 'too_many_images')
     const id = `${randomBytes(16).toString('base64url')}.${type === 'image/png' ? 'png' : 'jpg'}`
-    await store.addMedia({ id, ownerId: user.id, type: type as MediaType, size: bytes.length, width: info.width, height: info.height, data: bytes, createdAt: context.now })
+    await store.addMedia({ id, ownerId: user.id, type: type as MediaType, size: bytes.length, width: info.width, height: info.height, seconds: 0, data: bytes, createdAt: context.now })
     event(context, 'activity', 'media.uploaded', { details: { size: bytes.length, width: info.width, height: info.height } })
     return { status: 201, body: { image: { id, url: mediaUrl(facebook.apiUrl, id), width: info.width, height: info.height } } }
   })
 
-  // The picture itself, for anyone with its address (Meta, when it delivers a message; the app's preview).
+  // The picture or recording itself, for anyone with its address (Meta, when it delivers a message; the app's preview).
   route('GET', '/v1/media/:file', 'public', async (context) => {
     const file = context.params.file ?? ''
     if (!MEDIA_ID.test(file)) throw new HttpError(404, 'not_found')

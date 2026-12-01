@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { createHmac, randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 import { crc32, inflateRawSync } from 'node:zlib'
-import { APP_TEXTS, planAnswer, readComment, readOrderForm, readTopics, topicKey, withParts } from '../src/answers.ts'
+import { APP_TEXTS, planAnswer, type PlannedMessage, readComment, readOrderForm, readTopics, topicKey, withParts } from '../src/answers.ts'
 import { GraphError } from '../src/graph.ts'
 import { chatsIn, FORM_WORDS, inputOf, ordersSheet, questionOf, readAnswer, stepsOf, summaryOf } from '../src/shop.ts'
 import type { ShopOrder, Template, TemplateOrderForm, TemplateTopic, TopicKind } from '../src/types.ts'
 import { presetWords } from '../src/words.ts'
 import { FakeGraph, PAGE_FB, POST } from './fake-graph.ts'
+import { pdf } from './fixtures.ts'
 import { addUser, call, type Running, signIn, SITE, startApp } from './helpers.ts'
 
 /*
@@ -27,9 +28,10 @@ function topic(kind: TopicKind, parts: Partial<TemplateTopic> = {}): TemplateTop
     words: kind === 'custom' ? ['گەرەنتی', 'ضمان'] : presetWords(kind),
     replies: [`reply ${kind}`],
     repliesAr: [],
-    send: 'text',
+    blocks: ['text'],
     message: `message ${kind}`,
     messageAr: '',
+    voice: null,
     images: [],
     ...parts,
   }
@@ -53,8 +55,23 @@ const form = (parts: Partial<TemplateOrderForm> = {}): TemplateOrderForm => ({
   ...parts,
 })
 
-const template = (parts: Partial<Template> = {}): Template =>
-  withParts({ id: 'tpl_1', ownerId: 'usr_1', name: 'T', replies: ['Thanks!'], tag: false, dm: true, dmText: 'Price: 25,000', images: [], imageButton: '', createdAt: at, updatedAt: at, ...parts })
+/** A template as the engine reads it; `dmSend` and `imageButton` are the fields of a template saved before blocks. */
+const template = (parts: Partial<Template> & { dmSend?: string; imageButton?: string } = {}): Template =>
+  withParts({ id: 'tpl_1', ownerId: 'usr_1', name: 'T', replies: ['Thanks!'], tag: false, dm: true, dmText: 'Price: 25,000', images: [], createdAt: at, updatedAt: at, ...parts })
+
+/** What a planned private message holds, with the fields a test does not care about at their usual values. */
+const planned = (parts: Partial<PlannedMessage> & Pick<PlannedMessage, 'blocks' | 'text'>): PlannedMessage => ({
+  voice: null,
+  images: [],
+  products: [],
+  headline: '',
+  moreButton: '',
+  order: false,
+  form: false,
+  orderLine: null,
+  lang: 'ckb',
+  ...parts,
+})
 
 const first = () => 0
 
@@ -95,14 +112,14 @@ describe('what a comment gets', () => {
     const tpl = template({ topics: [price, delivery] })
     assert.deepEqual(planAnswer(tpl, { topics: ['price'], lang: 'ckb' }, options), {
       reply: 'Sent you the price',
-      message: { text: 'It is 25,000 IQD', images: [], imagesButton: APP_TEXTS.ckb.imagesButton, order: false },
+      message: planned({ blocks: ['text'], text: 'It is 25,000 IQD' }),
       by: 'topics',
     })
     const both = planAnswer(tpl, { topics: ['delivery', 'price'], lang: 'ckb' }, options)
     assert.equal(both.reply, 'reply delivery', 'the first question’s reply')
     assert.equal(both.message?.text, 'Delivery: 5,000 IQD everywhere\n\nIt is 25,000 IQD')
     // A question taken out of the template since: skipped; none left: the usual reply and message.
-    assert.deepEqual(planAnswer(tpl, { topics: ['hours'], lang: 'ckb' }, options), { reply: 'Thanks!', message: { text: 'Price: 25,000', images: [], imagesButton: APP_TEXTS.ckb.imagesButton, order: false }, by: 'default' })
+    assert.deepEqual(planAnswer(tpl, { topics: ['hours'], lang: 'ckb' }, options), { reply: 'Thanks!', message: planned({ blocks: ['text'], text: 'Price: 25,000' }), by: 'default' })
   })
 
   test('Arabic for a comment in Arabic, where the owner wrote it; Kurdish otherwise, and always on the free plan', () => {
@@ -121,20 +138,34 @@ describe('what a comment gets', () => {
     assert.deepEqual([free.reply, free.message?.text, free.by], ['Thanks!', 'Price: 25,000', 'default'])
   })
 
-  test('pictures: a question’s pictures with its words, or with the app’s words when it sends only pictures', () => {
+  test('blocks: a question’s own blocks in its order, the template’s own message by its blocks; content without its block is not sent', () => {
     const a = `${'a'.repeat(22)}.jpg`
     const b = `${'b'.repeat(22)}.jpg`
-    const tpl = template({ topics: [topic('size', { send: 'images', message: '', images: [a, b] }), topic('price', { send: 'both', images: [a] })] })
-    assert.deepEqual(planAnswer(tpl, { topics: ['size'], lang: 'ckb' }, options).message, { text: APP_TEXTS.ckb.imagesText, images: [a, b], imagesButton: APP_TEXTS.ckb.imagesButton, order: false })
-    assert.deepEqual(planAnswer(tpl, { topics: ['size', 'price'], lang: 'ar' }, options).message, { text: 'message price', images: [a, b], imagesButton: APP_TEXTS.ar.imagesButton, order: false })
-    // The template's own message: text, pictures (the app's words when it has none), or both.
-    assert.deepEqual(planAnswer(template({ dmSend: 'images', dmText: '', images: [a], imageButton: 'Photos' }), {}, options).message, {
-      text: APP_TEXTS.ckb.imagesText,
-      images: [a],
-      imagesButton: 'Photos',
-      order: false,
+    const v = `${'v'.repeat(22)}.wav`
+    const w = `${'w'.repeat(22)}.wav`
+    const tpl = template({
+      topics: [
+        topic('size', { blocks: ['images'], message: '', images: [a, b] }),
+        topic('price', { blocks: ['text', 'images'], images: [a] }),
+        topic('hours', { blocks: ['voice', 'text'], voice: { media: v, mediaAr: w, seconds: 4 } }),
+      ],
     })
+    // Only pictures: the first block, no text of its own (the first message's words come from the headline or the app).
+    assert.deepEqual(planAnswer(tpl, { topics: ['size'], lang: 'ckb' }, options).message, planned({ blocks: ['images'], text: '', images: [a, b] }))
+    // Two questions: the blocks in the order they first appear, the words joined, each picture once.
+    assert.deepEqual(planAnswer(tpl, { topics: ['size', 'price'], lang: 'ar' }, options).message, planned({ blocks: ['images', 'text'], text: 'message price', images: [a, b], lang: 'ar' }))
+    // A recording: the Arabic one for Arabic buyers, the main one otherwise.
+    assert.deepEqual(planAnswer(tpl, { topics: ['hours'], lang: 'ckb' }, options).message, planned({ blocks: ['voice', 'text'], text: 'message hours', voice: v }))
+    assert.equal(planAnswer(tpl, { topics: ['hours'], lang: 'ar' }, options).message?.voice, w)
+    // The free plan keeps pictures with the text, and no recording (voice is for the paid plans).
+    const free = planAnswer(template({ blocks: ['voice', 'text', 'images'], voice: { media: v, mediaAr: null, seconds: 2 }, images: [a] }), {}, { ...options, paid: false }).message
+    assert.deepEqual([free?.blocks, free?.voice, free?.images], [['text', 'images'], null, [a]])
+    // The template's own message: its blocks, the continue button's words and the headline; a block with nothing in it is left out.
+    assert.deepEqual(planAnswer(template({ blocks: ['images', 'text'], dmText: '', images: [a], moreButton: 'Photos', headline: 'Winter' }), {}, options).message, planned({ blocks: ['images'], text: '', images: [a], moreButton: 'Photos', headline: 'Winter' }))
+    assert.deepEqual(planAnswer(template({ blocks: ['text', 'voice'], voice: null }), {}, options).message?.blocks, ['text'])
+    // Saved before blocks: `dmSend` text sends no pictures; `images` sends pictures with the button’s words.
     assert.deepEqual(planAnswer(template({ dmSend: 'text', images: [a] }), {}, options).message?.images, [], 'text only: no pictures')
+    assert.deepEqual(planAnswer(template({ dmSend: 'images', dmText: '', images: [a], imageButton: 'Photos' }), {}, options).message, planned({ blocks: ['images'], text: '', images: [a], moreButton: 'Photos' }))
     assert.equal(planAnswer(template({ dm: false }), {}, options).message, null, 'no private message')
   })
 
@@ -142,7 +173,7 @@ describe('what a comment gets', () => {
     const tpl = template({ order: form(), topics: [topic('price', { message: 'It is 45,000' })] })
     assert.deepEqual(planAnswer(tpl, { order: true, topics: [], lang: 'ckb' }, options), {
       reply: APP_TEXTS.ckb.orderReply,
-      message: { text: APP_TEXTS.ckb.orderIntro('Winter coat', '45,000 IQD'), images: [], imagesButton: APP_TEXTS.ckb.imagesButton, order: true },
+      message: planned({ blocks: ['text'], text: APP_TEXTS.ckb.orderIntro('Winter coat', '45,000 IQD'), order: true, form: true }),
       by: 'order',
     })
     assert.equal(planAnswer(tpl, { order: true, topics: ['price'], lang: 'ar' }, options).message?.text, `It is 45,000\n\n${APP_TEXTS.ar.orderIntro('Winter coat', '45,000 IQD')}`)
@@ -151,27 +182,34 @@ describe('what a comment gets', () => {
     assert.equal(planAnswer(tpl, { order: true }, { ...options, platform: 'instagram' }).by, 'default')
   })
 
-  test('a page whose taps do not come back (it does not send its messages to the app): no order form, no pictures', () => {
+  test('a page whose taps do not come back (it does not send its messages to the app): no order form, no pictures, no cards', () => {
     const a = `${'a'.repeat(22)}.jpg`
-    const tpl = template({ order: form(), topics: [topic('price', { message: 'It is 45,000' }), topic('size', { send: 'images', message: '', images: [a] })] })
+    const tpl = template({ order: form(), topics: [topic('price', { message: 'It is 45,000' }), topic('size', { blocks: ['images'], message: '', images: [a] })] })
     const noTaps = { ...options, taps: false }
     // Asked to order and the price: the price, without the form's button.
     assert.deepEqual(planAnswer(tpl, { order: true, topics: ['price'], lang: 'ckb' }, noTaps), {
       reply: 'reply price',
-      message: { text: 'It is 45,000', images: [], imagesButton: APP_TEXTS.ckb.imagesButton, order: false, noTaps: true },
+      message: planned({ blocks: ['text'], text: 'It is 45,000', noTaps: true }),
       by: 'topics',
     })
-    // Only pictures, which cannot be offered: no message at all (its few words would point at a missing button).
+    // Only pictures, which cannot be offered: no message at all.
     assert.equal(planAnswer(tpl, { topics: ['size'], lang: 'ckb' }, noTaps).message, null)
-    const own = planAnswer(template({ dmSend: 'both', images: [a], imageButton: 'Photos' }), {}, noTaps).message
-    assert.deepEqual([own?.text, own?.images, own?.noTaps], ['Price: 25,000', [], true], 'the text goes alone')
+    const own = planAnswer(template({ blocks: ['text', 'images'], images: [a], moreButton: 'Photos' }), {}, noTaps).message
+    assert.deepEqual([own?.blocks, own?.text, own?.images, own?.noTaps], [['text'], 'Price: 25,000', [], true], 'the text goes alone')
+    // A voice note first needs no tap on Facebook (it is the message itself), but cannot on Instagram.
+    const v = `${'v'.repeat(22)}.wav`
+    const voiceFirst = template({ blocks: ['voice', 'text'], voice: { media: v, mediaAr: null, seconds: 3 } })
+    assert.deepEqual(planAnswer(voiceFirst, {}, noTaps).message?.blocks, ['voice'])
+    assert.equal(planAnswer(voiceFirst, {}, { ...noTaps, platform: 'instagram' }).message, null)
   })
 })
 
 describe('a template’s questions and order form, checked', () => {
-  const valid = { kind: 'price', words: ['نرخ'], replies: ['Sent'], send: 'text', message: 'Price' }
+  const valid = { kind: 'price', words: ['نرخ'], replies: ['Sent'], blocks: ['text'], message: 'Price' }
 
-  test('questions: one of each kind (the owner’s own: any number, named), words and a reply each, a message or pictures', () => {
+  test('questions: one of each kind (the owner’s own: any number, named), words and a reply each, blocks with what each carries', () => {
+    const picture = `${'a'.repeat(22)}.jpg`
+    const voice = { media: `${'v'.repeat(22)}.wav`, mediaAr: null }
     const [read] = readTopics([{ ...valid, words: ['  نرخ ', 'نرخ', 'سعر', ''] }])
     assert.equal(read?.kind, 'price')
     assert.match(read?.id ?? '', /^t_[0-9a-f]{8}$/, 'a question without an id gets one')
@@ -183,15 +221,28 @@ describe('a template’s questions and order form, checked', () => {
     refused([{ ...valid, words: [] }], 'topics.0.words')
     refused([{ ...valid, replies: ['  '] }], 'topics.0.replies')
     refused([{ ...valid, message: '' }], 'topics.0.message')
-    refused([{ ...valid, send: 'images' }], 'topics.0.images')
-    refused([{ ...valid, send: 'text', images: [`${'a'.repeat(22)}.jpg`] }], 'topics.0.images')
+    refused([{ ...valid, blocks: ['images'] }], 'topics.0.images')
+    refused([{ ...valid, blocks: ['text'], images: [picture] }], 'topics.0.images')
+    refused([{ ...valid, blocks: ['text', 'voice'] }], 'topics.0.voice')
+    refused([{ ...valid, blocks: ['text'], voice }], 'topics.0.voice')
+    refused([{ ...valid, blocks: [] }], 'topics.0.blocks')
+    refused([{ ...valid, blocks: ['text', 'text'] }], 'topics.0.blocks')
+    refused([{ ...valid, blocks: ['text', 'products'] }], 'topics.0.blocks')
     refused([{ ...valid, id: 'bad' }], 'topics.0.id')
     refused([{ ...valid, id: 't_0000abcd' }, { ...valid, kind: 'address', id: 't_0000abcd' }], 'topics.1.id')
     refused([{ ...valid, message: 'ن'.repeat(501) }], 'topics.0.message')
     refused(Array.from({ length: 11 }, (_, index) => ({ ...valid, kind: 'custom', name: `Q${index}` })), 'topics')
     assert.throws(() => readTopics([{ ...valid, extra: 1 }]), (error: { code?: string }) => error.code === 'unknown_field')
-    // Pictures only: no message needed.
-    assert.equal(readTopics([{ ...valid, send: 'images', message: '', images: [`${'a'.repeat(22)}.jpg`] }])[0]?.send, 'images')
+    // Pictures only: no message needed. A recording with its text, in the owner's order.
+    assert.deepEqual(readTopics([{ ...valid, blocks: ['images'], message: '', images: [picture] }])[0]?.blocks, ['images'])
+    const both = readTopics([{ ...valid, blocks: ['voice', 'text', 'images'], images: [picture], voice: { ...voice, seconds: 3 } }])[0]
+    assert.deepEqual([both?.blocks, both?.voice?.media, both?.voice?.seconds], [['voice', 'text', 'images'], voice.media, 3])
+    // What a tab opened before blocks sends (`send`): read as the blocks it meant.
+    const old = (send: string, extra: Record<string, unknown> = {}) => readTopics([{ kind: 'price', words: ['نرخ'], replies: ['Sent'], send, message: send === 'images' ? '' : 'Price', ...extra }])[0]
+    assert.deepEqual(old('text')?.blocks, ['text'])
+    assert.deepEqual(old('images', { images: [picture] })?.blocks, ['images'])
+    assert.deepEqual(old('both', { images: [picture] })?.blocks, ['text', 'images'])
+    assert.throws(() => old('sometimes'), (error: { field?: string }) => error.field === 'topics.0.send')
     assert.equal(readTopics(Array.from({ length: 10 }, (_, index) => ({ ...valid, kind: 'custom', name: `Q${index}` }))).length, 10)
   })
 
@@ -221,6 +272,7 @@ describe('the order form’s conversation, piece by piece', () => {
     pageId: 'pg_1',
     postId: POST,
     templateId: 'tpl_1',
+    productId: null,
     buyerId: 'psid_77',
     buyerName: 'Sara Ali',
     lang: 'ckb',
@@ -438,6 +490,24 @@ const chat = (options: { text?: string; payload?: string; mid?: string; from?: s
   ],
 })
 
+/** A tap on a card's button (Meta's `messaging_postbacks` event). */
+const postback = (payload: string, options: { mid?: string; from?: string } = {}) => ({
+  object: 'page',
+  entry: [
+    {
+      id: PAGE_FB,
+      time: 1764320000,
+      messaging: [{ sender: { id: options.from ?? 'psid_77' }, recipient: { id: PAGE_FB }, timestamp: 1764320000000, postback: { mid: options.mid ?? `pb_${(mids += 1)}`, title: 'Button', payload } }],
+    },
+  ],
+})
+
+/** The private reply the n-th comment got (from the end: -1 is the last), with its first quick reply as `button`. */
+const privateMessage = (index = -1) => {
+  const raw = graph.named('privateReply').at(index)?.args[3] as { text: string; quickReplies?: { title: string; payload: string }[] }
+  return { ...raw, button: raw.quickReplies?.[0] }
+}
+
 /** What the page sent the buyer in Messenger since `from` (the n-th message on). */
 const sent = (from = 0) => graph.named('sendMessage').slice(from).map((entry) => entry.args[3] as { text: string; buttons?: { title: string; payload: string }[]; askPhone?: boolean })
 
@@ -470,16 +540,18 @@ async function ready(fields: Record<string, unknown> = {}, { paid = true } = {})
   return { session, me, pageId, template: made.body.template }
 }
 
-const PRICE = { id: 't_00000001', kind: 'price', words: ['نرخ', 'سعر', 'شكد', 'price'], replies: ['سڵاو بەڕێز، نرخەکەمان لەنامەی تایبەت نارد'], repliesAr: ['أهلاً، أرسلنا السعر في رسالة خاصة'], send: 'text', message: 'نرخ: 45,000 دینار', messageAr: 'السعر: 45,000 دينار' }
+const PRICE = { id: 't_00000001', kind: 'price', words: ['نرخ', 'سعر', 'شكد', 'price'], replies: ['سڵاو بەڕێز، نرخەکەمان لەنامەی تایبەت نارد'], repliesAr: ['أهلاً، أرسلنا السعر في رسالة خاصة'], blocks: ['text'], message: 'نرخ: 45,000 دینار', messageAr: 'السعر: 45,000 دينار' }
 const ORDER = { on: true, category: 'clothing', words: ['دەمەوێت', 'اريد', 'order'], product: 'Winter coat', price: '45,000 IQD', fields: ['size', 'color', 'quantity', 'notes'], sizes: ['S', 'M', 'L'], colors: ['Black', 'Red'], cities: ['Erbil', 'Duhok'] }
 
 describe('templates with questions, Arabic and an order form', () => {
   test('kept and sent back; an older app that does not send them leaves them as they are; checked', async () => {
     const { me, template } = await ready({ topics: [PRICE], repliesAr: ['شكراً'], dmTextAr: 'أهلاً بك', order: ORDER })
-    assert.deepEqual(template.topics, [{ ...PRICE, name: '', images: [] }])
+    // A question as the app reads it: its blocks (and, for one release, the `send` an older tab reads).
+    assert.deepEqual(template.topics, [{ ...PRICE, name: '', voice: null, images: [], send: 'text' }])
     assert.deepEqual(template.repliesAr, ['شكراً'])
     assert.equal(template.dmTextAr, 'أهلاً بك')
-    assert.equal(template.dmSend, 'text')
+    assert.equal(template.dmSend, 'text', 'for an app tab opened before blocks')
+    assert.deepEqual([template.blocks, template.headline, template.moreButton, template.voice, template.products], [['text'], '', '', null, []])
     // Sent as an older app does (no lists for the newer questions): kept, with those lists empty.
     assert.deepEqual(template.order, { ...ORDER, models: [], ages: [], flavors: [], weights: [], dates: [] })
     // An app from before: name, replies and the message only.
@@ -499,13 +571,25 @@ describe('templates with questions, Arabic and an order form', () => {
     await refused({ dmSend: 'images' }, 'images')
     await refused({ dmSend: 'sometimes' }, 'dmSend')
     await refused({ dmText: '', dmSend: 'text' }, 'dmText')
+    await refused({ blocks: ['text', 'text'] }, 'blocks')
+    await refused({ blocks: ['pictures'] }, 'blocks')
+    await refused({ blocks: [] }, 'blocks')
+    await refused({ blocks: ['text', 'voice'] }, 'voice')
+    await refused({ headline: 'x'.repeat(81) }, 'headline')
+    await refused({ moreButton: 'x'.repeat(21) }, 'moreButton')
     // Someone else's picture in a question.
-    await refused({ topics: [{ ...PRICE, send: 'images', images: [`${'z'.repeat(22)}.jpg`] }] }, 'images', 404)
+    await refused({ topics: [{ ...PRICE, blocks: ['images'], images: [`${'z'.repeat(22)}.jpg`] }] }, 'images', 404)
     // Pictures only: no text needed.
     const pic = await me.upload(jpeg())
     const pictures = await me.post('/v1/my/templates', { name: 'Pics', replies: ['Hi'], tag: false, dm: true, dmText: '', dmSend: 'images', images: [pic.image.id], imageButton: 'Photos' })
     assert.equal(pictures.status, 201, JSON.stringify(pictures.body))
-    assert.equal(pictures.body.template.dmSend, 'images')
+    assert.equal(pictures.body.template.dmSend, 'images', 'an older tab’s field')
+    assert.deepEqual([pictures.body.template.blocks, pictures.body.template.moreButton], [['images'], 'Photos'])
+    // The same, as blocks: pictures first, then the text; the headline and the button’s words kept.
+    const composed = await me.post('/v1/my/templates', { name: 'Blocks', replies: ['Hi'], tag: false, dm: true, dmText: 'Price inside', blocks: ['images', 'text'], images: [pic.image.id], headline: 'Winter coats', moreButton: 'Read more' })
+    assert.equal(composed.status, 201, JSON.stringify(composed.body))
+    assert.deepEqual([composed.body.template.blocks, composed.body.template.headline, composed.body.template.moreButton], [['images', 'text'], 'Winter coats', 'Read more'])
+    assert.equal(composed.body.template.dmSend, 'both')
   })
 })
 
@@ -542,9 +626,9 @@ describe('answers by question', () => {
     assert.ok(app.store.replyJobList().every((job) => !job.topics))
   })
 
-  test('a question answered with pictures: the button, then the pictures on a tap', async () => {
+  test('a question answered with pictures: the first as a card with the button, the others on a tap (a card’s button is a postback)', async () => {
     const { me } = await ready()
-    const pic = await me.upload(jpeg())
+    const [one, two, three] = [await me.upload(jpeg()), await me.upload(jpeg(901)), await me.upload(jpeg(902))]
     const templates = (await me.get('/v1/my/state')).body.templates
     const updated = await me.put(`/v1/my/templates/${templates[0].id}`, {
       name: 'Shop',
@@ -552,21 +636,21 @@ describe('answers by question', () => {
       tag: false,
       dm: true,
       dmText: 'Welcome',
-      images: [],
-      imageButton: '',
-      topics: [{ kind: 'size', words: ['سایز', 'قیاس'], replies: ['سایزەکانمان نارد'], send: 'images', message: '', images: [pic.image.id] }],
+      topics: [{ kind: 'size', words: ['سایز', 'قیاس'], replies: ['سایزەکانمان نارد'], blocks: ['images'], message: '', images: [one.image.id, two.image.id, three.image.id] }],
     })
     assert.equal(updated.status, 200, JSON.stringify(updated.body))
     await notify(comment('c_1', 'سایزی چی هەیە؟'))
     await app.app.replier.idle()
-    const [message] = graph.named('privateReply').map((entry) => entry.args[3] as { text: string; button?: { title: string; payload: string } })
-    assert.equal(message?.text, APP_TEXTS.ckb.imagesText)
-    assert.equal(message?.button?.title, APP_TEXTS.ckb.imagesButton)
-    assert.match(message?.button?.payload ?? '', /^WB_IMG:io_[0-9a-f]{24}$/)
-    await notify(chat({ text: APP_TEXTS.ckb.imagesButton, payload: message?.button?.payload ?? '' }))
+    const [card] = (graph.named('privateReply')[0]?.args[3] as { cards: { title: string; subtitle: string; imageUrl: string; buttons: { title: string; payload: string }[] }[] }).cards
+    assert.equal(card?.title, APP_TEXTS.ckb.cardTitle, 'no words of its own: the app’s')
+    assert.equal(card?.imageUrl, `https://api.welambot.com/v1/media/${one.image.id}`, 'the first picture is the card’s')
+    assert.deepEqual(card?.buttons.map((button) => button.title), [APP_TEXTS.ckb.imagesButton])
+    const payload = card?.buttons[0]?.payload ?? ''
+    assert.match(payload, /^WB_MORE:io_[0-9a-f]{24}$/)
+    await notify(postback(payload))
     await app.app.replier.idle()
     await app.app.desk.idle()
-    assert.equal(graph.named('sendImages').length, 1)
+    assert.deepEqual(graph.named('sendImages').map((entry) => entry.args[4]), [[two.image.id, three.image.id].map((id) => `https://api.welambot.com/v1/media/${id}`)], 'the pictures the card did not show')
     assert.equal(graph.named('sendMessage').length, 0, 'a picture’s tap is not the order form’s')
   })
 })
@@ -576,8 +660,7 @@ describe('the order form in Messenger', () => {
   async function asked(text = 'دەمەوێت 😍', id = 'c_o1') {
     await notify(comment(id, text))
     await app.app.replier.idle()
-    const message = graph.named('privateReply').at(-1)?.args[3] as { text: string; button?: { title: string; payload: string } }
-    return message
+    return privateMessage()
   }
 
   test('from the comment to a placed order: each question, wrong answers asked again, the summary, the thanks', async () => {
@@ -721,7 +804,7 @@ describe('the order form in Messenger', () => {
     // A second buyer leaves after the phone.
     await notify(comment('c_o2', 'order please', 'psid_88'))
     await app.app.replier.idle()
-    const second = graph.named('privateReply').at(-1)?.args[3] as { button?: { payload: string } }
+    const second = privateMessage()
     await say({ payload: second.button?.payload ?? '', text: 'x', from: 'psid_88' })
     await say({ text: '07801234567', from: 'psid_88' })
 
@@ -836,6 +919,63 @@ describe('the order form in Messenger', () => {
     assert.equal((await me.del(`/v1/my/shop-orders/${order.id}`)).status, 200)
     assert.deepEqual(app.store.receiptList(), [])
     assert.equal((await me.get('/v1/my/pulse')).body.notices.filter((entry: { kind: string }) => entry.kind === 'shop_order').length, 0)
+  })
+
+  test('the receipt as a PDF: a file attachment named with the order’s code, kept an hour after Messenger has it; waiting outside the 24 hours; checked', async () => {
+    const { me, pageId } = await ready({ order: { ...ORDER, fields: [] } })
+    const message = await asked()
+    await say({ payload: message.button?.payload ?? '', text: 'x' })
+    for (const text of ['07501234567', 'Erbil', 'Azadi street 12']) await say({ text })
+    await say({ payload: 'WB_ANS:yes', text: 'yes' })
+    const [order] = (await me.get(`/v1/my/shop-orders?pageId=${pageId}`)).body.orders
+    assert.equal((await me.patch(`/v1/my/shop-orders/${order.id}`, { status: 'approved' })).body.told, 'sent')
+    const document = pdf()
+    const sentReceipt = await me.receipt(order.id, document, 'application/pdf')
+    assert.equal(sentReceipt.status, 200, JSON.stringify(sentReceipt.body))
+    assert.equal(sentReceipt.body.told, 'sent')
+    // Within Messenger's 24 hours: a file (not a picture), by an address that ends in a name the buyer sees.
+    assert.equal(graph.named('sendImages').length, 0)
+    const [file] = graph.named('sendAttachment')
+    assert.deepEqual([file?.args[0], file?.args[1], file?.args[3]], ['facebook', PAGE_FB, 'psid_77'])
+    const attachment = file?.args[4] as { type: string; url: string }
+    assert.equal(attachment.type, 'file')
+    assert.match(attachment.url, new RegExp(`^https://api\\.welambot\\.com/v1/receipts/[A-Za-z0-9_-]{22}/welambot-${order.code}\\.pdf$`))
+    // Meta fetches it: a PDF, shown inline under the same name, never kept by a cache or an index.
+    const fetched = await fetch(app.base + new URL(attachment.url).pathname)
+    assert.deepEqual([fetched.status, fetched.headers.get('content-type'), fetched.headers.get('content-disposition'), fetched.headers.get('cache-control')], [200, 'application/pdf', `inline; filename="welambot-${order.code}.pdf"`, 'private, no-store'])
+    assert.equal(fetched.headers.get('x-robots-tag'), 'noindex')
+    assert.deepEqual(Buffer.from(await fetched.arrayBuffer()), document)
+    const id = new URL(attachment.url).pathname.split('/')[3] ?? ''
+    for (const odd of [`/v1/receipts/${id}`, `/v1/receipts/${id}/receipt.pdf`, `/v1/receipts/${id}/..%2Fsecret.pdf`, `/v1/receipts/${'A'.repeat(22)}/welambot-${order.code}.pdf`]) assert.equal((await fetch(app.base + odd)).status, 404, odd)
+    // Kept an hour after Messenger has it, then gone.
+    app.clock.advance(61 * 60 * 1000)
+    assert.equal((await fetch(app.base + new URL(attachment.url).pathname)).status, 404)
+
+    // Outside the 24 hours: it waits with the approval's message, and both go when the buyer writes (a file again).
+    await me.patch(`/v1/my/shop-orders/${order.id}`, { status: 'received' })
+    app.clock.advance(25 * 60 * 60 * 1000)
+    assert.equal((await me.patch(`/v1/my/shop-orders/${order.id}`, { status: 'approved' })).body.told, 'queued')
+    const waiting = await me.receipt(order.id, pdf(), 'application/pdf')
+    assert.deepEqual([waiting.body.told, waiting.body.order?.waiting], ['queued', 1], 'with the approval, not a second message')
+    const before = graph.named('sendAttachment').length
+    const back = await say({ text: 'سڵاو' })
+    assert.deepEqual(back.map((entry) => entry.text), [`${FORM_WORDS.ckb.told.approved}\n🧾 کۆدی داواکاری: ${order.code}\n🛍️ بەرهەم: Winter coat`])
+    assert.equal(graph.named('sendAttachment').length, before + 1, 'then the file')
+    assert.equal(graph.named('sendImages').length, 0)
+
+    // Checked: a PDF of the owner's own placed order, at most 3 MB.
+    assert.equal((await me.receipt(order.id, pdf(), 'image/jpeg')).status, 415)
+    assert.equal((await me.receipt(order.id, pdf(), 'application/zip')).status, 415)
+    assert.equal((await me.receipt(order.id, Buffer.from('not a pdf at all'.repeat(20)), 'application/pdf')).status, 400)
+    assert.equal((await me.receipt(order.id, Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(300, 0x20)]), 'application/pdf')).status, 400, 'no end marker: cut short')
+    assert.equal((await me.receipt(order.id, pdf(3 * 1024 * 1024), 'application/pdf')).status, 413, 'over 3 MB')
+    assert.equal((await me.receipt('so_missing', pdf(), 'application/pdf')).status, 404)
+    await addUser(app.store, { email: 'other@example.com', password: 'Other-pass-2026!', name: 'Other' })
+    const other = as(await signIn(app.base, 'other@example.com', 'Other-pass-2026!'))
+    assert.equal((await other.receipt(order.id, pdf(), 'application/pdf')).status, 404, 'someone else’s order')
+    // The file goes with the order.
+    assert.equal((await me.del(`/v1/my/shop-orders/${order.id}`)).status, 200)
+    assert.deepEqual(app.store.receiptList(), [])
   })
 
   test('a cake shop’s questions: flavour and weight from the owner’s choices, when it is wanted, words to write; in the summary', async () => {

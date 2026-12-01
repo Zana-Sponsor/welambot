@@ -1,4 +1,4 @@
-import { type ChatMessage, GraphError, type Graph, type GraphInstagramAccount, type GraphPage, type GraphPost, type GraphTokenInfo, type MetaPlatform, type PrivateMessage } from '../src/graph.ts'
+import { type Attachment, type Card, type ChatMessage, GraphError, type Graph, type GraphInstagramAccount, type GraphPage, type GraphPost, type GraphTokenInfo, type MetaPlatform, type PrivateMessage, type QuickReply } from '../src/graph.ts'
 
 /*
  * A fake Meta that records every call, for the Facebook and Instagram tests: a person with one page, an
@@ -94,14 +94,20 @@ export class FakeGraph implements Graph {
     this.record('like', commentId, token)
   }
   async privateReply(senderId: string, token: string, commentId: string, message: PrivateMessage) {
-    this.record('privateReply', senderId, token, commentId, message)
+    this.record('privateReply', senderId, token, commentId, structuredClone(message))
     return { recipientId: this.recipientId }
   }
   async sendImages(platform: MetaPlatform, senderId: string, token: string, recipientId: string, urls: readonly string[]) {
     this.record('sendImages', platform, senderId, token, recipientId, [...urls])
   }
-  async sendMessage(senderId: string, token: string, recipientId: string, message: ChatMessage) {
-    this.record('sendMessage', senderId, token, recipientId, structuredClone(message))
+  async sendAttachment(platform: MetaPlatform, senderId: string, token: string, recipientId: string, attachment: Attachment, quickReplies?: readonly QuickReply[]) {
+    this.record('sendAttachment', platform, senderId, token, recipientId, structuredClone(attachment), quickReplies ? structuredClone([...quickReplies]) : undefined)
+  }
+  async sendCards(platform: MetaPlatform, senderId: string, token: string, recipientId: string, cards: readonly Card[]) {
+    this.record('sendCards', platform, senderId, token, recipientId, structuredClone([...cards]))
+  }
+  async sendMessage(senderId: string, token: string, recipientId: string, message: ChatMessage, platform: MetaPlatform = 'facebook') {
+    this.record('sendMessage', senderId, token, recipientId, structuredClone(message), platform)
   }
   async picture(personId: string) {
     this.record('picture', personId)

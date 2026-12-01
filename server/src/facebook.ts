@@ -40,8 +40,8 @@ import type { Page, PageLink, User } from './types.ts'
  *     its permissions), and each shared account is kept like a page, with that token sealed, and asked to send
  *     its comments and the taps to the app.
  *   - The webhook: Meta checks the address once (GET), then posts each change signed with the app secret
- *     (POST); new comments become reply jobs and taps on a private message's button send its pictures
- *     (replies.ts).
+ *     (POST); new comments become reply jobs and taps on a private message's buttons bring the other
+ *     blocks, a product's pictures or its order form (replies.ts, shop.ts).
  *   - Facebook's two callbacks: someone removed the app (deauthorize), or asked for their data to be
  *     deleted (data deletion).
  *
@@ -82,43 +82,42 @@ export interface FacebookApi {
   /** Points the app's page (and Instagram) notifications at the webhook (done at start, and from the admin console). */
   subscribeApp(): Promise<AppSubscription>
   /**
-   * Asks the connected Facebook pages that send only their comments for the taps on their private messages'
-   * buttons too (pages connected before pictures could be offered). Returns how many now send them.
+   * Asks the connected Facebook pages and Instagram accounts that do not send the taps on cards' buttons
+   * (`messaging_postbacks`) to send them too (connected before cards came). Returns how many now send them.
    */
   resubscribePages(): Promise<number>
 }
 
-/** Asks a Facebook page for its comments and the taps on its messages' buttons; for the comments alone if Meta refuses the taps. */
-async function subscribeFacebookPage(graph: Graph, pageId: string, token: string): Promise<Subscription> {
-  try {
-    await graph.subscribePage(pageId, token, PAGE_FIELDS)
-    return { fields: [...PAGE_FIELDS], code: null }
-  } catch (error) {
-    if (error instanceof GraphError && error.tokenGone) return { fields: [], code: error.code }
+/**
+ * Asks for notifications in steps: every field first, then fewer if Meta refuses (the messages without the cards'
+ * buttons, then the comments alone). Returns the fields that were taken, and the code of the first refusal.
+ */
+async function subscribeLadder(ask: (fields: readonly string[]) => Promise<void>, ladder: readonly (readonly string[])[]): Promise<Subscription> {
+  let first: number | null = null
+  for (const [index, fields] of ladder.entries()) {
     try {
-      await graph.subscribePage(pageId, token, ['feed'])
-      return { fields: ['feed'], code: error instanceof GraphError ? error.code : null }
-    } catch (second) {
-      return { fields: [], code: second instanceof GraphError ? second.code : null }
+      await ask(fields)
+      return { fields: [...fields], code: first }
+    } catch (error) {
+      const code = error instanceof GraphError ? error.code : null
+      if (error instanceof GraphError && error.tokenGone) return { fields: [], code }
+      if (index === 0) first = code
+      if (index === ladder.length - 1) return { fields: [], code }
     }
   }
+  return { fields: [], code: first }
 }
 
-/** The same for an Instagram account: its comments and the taps, or its comments alone. */
-async function subscribeInstagramAccount(graph: Graph, accountId: string, token: string): Promise<Subscription> {
-  try {
-    await graph.subscribeInstagram(accountId, token, INSTAGRAM_FIELDS)
-    return { fields: [...INSTAGRAM_FIELDS], code: null }
-  } catch (error) {
-    if (error instanceof GraphError && error.tokenGone) return { fields: [], code: error.code }
-    try {
-      await graph.subscribeInstagram(accountId, token, ['comments'])
-      return { fields: ['comments'], code: error instanceof GraphError ? error.code : null }
-    } catch (second) {
-      return { fields: [], code: second instanceof GraphError ? second.code : null }
-    }
-  }
-}
+/** The steps for a Facebook page: comments, messages (quick replies) and postbacks (a card's buttons); then without the postbacks; then the comments alone. */
+const PAGE_LADDER: readonly (readonly string[])[] = [PAGE_FIELDS, ['feed', 'messages'], ['feed']]
+/** The same for an Instagram account. */
+const INSTAGRAM_LADDER: readonly (readonly string[])[] = [INSTAGRAM_FIELDS, ['comments', 'messages'], ['comments']]
+
+/** Asks a Facebook page for its comments and the taps on its messages' buttons (quick replies and cards). */
+const subscribeFacebookPage = (graph: Graph, pageId: string, token: string): Promise<Subscription> => subscribeLadder((fields) => graph.subscribePage(pageId, token, fields), PAGE_LADDER)
+
+/** The same for an Instagram account. */
+const subscribeInstagramAccount = (graph: Graph, accountId: string, token: string): Promise<Subscription> => subscribeLadder((fields) => graph.subscribeInstagram(accountId, token, fields), INSTAGRAM_LADDER)
 
 const describeError = (error: unknown) => (error instanceof GraphError ? `graph_${error.code}: ${error.message}` : String(error))
 
@@ -445,7 +444,8 @@ export function facebookRoutes(kit: Kit): FacebookApi {
       comments: comments.length,
       jobs: result.jobs,
       skipped: result.skipped,
-      taps: taps.length,
+      taps: taps.filter((tap) => tap.action !== 'written').length,
+      written: taps.filter((tap) => tap.action === 'written').length,
       offers: tapped.offers,
       chats: chats.length,
     })
@@ -520,28 +520,30 @@ export function facebookRoutes(kit: Kit): FacebookApi {
     const errors: string[] = []
     let ok = false
     let pageMessages = false
-    try {
-      await graph.subscribeApp(url, verify, 'page', PAGE_FIELDS)
-      ok = true
-      pageMessages = true
-    } catch (error) {
-      // The taps refused: the comments alone, as before pictures could be offered.
-      errors.push(`page messages: ${describeError(error)}`)
+    // Every field first; if Meta refuses, fewer (the messages without postbacks, then the comments alone).
+    for (const [index, fields] of PAGE_LADDER.entries()) {
       try {
-        await graph.subscribeApp(url, verify, 'page', ['feed'])
+        await graph.subscribeApp(url, verify, 'page', fields)
         ok = true
-      } catch (second) {
-        errors.push(`page: ${describeError(second)}`)
+        pageMessages = fields.includes('messages')
+        break
+      } catch (error) {
+        errors.push(`page ${fields.join('+')}: ${describeError(error)}`)
+        if (index === PAGE_LADDER.length - 1) break
       }
     }
     let instagram: boolean | null = null
     if (instagramReady(facebook)) {
-      try {
-        await graph.subscribeApp(url, verify, 'instagram', INSTAGRAM_FIELDS)
-        instagram = true
-      } catch (error) {
-        instagram = false
-        errors.push(`instagram: ${describeError(error)}`)
+      instagram = false
+      for (const [index, fields] of INSTAGRAM_LADDER.entries()) {
+        try {
+          await graph.subscribeApp(url, verify, 'instagram', fields)
+          instagram = true
+          break
+        } catch (error) {
+          errors.push(`instagram ${fields.join('+')}: ${describeError(error)}`)
+          if (index === INSTAGRAM_LADDER.length - 1) break
+        }
       }
     }
     appSubscription = { ok, pageMessages, instagram, at, error: errors.length ? errors.join('; ').slice(0, 600) : null }
@@ -552,25 +554,28 @@ export function facebookRoutes(kit: Kit): FacebookApi {
     const graph = kit.graph
     const key = facebook.tokenKey
     if (!graph || !key || !facebookReady(facebook)) return 0
-    const pages = await store.listPages({ limit: 1000, platform: 'facebook', now: new Date() })
-    const links = await store.listPageLinks(pages.map((page) => page.id))
-    const byId = new Map(pages.map((page) => [page.id, page]))
     let done = 0
-    for (const link of links) {
-      const page = byId.get(link.pageId)
-      if (!page?.externalId || !link.token || link.fields.includes('messages')) continue
-      const token = openToken(key, link.token)
-      if (!token) continue
-      const subscription = await subscribeFacebookPage(graph, page.externalId, token)
-      if (!subscription.fields.length) continue
-      // Read again: a sign-in may have saved the link meanwhile.
-      const now = new Date()
-      await pageLock.run(`facebook:${page.externalId}`, async () => {
-        const current = await store.findPageLink(link.pageId)
-        if (!current?.token) return
-        await store.savePageLink({ ...current, subscribed: true, fields: subscription.fields, problem: current.problem === 'not_subscribed' ? null : current.problem, updatedAt: now })
-      })
-      if (subscription.fields.includes('messages')) done += 1
+    for (const platform of ['facebook', 'instagram'] as const) {
+      const pages = await store.listPages({ limit: 1000, platform, now: new Date() })
+      const links = await store.listPageLinks(pages.map((page) => page.id))
+      const byId = new Map(pages.map((page) => [page.id, page]))
+      for (const link of links) {
+        const page = byId.get(link.pageId)
+        // Pages and accounts connected before cards' buttons (`messaging_postbacks`) came: asked again.
+        if (!page?.externalId || !link.token || link.fields.includes('messaging_postbacks')) continue
+        const token = openToken(key, link.token)
+        if (!token) continue
+        const subscription = platform === 'facebook' ? await subscribeFacebookPage(graph, page.externalId, token) : await subscribeInstagramAccount(graph, page.externalId, token)
+        if (!subscription.fields.length) continue
+        // Read again: a sign-in may have saved the link meanwhile.
+        const now = new Date()
+        await pageLock.run(`facebook:${page.externalId}`, async () => {
+          const current = await store.findPageLink(link.pageId)
+          if (!current?.token) return
+          await store.savePageLink({ ...current, subscribed: true, fields: subscription.fields, problem: current.problem === 'not_subscribed' ? null : current.problem, updatedAt: now })
+        })
+        if (subscription.fields.includes('messaging_postbacks')) done += 1
+      }
     }
     return done
   }

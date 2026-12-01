@@ -5,9 +5,10 @@ import { randomBytes } from 'node:crypto'
 import { HttpError, RateLimiter, readJson, readRaw } from './http.ts'
 import { asObject, choiceParam, dateParam, header, iso, KeyedLock, type Kit, MINUTE, onlyFields, signedIn, wholeParam } from './kit.ts'
 import type { Logger } from './log.ts'
-import { ANSWER_PAYLOAD_PREFIX, imageInfo, ORDER_PAYLOAD_PREFIX } from './meta.ts'
+import { ANSWER_PAYLOAD_PREFIX, BUY_PAYLOAD_PREFIX, CONVERSATION_WINDOW_MS, IMAGE_PAYLOAD_PREFIX, imageInfo, MORE_PAYLOAD_PREFIX, ORDER_PAYLOAD_PREFIX, PICTURES_PAYLOAD_PREFIX } from './meta.ts'
 import { sendNotice } from './notices.ts'
-import { paidPlan } from './replies.ts'
+import { paidPlan, type BuyDesk } from './replies.ts'
+import { nameFor } from './sequence.ts'
 import { newId, newOrderCode } from './security.ts'
 import { ConflictError, type ShopOrderPatch, type Store } from './store.ts'
 import { erbilDay } from './time.ts'
@@ -26,8 +27,11 @@ import {
   type PendingNotice,
   type ShopOrder,
   type ShopOrderStatus,
+  type ReplyOffer,
   type ShopReceipt,
+  type Template,
   type TemplateOrderForm,
+  type TemplateProduct,
 } from './types.ts'
 import { nextCursor, pagesFor, peopleFor } from './views.ts'
 import { answerIs, CANCEL_WORDS, fold, iraqiMobile, NONE_WORDS, phoneShown, quantityOf, type ReplyLang, YES_WORDS } from './words.ts'
@@ -63,6 +67,8 @@ export interface ChatIn {
 
 /** A message's words read at most this long (an address or a note is shorter). */
 const TEXT_READ_MAX = 2000
+/** The payloads replies.ts takes (the buttons of a private reply): never a buyer's answer to the form. */
+const REPLY_PAYLOADS = [IMAGE_PAYLOAD_PREFIX, MORE_PAYLOAD_PREFIX, PICTURES_PAYLOAD_PREFIX, BUY_PAYLOAD_PREFIX]
 
 /** Messages to pages in a webhook body: what buyers write and tap (never the page's own, never a picture's button). */
 export function chatsIn(body: unknown): ChatIn[] {
@@ -86,8 +92,8 @@ export function chatsIn(body: unknown): ChatIn[] {
       if (typeof senderId !== 'string' || !senderId || !pageExternalId || senderId === pageExternalId) continue
       const raw = quick && typeof quick === 'object' ? (quick as { payload?: unknown }).payload : undefined
       const payload = typeof raw === 'string' && raw ? raw.slice(0, 1000) : null
-      // The pictures' buttons are replies.ts's.
-      if (payload?.startsWith('WB_IMG:')) continue
+      // The buttons of a private reply (more blocks, pictures, a card's «Order») are replies.ts's.
+      if (payload && REPLY_PAYLOADS.some((prefix) => payload.startsWith(prefix))) continue
       found.push({
         pageExternalId,
         senderId,
@@ -238,7 +244,7 @@ export const FORM_WORDS: Readonly<Record<ReplyLang, FormWords>> = {
 }
 
 /** Messenger lets a page answer for 24 hours after the person's last message. */
-const WINDOW_MS = 24 * 60 * 60 * 1000
+const WINDOW_MS = CONVERSATION_WINDOW_MS
 const CITY_MAX = 40
 const CHOICE_MAX = 40
 /** When the buyer wants it, in their words ("Thursday evening, after 6"). */
@@ -258,6 +264,17 @@ const answer = (value: string) => ({ payload: `${ANSWER_PAYLOAD_PREFIX}${value}`
 const button = (title: string, value: string) => ({ title, ...answer(value) })
 const chars = (text: string) => [...text].length
 const isChoice = (step: OrderStep): step is ChoiceField => (CHOICE_FIELDS as readonly string[]).includes(step)
+
+/**
+ * The order form as one order asks it: the template's, with the sizes and colours of the product ordered when it
+ * has its own (an empty list means the template's). The questions asked stay the form's.
+ */
+export function formFor(template: Pick<Template, 'order' | 'products'> | null, productId: string | null): TemplateOrderForm | null {
+  const form = template?.order ?? null
+  if (!form || !template) return null
+  const product = productId ? template.products.find((item) => item.id === productId) : undefined
+  return product ? { ...form, sizes: product.sizes ?? form.sizes, colors: product.colors ?? form.colors } : form
+}
 
 /** What the form's questions read from an order. */
 export type FormOrder = Pick<ShopOrder, 'lang' | 'category' | 'product' | 'price' | 'phone' | 'city' | 'address' | 'steps' | OrderField>
@@ -378,6 +395,8 @@ export interface DeskOptions {
   now: () => Date
   /** A line in the console's log (ids and outcomes only: never what the buyer wrote, never who they are). */
   record?: (action: string, userId: string | null, details: Record<string, unknown>) => void
+  /** The buyers' lock (`<page>:<buyer>`) the replier uses too, so a card never lands in the middle of the form's questions. */
+  buyerLock?: KeyedLock
 }
 
 /**
@@ -391,8 +410,12 @@ const PENDING_MAX = 5
 const HOUR_MS = 60 * 60 * 1000
 /** A receipt's picture waits a week for the buyer to write again; once Messenger has it, it goes within the hour. */
 export const RECEIPT_WAIT_MS = 7 * 24 * HOUR_MS
-/** A receipt's public address, for Meta to fetch it. */
-export const receiptUrl = (apiUrl: string, id: string) => `${apiUrl.replace(/\/+$/, '')}/v1/receipts/${id}`
+/**
+ * A receipt's public address, for Meta to fetch it: a PDF's ends in a name the buyer sees (`welambot-<CODE>.pdf`);
+ * a picture kept from before PDFs is at its own id.
+ */
+export const receiptUrl = (apiUrl: string, receipt: Pick<ShopReceipt, 'id' | 'type'>, code: string) =>
+  `${apiUrl.replace(/\/+$/, '')}/v1/receipts/${receipt.id}${receipt.type === 'application/pdf' ? `/welambot-${code}.pdf` : ''}`
 
 /** What the buyer is told about a new status: the status, the order's code and what was ordered (null: nothing). */
 export function toldText(order: Pick<ShopOrder, 'lang' | 'code' | 'product'>, status: ShopOrderStatus): string | null {
@@ -419,13 +442,14 @@ export function orderNotice(page: Pick<Page, 'id' | 'ownerId' | 'name'>, order: 
   }
 }
 
-export class OrderDesk {
+export class OrderDesk implements BuyDesk {
   private readonly options: DeskOptions
-  private readonly lock = new KeyedLock()
+  private readonly lock: KeyedLock
   private readonly running = new Set<Promise<void>>()
 
   constructor(options: DeskOptions) {
     this.options = options
+    this.lock = options.buyerLock ?? new KeyedLock()
   }
 
   /** Takes the messages on (each buyer's one after another, in the order they came); returns how many. */
@@ -485,20 +509,25 @@ export class OrderDesk {
     }
   }
 
-  /** One waiting message: the status's words with the code, then the receipt's picture if there is one. */
+  /** One waiting message: the status's words with the code, then the receipt if there is one. */
   private async deliver(page: Page, sending: { link: PageLink; token: string }, order: ShopOrder, notice: PendingNotice): Promise<boolean> {
     const text = toldText(order, notice.status)
     if (text && !(await this.send(page, sending.link, sending.token, order.buyerId, [{ text }]))) return false
-    return notice.receiptId ? this.sendPicture(page, sending, order.buyerId, notice.receiptId) : true
+    return notice.receiptId ? this.sendReceiptFile(page, sending, order, notice.receiptId) : true
   }
 
-  /** A receipt's picture to the buyer (Meta fetches it from its address); kept an hour more, then it goes. */
-  private async sendPicture(page: Page, sending: { link: PageLink; token: string }, buyerId: string, receiptId: string): Promise<boolean> {
+  /**
+   * A receipt to the buyer (Meta fetches it from its address): a PDF as a file; a picture kept from before PDFs
+   * as a picture. Kept an hour more once Messenger has it, then it goes.
+   */
+  private async sendReceiptFile(page: Page, sending: { link: PageLink; token: string }, order: Pick<ShopOrder, 'buyerId' | 'code'>, receiptId: string): Promise<boolean> {
     const { graph, store, facebook, log, now } = this.options
     const receipt = await store.findShopReceipt(receiptId)
     if (!receipt) return true
+    const url = receiptUrl(facebook.apiUrl, receipt, order.code)
     try {
-      await (graph as Graph).sendImages('facebook', page.externalId as string, sending.token, buyerId, [receiptUrl(facebook.apiUrl, receipt.id)])
+      if (receipt.type === 'application/pdf') await (graph as Graph).sendAttachment('facebook', page.externalId as string, sending.token, order.buyerId, { type: 'file', url })
+      else await (graph as Graph).sendImages('facebook', page.externalId as string, sending.token, order.buyerId, [url])
       await store.expireShopReceipt(receipt.id, new Date(now().getTime() + HOUR_MS))
       return true
     } catch (error) {
@@ -567,20 +596,73 @@ export class OrderDesk {
       return
     }
     if (!(await store.startOrderOffer(offer.id))) return this.resume(page, message)
+    await this.begin(page, sending, message, { postId: offer.postId, buyerName: offer.buyerName, lang: offer.lang, template, product: null })
+  }
+
+  /**
+   * A tap on a product's «Order» (a card's button, or the line after its pictures): the form starts for that
+   * product, with its name and price on the order and its own sizes and colours as the choices. If a form for
+   * the same product is under way it goes on where it was; one for another product is dropped (it was never
+   * sent) and the new one starts, as the form's own restart does. A product that has run out starts nothing
+   * (replies.ts tells the buyer before it comes here).
+   */
+  async buy(page: Page, offer: ReplyOffer, template: Template, product: TemplateProduct, tap: { senderId: string; messageId: string | null }): Promise<void> {
+    await this.serial(page, tap.senderId, async () => {
+      const { store, now, record } = this.options
+      const message = { senderId: tap.senderId, messageId: tap.messageId }
+      // The buyer tapped: Messenger lets the page answer for 24 hours again, and what waited for that goes first.
+      await this.reopened(page, tap.senderId)
+      const at = now()
+      if (page.status !== 'active' || !page.plan || page.plan.endsAt <= at || !paidPlan(page)) {
+        record?.('shop.tap', page.ownerId, { pageId: page.id, result: 'no_plan' })
+        return
+      }
+      const sending = await this.tokenOf(page)
+      if (!sending) {
+        record?.('shop.tap', page.ownerId, { pageId: page.id, result: 'no_token' })
+        return
+      }
+      if (!template.order?.on || !product.inStock) {
+        await this.send(page, sending.link, sending.token, tap.senderId, [{ text: FORM_WORDS[offer.lang].unavailable }])
+        record?.('shop.tap', page.ownerId, { pageId: page.id, result: 'form_off' })
+        return
+      }
+      const open = await store.openShopOrder(page.id, tap.senderId, new Date(at.getTime() - WINDOW_MS))
+      if (open?.step) {
+        if (open.productId === product.id) return this.resume(page, { ...message, pageExternalId: page.externalId ?? '', text: null, payload: null })
+        await store.deleteShopOrder(open.id)
+      }
+      await this.begin(page, sending, message, { postId: offer.postId, buyerName: offer.buyerName, lang: offer.lang, template, product })
+    })
+  }
+
+  /** The order, kept as the buyer starts it, and its first question (the form's own product, or one of the template's products). */
+  private async begin(
+    page: Page,
+    sending: { link: PageLink; token: string },
+    message: { senderId: string; messageId: string | null },
+    source: { postId: string; buyerName: string; lang: ReplyLang; template: Template; product: TemplateProduct | null },
+  ): Promise<void> {
+    const { store, now, record } = this.options
+    const { template, product, lang } = source
+    const form = template.order as TemplateOrderForm
+    const at = now()
     const steps = stepsOf(form)
     let order: ShopOrder = {
       id: newId('so'),
       code: newOrderCode(),
       ownerId: page.ownerId,
       pageId: page.id,
-      postId: offer.postId,
+      postId: source.postId,
       templateId: template.id,
+      productId: product?.id ?? null,
       buyerId: message.senderId,
-      buyerName: offer.buyerName,
-      lang: offer.lang,
+      buyerName: source.buyerName,
+      lang,
       category: form.category,
-      product: form.product,
-      price: form.price,
+      // Copied now: a later edit of the template never rewrites an order.
+      product: product ? nameFor(product, lang) : form.product,
+      price: product ? product.price : form.price,
       phone: null,
       city: null,
       address: null,
@@ -614,9 +696,9 @@ export class OrderDesk {
         order = { ...order, code: newOrderCode() }
       }
     }
-    const first = questionOf(order, order.step as OrderStep, form)
+    const first = questionOf(order, order.step as OrderStep, formFor(template, order.productId))
     await this.send(page, sending.link, sending.token, message.senderId, [{ ...first, text: `${FORM_WORDS[order.lang].start(firstName(order.buyerName))}\n\n${first.text}` }])
-    record?.('shop.order_started', page.ownerId, { pageId: page.id, orderId: order.id })
+    record?.('shop.order_started', page.ownerId, { pageId: page.id, orderId: order.id, product: Boolean(product) })
   }
 
   /** The order under way asks its question again (a second tap, a sticker instead of an answer). */
@@ -626,7 +708,7 @@ export class OrderDesk {
     if (!order?.step || (message.messageId && order.lastMessageId === message.messageId)) return
     const sending = await this.tokenOf(page)
     if (!sending) return
-    const form = (await store.findTemplate(order.templateId))?.order ?? null
+    const form = formFor(await store.findTemplate(order.templateId), order.productId)
     if (await this.send(page, sending.link, sending.token, message.senderId, [questionOf(order, order.step, form)])) {
       await store.updateShopOrder(order.id, { lastMessageId: message.messageId, lastBuyerAt: now() }, now())
     }
@@ -645,7 +727,7 @@ export class OrderDesk {
     const sending = await this.tokenOf(page)
     if (!sending) return
     const { link, token } = sending
-    const form = (await store.findTemplate(order.templateId))?.order ?? null
+    const form = formFor(await store.findTemplate(order.templateId), order.productId)
     const words = FORM_WORDS[order.lang]
     const seen = { lastMessageId: message.messageId, lastBuyerAt: at }
     const result = readAnswer(order, inputOf(message))
@@ -733,7 +815,7 @@ export class OrderDesk {
       }
       const sending = await this.tokenOf(page)
       if (!sending) return 'failed'
-      return (await this.sendPicture(page, sending, fresh.buyerId, receipt.id)) ? 'sent' : 'failed'
+      return (await this.sendReceiptFile(page, sending, fresh, receipt.id)) ? 'sent' : 'failed'
     })
   }
 }
@@ -747,7 +829,7 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0]?.slice(0, 40) ??
 const OWNER_STATUSES = SHOP_ORDER_STATUSES.filter((status) => status !== 'incomplete')
 const LIST_STATUSES = [...SHOP_ORDER_STATUSES, 'placed'] as const
 const EXPORT_MAX = 5000
-/** A receipt's picture, as an app draws it (about 1080 pixels wide, a few hundred kilobytes). */
+/** A receipt as an app makes it: a PDF of a page or two, or (before PDFs) a picture about 1080 pixels wide. */
 const RECEIPT_BYTES_MAX = 3 * 1024 * 1024
 
 /** An order as the app and the console show it (never the buyer's Messenger id). */
@@ -981,8 +1063,9 @@ export function shopRoutes(kit: Kit, desk: OrderDesk): void {
   })
 
   /**
-   * The receipt's picture the owner's app made (its design, its fonts), for the buyer: sent in Messenger now, or
-   * with the message waiting for them to write again. A PNG, as an app draws it.
+   * The receipt the owner's app made (its design, its fonts), for the buyer: a PDF in the buyer's language, sent in
+   * Messenger now, or with the message waiting for them to write again. A PNG (what the app made before PDFs) is
+   * still taken, for an app tab opened before the change.
    */
   route('PUT', '/v1/my/shop-orders/:id/receipt', 'customer', async (context) => {
     const { user } = signedIn(context)
@@ -990,14 +1073,20 @@ export function shopRoutes(kit: Kit, desk: OrderDesk): void {
     const order = await ownOrder(user.id, context.params.id)
     if (order.status === 'incomplete') throw new HttpError(409, 'order_incomplete')
     const type = (header(context.request, 'content-type') ?? '').split(';')[0]?.trim().toLowerCase()
-    if (type !== 'image/png') throw new HttpError(415, 'image_required')
+    if (type !== 'application/pdf' && type !== 'image/png') throw new HttpError(415, 'receipt_required')
     const bytes = await readRaw(context.request, RECEIPT_BYTES_MAX)
-    const info = imageInfo(bytes)
-    if (!info || info.type !== 'image/png' || info.width < 600 || info.width > 2400 || info.height < 600 || info.height > 6000) throw new HttpError(400, 'invalid_image')
+    if (type === 'application/pdf') {
+      // A PDF starts with "%PDF-" and ends with "%%EOF" (and is more than a header).
+      if (bytes.length < 100 || bytes.subarray(0, 5).toString('latin1') !== '%PDF-' || !bytes.subarray(-1024).toString('latin1').includes('%%EOF')) throw new HttpError(400, 'invalid_pdf')
+    } else {
+      const info = imageInfo(bytes)
+      if (!info || info.type !== 'image/png' || info.width < 600 || info.width > 2400 || info.height < 600 || info.height > 6000) throw new HttpError(400, 'invalid_image')
+    }
     const receipt: ShopReceipt = {
-      id: `${randomBytes(16).toString('base64url')}.png`,
+      id: `${randomBytes(16).toString('base64url')}${type === 'image/png' ? '.png' : ''}`,
       orderId: order.id,
       ownerId: user.id,
+      type,
       data: bytes,
       size: bytes.length,
       createdAt: context.now,
@@ -1007,17 +1096,31 @@ export function shopRoutes(kit: Kit, desk: OrderDesk): void {
     const told = await desk.sendReceipt(order, receipt)
     // Not sent and not waiting: nothing will fetch it.
     if (told === 'failed') await store.deleteShopReceipt(receipt.id)
-    event(context, 'activity', 'shop.receipt', { details: { orderId: order.id, pageId: order.pageId, size: bytes.length, told } })
+    event(context, 'activity', 'shop.receipt', { details: { orderId: order.id, pageId: order.pageId, size: bytes.length, type, told } })
     const saved = (await store.findShopOrder(order.id)) as ShopOrder
     return { status: 200, body: { order: shopOrderJson(saved, context.now), told } }
   })
 
-  // A receipt's picture, for Meta to fetch while it delivers the message (an address only Meta is given).
+  // A receipt's PDF, for Meta to fetch while it delivers the message (an address only Meta is given): its id, then the file's name.
+  route('GET', '/v1/receipts/:id/:name', 'public', async (context) => {
+    const id = context.params.id ?? ''
+    const name = context.params.name ?? ''
+    if (!/^[A-Za-z0-9_-]{22}$/.test(id) || !/^welambot-[A-Za-z0-9]{4,12}\.pdf$/.test(name)) throw new HttpError(404, 'not_found')
+    const receipt = await store.findShopReceipt(id)
+    if (!receipt || receipt.type !== 'application/pdf' || receipt.expiresAt <= context.now) throw new HttpError(404, 'not_found')
+    return {
+      status: 200,
+      bytes: receipt.data,
+      headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${name}"`, 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' },
+    }
+  })
+
+  // A receipt's picture kept from before PDFs.
   route('GET', '/v1/receipts/:file', 'public', async (context) => {
     const file = context.params.file ?? ''
     if (!/^[A-Za-z0-9_-]{22}\.png$/.test(file)) throw new HttpError(404, 'not_found')
     const receipt = await store.findShopReceipt(file)
-    if (!receipt || receipt.expiresAt <= context.now) throw new HttpError(404, 'not_found')
+    if (!receipt || receipt.type !== 'image/png' || receipt.expiresAt <= context.now) throw new HttpError(404, 'not_found')
     return { status: 200, bytes: receipt.data, headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' } }
   })
 

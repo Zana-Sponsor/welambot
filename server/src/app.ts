@@ -116,33 +116,16 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
         : null
   /** Replies are written to the console's log as activity (their own limit, like customers' actions). */
   const replyEvents = new RateLimiter(3000, MINUTE)
-  const replier = new Replier({
-    store,
-    graph,
-    facebook: config.facebook,
-    log: log.child({ part: 'replies' }),
-    now,
-    random,
-    record: (action, userId, details) => {
-      if (!replyEvents.hit('all').ok) return
-      store
-        .addEvent({ id: newId('evt'), at: now(), kind: 'activity', action, userId, ip: null, path: null, status: null, message: null, requestId: null, details })
-        .catch((error: unknown) => log.error('event.failed', { action, error }))
-    },
-  })
-  const desk = new OrderDesk({
-    store,
-    graph,
-    facebook: config.facebook,
-    log: log.child({ part: 'shop' }),
-    now,
-    record: (action, userId, details) => {
-      if (!replyEvents.hit('all').ok) return
-      store
-        .addEvent({ id: newId('evt'), at: now(), kind: 'activity', action, userId, ip: null, path: null, status: null, message: null, requestId: null, details })
-        .catch((error: unknown) => log.error('event.failed', { action, error }))
-    },
-  })
+  const recordReply = (action: string, userId: string | null, details: Record<string, unknown>) => {
+    if (!replyEvents.hit('all').ok) return
+    store
+      .addEvent({ id: newId('evt'), at: now(), kind: 'activity', action, userId, ip: null, path: null, status: null, message: null, requestId: null, details })
+      .catch((error: unknown) => log.error('event.failed', { action, error }))
+  }
+  /** One lock per buyer (`<page>:<buyer>`) for the replier's sequences and the order desk's questions: two never interleave. */
+  const buyerLock = new KeyedLock()
+  const desk = new OrderDesk({ store, graph, facebook: config.facebook, log: log.child({ part: 'shop' }), now, record: recordReply, buyerLock })
+  const replier = new Replier({ store, graph, facebook: config.facebook, log: log.child({ part: 'replies' }), now, random, record: recordReply, buyerLock, orders: desk })
   const cookieName = config.cookieSecure ? '__Host-wb_session' : 'wb_session'
   const clearCookie = sessionCookie(cookieName, '', 0, config.cookieSecure)
   const limits = {

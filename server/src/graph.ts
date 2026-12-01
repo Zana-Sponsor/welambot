@@ -87,11 +87,40 @@ export interface GraphTokenInfo {
   scopes: string[]
 }
 
-/** The one private message for a comment: its text, and a button that brings back `payload` when tapped. */
-export interface PrivateMessage {
-  text: string
-  button?: { title: string; payload: string }
+/** A quick reply: a button under a message that sends `payload` back to the app when tapped (titles up to 20 characters). */
+export interface QuickReply {
+  title: string
+  payload: string
 }
+
+/** A file Meta fetches from an address of ours (its Content-Type must say what it is: `audio/wav`, `application/pdf`). */
+export interface Attachment {
+  type: 'image' | 'audio' | 'file'
+  url: string
+}
+
+/** A button on a card: a postback, which comes back to the app as a `messaging_postbacks` event. */
+export interface CardButton {
+  title: string
+  payload: string
+}
+
+/** One element of a generic template: a picture, a title and a line under it (80 characters each), up to 3 buttons. */
+export interface Card {
+  title: string
+  subtitle: string
+  imageUrl: string
+  buttons: CardButton[]
+}
+
+/**
+ * What one message carries: text, one attachment or a generic template (cards), each with optional quick replies.
+ * The one private message Meta allows for a comment is one of these.
+ */
+export type PrivateMessage =
+  | { text: string; quickReplies?: readonly QuickReply[] }
+  | { attachment: Attachment; quickReplies?: readonly QuickReply[] }
+  | { cards: readonly Card[]; quickReplies?: readonly QuickReply[] }
 
 /**
  * A message in a conversation the person opened (Messenger lets the page answer for 24 hours after their last
@@ -104,9 +133,18 @@ export interface ChatMessage {
   askPhone?: boolean
 }
 
-/** Messenger's limits: a message's text, and its quick replies. */
+/**
+ * Messenger's and Instagram's limits for what a message carries, as the platform documents them: a message's
+ * text (Messenger counts characters, Instagram bytes: meta.ts), up to 13 quick replies with titles of up to 20
+ * characters, and a generic template of up to 10 cards with a title and a subtitle of up to 80 characters, up to
+ * 3 buttons each (titles up to 20 characters). A message holds text or an attachment; quick replies ride on
+ * either. Not read from Meta's pages at implementation time (they could not be opened from the build machine):
+ * the real-page test (the owner's checklist) is where a refusal would show.
+ */
 export const CHAT_TEXT_MAX = 2000
 export const QUICK_REPLIES_MAX = 13
+export const CARDS_MAX = 10
+export const CARD_BUTTONS_MAX = 3
 
 export type MetaPlatform = 'facebook' | 'instagram'
 
@@ -133,14 +171,18 @@ export interface Graph {
   like(commentId: string, pageToken: string): Promise<void>
   /**
    * The one private message Meta allows for a comment (within 7 days of it), sent by the page (`senderId`: the
-   * Facebook page's id, or the Instagram account's). Returns the commenter's id in messages (page- or
-   * Instagram-scoped), when Meta says it.
+   * Facebook page's id, or the Instagram account's): text, an attachment or cards (Facebook; Instagram's is text),
+   * each with quick replies. Returns the commenter's id in messages (page- or Instagram-scoped), when Meta says it.
    */
   privateReply(senderId: string, token: string, commentId: string, message: PrivateMessage): Promise<{ recipientId: string | null }>
   /** Pictures in one message (Facebook: up to 30, Instagram: up to 10), to someone who has just written (24 hours). */
   sendImages(platform: MetaPlatform, senderId: string, token: string, recipientId: string, urls: readonly string[]): Promise<void>
-  /** A text (with buttons) in Messenger, to someone who wrote to the page in the last 24 hours. */
-  sendMessage(senderId: string, token: string, recipientId: string, message: ChatMessage): Promise<void>
+  /** One file (a picture, a voice note, a PDF) by its address, with quick replies if any, to someone who wrote in the last 24 hours. */
+  sendAttachment(platform: MetaPlatform, senderId: string, token: string, recipientId: string, attachment: Attachment, quickReplies?: readonly QuickReply[]): Promise<void>
+  /** A generic template of 1 to 10 cards with postback buttons, to someone who wrote in the last 24 hours. */
+  sendCards(platform: MetaPlatform, senderId: string, token: string, recipientId: string, cards: readonly Card[]): Promise<void>
+  /** A text (with buttons) in Messenger (or Instagram), to someone who wrote to the page in the last 24 hours. */
+  sendMessage(senderId: string, token: string, recipientId: string, message: ChatMessage, platform?: MetaPlatform): Promise<void>
 
   // Instagram, with the business's token (Unified Login)
   /** Whose app the token is for, whether it works and the permissions it carries. */
@@ -171,6 +213,33 @@ export const appSecretProof = (token: string, appSecret: string) => createHmac('
 
 interface RawError {
   error?: { message?: string; code?: number; error_subcode?: number }
+}
+
+/** The quick replies of a message as Meta takes them (at most 13). */
+const quickBody = (list: readonly QuickReply[] | undefined) => {
+  const quick = (list ?? []).slice(0, QUICK_REPLIES_MAX).map((reply) => ({ content_type: 'text', title: reply.title, payload: reply.payload }))
+  return quick.length ? { quick_replies: quick } : {}
+}
+
+/**
+ * A message as Meta's Send API takes it. Cards are a generic template: each has a title, a line, a picture and
+ * up to 3 postback buttons; on Facebook the pictures are asked to be square (`image_aspect_ratio`), as product
+ * photos are mostly square or upright and a 1.91:1 crop would cut them (an assumption to confirm on a real page).
+ */
+export function messageBody(message: PrivateMessage, platform: MetaPlatform): Record<string, unknown> {
+  const quick = quickBody(message.quickReplies)
+  if ('text' in message) return { text: message.text, ...quick }
+  if ('attachment' in message) return { attachment: { type: message.attachment.type, payload: { url: message.attachment.url } }, ...quick }
+  const elements = message.cards.slice(0, CARDS_MAX).map((card) => ({
+    title: card.title,
+    ...(card.subtitle ? { subtitle: card.subtitle } : {}),
+    ...(card.imageUrl ? { image_url: card.imageUrl } : {}),
+    ...(card.buttons.length ? { buttons: card.buttons.slice(0, CARD_BUTTONS_MAX).map((button) => ({ type: 'postback', title: button.title, payload: button.payload })) } : {}),
+  }))
+  return {
+    attachment: { type: 'template', payload: { template_type: 'generic', ...(platform === 'facebook' ? { image_aspect_ratio: 'square' } : {}), elements } },
+    ...quick,
+  }
 }
 
 export function createGraph(settings: GraphSettings, doFetch: Fetch = fetch): Graph {
@@ -344,13 +413,7 @@ export function createGraph(settings: GraphSettings, doFetch: Fetch = fetch): Gr
     },
 
     async privateReply(senderId, token, commentId, message) {
-      const body = {
-        recipient: { comment_id: commentId },
-        message: {
-          text: message.text,
-          ...(message.button ? { quick_replies: [{ content_type: 'text', title: message.button.title, payload: message.button.payload }] } : {}),
-        },
-      }
+      const body = { recipient: { comment_id: commentId }, message: messageBody(message, 'facebook') }
       const data = await call<{ recipient_id?: unknown }>('POST', `/${encodeURIComponent(senderId)}/messages`, { token, json: body })
       return { recipientId: typeof data?.recipient_id === 'string' && data.recipient_id ? data.recipient_id : null }
     },
@@ -366,7 +429,21 @@ export function createGraph(settings: GraphSettings, doFetch: Fetch = fetch): Gr
       })
     },
 
-    async sendMessage(senderId, token, recipientId, message) {
+    async sendAttachment(platform, senderId, token, recipientId, attachment, quickReplies) {
+      await call('POST', `/${encodeURIComponent(senderId)}/messages`, {
+        token,
+        json: { recipient: { id: recipientId }, ...(platform === 'facebook' ? { messaging_type: 'RESPONSE' } : {}), message: messageBody({ attachment, ...(quickReplies ? { quickReplies } : {}) }, platform) },
+      })
+    },
+
+    async sendCards(platform, senderId, token, recipientId, cards) {
+      await call('POST', `/${encodeURIComponent(senderId)}/messages`, {
+        token,
+        json: { recipient: { id: recipientId }, ...(platform === 'facebook' ? { messaging_type: 'RESPONSE' } : {}), message: messageBody({ cards }, platform) },
+      })
+    },
+
+    async sendMessage(senderId, token, recipientId, message, platform = 'facebook') {
       const quick = [
         ...(message.askPhone ? [{ content_type: 'user_phone_number' }] : []),
         ...(message.buttons ?? []).map((button) => ({ content_type: 'text', title: button.title, payload: button.payload })),
@@ -375,7 +452,7 @@ export function createGraph(settings: GraphSettings, doFetch: Fetch = fetch): Gr
         token,
         json: {
           recipient: { id: recipientId },
-          messaging_type: 'RESPONSE',
+          ...(platform === 'facebook' ? { messaging_type: 'RESPONSE' } : {}),
           message: { text: [...message.text].slice(0, CHAT_TEXT_MAX).join(''), ...(quick.length ? { quick_replies: quick } : {}) },
         },
       })

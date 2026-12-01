@@ -1,12 +1,12 @@
 import { MongoClient, MongoServerError, type Collection, type Db, type Filter, type UpdateFilter } from 'mongodb'
 import type { Logger } from './log.ts'
-import { withParts } from './answers.ts'
+import { type StoredTemplate, withParts } from './answers.ts'
 import { DEFAULT_PACKAGES, freeDaysOf, UNLIMITED_PLANS_UPDATE, UNLIMITED_POSTS } from './packages.ts'
 import { newOrderCode } from './security.ts'
 import {
   ConflictError,
   defined,
-  type ImageOfferPatch,
+  type ReplyOfferPatch,
   MESSAGE_NOT_SENT,
   type OrderPatch,
   type OrderQuery,
@@ -26,7 +26,7 @@ import type {
   AppSettings,
   AuditEntry,
   EventKind,
-  ImageOffer,
+  ReplyOffer,
   LogEvent,
   Media,
   Notice,
@@ -76,13 +76,13 @@ type TemplateDoc = Doc<Template>
 type PostSettingDoc = Doc<PostSetting>
 type ReplyJobDoc = Doc<ReplyJob>
 type MediaDoc = Doc<Media>
-type OfferDoc = Doc<ImageOffer>
+type OfferDoc = Doc<ReplyOffer>
 type SpecialOfferDoc = Doc<SpecialOffer>
 type OrderOfferDoc = Doc<OrderOffer>
 type ShopOrderDoc = Doc<ShopOrder>
 type ShopReceiptDoc = Doc<ShopReceipt>
 
-/** Orders kept before codes, more questions and waiting messages: none of them (codes come in migrate()). */
+/** Orders kept before codes, more questions, waiting messages and products: none of them (codes come in migrate()). */
 const toShopOrder = (doc: ShopOrderDoc): ShopOrder => {
   const order = fromDoc<ShopOrder>(doc)
   return {
@@ -94,12 +94,17 @@ const toShopOrder = (doc: ShopOrderDoc): ShopOrder => {
     weight: order.weight ?? null,
     date: order.date ?? null,
     message: order.message ?? null,
+    productId: order.productId ?? null,
     pending: Array.isArray(order.pending) ? order.pending : [],
   }
 }
 
 /** Receipts' bytes come back from the driver as its Binary: a Buffer again (bytesOf, below). */
-const toReceipt = (doc: ShopReceiptDoc): ShopReceipt => ({ ...fromDoc<ShopReceipt>(doc), data: bytesOf((doc as { data?: unknown }).data) })
+/** Receipts kept before PDFs are pictures (`image/png`). */
+const toReceipt = (doc: ShopReceiptDoc): ShopReceipt => {
+  const receipt = fromDoc<ShopReceipt>(doc)
+  return { ...receipt, type: receipt.type ?? 'image/png', data: bytesOf((doc as { data?: unknown }).data) }
+}
 interface SettingsDoc extends AppSettings {
   _id: 'app'
 }
@@ -139,12 +144,11 @@ const toNotice = (doc: NoticeDoc): Notice => {
   return { ...notice, kind: notice.kind ?? 'message', pageId: notice.pageId ?? null, data: notice.data ?? {} }
 }
 
-/** Templates saved before private messages could offer pictures: none. */
-/** Templates saved before pictures, questions, Arabic and order forms: none of them. */
-const toTemplate = (doc: TemplateDoc): Template => {
-  const template = fromDoc<Template>(doc)
-  return withParts({ ...template, images: Array.isArray(template.images) ? template.images : [], imageButton: typeof template.imageButton === 'string' ? template.imageButton : '' })
-}
+/**
+ * Templates saved before pictures, questions, Arabic, order forms, blocks, voice and products read with defaults,
+ * and the fields of before blocks (`dmSend`, `imageButton`) become blocks (answers.ts: no one-off change of the database).
+ */
+const toTemplate = (doc: TemplateDoc): Template => withParts(fromDoc<StoredTemplate>(doc))
 
 /** Jobs saved before Instagram: no commenter's name. */
 const toReplyJob = (doc: ReplyJobDoc): ReplyJob => {
@@ -161,7 +165,29 @@ function bytesOf(value: unknown): Buffer {
   return Buffer.alloc(0)
 }
 
-const toMedia = (doc: MediaDoc): Media => ({ ...fromDoc<Media>(doc), data: bytesOf((doc as { data?: unknown }).data) })
+/** Pictures kept before recordings have no length. */
+const toMedia = (doc: MediaDoc): Media => {
+  const media = fromDoc<Media>(doc)
+  return { ...media, seconds: media.seconds ?? 0, data: bytesOf((doc as { data?: unknown }).data) }
+}
+
+/** Offers kept before blocks (pictures only, taps on `WB_IMG:`): their pictures, no snapshot of blocks, no expiry. */
+const toReplyOffer = (doc: OfferDoc): ReplyOffer => {
+  const offer = fromDoc<ReplyOffer>(doc)
+  return {
+    ...offer,
+    platform: offer.platform ?? 'facebook',
+    postId: offer.postId ?? '',
+    buyerName: offer.buyerName ?? '',
+    lang: offer.lang ?? 'ckb',
+    templateId: offer.templateId ?? '',
+    rest: offer.rest ?? null,
+    images: Array.isArray(offer.images) ? offer.images : [],
+    progress: offer.progress ?? 0,
+    restSentAt: offer.restSentAt ?? null,
+    expiresAt: offer.expiresAt ?? null,
+  }
+}
 
 /** A filter built field by field (the driver's own type cannot follow dotted paths like 'plan.endsAt'). */
 const where = <T>(filter: Record<string, unknown>) => filter as unknown as Filter<T>
@@ -273,9 +299,19 @@ export class MongoStore implements Store {
     await this.media.createIndex({ createdAt: 1 })
     await this.offers.createIndex({ createdAt: 1 }, { expireAfterSeconds: OFFERS_KEEP_SECONDS })
     await this.offers.createIndex({ status: 1, images: 1 })
+    await this.offers.createIndex({ status: 1, 'rest.images': 1 })
+    await this.offers.createIndex({ status: 1, 'rest.voice': 1 })
     await this.offers.createIndex({ status: 1, updatedAt: 1 })
+    // The first written reply of a person finds the offer waiting for them.
+    await this.offers.createIndex({ pageId: 1, recipientId: 1, status: 1, createdAt: -1 })
     await this.specialOffers.createIndex({ pageId: 1, status: 1, createdAt: -1 })
     await this.templates.createIndex({ 'topics.images': 1 })
+    // What the media sweep asks: is a recording or a product's picture still used by a template.
+    await this.templates.createIndex({ 'products.images': 1 })
+    await this.templates.createIndex({ 'voice.media': 1 })
+    await this.templates.createIndex({ 'voice.mediaAr': 1 })
+    await this.templates.createIndex({ 'topics.voice.media': 1 })
+    await this.templates.createIndex({ 'topics.voice.mediaAr': 1 })
     await this.orderOffers.createIndex({ createdAt: 1 }, { expireAfterSeconds: OFFERS_KEEP_SECONDS })
     await this.shopOrders.createIndex({ ownerId: 1, pageId: 1, createdAt: -1 })
     await this.shopOrders.createIndex({ pageId: 1, status: 1, createdAt: -1 })
@@ -331,7 +367,7 @@ export class MongoStore implements Store {
     const planless = await this.pages.find(where<PageDoc>({ plan: null }), { projection: { _id: 1 } }).toArray()
     if (planless.length) await this.postSettings.updateMany(where<PostSettingDoc>({ pageId: { $in: planless.map((page) => page._id) }, active: true }), { $set: { active: false } })
     // Templates from before pictures could go with the private message: none.
-    await this.templates.updateMany(where<TemplateDoc>({ images: { $exists: false } }), { $set: { images: [], imageButton: '' } })
+    await this.templates.updateMany(where<TemplateDoc>({ images: { $exists: false } }), { $set: { images: [] } })
     // Links from before private messages had a button: a subscribed page sent its feed only (main.ts asks again
     // for the messages too).
     await this.links.updateMany(where<LinkDoc>({ fields: { $exists: false }, subscribed: true }), { $set: { fields: ['feed'] } })
@@ -848,23 +884,47 @@ export class MongoStore implements Store {
     })
   }
 
-  async countMediaOf(ownerId: string): Promise<number> {
-    return this.media.countDocuments({ ownerId })
+  async countMediaOf(ownerId: string, kind: 'image' | 'voice' = 'image'): Promise<number> {
+    return this.media.countDocuments(where<MediaDoc>({ ownerId, type: kind === 'voice' ? 'audio/wav' : { $ne: 'audio/wav' } }))
   }
 
   async unusedMedia(before: Date, limit: number): Promise<string[]> {
     const old = await this.media.find(where<MediaDoc>({ createdAt: { $lt: before } }), { projection: { _id: 1 } }).sort({ createdAt: 1 }).limit(limit).toArray()
     if (!old.length) return []
     const ids = old.map((doc) => doc._id)
+    const some = { $in: ids }
+    // A template uses a file in its message (pictures, recordings, products' pictures) or in its questions' answers.
     const [templates, offers] = await Promise.all([
       this.templates
-        .find(where<TemplateDoc>({ $or: [{ images: { $in: ids } }, { 'topics.images': { $in: ids } }] }), { projection: { images: 1, 'topics.images': 1 } })
+        .find(
+          where<TemplateDoc>({
+            $or: [
+              { images: some },
+              { 'topics.images': some },
+              { 'products.images': some },
+              { 'voice.media': some },
+              { 'voice.mediaAr': some },
+              { 'topics.voice.media': some },
+              { 'topics.voice.mediaAr': some },
+            ],
+          }),
+          { projection: { images: 1, 'topics.images': 1, 'products.images': 1, voice: 1, 'topics.voice': 1 } },
+        )
         .toArray(),
-      this.offers.find(where<OfferDoc>({ status: { $in: ['pending', 'sending'] }, images: { $in: ids } }), { projection: { images: 1 } }).toArray(),
+      // An offer still waiting for its tap (or being sent) needs the files its blocks hold.
+      this.offers
+        .find(where<OfferDoc>({ status: { $in: ['pending', 'sending'] }, $or: [{ images: some }, { 'rest.images': some }, { 'rest.voice': some }] }), { projection: { images: 1, rest: 1 } })
+        .toArray(),
     ])
+    const voiceIds = (voice: { media?: string; mediaAr?: string | null } | null | undefined) => [voice?.media, voice?.mediaAr].filter((id): id is string => typeof id === 'string')
     const used = new Set<string>([
-      ...templates.flatMap((doc) => [...(doc.images ?? []), ...(doc.topics ?? []).flatMap((topic) => topic.images ?? [])]),
-      ...offers.flatMap((doc) => doc.images ?? []),
+      ...templates.flatMap((doc) => [
+        ...(doc.images ?? []),
+        ...voiceIds(doc.voice),
+        ...(doc.products ?? []).flatMap((product) => product.images ?? []),
+        ...(doc.topics ?? []).flatMap((topic) => [...(topic.images ?? []), ...voiceIds(topic.voice)]),
+      ]),
+      ...offers.flatMap((doc) => [...(doc.images ?? []), ...(doc.rest?.images ?? []), ...(doc.rest?.voice ? [doc.rest.voice] : [])]),
     ])
     return ids.filter((id) => !used.has(id))
   }
@@ -880,31 +940,44 @@ export class MongoStore implements Store {
     return result.deletedCount
   }
 
-  async addImageOffer(offer: ImageOffer): Promise<void> {
+  async addReplyOffer(offer: ReplyOffer): Promise<void> {
     await this.offers.insertOne(toDoc(offer))
   }
 
-  async findImageOffer(id: string): Promise<ImageOffer | null> {
+  async findReplyOffer(id: string): Promise<ReplyOffer | null> {
     const doc = await this.offers.findOne({ _id: id })
-    return doc ? fromDoc<ImageOffer>(doc) : null
+    return doc ? toReplyOffer(doc) : null
   }
 
-  async claimImageOffer(id: string, now: Date): Promise<ImageOffer | null> {
-    const doc = await this.offers.findOneAndUpdate(where<OfferDoc>({ _id: id, status: 'pending' }), { $set: { status: 'sending', updatedAt: now } }, { returnDocument: 'after' })
-    return doc ? fromDoc<ImageOffer>(doc) : null
+  async claimReplyOffer(id: string, now: Date): Promise<ReplyOffer | null> {
+    // The first claim notes when the other blocks were taken (a retry keeps it): a pipeline update, as $min does not order null before a date.
+    const doc = await this.offers.findOneAndUpdate(
+      where<OfferDoc>({ _id: id, status: 'pending' }),
+      [{ $set: { status: 'sending', updatedAt: now, restSentAt: { $ifNull: ['$restSentAt', now] } } }],
+      { returnDocument: 'after' },
+    )
+    return doc ? toReplyOffer(doc) : null
   }
 
-  async updateImageOffer(id: string, patch: ImageOfferPatch, now: Date): Promise<void> {
+  async findWaitingReplyOffer(pageId: string, recipientId: string, now: Date): Promise<ReplyOffer | null> {
+    const doc = await this.offers.findOne(
+      where<OfferDoc>({ pageId, recipientId, status: 'pending', 'rest.blocks.0': { $exists: true }, $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }] }),
+      { sort: { createdAt: -1 } },
+    )
+    return doc ? toReplyOffer(doc) : null
+  }
+
+  async updateReplyOffer(id: string, patch: ReplyOfferPatch, now: Date): Promise<void> {
     await this.offers.updateOne({ _id: id }, { $set: { ...defined(patch), updatedAt: now } })
   }
 
-  async retryableImageOffers(since: Date, limit: number): Promise<ImageOffer[]> {
+  async retryableReplyOffers(since: Date, limit: number): Promise<ReplyOffer[]> {
     const docs = await this.offers
       .find(where<OfferDoc>({ updatedAt: { $gte: since }, $or: [{ status: 'sending' }, { status: 'pending', attempts: { $gt: 0 } }] }))
       .sort({ updatedAt: 1 })
       .limit(limit)
       .toArray()
-    return docs.map((doc) => fromDoc<ImageOffer>(doc))
+    return docs.map((doc) => toReplyOffer(doc))
   }
 
   // ---------------------------------------------------------------- order forms and shop orders
