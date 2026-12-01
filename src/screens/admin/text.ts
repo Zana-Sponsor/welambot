@@ -7,7 +7,7 @@ import type { EventKind, ImageKind, OrderStatus, PaymentMethod, PlanSource, Plat
  * only on /admin), not in the site's main messages. Numbers use Western digits in all three, as agreed.
  */
 
-export type Section = 'overview' | 'accounts' | 'pages' | 'orders' | 'sales' | 'packages' | 'notices' | 'app' | 'backups' | 'logs' | 'me'
+export type Section = 'overview' | 'accounts' | 'pages' | 'shop' | 'orders' | 'sales' | 'packages' | 'notices' | 'app' | 'backups' | 'logs' | 'me'
 export type LogTab = EventKind | 'admin'
 
 type N = (n: number) => string
@@ -445,6 +445,7 @@ const ckb: AdminText = {
     overview: 'سەرەتا',
     accounts: 'هەژمارەکان',
     pages: 'پەیجەکان',
+    shop: 'داواکارییەکانی پەیج',
     orders: 'ئۆردەرەکان',
     sales: 'فرۆشەکان',
     packages: 'پاکێج و نرخەکان',
@@ -903,6 +904,13 @@ const ckb: AdminText = {
     reload: 'نوێکردنەوەی پەڕە',
   },
   actions: {
+    'shop.order_started': 'کڕیارێک دەستی بە فۆڕمی داواکاری کرد',
+    'shop.order_placed': 'داواکارییەکی نوێ لە ماسنجەر',
+    'shop.order_cancelled': 'کڕیار فۆڕمی داواکاری هەڵوەشاندەوە',
+    'shop.order_status': 'دۆخی داواکاری گۆڕدرا',
+    'shop.order_deleted': 'داواکارییەک سڕایەوە',
+    'shop.orders_exported': 'داواکارییەکان وەک Excel داگیران',
+    'shop.tap': 'دوگمەی داواکردن دانرا بەڵام کاری نەکرد',
     'auth.login': 'چوونەژوورەوە',
     'auth.logout': 'چوونەدەرەوە',
     'auth.login_failed': 'هەوڵی چوونەژوورەوەی هەڵە',
@@ -1043,6 +1051,7 @@ const ar: AdminText = {
     overview: 'نظرة عامة',
     accounts: 'الحسابات',
     pages: 'الصفحات',
+    shop: 'طلبات الصفحات',
     orders: 'الطلبات',
     sales: 'المبيعات',
     packages: 'الباقات والأسعار',
@@ -1496,6 +1505,13 @@ const ar: AdminText = {
     reload: 'تحديث الصفحة',
   },
   actions: {
+    'shop.order_started': 'بدأ زبون استمارة الطلب',
+    'shop.order_placed': 'طلب جديد من ماسنجر',
+    'shop.order_cancelled': 'ألغى الزبون استمارة الطلب',
+    'shop.order_status': 'تغيّرت حالة طلب',
+    'shop.order_deleted': 'حُذف طلب',
+    'shop.orders_exported': 'نُزّلت الطلبات كملف Excel',
+    'shop.tap': 'ضُغط زر الطلب ولم يعمل',
     'auth.login': 'تسجيل دخول',
     'auth.logout': 'تسجيل خروج',
     'auth.login_failed': 'محاولة دخول خاطئة',
@@ -1627,6 +1643,7 @@ const en: AdminText = {
     overview: 'Overview',
     accounts: 'Accounts',
     pages: 'Pages',
+    shop: 'Page orders',
     orders: 'Orders',
     sales: 'Sales',
     packages: 'Packages & prices',
@@ -2080,6 +2097,13 @@ const en: AdminText = {
     reload: 'Reload the page',
   },
   actions: {
+    'shop.order_started': 'A buyer started the order form',
+    'shop.order_placed': 'A new order from Messenger',
+    'shop.order_cancelled': 'A buyer cancelled the order form',
+    'shop.order_status': 'An order’s status changed',
+    'shop.order_deleted': 'An order was deleted',
+    'shop.orders_exported': 'Orders downloaded as Excel',
+    'shop.tap': 'The order button was tapped but did not start',
     'auth.login': 'Signed in',
     'auth.logout': 'Signed out',
     'auth.login_failed': 'Wrong password',

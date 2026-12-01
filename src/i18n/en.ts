@@ -26,7 +26,7 @@ export const en: Messages = {
     months: (n) => s(n, 'month', 'months'),
     sample: 'Sample',
   },
-  nav: { home: 'Home', posts: 'Posts', reels: 'Reels', templates: 'Templates', stats: 'Statistics', plans: 'Plans', profile: 'Profile' },
+  nav: { home: 'Home', posts: 'Posts', reels: 'Reels', templates: 'Templates', orders: 'Orders', stats: 'Statistics', plans: 'Plans', profile: 'Profile' },
   menu: {
     open: 'Open menu',
     close: 'Close menu',
@@ -176,6 +176,8 @@ export const en: Messages = {
     tag: 'Tag',
     dm: 'Message',
     images: (n) => s(n, 'image', 'images'),
+    topics: (n) => s(n, 'question', 'questions'),
+    order: 'Order form',
     usedBy: (n) => `On ${s(n, 'post', 'posts')}`,
   },
   templates: {

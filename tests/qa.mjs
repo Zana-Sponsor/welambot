@@ -69,6 +69,7 @@ const SCREENS = [
   { name: 'template-edit', route: '/templates/t1', wait: '[data-qa=template-form]', session: true, app: true },
   { name: 'plans', route: '/plans', wait: '[data-qa=plans-screen]', session: true, app: true },
   { name: 'stats', route: '/stats', wait: '[data-qa=stats-screen]', session: true, app: true },
+  { name: 'orders', route: '/orders', wait: '[data-qa=orders-list]', session: true, app: true },
   { name: 'history', route: '/plans/history', wait: '[data-qa=history]', session: true, app: true },
   { name: 'profile', route: '/profile', wait: '[data-qa=profile-screen]', session: true, app: true },
 ]
@@ -113,6 +114,7 @@ async function main() {
     await run('templates', templateFlows)
     await run('plans', planFlows)
     await run('stats', statsFlows)
+    await run('shop', shopFlows)
     await run('paused', pausedFlows)
     await run('back', backButtons)
     await run('profile', profileFlows)
@@ -278,7 +280,7 @@ async function layoutMatrix() {
         }
         if (!mobile) {
           const sb = a.sidebar
-          const order = ['/home', '/posts', '/reels', '/templates', '/stats', '/plans', '/profile']
+          const order = ['/home', '/posts', '/reels', '/templates', '/orders', '/stats', '/plans', '/profile']
           const ok =
             sb &&
             sb.logo &&
@@ -290,7 +292,7 @@ async function layoutMatrix() {
             JSON.stringify(sb.nav.map((n) => n.href)) === JSON.stringify(order) &&
             sb.nav.every((n) => n.icon) &&
             sb.nav.filter((n) => n.current === 'page').length === 1
-          note(s, 'sidebar: logo, page switch, open page, seven sections with icons, account', ok, label, JSON.stringify(sb).slice(0, 160))
+          note(s, 'sidebar: logo, page switch, open page, eight sections with icons, account', ok, label, JSON.stringify(sb).slice(0, 160))
         } else {
           note(s, 'phones: no sidebar until the menu opens', !a.sidebar, label, 'sidebar present')
           // Only the app bar stays on top while the page scrolls: no bar or card pinned in the content.
@@ -1060,7 +1062,8 @@ async function templateFlows() {
     check('A reply can be removed', (await count(page, '[data-qa=reply-text]')) === 9)
     for (let i = 0; i < 3; i++) await page.locator('[data-qa=reply-text]').nth(i).fill(`Reply ${i + 1}`)
     await page.click('[data-qa=dm-switch]')
-    await page.click('[data-qa=images-switch]')
+    // The private message carries its text and pictures (Meta's one message: the pictures come on a tap).
+    await page.click('[data-qa=send-choice] [data-qa=segment][data-value=both]')
     await page.click('[data-qa=template-save]')
     const alerts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=template-form] [role=alert]')].map((e) => e.textContent))
     check('Turned-on extras must be filled (message text, at least one image)', alerts.length === 2, alerts.join(' | '))
@@ -1407,6 +1410,185 @@ async function statsFlows() {
     const { context, page } = await openPage({ width: 390, route: '/stats', session: true, pageId: 'p3', waitFor: '[data-qa=stats-empty]' })
     const link = await page.getAttribute('[data-qa=stats-empty] a', 'href')
     check('No comments yet: it says so, with the way to turn a post on', link === '/posts' && (await count(page, '[data-qa=stats-figures]')) === 0, link)
+    await context.close()
+  })
+}
+
+// ---------------------------------------------------------------- orders and answers by question
+async function shopFlows() {
+  group('Orders in Messenger, answers by question')
+  const DEMO = 'welambot.demo.v5'
+  const stored = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null'), DEMO)
+
+  await step('The app and the server suggest the same words for each question and for an order', async () => {
+    const client = readFileSync('src/screens/TemplateExtras.tsx', 'utf8')
+    const server = readFileSync('server/src/words.ts', 'utf8')
+    const lists = (source) => {
+      const block = source.slice(source.indexOf('PRESET_WORDS = {'), source.indexOf('} as const', source.indexOf('PRESET_WORDS = {')))
+      return block.replace(/\s+/g, ' ')
+    }
+    check('The suggested words are the same in the app and on the server (server/src/words.ts)', lists(client).length > 500 && lists(client) === lists(server), `${lists(client).length} / ${lists(server).length}`)
+  })
+
+  await step('Template editor: questions, Arabic replies and the order form (a paid plan)', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/templates/t2', session: true, waitFor: '[data-qa=template-form]' })
+    await page.locator('[data-qa=topics-section]').waitFor()
+    check('A paid plan opens the questions, Arabic and the order form (no lock)', (await count(page, '[data-qa=order-section]')) === 1 && (await count(page, '[data-qa=arabic-switch]')) === 1 && (await count(page, '[data-qa=paid-lock]')) === 0)
+    check('The template’s price question is listed, closed', (await count(page, '[data-qa=topic][data-kind=price]')) === 1 && (await count(page, '[data-qa=topic-reply]')) === 0)
+    await page.click('[data-qa=topic-add]')
+    const kinds = await page.$$eval('[data-qa=topic-kind]', (els) => els.map((e) => e.dataset.kind))
+    check('Each kind of question once (price is taken), your own as often as you like', !kinds.includes('price') && kinds.includes('address') && kinds.includes('custom'), kinds.join(','))
+    await page.click('[data-qa=topic-kind][data-kind=address]')
+    const address = page.locator('[data-qa=topic][data-kind=address]')
+    const words = await address.locator('[data-qa=word]').count()
+    check('The new question opens with its words and its reply ready', words > 5 && (await address.locator('[data-qa=topic-reply]').inputValue()).length > 0, `${words} words`)
+    await address.locator('[data-qa=word-input]').fill('شوێنتان')
+    await address.locator('[data-qa=word-input]').press('Enter')
+    await address.locator('[data-qa=word-input]').fill('مكانكم')
+    await address.locator('[data-qa=word-add]').click()
+    check('Words are added with Enter or the button (a word already there is not added twice)', (await address.locator('[data-qa=word]').count()) === words + 1, `${await address.locator('[data-qa=word]').count()}`)
+    await address.locator('[data-qa=word]').first().click()
+    check('…and a tap on one takes it out', (await address.locator('[data-qa=word]').count()) === words)
+    await page.click('[data-qa=template-save]')
+    await page.waitForFunction(() => document.activeElement?.dataset.qa === 'topic-message', null, { timeout: 2000 }).catch(() => {})
+    const refused = await page.evaluate(() => ({ focus: document.activeElement?.dataset.qa, path: location.pathname }))
+    check('A question without its message is not saved: it says so, its field takes the focus', refused.focus === 'topic-message' && refused.path === '/templates/t2', JSON.stringify(refused))
+    await address.locator('[data-qa=topic-message]').fill('هەولێر، شەقامی 60 مەتری، نزیک بازاڕی نیشتمان')
+    await address.locator('[data-qa=send-choice] [data-qa=segment][data-value=images]').click()
+    check('“Images only” hides the message and asks for pictures, saying the short text that goes with them', (await address.locator('[data-qa=topic-message]').count()) === 0 && (await address.locator('[data-qa=topic-add-images]').count()) === 1)
+    await address.locator('[data-qa=send-choice] [data-qa=segment][data-value=text]').click()
+    await page.click('[data-qa=arabic-switch]')
+    await page.locator('[data-qa=reply-text-ar]').first().fill('شكراً لتعليقك، أرسلنا لك التفاصيل')
+    check('Arabic: replies and the message in Arabic, and each question’s', (await count(page, '[data-qa=dm-text-ar]')) === 1 && (await address.locator('[data-qa=topic-reply-ar]').count()) === 1)
+    await page.click('label:has(input[name=order-category][value=shoes])')
+    const sizes = await page.locator('[data-qa=order-sizes] [data-qa=word]').allInnerTexts()
+    check('The order form: shoes offer their sizes (37 to 44)', sizes.map((s) => s.trim()).join(',') === '37,38,39,40,41,42,43,44', sizes.join(','))
+    await page.click('[data-qa=order-field][data-field=color]')
+    check('A question can be left out (colour), and its choices go with it', (await page.getAttribute('[data-qa=order-field][data-field=color]', 'aria-checked')) === 'false' && (await count(page, '[data-qa=order-colors]')) === 0)
+    await page.fill('[data-qa=order-product]', '')
+    await page.click('[data-qa=template-save]')
+    await page.waitForFunction(() => document.activeElement?.dataset.qa === 'order-product', null, { timeout: 2000 }).catch(() => {})
+    check('The order form needs what is sold: not saved, its field takes the focus', (await page.evaluate(() => document.activeElement?.dataset.qa)) === 'order-product')
+    await page.fill('[data-qa=order-product]', 'پێڵاوی وەرزشی')
+    await page.click('[data-qa=template-save]')
+    await page.locator('[data-qa=templates-screen]').waitFor()
+    const card = await text(page, '[data-qa=template-card][data-template=t2]')
+    check('Saved: the list says how many questions, and that the order form is on', card.includes('2 پرسیار') && card.includes('فۆڕمی داواکاری'), card.replace(/\s+/g, ' '))
+    await page.waitForTimeout(300)
+    const saved = (await stored(page))?.templates?.find((t) => t.id === 't2')
+    check(
+      'Kept as written: the questions (with their ids), the Arabic, the shoe sizes, no colour',
+      saved?.topics?.length === 2 &&
+        saved.topics.every((t) => /^t_[0-9a-f]{8}$/.test(t.id)) &&
+        saved.topics[1].words.includes('مكانكم') &&
+        saved.repliesAr?.[0] === 'شكراً لتعليقك، أرسلنا لك التفاصيل' &&
+        saved.order?.category === 'shoes' &&
+        !saved.order.fields.includes('color') &&
+        saved.order.product === 'پێڵاوی وەرزشی',
+      JSON.stringify(saved).slice(0, 200),
+    )
+    await page.click('[data-qa=template-card][data-template=t2] a >> nth=0')
+    await page.locator('[data-qa=topics-section]').waitFor()
+    check('Opened again: Arabic is on with its reply, both questions there', (await page.getAttribute('[data-qa=arabic-switch]', 'aria-checked')) === 'true' && (await count(page, '[data-qa=topic]')) === 2)
+    const bad = unexpected(log)
+    check('Template editor: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
+
+  await step('Without a paid plan: what paid plans add, and the way to them', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+    await page.waitForTimeout(300)
+    await page.evaluate((key) => {
+      const data = JSON.parse(localStorage.getItem(key))
+      data.pages = data.pages.map((p) => (p.plan ? { ...p, plan: { ...p.plan, packageId: 'free' } } : p))
+      localStorage.setItem(key, JSON.stringify(data))
+    }, DEMO)
+    await page.reload()
+    await go(page, '/templates/new', '[data-qa=template-form]')
+    await page.locator('[data-qa=paid-lock]').waitFor()
+    check(
+      'The free plan: one card in place of questions, Arabic and the order form, with a link to the plans',
+      (await count(page, '[data-qa=topics-section]')) === 0 && (await count(page, '[data-qa=arabic-switch]')) === 0 && (await page.getAttribute('[data-qa=paid-lock-plans]', 'href')) === '/plans',
+    )
+    await go(page, '/orders', '[data-qa=orders-screen]')
+    await page.locator('[data-qa=orders-list]').waitFor()
+    check('Orders already there stay in view (the plan ended after they came)', (await count(page, '[data-qa=order-row]')) === 5)
+    await context.close()
+  })
+
+  await step('Orders: the menu’s count, the lists, a buyer’s details, statuses, deleting, Excel', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/home', session: true })
+    await page.click('[data-qa=menu-button]')
+    await waitOpen(page, 'menu')
+    const badge = await text(page, `${dialog('menu')} [data-qa=nav-item][href="/orders"] [data-qa=nav-count]`)
+    check('The menu has Orders, with how many are new', badge.trim() === '2', badge)
+    await page.click(`${dialog('menu')} [data-qa=nav-item][href="/orders"]`)
+    await page.locator('[data-qa=orders-list]').waitFor()
+    await waitClosed(page, 'menu')
+    const filters = await page.$$eval('[data-qa=order-filter]', (els) => Object.fromEntries(els.map((e) => [e.dataset.filter, Number(e.innerText.replace(/[^\d]/g, ''))])))
+    check('All the orders sent (the unfinished one apart), and a list for each status there is', (await count(page, '[data-qa=order-row]')) === 5 && filters.all === 5 && filters.received === 2 && filters.incomplete === 1, JSON.stringify(filters))
+    await page.click('[data-qa=order-filter][data-filter=received]')
+    await page.waitForURL('**/orders/received')
+    await page.waitForFunction(() => document.querySelectorAll('[data-qa=order-row]').length === 2)
+    check('Each list has its own address (/orders/received)', true)
+    await page.click('[data-qa=order-row] >> nth=0')
+    await waitOpen(page, 'order')
+    const call = await page.getAttribute(`${dialog('order')} [data-qa=order-call]`, 'href')
+    const whatsapp = await page.getAttribute(`${dialog('order')} [data-qa=order-whatsapp]`, 'href')
+    const details = await text(page, `${dialog('order')} [data-qa=order-details]`)
+    check('An order: the buyer’s phone as people read it, one tap to call or WhatsApp, the address', call === 'tel:+9647501234567' && whatsapp === 'https://wa.me/9647501234567' && details.includes('0750 123 4567') && details.includes('گەڕەکی ئازادی'), `${call} ${whatsapp}`)
+    await page.click(`${dialog('order')} [data-qa=order-set-status][data-status=approved]`)
+    const told = await toastText(page)
+    check('Approved: the buyer is told in Messenger (within its 24 hours), and it says so', told.includes('ئاگادار'), told)
+    await page.waitForFunction(() => document.querySelector('[role=dialog][data-qa=order] [data-qa=order-status]')?.dataset.status === 'approved')
+    await page.goBack()
+    await waitClosed(page, 'order')
+    check('Back closes the order and stays on the list', new URL(page.url()).pathname === '/orders/received')
+    await page.waitForFunction(() => document.querySelectorAll('[data-qa=order-row]').length === 1)
+    check('…which no longer has it (it is approved now)', true)
+    await page.click('[data-qa=menu-button]')
+    await waitOpen(page, 'menu')
+    check('The menu’s count follows: one new order left', (await text(page, `${dialog('menu')} [data-qa=nav-count]`)).trim() === '1')
+    await page.keyboard.press('Escape')
+    await waitClosed(page, 'menu')
+    await page.click('[data-qa=order-filter][data-filter=incomplete]')
+    // The unfinished one (not the list before it, still in view for a moment).
+    await page.waitForFunction(() => location.pathname === '/orders/incomplete' && document.querySelectorAll('[data-qa=order-row]').length === 1 && document.querySelector('[data-qa=order-row][data-order=so_d6]'))
+    check('Orders a buyer left unfinished are apart, with where they stopped', (await text(page, '[data-qa=order-row][data-order=so_d6]')).includes('شار'))
+    await page.click('[data-qa=order-filter][data-filter=all]')
+    await page.waitForFunction(() => document.querySelectorAll('[data-qa=order-row]').length === 5)
+    await page.click('[data-qa=order-row][data-order=so_d5]')
+    await waitOpen(page, 'order')
+    await page.click(`${dialog('order')} [data-qa=order-delete]`)
+    await page.click(`${dialog('order')} [data-qa=order-delete-confirm]`)
+    await waitClosed(page, 'order')
+    check('Deleting asks first, then the order is gone', (await count(page, '[data-qa=order-row]')) === 4 && (await count(page, '[data-qa=order-row][data-order=so_d5]')) === 0)
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('[data-qa=orders-export]')])
+    check('The list downloads for the delivery company (the demo: a CSV; live: Excel)', /^welambot-orders-\d{4}-\d{2}-\d{2}\.csv$/.test(download.suggestedFilename()), download.suggestedFilename())
+    await page.goBack()
+    await page.locator('[data-qa=home]').waitFor()
+    check('Lists do not pile up in history: back leaves Orders', true)
+    const bad = unexpected(log)
+    check('Orders: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
+
+  await step('Orders for an Instagram account, and for a page with no paid plan', async () => {
+    const instagram = await openPage({ width: 390, route: '/orders', session: true, pageId: 'p4', waitFor: '[data-qa=orders-screen]' })
+    await instagram.page.locator('[data-qa=empty-state]').waitFor()
+    check('Instagram: orders are for Facebook pages (Messenger), it says', (await text(instagram.page, '[data-qa=empty-state]')).includes('فەیسبووک'))
+    await instagram.context.close()
+    const free = await openPage({ width: 390, route: '/orders', session: true, pageId: 'p2', waitFor: '[data-qa=orders-screen]' })
+    await free.page.locator('[data-qa=empty-state]').waitFor()
+    check('The free plan: orders come with paid plans, with the way to them', (await free.page.getAttribute('[data-qa=empty-state] a', 'href')) === '/plans')
+    await free.context.close()
+  })
+
+  await step('Statistics: what the comments asked, in all and per post', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/stats', session: true, waitFor: '[data-qa=stats-asked]' })
+    const rows = await page.$$eval('[data-qa=asked-row]', (els) => els.map((e) => e.dataset.key))
+    check('The questions the comments asked (price) and how many asked to order', rows.includes('price') && rows.includes('orders'), rows.join(','))
+    check('Each post that answered says what its comments asked most', (await count(page, '[data-qa=post-asked]')) >= 1)
     await context.close()
   })
 }
@@ -1784,7 +1966,7 @@ async function menuAndSidebar() {
         }
       })
       const fromStart = lang === 'en' ? info.left === 0 : info.right === 0
-      check(`${lang}: the menu slides in from the start edge with the logo, page, sections and account`, fromStart && info.logo && info.items.length === 7 && info.current === '/home' && info.account.includes('ئاراس'), JSON.stringify(info).slice(0, 140))
+      check(`${lang}: the menu slides in from the start edge with the logo, page, sections and account`, fromStart && info.logo && info.items.length === 8 && info.current === '/home' && info.account.includes('ئاراس'), JSON.stringify(info).slice(0, 140))
       const look = await page.evaluate(() => {
         const panel = getComputedStyle(document.querySelector('[data-qa=menu]'))
         const scrim = getComputedStyle(document.querySelector('[data-qa=backdrop]'))

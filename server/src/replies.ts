@@ -425,8 +425,9 @@ export class Replier {
     const attempts = job.attempts + 1
     await store.updateReplyJob(job.id, { attempts }, now())
     const done = { replied: job.replied, liked: job.liked, messaged: job.messaged }
-    // What it gets: the order form, the answers to its questions, or the template's usual replies.
-    const planned = planAnswer(template, job, { paid: paidPlan(page), platform, random: this.options.random ?? Math.random })
+    // What it gets: the order form, the answers to its questions, or the template's usual replies. Buttons (the
+    // order form's, the pictures') only where their taps come back: the page sends its messages to the app.
+    const planned = planAnswer(template, job, { paid: paidPlan(page), platform, random: this.options.random ?? Math.random, taps: link.fields.includes('messages') })
     const wantsMessage = planned.message !== null
     let author: Author = 'unknown'
     let canReplyPrivately: boolean | null = null
@@ -616,7 +617,7 @@ export class Replier {
         await store.addOrderOffer(offer)
         return { outcome: 'sent', order: 'offered' }
       }
-      if (!offerId) return images.length ? { outcome: 'sent', images: 'no_taps' } : { outcome: 'sent' }
+      if (!offerId) return images.length || planned.noTaps ? { outcome: 'sent', images: 'no_taps' } : { outcome: 'sent' }
       if (dropped) return { outcome: 'sent', images: 'dropped' }
       if (!sent.recipientId) return { outcome: 'sent', images: 'no_recipient' }
       const at = now()

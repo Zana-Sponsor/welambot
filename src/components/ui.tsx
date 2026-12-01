@@ -312,6 +312,7 @@ export function Segmented<T extends string>({
             <span
               lang={option.lang}
               data-qa="segment"
+              data-value={option.value}
               className={cx(
                 'flex h-11 cursor-pointer items-center justify-center rounded-control px-2 text-label text-fg-2 transition-colors duration-100',
                 'hover:text-fg peer-checked:bg-accent peer-checked:text-on-accent peer-checked:shadow-card',

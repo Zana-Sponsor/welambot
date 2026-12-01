@@ -61,20 +61,71 @@ export interface TemplateImage {
   url: string
 }
 
+/** What a private message carries: its text, its pictures (after a tap on its button), or both. */
+export type ReplySend = 'text' | 'images' | 'both'
+
+/** The questions a template answers by their words (paid plans). */
+export type TopicKind = 'price' | 'address' | 'delivery' | 'phone' | 'hours' | 'size' | 'custom'
+
+/** A question a template answers when a comment has one of its words: a reply under it and a private message. */
+export interface TemplateTopic {
+  /** `t_` + 8 hex, made here: it stays while the question is kept (its statistics follow it). */
+  id: string
+  kind: TopicKind
+  /** The owner's name for their own question (the app names the others). */
+  name: string
+  words: string[]
+  replies: string[]
+  repliesAr: string[]
+  send: ReplySend
+  message: string
+  messageAr: string
+  images: TemplateImage[]
+}
+
+export type OrderCategory = 'clothing' | 'shoes' | 'beauty' | 'cleaning' | 'food' | 'electronics' | 'other'
+export type OrderField = 'size' | 'color' | 'quantity' | 'notes'
+
+/**
+ * The order form (Facebook pages on a paid plan): a comment with one of its words gets its button in the private
+ * message, and Messenger asks the buyer's details one by one.
+ */
+export interface OrderForm {
+  on: boolean
+  category: OrderCategory
+  words: string[]
+  product: string
+  price: string
+  /** Asked after the phone, the city and the address (always asked). */
+  fields: OrderField[]
+  /** The answers offered as buttons (the buyer may type another). */
+  sizes: string[]
+  colors: string[]
+  cities: string[]
+}
+
 export interface Template {
   id: string
   name: string
   /** Comment replies; one is picked at random each time so Meta does not see repeats. */
   replies: string[]
+  /** The same in Arabic, for a comment written in Arabic (paid plans; none: the replies above). */
+  repliesAr?: string[]
   /** Mention the commenter in the reply. */
   tag: boolean
   dm: boolean
   dmText: string
-  sendImages: boolean
+  dmTextAr?: string
+  /** What the private message carries. */
+  dmSend: ReplySend
   /** At most five, sent when the person taps the private message's button. */
   images: TemplateImage[]
   /** The words on that button: Meta allows one message per comment, so the pictures follow a tap. */
   imageButton: string
+  /** Answers by question (paid plans). */
+  topics?: TemplateTopic[]
+  /** The order form (paid plans, Facebook); null: none. */
+  order?: OrderForm | null
 }
 
 export interface Purchase {
@@ -263,7 +314,7 @@ export function seedTemplates(): Template[] {
       tag: true,
       dm: true,
       dmText: 'سڵاو، سوپاس بۆ کۆمێنتەکەت. نرخ و وردەکاری لەم نامەیەدان.',
-      sendImages: false,
+      dmSend: 'text',
       images: [],
       imageButton: '',
     },
@@ -274,9 +325,35 @@ export function seedTemplates(): Template[] {
       tag: false,
       dm: true,
       dmText: 'نرخ و قەبارەکان لێرەن. بۆ داواکردن وەڵامی ئەم نامەیە بدەوە.',
-      sendImages: false,
+      dmSend: 'text',
       images: [],
       imageButton: '',
+      // The demo shop answers the price by itself, and takes orders in Messenger.
+      topics: [
+        {
+          id: 't_0d3e0001',
+          kind: 'price',
+          name: '',
+          words: ['نرخ', 'چەندە', 'بە چەند', 'سعر', 'بكم', 'شكد', 'price'],
+          replies: ['سڵاو بەڕێز، نرخەکەمان لە نامەی تایبەت بۆ ناردیت 🌷'],
+          repliesAr: [],
+          send: 'text',
+          message: 'نرخی جانتاکە 35,000 دینارە، گەیاندن بۆ هەولێر بێبەرامبەرە.',
+          messageAr: '',
+          images: [],
+        },
+      ],
+      order: {
+        on: true,
+        category: 'clothing',
+        words: ['دەمەوێت', 'داواکردن', 'ئۆردەر', 'اريد', 'اطلب', 'order'],
+        product: 'جانتای چەرمی دەستکرد',
+        price: '35,000 دینار',
+        fields: ['color', 'quantity', 'notes'],
+        sizes: [],
+        colors: ['قاوەیی', 'ڕەش'],
+        cities: ['هەولێر', 'سلێمانی', 'دهۆک', 'کەرکووک'],
+      },
     },
   ]
 }

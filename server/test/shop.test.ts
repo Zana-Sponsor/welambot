@@ -145,6 +145,22 @@ describe('what a comment gets', () => {
     assert.equal(planAnswer(template({ order: form({ on: false }), topics: [topic('price')] }), { order: true, topics: ['price'] }, options).by, 'topics')
     assert.equal(planAnswer(tpl, { order: true }, { ...options, platform: 'instagram' }).by, 'default')
   })
+
+  test('a page whose taps do not come back (it does not send its messages to the app): no order form, no pictures', () => {
+    const a = `${'a'.repeat(22)}.jpg`
+    const tpl = template({ order: form(), topics: [topic('price', { message: 'It is 45,000' }), topic('size', { send: 'images', message: '', images: [a] })] })
+    const noTaps = { ...options, taps: false }
+    // Asked to order and the price: the price, without the form's button.
+    assert.deepEqual(planAnswer(tpl, { order: true, topics: ['price'], lang: 'ckb' }, noTaps), {
+      reply: 'reply price',
+      message: { text: 'It is 45,000', images: [], imagesButton: APP_TEXTS.ckb.imagesButton, order: false, noTaps: true },
+      by: 'topics',
+    })
+    // Only pictures, which cannot be offered: no message at all (its few words would point at a missing button).
+    assert.equal(planAnswer(tpl, { topics: ['size'], lang: 'ckb' }, noTaps).message, null)
+    const own = planAnswer(template({ dmSend: 'both', images: [a], imageButton: 'Photos' }), {}, noTaps).message
+    assert.deepEqual([own?.text, own?.images, own?.noTaps], ['Price: 25,000', [], true], 'the text goes alone')
+  })
 })
 
 describe('a template’s questions and order form, checked', () => {
@@ -179,6 +195,8 @@ describe('a template’s questions and order form, checked', () => {
     assert.deepEqual(readOrderForm(base)?.fields, ['size', 'notes'], 'in the order they are asked')
     assert.equal(readOrderForm(null), null)
     assert.equal(readOrderForm({ ...base, on: false, product: '', words: [] })?.on, false, 'off: kept as it is')
+    // Sizes are kept as written: XL and XXL are two (matching would read them alike), a repeat in another case once.
+    assert.deepEqual(readOrderForm({ ...base, sizes: ['S', 'XL', 'XXL', 'xxl', '3XL'] })?.sizes, ['S', 'XL', 'XXL', '3XL'])
     const refused = (value: unknown, field: string) => assert.throws(() => readOrderForm(value), (error: { field?: string }) => error.field === field)
     refused({ ...base, product: '' }, 'order.product')
     refused({ ...base, words: [] }, 'order.words')

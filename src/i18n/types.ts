@@ -27,7 +27,7 @@ export interface Messages {
     months: N
     sample: string
   }
-  nav: { home: string; posts: string; reels: string; templates: string; stats: string; plans: string; profile: string }
+  nav: { home: string; posts: string; reels: string; templates: string; orders: string; stats: string; plans: string; profile: string }
   menu: {
     open: string
     close: string
@@ -190,7 +190,8 @@ export interface Messages {
     noTemplates: string
     manage: string
   }
-  summary: { replies: N; tag: string; dm: string; images: N; usedBy: N }
+  /** A template in the list: its replies, its extras, its questions and order form (paid plans), where it is used. */
+  summary: { replies: N; tag: string; dm: string; images: N; topics: N; order: string; usedBy: N }
   templates: { title: string; new: string; empty: string; emptyHint: string }
   editor: {
     newTitle: string

@@ -20,7 +20,23 @@ import {
 import { createLive } from './live'
 import type { PreparedImage } from '../lib/images'
 
-export type { MediaType, Notice, Page, Platform, Post, Purchase, SpecialOffer, Template, TemplateImage } from './demo'
+export type {
+  MediaType,
+  Notice,
+  OrderCategory,
+  OrderField,
+  OrderForm,
+  Page,
+  Platform,
+  Post,
+  Purchase,
+  ReplySend,
+  SpecialOffer,
+  Template,
+  TemplateImage,
+  TemplateTopic,
+  TopicKind,
+} from './demo'
 
 /**
  * The app's data in one place. The production build works on Welambot's server (live.ts): Facebook
@@ -57,6 +73,8 @@ export interface AppState {
   instagram: boolean
   /** Live: orders can be paid online with FastPay (the server says, once its keys are set); the demo pays at once. */
   fastpay: boolean
+  /** Buyers' orders not looked at yet, per page (the Orders screen's count in the menu). */
+  newOrders: Record<string, number>
 }
 
 const STORAGE_KEY = 'welambot.demo.v5'
@@ -74,12 +92,29 @@ function seed(): AppState {
     purchases: seedPurchases(),
     notices: seedNotices(),
     offers: seedOffers(),
+    // The demo shop's two new orders (screens/Orders.tsx has them).
+    newOrders: { p1: 2 },
     ...LOCAL,
   }
 }
 
 /** Live, before the server has answered: nothing yet. */
-const EMPTY: AppState = { session: null, selectedPageId: null, pages: [], posts: [], templates: [], purchases: [], notices: [], offers: [], status: 'loading', postsFor: {}, syncError: null, instagram: false, fastpay: false }
+const EMPTY: AppState = {
+  session: null,
+  selectedPageId: null,
+  pages: [],
+  posts: [],
+  templates: [],
+  purchases: [],
+  notices: [],
+  offers: [],
+  status: 'loading',
+  postsFor: {},
+  syncError: null,
+  instagram: false,
+  fastpay: false,
+  newOrders: {},
+}
 
 /** As the server does when a plan ends: a page without a running plan has its posts off (each keeps its template). */
 function stopEnded(pages: readonly Page[], posts: Post[]): Post[] {
@@ -100,18 +135,18 @@ function load(): AppState {
       pages: data.pages as Page[],
       // A plan that ended while the demo was closed: its posts are off when it opens.
       posts: stopEnded(data.pages as Page[], data.posts as Post[]),
-      // Templates saved by an older demo: pictures as plain addresses, no button.
-      templates: (data.templates as Template[]).map((template) => ({
-        ...template,
-        images: (Array.isArray(template.images) ? (template.images as unknown[]) : []).flatMap((image, index) =>
+      // Templates saved by an older demo: pictures as plain addresses, no button, a switch for the pictures.
+      templates: (data.templates as (Template & { sendImages?: boolean })[]).map(({ sendImages, ...template }) => {
+        const images = (Array.isArray(template.images) ? (template.images as unknown[]) : []).flatMap((image, index) =>
           typeof image === 'string' ? [{ id: `img-${index}`, url: image }] : image && typeof image === 'object' && typeof (image as TemplateImage).url === 'string' ? [image as TemplateImage] : [],
-        ),
-        imageButton: typeof template.imageButton === 'string' ? template.imageButton : '',
-      })),
+        )
+        return { ...template, images, imageButton: typeof template.imageButton === 'string' ? template.imageButton : '', dmSend: template.dmSend ?? (sendImages && images.length ? 'both' : 'text') }
+      }),
       purchases: data.purchases as Purchase[],
       notices: data.notices as Notice[],
       // A demo saved before special offers: the seeded one.
       offers: Array.isArray(data.offers) ? (data.offers as SpecialOffer[]) : seedOffers(),
+      newOrders: data.newOrders && typeof data.newOrders === 'object' ? data.newOrders : { p1: 2 },
       ...LOCAL,
     }
   } catch {
@@ -126,8 +161,8 @@ let saveTimer = 0
 function write() {
   saveTimer = 0
   try {
-    const { session, selectedPageId, pages, posts, templates, purchases, notices, offers } = state
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ session, selectedPageId, pages, posts, templates, purchases, notices, offers }))
+    const { session, selectedPageId, pages, posts, templates, purchases, notices, offers, newOrders } = state
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ session, selectedPageId, pages, posts, templates, purchases, notices, offers, newOrders }))
   } catch {
     // Storage full (large images) or unavailable: keep everything but the images.
     try {
@@ -438,6 +473,11 @@ export function connectInstagram(next: string): boolean {
 /** The address of a page on Facebook or Instagram. */
 export function pageAddress(page: Pick<Page, 'handle' | 'platform'>): string {
   return page.platform === 'instagram' ? `https://www.instagram.com/${page.handle}/` : `https://www.facebook.com/${page.handle}`
+}
+
+/** The page's count of new orders (the Orders screen sets it from what it read). */
+export function setNewOrders(pageId: string, count: number) {
+  if ((state.newOrders[pageId] ?? 0) !== count) update({ newOrders: { ...state.newOrders, [pageId]: count } })
 }
 
 /** Posts that used the template stop replying, since they no longer have replies to send. */

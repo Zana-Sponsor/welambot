@@ -126,6 +126,8 @@ export interface PlannedMessage {
   /** The words on the pictures' button. */
   imagesButton: string
   order: boolean
+  /** Pictures (or the order form) left out because the page does not send its taps to the app. */
+  noTaps?: boolean
 }
 
 export interface Planned {
@@ -146,8 +148,16 @@ const textIn = (arabic: boolean, kurdish: string, arabicText: string) => (arabic
 /**
  * The reply and the private message for a comment, from what it asked and the template as it is now (a question
  * taken out since is skipped; an order form turned off since gives way to the questions, then the usual replies).
+ * `taps`: whether a tap on the message's button can come back (the page sends its messages to the app); without
+ * it there is no order form and no pictures (a message that was only the pictures' few words is not sent).
  */
-export function planAnswer(template: Template, ask: Partial<CommentAsk>, options: { paid: boolean; platform: 'facebook' | 'instagram'; random: () => number }): Planned {
+export function planAnswer(
+  template: Template,
+  ask: Partial<CommentAsk>,
+  options: { paid: boolean; platform: 'facebook' | 'instagram'; random: () => number; taps?: boolean },
+): Planned {
+  const taps = options.taps ?? true
+  let noTaps = false
   const lang: ReplyLang = options.paid && ask.lang === 'ar' ? 'ar' : 'ckb'
   const arabic = lang === 'ar'
   const words = APP_TEXTS[lang]
@@ -160,12 +170,17 @@ export function planAnswer(template: Template, ask: Partial<CommentAsk>, options
       const text = textIn(arabic, topic.message, topic.messageAr)
       if (text && !texts.includes(text)) texts.push(text)
     }
-    if (topic.send !== 'text') for (const id of topic.images) if (!images.includes(id) && images.length < OFFER_IMAGES_MAX) images.push(id)
+    if (topic.send !== 'text' && topic.images.length) {
+      if (!taps) noTaps = true
+      else for (const id of topic.images) if (!images.includes(id) && images.length < OFFER_IMAGES_MAX) images.push(id)
+    }
   }
   const form = template.order
   // Asked to order (and maybe a question too, "how much? I want one"): the answers' texts, then the form's
   // button (the one message has room for one kind of button: the pictures wait for another comment).
-  if (options.paid && ask.order && options.platform === 'facebook' && form?.on && form.product) {
+  const ordering = options.paid && ask.order && options.platform === 'facebook' && form?.on && form.product
+  if (ordering && !taps) noTaps = true
+  if (ordering && taps) {
     return {
       reply: words.orderReply,
       message: { text: [...texts, words.orderIntro(form.product, form.price)].join('\n\n'), images: [], imagesButton, order: true },
@@ -177,16 +192,18 @@ export function planAnswer(template: Template, ask: Partial<CommentAsk>, options
     const text = texts.join('\n\n') || (images.length ? words.imagesText : '')
     return {
       reply: pickText(inLang(arabic, first.replies, first.repliesAr), options.random),
-      message: text ? { text, images, imagesButton, order: false } : null,
+      message: text ? { text, images, imagesButton, order: false, ...(noTaps ? { noTaps } : {}) } : null,
       by: 'topics',
     }
   }
   const reply = pickText(inLang(arabic, template.replies, template.repliesAr), options.random)
   if (!template.dm) return { reply, message: null, by: 'default' }
-  const pictures = template.dmSend === 'text' ? [] : template.images.slice(0, TEMPLATE_IMAGES_MAX)
+  const wanted = template.dmSend === 'text' ? [] : template.images.slice(0, TEMPLATE_IMAGES_MAX)
+  const pictures = taps ? wanted : []
+  if (wanted.length && !taps) noTaps = true
   const own = textIn(arabic, template.dmText, template.dmTextAr)
   const text = template.dmSend === 'images' ? own || (pictures.length ? words.imagesText : '') : own
-  return { reply, message: text ? { text, images: pictures, imagesButton, order: false } : null, by: 'default' }
+  return { reply, message: text ? { text, images: pictures, imagesButton, order: false, ...(noTaps ? { noTaps } : {}) } : null, by: 'default' }
 }
 
 // ------------------------------------------------------------------ checking what the app sends
@@ -225,8 +242,11 @@ function readTexts(value: unknown, field: string, { min = 0, max = REPLIES_MAX }
   return kept
 }
 
-/** Words to look for (each one found once folded), or the few answers a form offers as buttons. */
-function readWords(value: unknown, field: string, { min = 0, max = WORDS_MAX, length = WORD_MAX } = {}): string[] {
+/**
+ * Words to look for (each kept once as matching sees it), or the few answers a form offers as buttons (`exact`:
+ * each kept once as written, whatever its case; XL and XXL are two sizes, though matching reads them alike).
+ */
+function readWords(value: unknown, field: string, { min = 0, max = WORDS_MAX, length = WORD_MAX, exact = false } = {}): string[] {
   if (value === undefined) {
     if (min > 0) throw invalid(field)
     return []
@@ -238,8 +258,8 @@ function readWords(value: unknown, field: string, { min = 0, max = WORDS_MAX, le
     if (typeof raw !== 'string') throw invalid(field)
     const word = raw.trim().replace(/\s+/g, ' ')
     if (!word) continue
-    const key = fold(word)
-    if (!key || [...word].length > length) throw invalid(field)
+    const key = exact ? word.toLowerCase() : fold(word)
+    if (!fold(word) || [...word].length > length) throw invalid(field)
     if (seen.has(key)) continue
     seen.add(key)
     words.push(word)
@@ -316,7 +336,7 @@ export function readOrderForm(value: unknown): TemplateOrderForm | null {
   if (!Array.isArray(item.fields) || item.fields.some((field) => !(ORDER_FIELDS as readonly unknown[]).includes(field))) throw invalid('order.fields')
   const chosen = new Set(item.fields as OrderField[])
   const on = item.on
-  const choice = (key: 'sizes' | 'colors' | 'cities') => readWords(item[key], `order.${key}`, { max: ORDER_CHOICES_MAX, length: BUTTON_MAX })
+  const choice = (key: 'sizes' | 'colors' | 'cities') => readWords(item[key], `order.${key}`, { max: ORDER_CHOICES_MAX, length: BUTTON_MAX, exact: true })
   return {
     on,
     category: item.category as OrderCategory,

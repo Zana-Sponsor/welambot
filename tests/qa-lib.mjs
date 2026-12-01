@@ -485,7 +485,10 @@ export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 
   // a plan's last days (the hourglass in the plan card's note)
   'hourglass',
   // Profile: the kind of each signed-in device, signing one out, clearing the cache, stopping every post
-  'smartphone', 'tablet', 'monitor', 'log-out', 'brush-cleaning', 'circle-pause']
+  'smartphone', 'tablet', 'monitor', 'log-out', 'brush-cleaning', 'circle-pause',
+  // the template editor's paid parts (questions, the order form, the plans' lock); Orders (its empty states, a
+  // buyer's city, the Excel download)
+  'message-circle-question', 'clipboard-list', 'lock', 'shopping-bag', 'map-pin', 'download']
 
 // ---------------------------------------------------------------- in-page audit
 export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {

@@ -175,6 +175,29 @@ export interface Paged {
   next: string | null
 }
 
+export type ShopStatus = 'incomplete' | 'received' | 'approved' | 'rejected' | 'shipped' | 'delivered' | 'cancelled'
+
+/** A buyer's order from a page's order form in Messenger (read only here). */
+export interface ShopOrder {
+  id: string
+  pageId: string
+  buyerName: string
+  lang: 'ckb' | 'ar'
+  product: string
+  price: string
+  phone: string | null
+  city: string | null
+  address: string | null
+  size: string | null
+  color: string | null
+  quantity: number | null
+  notes: string | null
+  status: ShopStatus
+  step: string | null
+  placedAt: string | null
+  createdAt: string
+}
+
 /** Facebook sign-in and replies, as the overview shows them. */
 export interface FacebookStatus {
   ready: boolean
@@ -289,6 +312,9 @@ export const admin = {
   /** `toFastpay`: a refund sent back to the FastPay account that paid (orders paid online). */
   setOrderStatus: (orderId: string, status: OrderStatus, note?: string, toFastpay?: boolean) =>
     apiCall<{ order: Order; page: AdminPage | null }>(`/v1/admin/orders/${id(orderId)}/status`, { method: 'POST', body: { status, ...(note ? { note } : {}), ...(toFastpay ? { toFastpay } : {}) } }),
+
+  shopOrders: (params: { status?: ShopStatus | 'placed'; pageId?: string; ownerId?: string; before?: string | null; limit?: number }) =>
+    apiCall<{ orders: ShopOrder[]; counts: Partial<Record<ShopStatus, number>>; people: People; pages: PageNames } & Paged>(`/v1/admin/shop-orders${query(params)}`),
 
   notices: (before?: string | null) => apiCall<{ notices: Notice[]; people: People } & Paged>(`/v1/admin/notifications${query({ before })}`),
   sendNotice: (body: { audience: 'all' | 'user'; userId?: string; title: string; body: string }) => apiCall<{ notice: Notice }>('/v1/admin/notifications', { method: 'POST', body }),

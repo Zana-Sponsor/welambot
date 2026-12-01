@@ -1,15 +1,18 @@
+import { useEffect } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { LayoutTemplate } from '../components/icons'
 import { buttonClass, EmptyState, ScreenHeader, toast } from '../components/ui'
 import { useApp } from '../data/store'
-import { TEMPLATE_FORM_ID, TemplateEditor, templateSummary } from './TemplateEditor'
+import { loadEditor, TEMPLATE_FORM_ID, TemplateEditor, templateSummary } from './templateParts'
 
 /** Create, edit and delete templates. They belong to the account and work on every page. */
 export function TemplatesScreen() {
   const { t } = useSettings()
   const app = useApp()
   const { openOverlay } = useRouterActions()
+  // The editor is a download of its own: here, it is likely to be opened next.
+  useEffect(() => void loadEditor(), [])
 
   return (
     <div data-qa="templates-screen" className="max-w-[720px]">

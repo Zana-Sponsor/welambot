@@ -15,6 +15,7 @@ import {
   Power,
   Receipt,
   ScrollText,
+  ShoppingBag,
   Tag,
   Users,
   X,
@@ -38,6 +39,7 @@ import { OverviewSection } from './admin/Overview'
 import { PackagesSection } from './admin/Packages'
 import { PagesSection } from './admin/Pages'
 import { SalesSection } from './admin/Sales'
+import { ShopSection } from './admin/Shop'
 import { useAdminCore } from './admin/core-text'
 import { useAdminText, type AdminText } from './admin/text'
 
@@ -205,6 +207,7 @@ const NAV: readonly { group: keyof AdminText['groups'] | null; items: readonly N
     items: [
       { section: 'accounts', icon: Users },
       { section: 'pages', icon: PanelsTopLeft },
+      { section: 'shop', icon: ShoppingBag },
     ],
   },
   {
@@ -295,6 +298,8 @@ function SectionContent({ section }: { section: AdminSection }): ReactNode {
       return <AccountsSection />
     case 'pages':
       return <PagesSection />
+    case 'shop':
+      return <ShopSection />
     case 'orders':
       return <OrdersSection />
     case 'sales':

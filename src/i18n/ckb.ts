@@ -43,6 +43,7 @@ export const ckb: Messages = {
     posts: 'پۆستەکان',
     reels: 'ڕیڵەکان',
     templates: 'قاڵبەکان',
+    orders: 'داواکارییەکان',
     stats: 'ئامارەکان',
     plans: 'پلانەکان',
     profile: 'پڕۆفایل',
@@ -198,6 +199,8 @@ export const ckb: Messages = {
     tag: 'تاگ',
     dm: 'نامە',
     images: (n) => `${n} وێنە`,
+    topics: (n) => `${n} پرسیار`,
+    order: 'فۆڕمی داواکاری',
     usedBy: (n) => `لە ${n} پۆستدا`,
   },
   templates: {

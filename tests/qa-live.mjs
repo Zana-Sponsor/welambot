@@ -100,6 +100,10 @@ class FakeGraph {
   async sendImages(platform, sender, _token, recipientId, urls) {
     this.calls.push(['sendImages', platform, sender, recipientId, [...urls]])
   }
+  /** A message in the buyer's Messenger conversation (the order form's questions, a status change). */
+  async sendMessage(sender, _token, recipientId, message) {
+    this.calls.push(['sendMessage', sender, recipientId, structuredClone(message)])
+  }
   async picture(personId) {
     this.calls.push(['picture', personId])
     return `https://scontent.qa/${personId}.jpg`
@@ -173,10 +177,10 @@ async function main() {
   const tap = (object, account, sender, payload) =>
     deliver({ object, entry: [{ id: account, time: 1, messaging: [{ sender: { id: sender }, recipient: { id: account }, timestamp: 1, message: { mid: 'm_qa', text: 'وێنەکان ببینە', quick_reply: { payload } } }] }] })
 
-  const notify = async (commentId, postId, fromId = 'psid_42') => {
+  const notify = async (commentId, postId, fromId = 'psid_42', message = 'نرخی چەندە؟') => {
     const body = JSON.stringify({
       object: 'page',
-      entry: [{ id: PAGE_FB, time: 1, changes: [{ field: 'feed', value: { item: 'comment', verb: 'add', comment_id: commentId, post_id: postId, parent_id: postId, from: { id: fromId, name: 'Sara' }, message: 'نرخی چەندە؟' } }] }],
+      entry: [{ id: PAGE_FB, time: 1, changes: [{ field: 'feed', value: { item: 'comment', verb: 'add', comment_id: commentId, post_id: postId, parent_id: postId, from: { id: fromId, name: 'Sara' }, message } }] }],
     })
     const signature = `sha256=${createHmac('sha256', SECRET).update(body).digest('hex')}`
     const response = await fetch(`${api.base}/v1/facebook/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature }, body })
@@ -222,7 +226,7 @@ async function main() {
       await page.click(`${dialog('reply')} [data-qa=dm-switch]`)
       await page.fill(`${dialog('reply')} [data-qa=dm-text]`, 'نرخی ئەم جلە ٢٥ هەزار دینارە.')
       // Pictures with the private message: made JPEGs in the browser, sent to the server, shown at once.
-      await page.click(`${dialog('reply')} [data-qa=images-switch]`)
+      await page.click(`${dialog('reply')} [data-qa=send-choice] [data-qa=segment][data-value=both]`)
       await page.setInputFiles(`${dialog('reply')} [data-qa=image-input]`, [
         { name: 'red.png', mimeType: 'image/png', buffer: solidPng(96, [220, 40, 60]) },
         { name: 'blue.png', mimeType: 'image/png', buffer: solidPng(80, [30, 90, 220]) },
@@ -393,6 +397,120 @@ async function main() {
       await page.waitForURL(/\/login\?next=/)
       check('Signed out, the app screens ask to sign in again', true)
       await context.close()
+    })
+
+    await step('Orders in Messenger and answers by question (a paid plan), from the template to the Excel sheet', async () => {
+      let mid = 0
+      /** The buyer writes or taps in Messenger; what the order form answers is awaited. */
+      const say = async (message) => {
+        const before = graph.calls.filter(([name]) => name === 'sendMessage').length
+        const status = await deliver({
+          object: 'page',
+          entry: [{ id: PAGE_FB, time: 1, messaging: [{ sender: { id: 'psid_42' }, recipient: { id: PAGE_FB }, timestamp: 1, message: { mid: `m_order_${(mid += 1)}`, ...message } }] }],
+        })
+        await api.app.desk.idle()
+        return { status, sent: graph.calls.filter(([name]) => name === 'sendMessage').slice(before).map(([, , , body]) => body) }
+      }
+      const { context, page, log } = await openPage({ width: 390, route: '/login', api, waitFor: '[data-qa=login]' })
+      await standInFacebook(context)
+      // A paid plan, running.
+      await api.store.updatePage(pageId, { plan: { packageId: 'basic', postLimit: 1_000_000, startsAt: new Date(), endsAt: new Date(Date.now() + 20 * DAY), orderId: null, source: 'admin', closedAt: null } }, new Date())
+      await page.click('[data-qa=facebook-login]')
+      await page.waitForURL(`${ctx.BASE}/home`)
+      await page.goto(`${ctx.BASE}/templates`)
+      await page.locator('[data-qa=template-card]').first().waitFor()
+      await page.click('[data-qa=template-card] a >> nth=0')
+      await page.locator('[data-qa=topics-section]').waitFor({ timeout: 10000 })
+      // The price, answered by itself; the order form on, for a winter coat.
+      await page.click('[data-qa=topic-add]')
+      await page.click('[data-qa=topic-kind][data-kind=price]')
+      await page.fill('[data-qa=topic][data-kind=price] [data-qa=topic-message]', 'نرخی قاپووتەکە 25,000 دینارە.')
+      await page.click('[data-qa=order-switch]')
+      await page.fill('[data-qa=order-product]', 'قاپووتی زستانە')
+      await page.fill('[data-qa=order-price]', '25,000 دینار')
+      await page.click('[data-qa=template-save]')
+      await page.locator('[data-qa=templates-screen]').waitFor()
+      const owner = (await api.store.findPage(pageId))?.ownerId ?? ''
+      let template = null
+      for (let i = 0; i < 50 && !template?.order; i++) {
+        await page.waitForTimeout(100)
+        template = (await api.store.listTemplates(owner))[0]
+      }
+      check(
+        'The server keeps the template’s price question and its order form (clothing: size, colour, how many, a note)',
+        template?.topics?.[0]?.kind === 'price' && template.topics[0].message === 'نرخی قاپووتەکە 25,000 دینارە.' && template.order?.on === true && template.order.product === 'قاپووتی زستانە' && template.order.fields.join() === 'size,color,quantity,notes' && template.order.cities.includes('هەولێر'),
+        JSON.stringify({ topics: template?.topics?.map((t) => t.kind), order: template?.order && { product: template.order.product, fields: template.order.fields } }),
+      )
+      // The post answers with it.
+      const setting = await api.store.findPostSetting(pageId, `${PAGE_FB}_9001`)
+      await api.store.savePostSetting({ ...setting, active: true, templateId: template?.id ?? '', activatedAt: new Date(), updatedAt: new Date() })
+
+      check('A comment asking the price is accepted', (await notify('cmt_price', `${PAGE_FB}_9001`, 'psid_42', 'نرخی چەندە؟')) === 200)
+      const priceReply = graph.calls.find(([name, id]) => name === 'reply' && id === 'cmt_price')
+      const priceDm = graph.calls.find(([name, id]) => name === 'privateReply' && id === 'cmt_price')
+      check('…its question’s reply under it, and the price in private', priceReply?.[2]?.endsWith('سڵاو بەڕێز، نرخەکەمان لە نامەی تایبەت بۆ ناردیت 🌷') && priceDm?.[2] === 'نرخی قاپووتەکە 25,000 دینارە.', JSON.stringify([priceReply?.[2], priceDm?.[2]]))
+      check('A comment asking to order is accepted', (await notify('cmt_order', `${PAGE_FB}_9001`, 'psid_42', 'دەمەوێت 😍')) === 200)
+      const orderReply = graph.calls.find(([name, id]) => name === 'reply' && id === 'cmt_order')
+      const orderDm = graph.calls.find(([name, id]) => name === 'privateReply' && id === 'cmt_order')
+      check('…the order form’s reply, and its button in the private message', orderReply?.[2]?.includes('فۆڕمی داواکاری') && orderDm?.[3]?.title === '🛒 داواکردن' && /^WB_ORD:oo_[0-9a-f]{24}$/.test(orderDm?.[3]?.payload ?? ''), JSON.stringify([orderReply?.[2], orderDm?.[3]]))
+
+      let turn = await say({ text: '🛒 داواکردن', quick_reply: { payload: orderDm?.[3]?.payload } })
+      check('The tap starts the form in Messenger: the mobile number first, with the button that offers it', turn.status === 200 && turn.sent[0]?.askPhone === true && turn.sent[0]?.text.includes('ژمارەی مۆبایل'), JSON.stringify(turn.sent[0]).slice(0, 160))
+      turn = await say({ text: '0750 123' })
+      check('A wrong number is asked again, saying what an Iraqi mobile number looks like', turn.sent[0]?.text.includes('11 ژمارەیە') && turn.sent[0]?.text.includes('07'), turn.sent[0]?.text)
+      turn = await say({ text: '+964 750 123 4567', quick_reply: { payload: '+9647501234567' } })
+      check('The number Messenger offers is taken; then the city, with the shop’s cities as buttons', turn.sent[0]?.text.includes('کام شار') && turn.sent[0]?.buttons?.some((b) => b.title === 'هەولێر'), JSON.stringify(turn.sent[0]?.buttons?.map((b) => b.title)))
+      turn = await say({ text: 'هەولێر', quick_reply: { payload: 'WB_ANS:v:هەولێر' } })
+      turn = await say({ text: 'گەڕەکی ئازادی، نزیک مزگەوتی گەورە' })
+      check('The address, then the size (the shop’s sizes as buttons)', turn.sent[0]?.buttons?.map((b) => b.title).slice(0, 5).join() === 'S,M,L,XL,XXL', JSON.stringify(turn.sent[0]?.buttons?.map((b) => b.title)))
+      await say({ text: 'L', quick_reply: { payload: 'WB_ANS:v:L' } })
+      await say({ text: 'ڕەش' })
+      await say({ text: 'دوو' })
+      turn = await say({ text: 'نییە', quick_reply: { payload: 'WB_ANS:skip' } })
+      check('The summary to confirm: the coat, the phone as people read it, the city, size, colour and how many', ['قاپووتی زستانە', '0750 123 4567', 'هەولێر', 'L', 'ڕەش', '2'].every((part) => turn.sent[0]?.text.includes(part)), turn.sent[0]?.text?.replace(/\n/g, ' ').slice(0, 200))
+      turn = await say({ text: '✅ بەڵێ، بینێرە', quick_reply: { payload: 'WB_ANS:yes' } })
+      check('Confirmed: the buyer is thanked', turn.sent[0]?.text.includes('سوپاس'))
+
+      await page.goto(`${ctx.BASE}/home`)
+      await page.locator('[data-qa=home]').waitFor()
+      await page.click('[data-qa=menu-button]')
+      await waitOpen(page, 'menu')
+      check('The menu says there is one new order', (await page.innerText(`${dialog('menu')} [data-qa=nav-item][href="/orders"] [data-qa=nav-count]`)).trim() === '1')
+      await page.click(`${dialog('menu')} [data-qa=nav-item][href="/orders"]`)
+      await page.locator('[data-qa=orders-list]').waitFor({ timeout: 10000 })
+      const row = await page.innerText('[data-qa=order-row]')
+      check('Orders: the buyer’s order, from the server', row.includes('Sara') && row.includes('قاپووتی زستانە') && row.includes('0750 123 4567'), row.replace(/\s+/g, ' '))
+      await shot(page, 'orders')
+      await page.click('[data-qa=order-row]')
+      await waitOpen(page, 'order')
+      const before = graph.calls.filter(([name]) => name === 'sendMessage').length
+      await page.click(`${dialog('order')} [data-qa=order-set-status][data-status=approved]`)
+      await page.waitForFunction(() => document.querySelector('[role=dialog][data-qa=order] [data-qa=order-status]')?.dataset.status === 'approved', null, { timeout: 8000 })
+      const toldBuyer = graph.calls.filter(([name]) => name === 'sendMessage').slice(before)
+      const stored = (await api.store.listShopOrders({ limit: 5, pageId }))[0]
+      check('Approved in the app: the server has it, and the buyer is told in Messenger', stored?.status === 'approved' && toldBuyer[0]?.[3]?.text.includes('پەسەند کرا'), JSON.stringify(toldBuyer[0]?.[3]))
+      await shot(page, 'order-details')
+      await page.goBack()
+      await waitClosed(page, 'order')
+      const [download] = await Promise.all([page.waitForEvent('download'), page.click('[data-qa=orders-export]')])
+      const file = await download.path()
+      const { readFileSync } = await import('node:fs')
+      const bytes = file ? readFileSync(file) : Buffer.alloc(0)
+      check('Excel for the delivery company: an .xlsx from the server (a zip of the workbook)', /^welambot-orders-\d{4}-\d{2}-\d{2}\.xlsx$/.test(download.suggestedFilename()) && bytes.readUInt32LE(0) === 0x04034b50 && bytes.includes(Buffer.from('xl/worksheets/sheet1.xml')), `${download.suggestedFilename()} ${bytes.length} bytes`)
+      const bad = unexpected(log)
+      check('Orders, live: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
+      await context.close()
+
+      // The console sees it, read only.
+      const consoleTab = await openPage({ width: 1280, route: '/admin/shop', api, waitFor: '[data-qa=admin]' })
+      await consoleTab.page.locator('[data-qa=admin-sign-in]').waitFor()
+      await consoleTab.page.fill('[data-qa=admin-sign-in] input[type=email]', QA_ADMIN.email)
+      await consoleTab.page.fill('[data-qa=admin-sign-in] input[type=password]', QA_ADMIN.password)
+      await consoleTab.page.click('[data-qa=admin-sign-in-button]')
+      await consoleTab.page.locator('[data-qa=admin-shop-row]').first().waitFor({ timeout: 10000 })
+      const listed = await consoleTab.page.innerText('[data-qa=admin-shop-row]')
+      check('The console lists the page’s order, with its page and status', listed.includes('Sara') && listed.includes('شیلان شۆپ') && listed.includes('پەسەندکرا'), listed.replace(/\s+/g, ' '))
+      await consoleTab.context.close()
     })
 
     await step('Instagram: connected through Unified Login, managed like a page, its comments answered', async () => {

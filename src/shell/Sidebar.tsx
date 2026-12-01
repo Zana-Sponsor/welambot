@@ -78,6 +78,8 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon
             const isActive = item.key === active
+            // Orders: how many new ones the page has.
+            const count = item.key === 'orders' && page ? (app.newOrders[page.id] ?? 0) : 0
             return (
               <li key={item.key}>
                 <Link
@@ -90,7 +92,12 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
                   )}
                 >
                   <Icon size={20} className={cx('shrink-0', isActive ? 'text-accent dark:text-accent-text' : 'text-icon')} />
-                  {t.nav[item.key]}
+                  <span className="min-w-0 flex-1 truncate">{t.nav[item.key]}</span>
+                  {count > 0 && (
+                    <span data-qa="nav-count" className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-pill bg-accent px-1.5 text-caption text-on-accent tabular-nums">
+                      {count > 99 ? '99+' : count}
+                    </span>
+                  )}
                 </Link>
               </li>
             )

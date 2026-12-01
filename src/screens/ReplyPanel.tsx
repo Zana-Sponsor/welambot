@@ -7,7 +7,7 @@ import { Modal, PanelHeader } from '../components/Overlay'
 import { buttonClass, RadioMark, toast } from '../components/ui'
 import { assignTemplate, useApp, useFreezableApp, type Post } from '../data/store'
 import { cx } from '../lib/cx'
-import { TemplateEditor, templateSummary } from './TemplateEditor'
+import { loadEditor, TemplateEditor, templateSummary } from './templateParts'
 
 const TITLE_ID = 'reply-title'
 
@@ -24,6 +24,8 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
   const [mode, setMode] = useState<'pick' | 'create'>('pick')
   const [choice, setChoice] = useState<string | null>(post.templateId)
   const wantsOn = activate || post.active
+  // "New template" is one tap away: its editor's code comes now.
+  useEffect(() => void loadEditor(), [])
 
   if (mode === 'create') {
     return (

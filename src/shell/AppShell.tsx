@@ -21,6 +21,7 @@ import { PublicHeader } from './PublicHeader'
 import { pausableOf } from './nav'
 import { ReplyPanel } from '../screens/ReplyPanel'
 import { TemplateEditScreen, TemplatesScreen } from '../screens/Templates'
+import { editorReady, loadEditor } from '../screens/templateParts'
 import { ConfirmPanel } from './ConfirmPanel'
 import { NOTIFICATIONS_TITLE_ID, NotificationsList, PAGES_TITLE_ID, PagesList } from './Panels'
 import { SidebarContent } from './Sidebar'
@@ -48,10 +49,13 @@ function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
   return { Screen, fetch, ready: () => loaded !== null }
 }
 
-// Plans (with its checkout), Statistics (with its chart) and Profile (with moving a plan).
+// Plans (with its checkout), Statistics (with its chart), Profile (with moving a plan) and Orders.
 const plans = lazyScreen(() => import('../screens/Plans').then((module) => module.PlansScreen))
 const stats = lazyScreen(() => import('../screens/Stats').then((module) => module.StatsScreen))
 const profile = lazyScreen(() => import('../screens/Profile').then((module) => module.ProfileScreen))
+const orders = lazyScreen(() => import('../screens/Orders').then((module) => module.OrdersScreen))
+/** The template editor (its screen is in the first download; the form, with its questions and order form, is not). */
+const editor = { fetch: loadEditor, ready: editorReady }
 // The maintenance notice, fetched only when an admin has paused a screen or closed the app.
 const pausedNotice = lazyScreen(() => import('../screens/Paused').then((module) => module.PausedNotice))
 const closedScreen = lazyScreen(() => import('../screens/Paused').then((module) => module.ClosedScreen))
@@ -59,6 +63,9 @@ const LAZY: readonly { prefix: string; name: Route['name']; screen: { fetch: () 
   { prefix: '/plans', name: 'plans', screen: plans },
   { prefix: '/stats', name: 'stats', screen: stats },
   { prefix: '/profile', name: 'profile', screen: profile },
+  { prefix: '/orders', name: 'orders', screen: orders },
+  { prefix: '/templates', name: 'templateNew', screen: editor },
+  { prefix: '/templates', name: 'templateEdit', screen: editor },
 ]
 
 /** Whether a screen's code is here, so it can show at once. */
@@ -133,6 +140,8 @@ function screenTitle(route: Route, t: Messages): string {
       return t.nav.plans
     case 'stats':
       return t.nav.stats
+    case 'orders':
+      return t.nav.orders
     case 'profile':
       return t.nav.profile
     case 'admin':
@@ -173,7 +182,7 @@ function QaCrash(): null {
 /** The screen itself. Memoised, so opening a panel does not re-render the screen behind it. */
 /** Screens whose filters or tabs have their own address stay mounted when only that part changes. */
 function screenKey(route: Route, path: string): string {
-  return route.name === 'posts' || route.name === 'reels' || route.name === 'home' || route.name === 'stats' ? route.name : path
+  return route.name === 'posts' || route.name === 'reels' || route.name === 'home' || route.name === 'stats' || route.name === 'orders' ? route.name : path
 }
 
 const ScreenHost = memo(function ScreenHost({ route }: { route: Route }) {
@@ -202,6 +211,9 @@ const ScreenHost = memo(function ScreenHost({ route }: { route: Route }) {
       break
     case 'stats':
       screen = <stats.Screen period={route.period} />
+      break
+    case 'orders':
+      screen = <orders.Screen filter={route.filter} />
       break
     case 'profile':
       screen = <profile.Screen />

@@ -1,39 +1,40 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
-import { AtSign, ImageIcon, ImagePlus, Plus, Send, X, type IconComponent } from '../components/icons'
+import { AtSign, ImagePlus, Languages, Plus, Send, X, type IconComponent } from '../components/icons'
 import { LoaderMark } from '../components/Loader'
 import { Avatar, buttonClass, Field, inputClass, Switch } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
 import { Picture } from '../components/Picture'
-import { keepTemplateImage, saveTemplate, selectedPage, useApp, type Template, type TemplateImage } from '../data/store'
+import { hasActivePaidPlan, keepTemplateImage, saveTemplate, selectedPage, useApp, type OrderForm, type ReplySend, type Template } from '../data/store'
 import type { Messages } from '../i18n'
+import { shopText } from '../i18n/shop'
 import { cx } from '../lib/cx'
 import { IMAGE_FILE_MAX, prepareImage } from '../lib/images'
+import {
+  ArabicFields,
+  BUTTON_MAX,
+  checkExtras,
+  cleanOrder,
+  cleanTopics,
+  type ExtraErrors,
+  type FormImage,
+  type FormTopic,
+  hasErrors,
+  MESSAGE_BYTES as DM_BYTES,
+  messageBytes as dmBytes,
+  OrderSection,
+  PaidLock,
+  SendChoice,
+  toFormTopic,
+  TopicsSection,
+} from './TemplateExtras'
+import { TEMPLATE_FORM_ID } from './templateParts'
 
 export const MAX_REPLIES = 10
 export const MAX_IMAGES = 5
-/** Meta shows a quick reply's first 20 characters. */
-const BUTTON_MAX = 20
-/** Instagram takes a message of at most 1000 bytes (UTF-8): about 500 Kurdish or Arabic letters. */
-const DM_BYTES = 1000
-const dmBytes = (text: string) => new TextEncoder().encode(text.trim()).length
 
-/** A picture in the form: kept (it has its id), or still being made ready and sent (`uploading`). */
-interface FormImage extends TemplateImage {
-  key: string
-  uploading: boolean
-}
-
-/** One quiet line: how many replies, and which extras are on. */
-export function templateSummary(template: Template, t: Messages): string {
-  const parts = [t.summary.replies(template.replies.length)]
-  if (template.tag) parts.push(t.summary.tag)
-  if (template.dm) parts.push(t.summary.dm)
-  if (template.sendImages && template.images.length > 0) parts.push(t.summary.images(template.images.length))
-  return parts.join(' · ')
-}
-
-type ErrorKey = 'name' | 'reply' | 'dm' | 'images' | 'file' | 'button'
+type ErrorKey = 'name' | 'reply' | 'dm' | 'dmAr' | 'images' | 'file' | 'button'
+const NO_EXTRA_ERRORS: ExtraErrors = { topics: {}, order: {} }
 
 /** A titled part of the form. Parts are separated by a line, not boxed, so the form reads as one page. */
 function FormSection({ title, hint, aside, children }: { title: string; hint?: string; aside?: ReactNode; children: ReactNode }) {
@@ -103,6 +104,7 @@ function ReplyPreview({
   dmText,
   images,
   button,
+  imagesOnly,
   className,
 }: {
   t: Messages
@@ -111,6 +113,8 @@ function ReplyPreview({
   dm: boolean
   dmText: string
   images: string[]
+  /** Pictures only: the short words the app sends with their button. */
+  imagesOnly: string | null
   /** The message's button for its pictures (shown with them). */
   button: string
   className?: string
@@ -157,7 +161,7 @@ function ReplyPreview({
               {t.editor.previewDm(t.editor.sampleName)}
             </p>
             <p dir="auto" className="mt-1.5 whitespace-pre-line break-words text-start text-label text-fg">
-              {dmText.trim() ? dmText.trim() : empty}
+              {imagesOnly ?? (dmText.trim() ? dmText.trim() : empty)}
             </p>
             {images.length > 0 && (
               <>
@@ -180,10 +184,8 @@ function ReplyPreview({
   )
 }
 
-/** The full-screen editor's form, so a save button outside it (in the title row) can send it. */
-export const TEMPLATE_FORM_ID = 'template-form'
 
-interface EditorProps {
+export interface EditorProps {
   initial?: Template
   onSaved: (template: Template) => void
   onCancel: () => void
@@ -192,19 +194,33 @@ interface EditorProps {
 }
 
 /**
- * Name, random reply texts (up to 10), tag, private message, up to 5 pictures offered with it (and the words on
- * the button that brings them), and a preview.
+ * Name, random reply texts (up to 10), tag, private message (its text, up to 5 pictures offered with it and the
+ * words on the button that brings them, or both), and a preview. On a paid plan: Arabic replies, answers by
+ * question and the order form (TemplateExtras.tsx).
  */
 export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }: EditorProps) {
-  const { t } = useSettings()
+  const { t, lang } = useSettings()
+  const app = useApp()
+  const w = shopText[lang]
+  // The paid plans' parts: open to an account with a running paid plan on one of its pages.
+  const paid = app.pages.some(hasActivePaidPlan)
   const [name, setName] = useState(initial?.name ?? '')
   const [replies, setReplies] = useState<string[]>(initial?.replies.length ? initial.replies : [''])
   const [tag, setTag] = useState(initial?.tag ?? true)
   const [dm, setDm] = useState(initial?.dm ?? false)
   const [dmText, setDmText] = useState(initial?.dmText ?? '')
-  const [sendImages, setSendImages] = useState(initial?.sendImages ?? false)
+  const [dmSend, setDmSend] = useState<ReplySend>(initial?.dmSend ?? 'text')
+  const sendImages = dmSend !== 'text'
   const [images, setImages] = useState<FormImage[]>(() => (initial?.images ?? []).map((image) => ({ ...image, key: image.id, uploading: false })))
   const [imageButton, setImageButton] = useState(initial?.imageButton || t.editor.imageButtonDefault)
+  const [repliesAr, setRepliesAr] = useState<string[]>(initial?.repliesAr ?? [])
+  const [dmTextAr, setDmTextAr] = useState(initial?.dmTextAr ?? '')
+  const [topics, setTopics] = useState<FormTopic[]>(() => (initial?.topics ?? []).map(toFormTopic))
+  const [order, setOrder] = useState<OrderForm | null>(initial?.order ?? null)
+  // Arabic is on when the template has some.
+  const [arabic, setArabic] = useState(() => Boolean(initial?.repliesAr?.length || initial?.dmTextAr || initial?.topics?.some((topic) => topic.repliesAr.length || topic.messageAr)))
+  const [openTopic, setOpenTopic] = useState<string | null>(null)
+  const [extraErrors, setExtraErrors] = useState<ExtraErrors>(NO_EXTRA_ERRORS)
   const [errors, setErrors] = useState<Partial<Record<ErrorKey, string>>>({})
   const formRef = useRef<HTMLFormElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -220,19 +236,26 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
     const next: Partial<Record<ErrorKey, string>> = {}
     if (!name.trim()) next.name = t.editor.errors.name
     if (!replies.some((r) => r.trim())) next.reply = t.editor.errors.reply
-    if (dm && !dmText.trim()) next.dm = t.editor.errors.dm
-    else if (dm && dmUsed > DM_BYTES) next.dm = t.editor.errors.dmLong
-    if (sendImages && images.length === 0) next.images = t.editor.errors.images
-    else if (sendImages && uploading) next.images = t.editor.errors.uploading
-    if (sendImages && !imageButton.trim()) next.button = t.editor.errors.imageButton
+    // Pictures only: the app writes the message's few words itself.
+    if (dm && dmSend !== 'images' && !dmText.trim()) next.dm = t.editor.errors.dm
+    else if (dm && dmSend !== 'images' && dmUsed > DM_BYTES) next.dm = t.editor.errors.dmLong
+    if (dm && arabic && dmSend !== 'images' && dmBytes(dmTextAr) > DM_BYTES) next.dmAr = t.editor.errors.dmLong
+    if (dm && sendImages && images.length === 0) next.images = t.editor.errors.images
+    else if (dm && sendImages && uploading) next.images = t.editor.errors.uploading
+    if (dm && sendImages && !imageButton.trim()) next.button = t.editor.errors.imageButton
     return next
   }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     const found = validate()
+    const extra = checkExtras(topics, order, arabic, w, t)
     setErrors(found)
-    if (Object.keys(found).length > 0) {
+    setExtraErrors(extra)
+    if (Object.keys(found).length > 0 || hasErrors(extra)) {
+      // A question with a problem opens, so its field can take the focus.
+      const broken = Object.keys(found).length > 0 ? null : (topics.find((topic) => extra.topics[topic.id])?.id ?? null)
+      if (broken) setOpenTopic(broken)
       requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
       return
     }
@@ -241,12 +264,17 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
       id: initial?.id,
       name: name.trim(),
       replies: replies.map((r) => r.trim()).filter(Boolean),
+      repliesAr: arabic ? repliesAr.map((r) => r.trim()).filter(Boolean) : [],
       tag,
       dm,
-      dmText: dm ? dmText.trim() : '',
-      sendImages: kept.length > 0,
+      dmText: dm && dmSend !== 'images' ? dmText.trim() : '',
+      dmTextAr: dm && arabic && dmSend !== 'images' ? dmTextAr.trim() : '',
+      // Pictures that are not there (taken out) leave the text.
+      dmSend: dm && sendImages && kept.length === 0 ? 'text' : dmSend,
       images: kept,
       imageButton: kept.length ? imageButton.trim() : '',
+      topics: cleanTopics(topics, arabic),
+      order: cleanOrder(order),
     })
     onSaved(saved)
   }
@@ -418,114 +446,134 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
                   hint={t.editor.dmHint}
                   checked={dm}
                   onChange={() => {
-                    // The pictures go with the private message: without it, they are off too.
-                    if (dm) setSendImages(false)
                     setDm((v) => !v)
-                    clearError('dm')
+                    setErrors((e) => ({ ...e, dm: undefined, dmAr: undefined, images: undefined, file: undefined, button: undefined }))
                   }}
                   qa="dm-switch"
                 >
-                  <Field label={t.editor.dmPlaceholder} error={errors.dm} hint={dmUsed > DM_BYTES * 0.85 && dmUsed <= DM_BYTES ? t.editor.dmNearLimit : undefined}>
-                    {({ id, describedBy, invalid }) => (
-                      <textarea
-                        id={id}
-                        aria-describedby={describedBy}
-                        aria-invalid={invalid}
-                        data-qa="dm-text"
-                        rows={3}
-                        maxLength={1000}
-                        value={dmText}
-                        onChange={(e) => {
-                          setDmText(e.target.value)
-                          if (e.target.value.trim() && dmBytes(e.target.value) <= DM_BYTES) clearError('dm')
-                        }}
-                        className={cx(inputClass(invalid), 'max-h-72 min-h-24 resize-none py-[11px] [field-sizing:content]')}
-                      />
+                  <div className="flex flex-col gap-4">
+                    <SendChoice
+                      name="dm-send"
+                      value={dmSend}
+                      onChange={(value) => {
+                        setDmSend(value)
+                        setErrors((e) => ({ ...e, dm: undefined, images: undefined, file: undefined, button: undefined }))
+                      }}
+                      w={w}
+                    />
+                    {dmSend !== 'images' && (
+                      <Field label={t.editor.dmPlaceholder} error={errors.dm} hint={dmUsed > DM_BYTES * 0.85 && dmUsed <= DM_BYTES ? t.editor.dmNearLimit : undefined}>
+                        {({ id, describedBy, invalid }) => (
+                          <textarea
+                            id={id}
+                            aria-describedby={describedBy}
+                            aria-invalid={invalid}
+                            data-qa="dm-text"
+                            rows={3}
+                            maxLength={1000}
+                            value={dmText}
+                            onChange={(e) => {
+                              setDmText(e.target.value)
+                              if (e.target.value.trim() && dmBytes(e.target.value) <= DM_BYTES) clearError('dm')
+                            }}
+                            className={cx(inputClass(invalid), 'max-h-72 min-h-24 resize-none py-[11px] [field-sizing:content]')}
+                          />
+                        )}
+                      </Field>
                     )}
-                  </Field>
+                    {/* Meta allows one private message per comment, and that one is the text: the pictures come
+                        when the person taps the button the message carries. */}
+                    {sendImages && (
+                      <div data-qa="dm-images">
+                        <p className="mb-1.5 text-label text-fg">{t.editor.images}</p>
+                        <p className="mb-2.5 text-caption text-fg-3">{t.editor.imagesHint(MAX_IMAGES)}</p>
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                          {images.map((image, index) => (
+                            <div key={image.key} data-qa="template-image" data-state={image.uploading ? 'uploading' : 'kept'} className="relative aspect-square overflow-hidden rounded-control border border-line">
+                              <Picture src={image.url} lazy={false} className="size-full" />
+                              {image.uploading && (
+                                <span role="status" data-qa="image-uploading" className="absolute inset-0 flex items-center justify-center bg-[#ffffffb3] dark:bg-[#101828b3]">
+                                  <LoaderMark size={28} />
+                                  <span className="sr-only">{t.editor.uploading}</span>
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                aria-label={t.editor.removeImage(index + 1)}
+                                onClick={() => removeImage(image.key)}
+                                data-qa="remove-image"
+                                className="absolute end-0 top-0 inline-flex size-11 items-center justify-center"
+                              >
+                                <span className="inline-flex size-7 items-center justify-center rounded-pill bg-[#101828b3] text-white">
+                                  <X size={16} />
+                                </span>
+                              </button>
+                            </div>
+                          ))}
+                          {images.length < MAX_IMAGES && (
+                            <button
+                              type="button"
+                              onClick={() => fileRef.current?.click()}
+                              data-qa="add-images"
+                              aria-invalid={Boolean(errors.images)}
+                              className="flex aspect-square flex-col items-center justify-center gap-1 rounded-control border border-dashed border-line-strong text-caption text-accent-text transition-colors duration-100 hover:border-accent hover:bg-tint"
+                            >
+                              <ImagePlus size={22} className="text-icon" />
+                              {t.editor.addImages}
+                            </button>
+                          )}
+                        </div>
+                        <input ref={fileRef} type="file" accept="image/*" multiple className="sr-only" tabIndex={-1} aria-hidden="true" data-qa="image-input" onChange={(e) => onFiles(e.target.files)} />
+                        <p className="mt-2 text-caption text-fg-3 tabular-nums">{t.editor.count(images.length, MAX_IMAGES)}</p>
+                        {(errors.images || errors.file) && (
+                          <p role="alert" data-qa="image-error" className="mt-1 text-caption text-danger">
+                            {errors.images ?? errors.file}
+                          </p>
+                        )}
+                        <div className="mt-4">
+                          <Field label={t.editor.imageButton} hint={t.editor.imageButtonHint} error={errors.button}>
+                            {({ id, describedBy, invalid }) => (
+                              <input
+                                id={id}
+                                aria-describedby={describedBy}
+                                aria-invalid={invalid}
+                                data-qa="image-button"
+                                dir="auto"
+                                value={imageButton}
+                                maxLength={BUTTON_MAX}
+                                onChange={(e) => {
+                                  setImageButton(e.target.value)
+                                  if (e.target.value.trim()) clearError('button')
+                                }}
+                                className={cx(inputClass(invalid), 'h-12')}
+                              />
+                            )}
+                          </Field>
+                        </div>
+                        {dmSend === 'images' && <p className="mt-3 text-caption text-fg-3">{w.imagesOnlyNote}</p>}
+                      </div>
+                    )}
+                  </div>
                 </OptionRow>
 
-                {/* Meta allows one private message per comment, and that one is the text: the pictures come
-                    when the person taps the button the message carries. */}
-                <OptionRow
-                  icon={ImageIcon}
-                  title={t.editor.images}
-                  hint={t.editor.imagesHint(MAX_IMAGES)}
-                  checked={sendImages}
-                  onChange={() => {
-                    // Pictures go with the private message: turning them on turns it on.
-                    if (!sendImages) setDm(true)
-                    setSendImages((v) => !v)
-                    setErrors((e) => ({ ...e, images: undefined, file: undefined, button: undefined }))
-                  }}
-                  qa="images-switch"
-                >
-                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                    {images.map((image, index) => (
-                      <div key={image.key} data-qa="template-image" data-state={image.uploading ? 'uploading' : 'kept'} className="relative aspect-square overflow-hidden rounded-control border border-line">
-                        <Picture src={image.url} lazy={false} className="size-full" />
-                        {image.uploading && (
-                          <span role="status" data-qa="image-uploading" className="absolute inset-0 flex items-center justify-center bg-[#ffffffb3] dark:bg-[#101828b3]">
-                            <LoaderMark size={28} />
-                            <span className="sr-only">{t.editor.uploading}</span>
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          aria-label={t.editor.removeImage(index + 1)}
-                          onClick={() => removeImage(image.key)}
-                          data-qa="remove-image"
-                          className="absolute end-0 top-0 inline-flex size-11 items-center justify-center"
-                        >
-                          <span className="inline-flex size-7 items-center justify-center rounded-pill bg-[#101828b3] text-white">
-                            <X size={16} />
-                          </span>
-                        </button>
-                      </div>
-                    ))}
-                    {images.length < MAX_IMAGES && (
-                      <button
-                        type="button"
-                        onClick={() => fileRef.current?.click()}
-                        data-qa="add-images"
-                        aria-invalid={Boolean(errors.images)}
-                        className="flex aspect-square flex-col items-center justify-center gap-1 rounded-control border border-dashed border-line-strong text-caption text-accent-text transition-colors duration-100 hover:border-accent hover:bg-tint"
-                      >
-                        <ImagePlus size={22} className="text-icon" />
-                        {t.editor.addImages}
-                      </button>
-                    )}
-                  </div>
-                  <input ref={fileRef} type="file" accept="image/*" multiple className="sr-only" tabIndex={-1} aria-hidden="true" data-qa="image-input" onChange={(e) => onFiles(e.target.files)} />
-                  <p className="mt-2 text-caption text-fg-3 tabular-nums">{t.editor.count(images.length, MAX_IMAGES)}</p>
-                  {(errors.images || errors.file) && (
-                    <p role="alert" data-qa="image-error" className="mt-1 text-caption text-danger">
-                      {errors.images ?? errors.file}
-                    </p>
-                  )}
-                  <div className="mt-4">
-                    <Field label={t.editor.imageButton} hint={t.editor.imageButtonHint} error={errors.button}>
-                      {({ id, describedBy, invalid }) => (
-                        <input
-                          id={id}
-                          aria-describedby={describedBy}
-                          aria-invalid={invalid}
-                          data-qa="image-button"
-                          dir="auto"
-                          value={imageButton}
-                          maxLength={BUTTON_MAX}
-                          onChange={(e) => {
-                            setImageButton(e.target.value)
-                            if (e.target.value.trim()) clearError('button')
-                          }}
-                          className={cx(inputClass(invalid), 'h-12')}
-                        />
-                      )}
-                    </Field>
-                  </div>
-                </OptionRow>
+                {/* Arabic comments get Arabic replies (paid plans). */}
+                {paid && (
+                  <OptionRow icon={Languages} title={w.arabic} hint={w.arabicHint} checked={arabic} onChange={() => setArabic((v) => !v)} qa="arabic-switch">
+                    <ArabicFields replies={repliesAr} setReplies={setRepliesAr} dm={dm && dmSend !== 'images'} dmTextAr={dmTextAr} setDmTextAr={setDmTextAr} dmError={errors.dmAr} />
+                  </OptionRow>
+                )}
               </ul>
             </FormSection>
+
+            {/* The paid plans' parts; an account without one sees what they add. */}
+            {paid ? (
+              <>
+                <TopicsSection topics={topics} setTopics={setTopics} arabic={arabic} errors={extraErrors.topics} open={openTopic} setOpen={setOpenTopic} />
+                <OrderSection order={order} setOrder={setOrder} errors={extraErrors.order} />
+              </>
+            ) : (
+              <PaidLock />
+            )}
           </div>
 
           <ReplyPreview
@@ -536,6 +584,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, embedded = false }:
             dmText={dmText}
             images={dm && sendImages ? images.map((image) => image.url) : []}
             button={imageButton}
+            imagesOnly={dm && dmSend === 'images' ? w.imagesOnlyText : null}
             className={cx(!embedded && 'xl:sticky xl:top-24')}
           />
         </div>

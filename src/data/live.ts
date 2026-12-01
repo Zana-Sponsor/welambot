@@ -1,6 +1,6 @@
 import { ApiError, apiCall, apiUpload, API_URL } from './api'
 import { isPackageId, type PackageId } from './catalog'
-import type { Notice, Page, Post, Purchase, SpecialOffer, Template, TemplateImage } from './demo'
+import type { Notice, OrderForm, Page, Post, Purchase, ReplySend, SpecialOffer, Template, TemplateImage, TemplateTopic } from './demo'
 import type { AppState } from './store'
 
 /*
@@ -41,6 +41,12 @@ interface ApiTemplate {
   /** Older servers send neither: no pictures. */
   images?: TemplateImage[]
   imageButton?: string
+  /** Older servers send none of these: no Arabic, no questions, no order form. */
+  repliesAr?: string[]
+  dmTextAr?: string
+  dmSend?: ReplySend
+  topics?: TemplateTopic[]
+  order?: OrderForm | null
 }
 interface ApiOrder {
   id: string
@@ -97,6 +103,8 @@ interface ApiState {
   offers?: ApiOffer[]
   /** How orders can be paid in the app: online with FastPay once its keys are set (older servers: no word). */
   payments?: { fastpay?: boolean }
+  /** Buyers' orders not looked at yet, per page (older servers: none). */
+  shopOrders?: Record<string, number>
 }
 
 const PAGE_KEY = 'welambot.live.page'
@@ -140,18 +148,24 @@ function toPage(page: ApiPage): Page {
   }
 }
 
+const pictures = (list: TemplateImage[] | undefined) => (list ?? []).filter((image) => typeof image?.id === 'string' && typeof image.url === 'string')
+
 const toTemplate = (template: ApiTemplate): Template => {
-  const images = (template.images ?? []).filter((image) => typeof image?.id === 'string' && typeof image.url === 'string')
+  const images = pictures(template.images)
   return {
     id: template.id,
     name: template.name,
     replies: template.replies,
+    repliesAr: template.repliesAr ?? [],
     tag: template.tag,
     dm: template.dm,
     dmText: template.dmText,
-    sendImages: images.length > 0,
+    dmTextAr: template.dmTextAr ?? '',
+    dmSend: template.dmSend ?? (images.length ? 'both' : 'text'),
     images,
     imageButton: template.imageButton ?? '',
+    topics: (template.topics ?? []).map((topic) => ({ ...topic, images: pictures(topic.images) })),
+    order: template.order ?? null,
   }
 }
 
@@ -275,6 +289,7 @@ export function createLive(host: LiveHost) {
       offers: toOffers(data.offers),
       instagram: data.facebook?.instagram === true,
       fastpay: data.payments?.fastpay === true,
+      newOrders: data.shopOrders ?? {},
     })
     if (selectedPageId) void loadPosts(selectedPageId)
   }
@@ -328,15 +343,20 @@ export function createLive(host: LiveHost) {
   /** A new template keeps its stand-in id until the server's comes back; then every use of it follows. */
   function saveTemplate(template: Template, isNew: boolean): void {
     // Pictures go with the private message, and need their button's words.
-    const images = template.dm && template.sendImages ? template.images.map((image) => image.id) : []
+    const images = template.dm && template.dmSend !== 'text' ? template.images.map((image) => image.id) : []
     const body = {
       name: template.name,
       replies: template.replies,
+      repliesAr: template.repliesAr ?? [],
       tag: template.tag,
       dm: template.dm,
       dmText: template.dmText,
+      dmTextAr: template.dmTextAr ?? '',
+      dmSend: template.dmSend,
       images,
       imageButton: images.length ? template.imageButton : '',
+      topics: (template.topics ?? []).map((topic) => ({ ...topic, images: topic.images.map((image) => image.id) })),
+      order: template.order ?? null,
     }
     if (!isNew) {
       void resolveId(template.id)

@@ -17,7 +17,7 @@ import {
  * phone's back button closes an open panel before it leaves the screen, as in native apps.
  */
 
-export type OverlayName = 'menu' | 'notifications' | 'pages' | 'reply' | 'confirm' | 'transfer'
+export type OverlayName = 'menu' | 'notifications' | 'pages' | 'reply' | 'confirm' | 'transfer' | 'order'
 
 export interface Overlay {
   name: OverlayName
@@ -30,6 +30,13 @@ export interface Overlay {
 /** The status filters of Posts and Reels; each has its own address, e.g. /posts/filter/active. */
 export type MediaFilter = 'all' | 'active' | 'inactive' | 'scheduled'
 export const MEDIA_FILTERS: readonly MediaFilter[] = ['all', 'active', 'inactive', 'scheduled']
+
+/** The Orders screen's lists: the orders sent (all), each status, and those the buyer has not finished. */
+export const ORDER_FILTERS = ['all', 'received', 'approved', 'shipped', 'delivered', 'rejected', 'cancelled', 'incomplete'] as const
+export type OrderFilter = (typeof ORDER_FILTERS)[number]
+
+/** The address of an Orders list: /orders for all, /orders/<status> for the others. */
+export const ordersPath = (filter: OrderFilter) => (filter === 'all' ? '/orders' : `/orders/${filter}`)
 
 /** The address of a Posts/Reels filter: /posts for all, /posts/filter/<status> for the others. */
 export function mediaPath(type: 'post' | 'reel', filter: MediaFilter): string {
@@ -48,6 +55,8 @@ export type Route =
   | { name: 'templates' }
   | { name: 'templateNew' }
   | { name: 'templateEdit'; id: string }
+  /** Buyers' orders from the page's order form in Messenger: /orders, /orders/<status>. */
+  | { name: 'orders'; filter: OrderFilter }
   /**
    * Plans: the packages (/plans), the order summary for one (/plans/checkout/<package>), the page's purchase
    * history (/plans/history) and one purchase's summary (/plans/history/<order>).
@@ -61,7 +70,7 @@ export type Route =
   | { name: 'notFound' }
 
 /** The admin console's sections; the overview is /admin itself. */
-export const ADMIN_SECTIONS = ['overview', 'accounts', 'pages', 'orders', 'sales', 'packages', 'notices', 'app', 'backups', 'logs', 'me'] as const
+export const ADMIN_SECTIONS = ['overview', 'accounts', 'pages', 'shop', 'orders', 'sales', 'packages', 'notices', 'app', 'backups', 'logs', 'me'] as const
 export type AdminSection = (typeof ADMIN_SECTIONS)[number]
 
 export const adminPath = (section: AdminSection) => (section === 'overview' ? '/admin' : `/admin/${section}`)
@@ -74,6 +83,7 @@ export const APP_ROUTES: ReadonlySet<Route['name']> = new Set([
   'templates',
   'templateNew',
   'templateEdit',
+  'orders',
   'plans',
   'stats',
   'profile',
@@ -106,6 +116,8 @@ export function matchRoute(path: string): Route {
       return { name: 'templates' }
     case '/templates/new':
       return { name: 'templateNew' }
+    case '/orders':
+      return { name: 'orders', filter: 'all' }
     case '/plans':
       return { name: 'plans', tab: 'packages' }
     case '/plans/history':
@@ -122,6 +134,8 @@ export function matchRoute(path: string): Route {
   const adminSection = /^\/admin\/([a-z]+)$/.exec(clean)?.[1]
   const section = ADMIN_SECTIONS.find((name) => name !== 'overview' && name === adminSection)
   if (section) return { name: 'admin', section }
+  const orders = ORDER_FILTERS.find((name) => name !== 'all' && clean === `/orders/${name}`)
+  if (orders) return { name: 'orders', filter: orders }
   const media = /^\/(posts|reels)\/filter\/([a-z]+)$/.exec(clean)
   const filter = MEDIA_FILTERS.find((f) => f === media?.[2])
   if (media && filter) return { name: media[1] === 'posts' ? 'posts' : 'reels', filter }

@@ -5,8 +5,8 @@ import { ChartColumn, Info, MessageCircle, MessagesSquare, Send, ThumbsUp, type 
 import { ScreenLoader } from '../components/Loader'
 import { MediaArt } from '../components/MediaArt'
 import { buttonClass, EmptyState, ScreenHeader, Tabs } from '../components/ui'
-import { selectedPage, useApp, type Post } from '../data/store'
-import { useStats, type PageStats, type StatsPeriod } from '../data/stats'
+import { selectedPage, useApp, type Post, type Template } from '../data/store'
+import { topicKey, useStats, type PageStats, type StatCounts, type StatsPeriod } from '../data/stats'
 import { formatNumber } from '../i18n'
 import { statsText } from '../i18n/stats'
 import { cx } from '../lib/cx'
@@ -18,6 +18,60 @@ import { cx } from '../lib/cx'
  */
 
 const percent = (part: number, whole: number) => (whole > 0 ? formatNumber(Math.round((part / whole) * 100)) : '0')
+
+/** A question's name, from its key: the app's name for its kind, or the owner's for their own (gone: said so). */
+function useTopicName(templates: readonly Template[]) {
+  const { lang } = useSettings()
+  const w = statsText[lang]
+  const own = new Map(templates.flatMap((template) => (template.topics ?? []).filter((topic) => topic.kind === 'custom').map((topic) => [topicKey(topic), topic.name] as const)))
+  return (key: string) => (key.startsWith('c:') ? own.get(key) || w.removedTopic : (w.topics[key as keyof typeof w.topics] ?? w.removedTopic))
+}
+
+/** What a post's (or the page's) comments asked, most first. */
+const askedOf = (counts: StatCounts) =>
+  Object.entries(counts.topics ?? {})
+    .filter(([, count]) => count > 0)
+    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+
+/**
+ * What the comments asked about: each question of the templates, and asking to order, as a share of the
+ * comments (a comment may ask more than one). Bars of one colour, their numbers written beside them.
+ */
+function Asked({ stats, templates }: { stats: PageStats; templates: readonly Template[] }) {
+  const { lang } = useSettings()
+  const w = statsText[lang]
+  const name = useTopicName(templates)
+  const rows: [string, string, number][] = askedOf(stats.totals).map(([key, count]) => [key, name(key), count])
+  if (stats.totals.orders) rows.push(['orders', w.orders, stats.totals.orders])
+  if (!rows.length) return null
+  const most = Math.max(...rows.map(([, , count]) => count))
+  return (
+    <section aria-labelledby="stats-asked-title" data-qa="stats-asked" className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
+      <h2 id="stats-asked-title" className="text-title-sm text-fg">
+        {w.askedTitle}
+      </h2>
+      <p className="mt-0.5 text-caption text-fg-3">{w.askedHint}</p>
+      <ul className="mt-4 flex flex-col gap-3.5">
+        {rows.map(([key, label, count]) => (
+          <li key={key} data-qa="asked-row" data-key={key}>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate text-label text-fg">
+                <bdi>{label}</bdi>
+              </span>
+              <span className="shrink-0 text-label text-fg-2 tabular-nums">
+                {formatNumber(count)}
+                <span className="text-fg-3"> · {w.share(percent(count, stats.totals.comments))}</span>
+              </span>
+            </div>
+            <div aria-hidden="true" className="mt-1.5 h-2 overflow-hidden rounded-pill bg-subtle">
+              <div className="h-full rounded-pill bg-accent" style={{ width: `${Math.max(2, (count / most) * 100)}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 function Figure({ icon: Icon, label, value, foot, tone, qa }: { icon: IconComponent; label: string; value: string; foot: string; tone?: 'warn'; qa: string }) {
   return (
@@ -38,9 +92,10 @@ function Figure({ icon: Icon, label, value, foot, tone, qa }: { icon: IconCompon
   )
 }
 
-function TopPosts({ stats, posts }: { stats: PageStats; posts: readonly Post[] }) {
+function TopPosts({ stats, posts, templates }: { stats: PageStats; posts: readonly Post[]; templates: readonly Template[] }) {
   const { lang } = useSettings()
   const w = statsText[lang]
+  const name = useTopicName(templates)
   const byId = new Map(posts.map((post) => [post.id, post]))
   if (stats.posts.length === 0) return null
   return (
@@ -57,9 +112,20 @@ function TopPosts({ stats, posts }: { stats: PageStats; posts: readonly Post[] }
               <div className="w-12 shrink-0 overflow-hidden rounded-mark">
                 <MediaArt type={post?.type ?? 'post'} label={post?.caption ?? w.post} src={post?.image} thumb />
               </div>
-              <p dir="auto" className="line-clamp-2 min-w-0 flex-1 text-start text-label text-fg">
-                {post?.caption || w.post}
-              </p>
+              <div className="min-w-0 flex-1">
+                <p dir="auto" className="line-clamp-2 text-start text-label text-fg">
+                  {post?.caption || w.post}
+                </p>
+                {/* What this post's comments asked most. */}
+                {askedOf(row).length > 0 && (
+                  <p data-qa="post-asked" className="mt-0.5 truncate text-caption text-fg-3">
+                    {askedOf(row)
+                      .slice(0, 2)
+                      .map(([key, count]) => `${name(key)} ${formatNumber(count)}`)
+                      .join(' · ')}
+                  </p>
+                )}
+              </div>
               <p className="shrink-0 text-end">
                 <span className="block text-body text-fg tabular-nums">{formatNumber(row.replied)}</span>
                 <span className="block text-caption text-fg-3">{w.replied}</span>
@@ -113,7 +179,8 @@ function StatsBody({ stats }: { stats: PageStats }) {
           qa="stats-chart"
         />
       </section>
-      <TopPosts stats={stats} posts={app.posts} />
+      <Asked stats={stats} templates={app.templates} />
+      <TopPosts stats={stats} posts={app.posts} templates={app.templates} />
     </div>
   )
 }
@@ -124,7 +191,7 @@ export function StatsScreen({ period }: { period: StatsPeriod }) {
   const app = useApp()
   const { navigate } = useRouterActions()
   const page = selectedPage(app)
-  const { status, stats, retry } = useStats(page?.id ?? '', period, app.posts)
+  const { status, stats, retry } = useStats(page?.id ?? '', period, app.posts, app.templates)
   if (!page) return null
 
   let body

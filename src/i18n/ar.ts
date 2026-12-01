@@ -41,7 +41,7 @@ export const ar: Messages = {
     months: (n) => plural(n, { one: 'شهر واحد', two: 'شهران', few: '{n} أشهر', many: '{n} شهرًا', other: '{n} شهر' }),
     sample: 'مثال',
   },
-  nav: { home: 'الرئيسية', posts: 'المنشورات', reels: 'الريلز', templates: 'القوالب', stats: 'الإحصاءات', plans: 'الخطط', profile: 'الملف الشخصي' },
+  nav: { home: 'الرئيسية', posts: 'المنشورات', reels: 'الريلز', templates: 'القوالب', orders: 'الطلبات', stats: 'الإحصاءات', plans: 'الخطط', profile: 'الملف الشخصي' },
   menu: {
     open: 'فتح القائمة',
     close: 'إغلاق القائمة',
@@ -198,6 +198,8 @@ export const ar: Messages = {
     tag: 'إشارة',
     dm: 'رسالة',
     images: (n) => plural(n, { one: 'صورة واحدة', two: 'صورتان', few: '{n} صور', many: '{n} صورة', other: '{n} صورة' }),
+    topics: (n) => plural(n, { one: 'سؤال واحد', two: 'سؤالان', few: '{n} أسئلة', many: '{n} سؤالًا', other: '{n} سؤال' }),
+    order: 'استمارة الطلب',
     usedBy: (n) => `في ${postsCount(n)}`,
   },
   templates: {

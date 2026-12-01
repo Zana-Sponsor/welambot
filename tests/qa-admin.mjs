@@ -29,7 +29,7 @@ import {
 } from './qa-lib.mjs'
 import { QA_ADMIN, QA_CUSTOMER, SEED, startRealApi } from './qa-api.mjs'
 
-const SECTIONS = ['overview', 'accounts', 'pages', 'orders', 'sales', 'packages', 'notices', 'app', 'backups', 'logs', 'me']
+const SECTIONS = ['overview', 'accounts', 'pages', 'shop', 'orders', 'sales', 'packages', 'notices', 'app', 'backups', 'logs', 'me']
 const pathOf = (section) => (section === 'overview' ? '/admin' : `/admin/${section}`)
 // The console's own icons in its content: status marks, the section actions, the log kinds.
 const ADMIN_ICONS = ['user-plus', 'search', 'circle-check', 'hourglass', 'ban', 'power', 'server', 'trash-2', 'external-link', 'bug', 'shield-alert', 'activity', 'user-round',

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { apiCall } from './api'
-import type { Post } from './demo'
+import type { Post, Template } from './demo'
 
 /*
  * A page's statistics: what Welambot did for it over the last 7 or 30 days. Live, the server counts them
@@ -16,6 +16,9 @@ export interface StatCounts {
   messaged: number
   /** A private message was wanted and Facebook did not deliver it. */
   notMessaged: number
+  /** In the totals and per post: comments that asked to order, and each question's comments (by key). */
+  orders?: number
+  topics?: Record<string, number>
 }
 export interface DayStat extends StatCounts {
   /** yyyy-mm-dd */
@@ -48,8 +51,24 @@ function noise(text: string): number {
 
 const localDay = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 
+/** A question's key, as the server counts it: its kind, or `c:` + its id for the owner's own. */
+export const topicKey = (topic: { kind: string; id: string }) => (topic.kind === 'custom' ? `c:${topic.id}` : topic.kind)
+
+/** Demo: what the comments asked, from the questions and order forms of the templates the posts use. */
+function demoAsked(comments: number, seed: string, used: readonly Template[]): Pick<StatCounts, 'orders' | 'topics'> {
+  const topics: Record<string, number> = {}
+  for (const template of used) {
+    for (const [index, topic] of (template.topics ?? []).entries()) {
+      const key = topicKey(topic)
+      topics[key] = (topics[key] ?? 0) + Math.round(comments * (0.42 / (index + 1)) * (0.8 + noise(`${seed}|${key}`) * 0.4))
+    }
+  }
+  const orders = used.some((template) => template.order?.on) ? Math.round(comments * (0.08 + noise(`${seed}|o`) * 0.06)) : 0
+  return { orders, topics }
+}
+
 /** Demo figures: busier with more posts on, a little more on Fridays, none for a page with no post on. */
-export function demoStats(pageId: string, days: StatsPeriod, posts: readonly Post[]): PageStats {
+export function demoStats(pageId: string, days: StatsPeriod, posts: readonly Post[], templates: readonly Template[] = []): PageStats {
   const on = posts.filter((post) => post.pageId === pageId && post.active && !post.scheduledAt)
   const today = new Date()
   today.setHours(12, 0, 0, 0)
@@ -86,11 +105,17 @@ export function demoStats(pageId: string, days: StatsPeriod, posts: readonly Pos
         liked: share(totals.liked, weight),
         messaged: share(totals.messaged, weight),
         notMessaged: share(totals.notMessaged, weight),
+        ...demoAsked(share(totals.comments, weight), post.id, templates.filter((template) => template.id === post.templateId)),
       }
     })
     .sort((a, b) => b.replied - a.replied || a.postId.localeCompare(b.postId))
     .slice(0, 5)
-  return { days, totals, daily, posts: postStats }
+  const asked = { orders: 0, topics: {} as Record<string, number> }
+  for (const row of postStats) {
+    asked.orders += row.orders ?? 0
+    for (const [key, count] of Object.entries(row.topics ?? {})) asked.topics[key] = (asked.topics[key] ?? 0) + count
+  }
+  return { days, totals: { ...totals, ...asked }, daily, posts: postStats }
 }
 
 export interface StatsResult {
@@ -100,9 +125,9 @@ export interface StatsResult {
 }
 
 /** The page's statistics for the period: from the server (kept a minute), or the demo figures in QA builds. */
-export function useStats(pageId: string, days: StatsPeriod, posts: readonly Post[]): StatsResult {
+export function useStats(pageId: string, days: StatsPeriod, posts: readonly Post[], templates: readonly Template[] = []): StatsResult {
   const key = `${pageId}|${days}`
-  const demo = useMemo(() => (__LIVE__ ? null : demoStats(pageId, days, posts)), [pageId, days, posts])
+  const demo = useMemo(() => (__LIVE__ ? null : demoStats(pageId, days, posts, templates)), [pageId, days, posts, templates])
   const [attempt, setAttempt] = useState(0)
   const [live, setLive] = useState<{ key: string; status: 'loading' | 'ready' | 'error'; stats: PageStats | null }>(() => {
     const hit = cache.get(key)
