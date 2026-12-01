@@ -563,6 +563,29 @@ export async function composerFlows() {
 export async function productFlows() {
   group('Composer: products')
 
+  // A slow phone draws a frame late; a person who has already gone on to the price must not be taken back to the name
+  // (what they type next would land in the name: this happened on a slow computer).
+  await step('The name box takes the focus only if the person has not gone on to another box in the meantime', async () => {
+    const { context, page } = await openComposer()
+    await page.click('[data-qa=preset][data-preset=products]')
+    const went = await page.evaluate(async () => {
+      document.querySelector('[data-qa=product-add]').click()
+      // The new product is drawn in this task; the focus on its name is due a frame later, and the person goes to the price first.
+      let price = null
+      for (let turn = 0; turn < 200 && !price; turn++) {
+        await Promise.resolve()
+        price = document.querySelector('[data-qa=product][data-state=open] [data-qa=product-price]')
+      }
+      price?.focus()
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      return { drawn: Boolean(price), onPrice: document.activeElement === price, active: document.activeElement?.dataset?.qa ?? document.activeElement?.tagName }
+    })
+    check('Gone to the price at once, the person stays there: the late focus does not move them back to the name', went.drawn && went.onPrice, JSON.stringify(went))
+    await page.keyboard.type('25000')
+    check('What they type next lands in the price, and the name stays empty', (await page.inputValue('[data-qa=product-price]')) === '25000' && (await page.inputValue('[data-qa=product-name]')) === '')
+    await context.close()
+  })
+
   await step('Pictures, name, price, the shared counter, own sizes and colours, in stock, copies, order and the limit of ten', async () => {
     const { context, page, log } = await openComposer()
     await page.click('[data-qa=preset][data-preset=products]')

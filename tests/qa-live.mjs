@@ -751,7 +751,7 @@ async function main() {
       check(
         'Each card: its picture, name, price and its «Order» button (the form is on); the first, with two pictures, also «More pictures»',
         cards.length === 5 && cards.every((card, index) => card.title === `پێڵاوی ${index + 1}` && card.subtitle.includes(`${index + 21},000`) && card.buttons[0].title === '🛒 داواکردن' && new RegExp(`^WB_BUY:io_[0-9a-f]{24}:${made?.products[index].id}$`).test(card.buttons[0].payload)) && cards[0].buttons[1]?.title === 'وێنەی زیاتر' && cards[1].buttons.length === 1,
-        JSON.stringify(cards.map((card) => card.buttons.map((b) => b.title))),
+        JSON.stringify(cards.map((card, index) => [card.title, card.subtitle, card.buttons.map((b) => b.title).join('+'), card.buttons[0]?.payload.split(':')[2], made?.products[index]?.id])),
       )
       const textStep = sentAfter.find(([name]) => name === 'sendMessage')
       check('The text part reads as the owner wrote it', textStep?.[3]?.text === 'کۆکراوەی نوێی پێڵاوی زستان گەیشت', JSON.stringify(textStep?.[3]))

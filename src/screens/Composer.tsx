@@ -9,6 +9,7 @@ import type { OrderForm, ReplyBlock } from '../data/store'
 import { composerText } from '../i18n/composer'
 import { shopText } from '../i18n/shop'
 import { cx } from '../lib/cx'
+import { notGoneElsewhere } from '../lib/focus'
 import {
   applyPreset,
   BUTTON_MAX,
@@ -191,12 +192,14 @@ export function Composer({ mode, state, onChange, arabic, paid, order, errors, t
   const askColors = Boolean(order?.on && order.fields.includes('color'))
   const separator = lang === 'en' ? ', ' : '، '
 
-  const reveal = (block: ReplyBlock) =>
+  const reveal = (block: ReplyBlock) => {
+    const from = document.activeElement
     requestAnimationFrame(() => {
       const card = rootRef.current?.querySelector<HTMLElement>(`[data-qa="block"][data-block="${block}"]`)
-      card?.querySelector<HTMLElement>('[data-qa="dm-text"]')?.focus({ preventScroll: true })
+      if (notGoneElsewhere(from)) card?.querySelector<HTMLElement>('[data-qa="dm-text"]')?.focus({ preventScroll: true })
       card?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     })
+  }
 
   const choosePreset = (id: PresetId) => {
     setLocked(null)
@@ -235,12 +238,13 @@ export function Composer({ mode, state, onChange, arabic, paid, order, errors, t
       blocks.splice(to, 0, block)
       return { ...current, blocks }
     })
+    const from = document.activeElement
     requestAnimationFrame(() => {
       const card = rootRef.current?.querySelector<HTMLElement>(`[data-qa="block"][data-block="${block}"]`)
       const target = card?.querySelector<HTMLButtonElement>(`[data-qa="${by < 0 ? 'block-up' : 'block-down'}"]`)
       const other = card?.querySelector<HTMLButtonElement>(`[data-qa="${by < 0 ? 'block-down' : 'block-up'}"]`)
       const next = target && !target.disabled ? target : other
-      next?.focus({ preventScroll: true })
+      if (notGoneElsewhere(from)) next?.focus({ preventScroll: true })
       card?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     })
   }

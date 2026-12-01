@@ -6,6 +6,7 @@ import { Picture } from '../components/Picture'
 import { buttonClass, Field, IconButton, inputClass, Switch, toast } from '../components/ui'
 import { composerText } from '../i18n/composer'
 import { cx } from '../lib/cx'
+import { notGoneElsewhere } from '../lib/focus'
 import { BUTTON_MAX, CARD_TEXT_MAX, cardLength, CHOICES_MAX, copyProduct, HEADLINE_MAX, imageKey, newProduct, PRODUCT_IMAGES_MAX, PRODUCTS_MAX, type ComposerErrors, type FormProduct } from './compose'
 import { PictureGrid } from './PictureGrid'
 import { WordsInput } from './WordsInput'
@@ -188,7 +189,13 @@ export function ProductsEditor({
   const p = composerText[lang].products
   const listRef = useRef<HTMLUListElement>(null)
 
-  const focus = (id: string, qa: string) => requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-product="${id}"] [data-qa="${qa}"]`)?.focus())
+  /** A frame later, once the product is drawn: unless the person has already gone on to another field. */
+  const focus = (id: string, qa: string) => {
+    const from = document.activeElement
+    requestAnimationFrame(() => {
+      if (notGoneElsewhere(from)) listRef.current?.querySelector<HTMLElement>(`[data-product="${id}"] [data-qa="${qa}"]`)?.focus()
+    })
+  }
 
   const add = () => {
     const product = newProduct()
