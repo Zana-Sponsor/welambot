@@ -417,6 +417,9 @@ async function main() {
       await api.store.updatePage(pageId, { plan: { packageId: 'basic', postLimit: 1_000_000, startsAt: new Date(), endsAt: new Date(Date.now() + 20 * DAY), orderId: null, source: 'admin', closedAt: null } }, new Date())
       await page.click('[data-qa=facebook-login]')
       await page.waitForURL(`${ctx.BASE}/home`)
+      // Home's own requests (the packages, the posts) finish before the page is left, so none is cut off.
+      await page.locator('[data-qa=home]').waitFor()
+      await page.waitForLoadState('networkidle')
       await page.goto(`${ctx.BASE}/templates`)
       await page.locator('[data-qa=template-card]').first().waitFor()
       await page.click('[data-qa=template-card] a >> nth=0')
@@ -471,6 +474,7 @@ async function main() {
       turn = await say({ text: '✅ بەڵێ، بینێرە', quick_reply: { payload: 'WB_ANS:yes' } })
       check('Confirmed: the buyer is thanked', turn.sent[0]?.text.includes('سوپاس'))
 
+      await page.waitForLoadState('networkidle')
       await page.goto(`${ctx.BASE}/home`)
       await page.locator('[data-qa=home]').waitFor()
       await page.click('[data-qa=menu-button]')
