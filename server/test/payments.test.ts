@@ -403,6 +403,11 @@ describe('FastPay’s API as the server calls it', () => {
     assert.equal(found.sent[1]?.url, 'https://staging-qr.fast-pay.iq/api/v1/public/vending/status')
     assert.match(String(found.sent[1]?.body.orderId), /^WQcheck[0-9a-f]{16}$/)
     assert.deepEqual(await checkFastpayKeys(config, answering({ code: 422, messages: ['Invalid store credentials'] }).doFetch), { ok: false, code: 422, said: 'Invalid store credentials', app: { code: 422, said: 'Invalid store credentials' } })
+    // Nothing in `messages`: what FastPay answered (its start), never the store's password.
+    const quiet = await checkFastpayKeys(config, answering({ code: 404, messages: ['x'] }, { code: 400, error: 'Bad request', echo: 'not-a-real-password' }).doFetch)
+    assert.equal(quiet.app.code, 400)
+    assert.match(quiet.app.said, /^HTTP 200: \{"code":400,"error":"Bad request"/)
+    assert.ok(!quiet.app.said.includes('not-a-real-password'))
     const down = (async () => {
       throw new TypeError('fetch failed')
     }) as typeof fetch

@@ -125,6 +125,10 @@ interface Envelope {
   code?: number
   messages?: unknown
   data?: Record<string, unknown> | null
+  /** The answer as FastPay sent it (its start), for the deploy's check when FastPay says nothing in `messages`. */
+  raw?: string
+  /** Its HTTP status. */
+  status?: number
 }
 
 /** One call to FastPay; its answer, with FastPay's `code` (or the HTTP status). */
@@ -140,14 +144,16 @@ async function call(doFetch: Fetch, url: string, fields: Record<string, unknown>
   } catch (error) {
     throw new FastpayError(503, `fastpay unreachable: ${error instanceof Error ? error.name : 'error'}`)
   }
+  const raw = await response.text().catch(() => '')
   let body: Envelope | null = null
   try {
-    body = (await response.json()) as Envelope
+    const parsed = JSON.parse(raw) as unknown
+    body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Envelope) : null
   } catch {
     body = null
   }
-  if (!body) throw new FastpayError(response.status || 502, `fastpay ${response.status}: no JSON`)
-  return { ...body, code: typeof body.code === 'number' ? body.code : response.status }
+  if (!body) throw new FastpayError(response.status || 502, `fastpay ${response.status}: no JSON (${raw.slice(0, 160).replace(/\s+/g, ' ')})`)
+  return { ...body, code: typeof body.code === 'number' ? body.code : response.status, raw: raw.slice(0, 300), status: response.status }
 }
 
 /** FastPay's words when it refuses (short; never the request, which holds the store's password). */
@@ -182,12 +188,14 @@ function paymentOf(data: Record<string, unknown>, orderId: string): FastpayPayme
  * the app) says of one too, as it said it. FastPay's words come back; the keys never do.
  */
 export async function checkFastpayKeys(config: FastpayConfig, doFetch: Fetch = fetch): Promise<{ ok: boolean; code: number; said: string; app: { code: number; said: string } }> {
+  // FastPay's own words; without any, what it answered (its start, the store's keys never in it).
+  const hide = (text: string) => [config.storePassword, config.refundKey].reduce<string>((out, secret) => (secret ? out.split(secret).join('***') : out), text)
   const ask = async (url: string, fields: Record<string, unknown>) => {
     try {
       const envelope = await call(doFetch, url, fields)
-      return { code: envelope.code ?? 502, said: said(envelope) }
+      return { code: envelope.code ?? 502, said: hide(said(envelope) || `HTTP ${envelope.status ?? '?'}: ${(envelope.raw ?? '').replace(/\s+/g, ' ').slice(0, 200)}`) }
     } catch (error) {
-      return { code: error instanceof FastpayError ? error.code : 502, said: error instanceof Error ? error.message : String(error) }
+      return { code: error instanceof FastpayError ? error.code : 502, said: hide(error instanceof Error ? error.message : String(error)) }
     }
   }
   const nonce = randomBytes(8).toString('hex')
