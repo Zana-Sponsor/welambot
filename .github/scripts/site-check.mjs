@@ -157,6 +157,16 @@ for (const [device, viewport] of [['desktop', { width: 1280, height: 900 }], ['p
           stack: box ? document.elementsFromPoint(box.x + box.width / 2, box.y + box.height / 2).slice(0, 8).map(describe) : [],
           html: document.documentElement.getAttribute('style') ?? '',
           body: document.body.getAttribute('style') ?? '',
+          // Wider than the screen: the innermost elements that stick out (the console's own words, no one's data).
+          width: [document.documentElement.scrollWidth, innerWidth],
+          wide: [...document.querySelectorAll('[data-qa=admin] *')]
+            .filter((el) => {
+              const r = el.getBoundingClientRect()
+              const out = (rect) => rect.width > 0 && (rect.left < -1 || rect.right > innerWidth + 1)
+              return out(r) && ![...el.children].some((child) => out(child.getBoundingClientRect()))
+            })
+            .slice(0, 6)
+            .map((el) => `${describe(el)}.${String(el.className).slice(0, 60)} [${Math.round(el.getBoundingClientRect().left)}..${Math.round(el.getBoundingClientRect().right)}] ${el.closest('[data-qa^=backups]') ? (el.textContent ?? '').slice(0, 60) : ''}`),
         }
       })
       .catch((reason) => ({ unreadable: String(reason).slice(0, 120) }))
