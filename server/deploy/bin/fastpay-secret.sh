@@ -55,7 +55,7 @@ fi
 
 current=$(grep -E '^FASTPAY_' .env || true)
 if [[ $current == "$next" ]]; then
-  if [[ -n $next ]]; then echo "fastpay: keys unchanged ($environment; refunds of page payments $refunds)"; else echo "fastpay: off (no keys)"; fi
+  if [[ -n $next ]]; then echo "fastpay: keys unchanged ($environment; refunds $refunds)"; else echo "fastpay: off (no keys)"; fi
   exit 0
 fi
 umask 077
@@ -63,4 +63,4 @@ grep -vE '^FASTPAY_' .env >.env.next || true
 if [[ -n $next ]]; then printf '%s\n' "$next" >>.env.next; fi
 chmod 600 .env.next
 mv -f .env.next .env
-if [[ -n $next ]]; then echo "fastpay: keys saved ($environment; refunds of page payments $refunds)"; else echo "fastpay: keys removed, paying online is off"; fi
+if [[ -n $next ]]; then echo "fastpay: keys saved ($environment; refunds $refunds)"; else echo "fastpay: keys removed, paying online is off"; fi

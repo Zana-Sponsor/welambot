@@ -66,8 +66,8 @@ says on the run whether it took the keys. At most 10 tries to pay one order, and
 
 Refunds: the console's refund of an order paid online sends the money back to the FastPay account that paid
 (switched off, it only marks the order, for money given back another way); either way the order's months come
-off the plan. Payments made in the app are refunded through FastPay's QR API with the store's keys; payments
-made on its website need `FASTPAY_REFUND_SECRET_KEY` (FastPay's merchant panel, Store Details). FastPay's
+off the plan. Payments made in the app go back through FastPay's QR API, payments made on its website through its
+gateway; FastPay asks for `FASTPAY_REFUND_SECRET_KEY` (its merchant panel, Store Details) with both. FastPay's
 refusal (its balance too low, say) is shown to the admin in its words, and the order stays paid. The order's
 details show FastPay's transaction id, the order's id there, who paid, and the refund.
 
@@ -114,7 +114,7 @@ details show FastPay's transaction id, the order's id there, who paid, and the r
 | `CONTABO_API_USER`, `CONTABO_API_PASSWORD` | the Contabo account's e-mail, and the API password set from that page (all four also go to the server, root only, for the console's full images) |
 | `FASTPAY_STORE_ID`, `FASTPAY_STORE_PASSWORD` | FastPay's merchant panel: the store's id and password, for paying online (sent to the server's `.env`, root only; removed there when the secrets are) |
 | `FASTPAY_ENVIRONMENT` | optional: `staging` to try paying online with FastPay's test store; otherwise production |
-| `FASTPAY_REFUND_SECRET_KEY` | optional: FastPay's refund key (merchant panel, Store Details), so the console can refund payments made on FastPay's website |
+| `FASTPAY_REFUND_SECRET_KEY` | optional: FastPay's refund key (merchant panel, Store Details), so the console can send refunds back to FastPay (app and website payments) |
 
 ## Deploys
 

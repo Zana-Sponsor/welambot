@@ -398,18 +398,29 @@ describe('FastPay’s API as the server calls it', () => {
     await assert.rejects(createFastpay(config, answering({ code: 401, message: 'Unauthorized', errors: ['Invalid store'] }).doFetch).validate('WQabc12345'), /Invalid store/)
   })
 
-  test('refunds: on the page’s payments with the refund key, on the app’s without; to the account that paid', async () => {
+  test('refunds: with the refund key on both of FastPay’s APIs (the page’s and the app’s); to the account that paid', async () => {
     const answer = { code: 200, messages: ['Refund successful'], data: { summary: { invoice_id: 'INV-55', recipient: { name: 'X', mobile_number: '+9647711112222' } } } }
     const web = answering(answer)
     assert.deepEqual(await createFastpay(config, web.doFetch).refund({ orderId: 'WBabc12345', payer: '+9647711112222', amount: 35000 }), { refundId: 'INV-55' })
     assert.equal(web.sent[0]?.url, 'https://staging-apigw-merchant.fast-pay.iq/api/v1/public/pgw/payment/refund')
     assert.deepEqual(web.sent[0]?.body, { store_id: 'welambot_store', store_password: 'not-a-real-password', order_id: 'WBabc12345', amount: 35000, refund_secret_key: 'refund-key-not-real', msisdn: '+9647711112222' })
     await assert.rejects(createFastpay({ ...config, refundKey: null }, web.doFetch).refund({ orderId: 'WBabc12345', payer: '+9647711112222', amount: 1 }), (error: unknown) => error instanceof FastpayError && error.message === REFUND_KEY_MISSING)
+    // Paid in the app: the QR API, the key as refundSecretKey (without it FastPay answers "must not be empty").
     const inApp = answering({ code: 200, data: { summary: { refund_invoice_id: 'INV-66' } } })
-    assert.deepEqual(await createFastpay({ ...config, refundKey: null }, inApp.doFetch).refund({ orderId: 'WQabc12345', payer: '+9647711112222', amount: 35000 }), { refundId: 'INV-66' })
+    assert.deepEqual(await createFastpay(config, inApp.doFetch).refund({ orderId: 'WQabc12345', payer: '+9647711112222', amount: 35000 }), { refundId: 'INV-66' })
     assert.equal(inApp.sent[0]?.url, 'https://staging-qr.fast-pay.iq/api/v1/public/payment/refund')
-    assert.deepEqual(inApp.sent[0]?.body, { storeId: 'welambot_store', storePassword: 'not-a-real-password', orderId: 'WQabc12345', msisdn: '+9647711112222', amount: 35000 })
+    assert.deepEqual(inApp.sent[0]?.body, { storeId: 'welambot_store', storePassword: 'not-a-real-password', orderId: 'WQabc12345', msisdn: '+9647711112222', amount: 35000, refundSecretKey: 'refund-key-not-real' })
+    const noKey = answering(answer)
+    await assert.rejects(createFastpay({ ...config, refundKey: null }, noKey.doFetch).refund({ orderId: 'WQabc12345', payer: '+9647711112222', amount: 1 }), (error: unknown) => error instanceof FastpayError && error.message === REFUND_KEY_MISSING)
+    assert.equal(noKey.sent.length, 0)
+    // The QR API's camelCase invoice id.
+    assert.deepEqual(await createFastpay(config, answering({ code: 200, data: { invoiceId: 'INV-77' } }).doFetch).refund({ orderId: 'WQabc12345', payer: '+9647711112222', amount: 1 }), { refundId: 'INV-77' })
     await assert.rejects(createFastpay(config, answering({ code: 422, messages: ['Insufficient balance'] }).doFetch).refund({ orderId: 'WQabc12345', payer: '+9647711112222', amount: 1 }), /Insufficient balance/)
+    // FastPay's words never carry the keys back to the admin.
+    await assert.rejects(
+      createFastpay(config, answering({ code: 400, errors: ['refundSecretKey refund-key-not-real is not valid for store not-a-real-password'] }).doFetch).refund({ orderId: 'WQabc12345', payer: '+9647711112222', amount: 1 }),
+      (error: unknown) => error instanceof FastpayError && /refundSecretKey \*\*\* is not valid for store \*\*\*/.test(error.message) && !error.message.includes('refund-key-not-real') && !error.message.includes('not-a-real-password'),
+    )
   })
 
   test('the deploy’s check of the keys: an order that cannot exist is “not found” when FastPay takes them', async () => {

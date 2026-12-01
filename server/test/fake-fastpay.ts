@@ -12,7 +12,7 @@ export class FakeFastpay implements Fastpay {
   refuse = false
   /** FastPay does not answer. */
   down = false
-  /** Refunds of payments on FastPay's page need the refund key: whether it is set. */
+  /** FastPay's refunds (of both kinds of payment) need the refund key: whether it is set. */
   refundKey = true
   /** FastPay refuses refunds (its balance too low, say). */
   refuseRefunds = false
@@ -41,7 +41,7 @@ export class FakeFastpay implements Fastpay {
 
   async refund(input: { orderId: string; payer: string; amount: number }): Promise<{ refundId: string | null }> {
     if (this.down) throw new FastpayError(503, 'fastpay unreachable')
-    if (!input.orderId.startsWith('WQ') && !this.refundKey) throw new FastpayError(428, REFUND_KEY_MISSING)
+    if (!this.refundKey) throw new FastpayError(428, REFUND_KEY_MISSING)
     if (this.refuseRefunds) throw new FastpayError(422, 'refund refused: Insufficient balance')
     this.refunds.push(input)
     return { refundId: `RF${input.orderId.slice(-6).toUpperCase()}` }

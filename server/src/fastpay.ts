@@ -25,8 +25,9 @@ export interface FastpayConfig {
   /** staging: FastPay's test environment (test wallets, no real money). */
   environment: 'staging' | 'production'
   /**
-   * FastPay's refund key (merchant panel, Store Details), for refunds of payments made on its page; null: those
-   * are refunded in FastPay's merchant panel. Payments made in the app need none.
+   * FastPay's refund key (merchant panel, Store Details): FastPay asks for it with every refund, on both of its
+   * APIs (the QR API answers "refundSecretKey: must not be empty" without it). Null: refunds are made in FastPay's
+   * merchant panel, and the console only marks the order refunded.
    */
   refundKey: string | null
 }
@@ -83,7 +84,7 @@ export class FastpayError extends Error {
   }
 }
 
-/** Refunds of payments made on FastPay's page need its refund key, and it is not set. */
+/** FastPay's refunds need its refund key, and it is not set. */
 export const REFUND_KEY_MISSING = 'refund key missing'
 
 /** FastPay's order ids: 8 to 32 letters and digits. Ours: "WB" (page) or "WQ" (app), and 22 random ones. */
@@ -215,13 +216,16 @@ export async function checkFastpayKeys(config: FastpayConfig, doFetch: Fetch = f
 export function createFastpay(config: FastpayConfig, doFetch: Fetch = fetch): Fastpay {
   const gateway = (path: string, fields: Record<string, unknown>) => call(doFetch, `${FASTPAY_HOSTS[config.environment]}${path}`, { ...gatewayKeys(config), ...fields })
   const qrApi = (path: string, fields: Record<string, unknown>) => call(doFetch, `${FASTPAY_QR_HOSTS[config.environment]}${path}`, { ...qrKeys(config), ...fields })
+  // FastPay's words go to the admin (and the log): never with the store's password or the refund key in them.
+  const hide = (words: string) => [config.storePassword, config.refundKey].reduce<string>((out, secret) => (secret ? out.split(secret).join('***') : out), words)
 
-  /** FastPay's answer to a refund: its id for it (an invoice). */
+  /** FastPay's answer to a refund: its id for it (an invoice; snake_case from the page's API, camelCase from the QR API). */
   const refunded = (envelope: Envelope) => {
-    if (envelope.code !== 200) throw new FastpayError(envelope.code ?? 502, `refund refused: ${said(envelope)}`)
-    const summary = envelope.data?.summary
-    const fields = summary && typeof summary === 'object' ? (summary as Record<string, unknown>) : {}
-    return { refundId: text(fields.invoice_id) ?? text(fields.refund_invoice_id) }
+    if (envelope.code !== 200) throw new FastpayError(envelope.code ?? 502, `refund refused: ${hide(said(envelope))}`)
+    const data = envelope.data ?? {}
+    const summary = data.summary && typeof data.summary === 'object' ? (data.summary as Record<string, unknown>) : {}
+    const id = (fields: Record<string, unknown>) => text(fields.invoice_id) ?? text(fields.refund_invoice_id) ?? text(fields.invoiceId) ?? text(fields.refundInvoiceId)
+    return { refundId: id(summary) ?? id(data) }
   }
 
   return {
@@ -270,8 +274,9 @@ export function createFastpay(config: FastpayConfig, doFetch: Fetch = fetch): Fa
     },
 
     async refund({ orderId, payer, amount }) {
-      if (fastpayWay(orderId) === 'app') return refunded(await qrApi('/api/v1/public/payment/refund', { orderId, msisdn: payer, amount }))
+      // Both of FastPay's APIs ask for the refund key: without it nothing is sent.
       if (!config.refundKey) throw new FastpayError(428, REFUND_KEY_MISSING)
+      if (fastpayWay(orderId) === 'app') return refunded(await qrApi('/api/v1/public/payment/refund', { orderId, msisdn: payer, amount, refundSecretKey: config.refundKey }))
       return refunded(await gateway('/api/v1/public/pgw/payment/refund', { order_id: orderId, amount, refund_secret_key: config.refundKey, msisdn: payer }))
     },
   }
