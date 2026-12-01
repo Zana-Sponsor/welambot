@@ -16,6 +16,8 @@ export class FakeFastpay implements Fastpay {
   refundKey = true
   /** FastPay refuses refunds (its balance too low, say). */
   refuseRefunds = false
+  /** Ids FastPay does not answer about (its QR API down while its gateway answers, say). */
+  readonly failing = new Set<string>()
 
   async initiate(input: { orderId: string; amount: number; item: string; successUrl: string; cancelUrl: string }): Promise<{ url: string }> {
     if (this.down) throw new FastpayError(503, 'fastpay unreachable')
@@ -32,7 +34,7 @@ export class FakeFastpay implements Fastpay {
   }
 
   async validate(orderId: string): Promise<FastpayPayment | null> {
-    if (this.down) throw new FastpayError(503, 'fastpay unreachable')
+    if (this.down || this.failing.has(orderId)) throw new FastpayError(503, 'fastpay unreachable')
     this.asked.push(orderId)
     return this.payments.get(orderId) ?? null
   }

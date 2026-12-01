@@ -212,6 +212,20 @@ describe('paying online with FastPay', () => {
     assert.equal((await payInApp(customer, made.id)).body.error, 'order_not_waiting')
   })
 
+  test('FastPay not answering about one try does not hide another’s payment; none paid, it is said', async () => {
+    const fastpay = new FakeFastpay()
+    const { customer, page } = await setup(fastpay)
+    const made = await order(customer, page.id)
+    await pay(customer, made.id)
+    await payInApp(customer, made.id)
+    const web = fastpay.started[0]?.orderId ?? ''
+    const inApp = fastpay.qrs[0]?.orderId ?? ''
+    fastpay.failing.add(inApp)
+    assert.equal((await check(customer, made.id)).body.error, 'payment_unavailable', 'nothing paid, and one try unanswered')
+    fastpay.pay(web, 35000)
+    assert.equal((await check(customer, made.id)).body.order.status, 'paid', 'the newest unanswered, the older one paid')
+  })
+
   test('the app takes payments of 1,000 dinars and more; FastPay refusing a QR is said plainly', async () => {
     const fastpay = new FakeFastpay()
     const { admin, customer, page } = await setup(fastpay)
@@ -379,6 +393,9 @@ describe('FastPay’s API as the server calls it', () => {
     assert.deepEqual(await createFastpay(config, paid.doFetch).validate('WQabc12345'), { status: 'Success', paid: true, amount: 35000, currency: 'IQD', transactionId: 'QR7788', payer: '+9647711112222' })
     assert.equal(paid.sent[1]?.url, 'https://staging-qr.fast-pay.iq/api/v1/public/vending/validate')
     assert.equal(await createFastpay(config, answering({ code: 404, messages: ['Not found'] }).doFetch).validate('WQabc12345'), null)
+    // As FastPay's QR API answers an id it does not know (a QR it never made).
+    assert.equal(await createFastpay(config, answering({ code: 400, message: 'Unsuccessful attempt', errors: ['Sorry! No such Order ID belongs in payment gateway against your store.'], data: null }).doFetch).validate('WQabc12345'), null)
+    await assert.rejects(createFastpay(config, answering({ code: 401, message: 'Unauthorized', errors: ['Invalid store'] }).doFetch).validate('WQabc12345'), /Invalid store/)
   })
 
   test('refunds: on the page’s payments with the refund key, on the app’s without; to the account that paid', async () => {
@@ -397,15 +414,19 @@ describe('FastPay’s API as the server calls it', () => {
 
   test('the deploy’s check of the keys: an order that cannot exist is “not found” when FastPay takes them', async () => {
     const found = answering({ code: 404, messages: ['Order not found'] }, { code: 404, messages: ['No such order'] })
-    assert.deepEqual(await checkFastpayKeys(config, found.doFetch), { ok: true, code: 404, said: 'Order not found', app: { code: 404, said: 'No such order' } })
+    assert.deepEqual(await checkFastpayKeys(config, found.doFetch), { ok: true, code: 404, said: 'Order not found', app: { ok: true, code: 404, said: 'No such order' } })
     assert.equal(found.sent[0]?.url, 'https://staging-apigw-merchant.fast-pay.iq/api/v1/public/pgw/payment/validate')
     assert.match(String(found.sent[0]?.body.order_id), /^WBcheck[0-9a-f]{16}$/)
     assert.equal(found.sent[1]?.url, 'https://staging-qr.fast-pay.iq/api/v1/public/vending/status')
     assert.match(String(found.sent[1]?.body.orderId), /^WQcheck[0-9a-f]{16}$/)
-    assert.deepEqual(await checkFastpayKeys(config, answering({ code: 422, messages: ['Invalid store credentials'] }).doFetch), { ok: false, code: 422, said: 'Invalid store credentials', app: { code: 422, said: 'Invalid store credentials' } })
+    assert.deepEqual(await checkFastpayKeys(config, answering({ code: 422, messages: ['Invalid store credentials'] }).doFetch), { ok: false, code: 422, said: 'Invalid store credentials', app: { ok: false, code: 422, said: 'Invalid store credentials' } })
+    // As FastPay's QR API answered the live check: it took the keys and found no such order.
+    const live = await checkFastpayKeys(config, answering({ code: 404, messages: ['x'] }, { code: 400, message: 'Unsuccessful attempt', errors: ['Sorry! No such Order ID belongs in payment gateway against your store.'], data: null }).doFetch)
+    assert.equal(live.app.ok, true)
     // Nothing in `messages`: what FastPay answered (its start), never the store's password.
     const quiet = await checkFastpayKeys(config, answering({ code: 404, messages: ['x'] }, { code: 400, error: 'Bad request', echo: 'not-a-real-password' }).doFetch)
     assert.equal(quiet.app.code, 400)
+    assert.equal(quiet.app.ok, false)
     assert.match(quiet.app.said, /^HTTP 200: \{"code":400,"error":"Bad request"/)
     assert.ok(!quiet.app.said.includes('not-a-real-password'))
     const down = (async () => {

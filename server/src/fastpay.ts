@@ -123,7 +123,10 @@ const TIMEOUT_MS = 15_000
 
 interface Envelope {
   code?: number
+  /** FastPay's words: `messages` (its payment gateway), or `message` and `errors` (its QR API). */
   messages?: unknown
+  message?: unknown
+  errors?: unknown
   data?: Record<string, unknown> | null
   /** The answer as FastPay sent it (its start), for the deploy's check when FastPay says nothing in `messages`. */
   raw?: string
@@ -157,7 +160,11 @@ async function call(doFetch: Fetch, url: string, fields: Record<string, unknown>
 }
 
 /** FastPay's words when it refuses (short; never the request, which holds the store's password). */
-const said = (envelope: Envelope) => (Array.isArray(envelope.messages) ? envelope.messages.map(String).join('; ') : '').slice(0, 200)
+const said = (envelope: Envelope) => {
+  const words = [...(Array.isArray(envelope.messages) ? envelope.messages : []), ...(Array.isArray(envelope.errors) ? envelope.errors : [])].map(String)
+  if (!words.length && typeof envelope.message === 'string') words.push(envelope.message)
+  return words.join('; ').slice(0, 200)
+}
 
 /** The payment gateway's keys (snake_case) and the QR API's (camelCase): FastPay names them differently. */
 const gatewayKeys = (config: FastpayConfig) => ({ store_id: config.storeId, store_password: config.storePassword })
@@ -187,7 +194,7 @@ function paymentOf(data: Record<string, unknown>, orderId: string): FastpayPayme
  * found", 404, means it took the keys and looked; anything else is a refusal), and what its QR API (payments in
  * the app) says of one too, as it said it. FastPay's words come back; the keys never do.
  */
-export async function checkFastpayKeys(config: FastpayConfig, doFetch: Fetch = fetch): Promise<{ ok: boolean; code: number; said: string; app: { code: number; said: string } }> {
+export async function checkFastpayKeys(config: FastpayConfig, doFetch: Fetch = fetch): Promise<{ ok: boolean; code: number; said: string; app: { ok: boolean; code: number; said: string } }> {
   // FastPay's own words; without any, what it answered (its start, the store's keys never in it).
   const hide = (text: string) => [config.storePassword, config.refundKey].reduce<string>((out, secret) => (secret ? out.split(secret).join('***') : out), text)
   const ask = async (url: string, fields: Record<string, unknown>) => {
@@ -201,7 +208,8 @@ export async function checkFastpayKeys(config: FastpayConfig, doFetch: Fetch = f
   const nonce = randomBytes(8).toString('hex')
   const web = await ask(`${FASTPAY_HOSTS[config.environment]}/api/v1/public/pgw/payment/validate`, { ...gatewayKeys(config), order_id: `WBcheck${nonce}` })
   const app = await ask(`${FASTPAY_QR_HOSTS[config.environment]}/api/v1/public/vending/status`, { ...qrKeys(config), orderId: `WQcheck${nonce}` })
-  return { ok: web.code === 404, ...web, app }
+  // The QR API says "No such Order ID … against your store" (400) when it took the keys and looked.
+  return { ok: web.code === 404, ...web, app: { ok: app.code === 404 || (app.code === 400 && /no such order/i.test(app.said)), ...app } }
 }
 
 export function createFastpay(config: FastpayConfig, doFetch: Fetch = fetch): Fastpay {
@@ -243,9 +251,10 @@ export function createFastpay(config: FastpayConfig, doFetch: Fetch = fetch): Fa
 
     async validate(orderId) {
       if (fastpayWay(orderId) === 'app') {
-        // The QR API: its status first (always answered, paid or not), then, once paid, its validation.
+        // The QR API: its status first (answered paid or not), then, once paid, its validation. An id it does not
+        // know (a QR FastPay never made) it answers with 400, "No such Order ID": no payment.
         const state = await qrApi('/api/v1/public/vending/status', { orderId })
-        if (state.code === 404) return null
+        if (state.code === 404 || state.code === 400) return null
         if (state.code !== 200 || !state.data) throw new FastpayError(state.code ?? 502, `QR status refused: ${said(state)}`)
         const now = paymentOf(state.data, orderId)
         if (!now.paid) return now

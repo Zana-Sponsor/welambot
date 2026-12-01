@@ -99,13 +99,22 @@ export function paymentRoutes(kit: Kit, log: Logger): Payments {
     })
   }
 
-  /** Asks FastPay about each of the order's ids (the newest first); a confirmed payment settles it. */
+  /**
+   * Asks FastPay about each of the order's ids (the newest first); a confirmed payment settles it. FastPay not
+   * answering about one does not stop the others; it is said (thrown) only when none was found paid.
+   */
   async function check(context: Context, order: Order, via: Via): Promise<Order> {
     if (!fastpay || order.status !== 'pending') return order
+    let failure: unknown = null
     for (const fastpayId of [...(order.fastpay?.attempts ?? [])].reverse()) {
-      const payment = await fastpay.validate(fastpayId)
-      if (payment?.paid) return settle(context, order, fastpayId, payment, via)
+      try {
+        const payment = await fastpay.validate(fastpayId)
+        if (payment?.paid) return settle(context, order, fastpayId, payment, via)
+      } catch (error) {
+        failure = error
+      }
     }
+    if (failure) throw failure
     return order
   }
 
