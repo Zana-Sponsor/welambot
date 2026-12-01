@@ -16,14 +16,15 @@ const SECTIONS = ['how', 'packages', 'contact', 'about'] as const
 
 /**
  * Welambot's partners, each by its own mark (the owner's files in public/brand) and its name, as it is in every
- * language. Marks that are a tile or a circle are 40 px; Meta's open glyph is a little wider, so all four weigh
- * the same; FastPay's square takes the soft corners of an app icon, like Instagram's.
+ * language. Marks that are a tile or a circle are 30 px on a phone and 40 px on a computer; Meta's open glyph is
+ * a little wider and lower, so all four weigh the same; FastPay's square takes the soft corners of an app icon,
+ * like Instagram's.
  */
-const PARTNERS: readonly { brand: Brand; name: string; width: number; height: number; className?: string }[] = [
-  { brand: 'meta', name: 'Meta', width: 48, height: 32 },
-  { brand: 'facebook', name: 'Facebook', width: 40, height: 40 },
-  { brand: 'instagram', name: 'Instagram', width: 40, height: 40 },
-  { brand: 'fastpay', name: 'FastPay', width: 40, height: 40, className: 'rounded-[11px]' },
+const PARTNERS: readonly { brand: Brand; name: string; width: number; height: number; className: string }[] = [
+  { brand: 'meta', name: 'Meta', width: 48, height: 32, className: 'h-6 w-auto lg:h-8' },
+  { brand: 'facebook', name: 'Facebook', width: 40, height: 40, className: 'size-7.5 lg:size-10' },
+  { brand: 'instagram', name: 'Instagram', width: 40, height: 40, className: 'size-7.5 lg:size-10' },
+  { brand: 'fastpay', name: 'FastPay', width: 40, height: 40, className: 'size-7.5 rounded-[8px] lg:size-10 lg:rounded-[11px]' },
 ]
 
 /** Copies of the partners in each half of the moving strip: enough to fill the widest screens. */
@@ -31,15 +32,20 @@ const PARTNER_RUNS = 4
 
 /**
  * Under the opening: Welambot's partners. A quiet title between two fine lines, then the partners on even
- * pills that glide slowly from left to right; the strip's ends fade into the page, and it stops under the
- * pointer. It moves by half its length each round (its two halves are the same), so it never ends. With
- * reduced motion it stands still, each partner once, in the middle. Screen readers hear the list once.
+ * pills that glide from left to right at one calm speed (about 60 px a second; two or three pills in view on a
+ * phone); the strip's ends fade into the page, and it stops under the pointer. It moves by half its length each
+ * round (its two halves are the same), so it never ends. With reduced motion it stands still, each partner once,
+ * in the middle. Screen readers hear the list once.
+ *
+ * Kept light for a phone: only the strip moves, on its own layer (made before it starts), by the compositor,
+ * so nothing is laid out or painted again while it glides or the page scrolls. Its ends fade under two still
+ * veils of the page's colour rather than a mask, which would redraw the whole strip every frame.
  */
 function Partners() {
   const { t } = useSettings()
   const runs = Array.from({ length: PARTNER_RUNS }, () => PARTNERS).flat()
   return (
-    <section data-qa="partners" aria-labelledby="partners-title" className="pb-14 lg:pb-20">
+    <section data-qa="partners" aria-labelledby="partners-title" className="pb-11 lg:pb-17">
       <div className="mx-auto flex max-w-[1200px] items-center gap-4 px-4 lg:px-8">
         <span aria-hidden="true" className="h-px flex-1 bg-linear-to-r from-transparent to-line rtl:bg-linear-to-l" />
         <h2 id="partners-title" className="text-label text-fg-2">
@@ -53,12 +59,12 @@ function Partners() {
         ))}
       </ul>
       {/* Left to right whatever the language: the marks and names read left to right. */}
-      <div
-        aria-hidden="true"
-        dir="ltr"
-        className="group mt-6 overflow-hidden py-2 [mask-image:linear-gradient(90deg,transparent,#000_14%,#000_86%,transparent)] lg:mt-8"
-      >
-        <div data-qa="partners-track" className="flex w-max animate-partners group-hover:[animation-play-state:paused] motion-reduce:w-full motion-reduce:animate-none motion-reduce:justify-center">
+      {/* Room above and below for the pills' shadows (cut flat otherwise). */}
+      <div aria-hidden="true" dir="ltr" className="group relative mt-3 overflow-hidden py-5 lg:mt-5">
+        <div
+          data-qa="partners-track"
+          className="flex w-max will-change-transform group-hover:[animation-play-state:paused] motion-safe:animate-partners lg:motion-safe:animate-[partners_48s_linear_infinite] motion-reduce:w-full motion-reduce:animate-none motion-reduce:justify-center motion-reduce:will-change-auto"
+        >
           {[0, 1].map((half) => (
             <ul key={half} className={cx('flex shrink-0 motion-reduce:shrink motion-reduce:flex-wrap motion-reduce:justify-center motion-reduce:gap-y-3', half === 1 && 'motion-reduce:hidden')}>
               {runs.map((partner, index) => (
@@ -67,20 +73,23 @@ function Partners() {
                   data-qa="partner"
                   data-partner={partner.brand}
                   className={cx(
-                    'me-4 flex h-16 shrink-0 items-center gap-3 rounded-pill border border-line bg-surface ps-3 pe-6 shadow-card lg:me-5 motion-reduce:mx-2',
+                    'me-3 flex h-12 shrink-0 items-center gap-2.5 rounded-pill border border-line bg-surface ps-2.5 pe-4.5 shadow-card lg:me-5 lg:h-16 lg:gap-3 lg:ps-3 lg:pe-6 motion-reduce:mx-1.5 lg:motion-reduce:mx-2',
                     index >= PARTNERS.length && 'motion-reduce:hidden',
                   )}
                 >
-                  <span className="flex h-10 min-w-10 shrink-0 items-center justify-center">
+                  <span className="flex h-8 min-w-8 shrink-0 items-center justify-center lg:h-10 lg:min-w-10">
                     {/* Loaded at once (four small files, one for every copy): a mark never pops in as the strip moves. */}
-                    <BrandMark brand={partner.brand} size={partner.width} height={partner.height} className={partner.className} />
+                    <BrandMark brand={partner.brand} size={partner.width} height={partner.height} className={partner.className} fluid />
                   </span>
-                  <span className="text-title-sm text-fg">{partner.name}</span>
+                  <span className="text-body text-fg lg:text-title-sm">{partner.name}</span>
                 </li>
               ))}
             </ul>
           ))}
         </div>
+        {/* The ends fade into the page: still veils over the moving strip. */}
+        <span className="pointer-events-none absolute inset-y-0 left-0 w-[14%] bg-linear-to-r from-bg to-transparent motion-reduce:hidden" />
+        <span className="pointer-events-none absolute inset-y-0 right-0 w-[14%] bg-linear-to-l from-bg to-transparent motion-reduce:hidden" />
       </div>
     </section>
   )

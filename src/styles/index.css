@@ -110,8 +110,9 @@
   /* A bar that fills from the start edge when it first shows (time left, posts in use). */
   --animate-grow: grow 700ms var(--ease-soft) both;
   /* The partners' strip on the landing page (screens/Landing.tsx): it glides from left to right, by half its
-     length each round (its two halves are the same), so it never ends. */
-  --animate-partners: partners 72s linear infinite;
+     length each round (its two halves are the same), so it never ends. About 56 px a second on a phone; a
+     computer's strip is longer and takes 48s a round (set with the strip), so it moves at the same speed. */
+  --animate-partners: partners 40s linear infinite;
 
   @keyframes partners {
     from {

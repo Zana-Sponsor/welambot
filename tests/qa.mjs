@@ -620,6 +620,42 @@ async function landingFlows() {
     await page.waitForTimeout(700)
     const moved = await page.evaluate(() => document.querySelector('[data-qa=partners-track]').getBoundingClientRect().x)
     check('…gliding from left to right, never wider than the page', moved > partners.x && partners.overflow <= 0, `${partners.x} → ${moved}, overflow ${partners.overflow}`)
+    // Light and even on a phone and a computer: one calm speed (about 60 px a second; two or three pills in view
+    // on a phone), its own layer from the start, faded ends without a mask (a mask redraws the whole strip every
+    // frame), and nothing laid out or styled again while it glides.
+    const glide = async (on) => {
+      await on.locator('[data-qa=partners]').scrollIntoViewIfNeeded()
+      await on.waitForTimeout(400)
+      const looks = await on.evaluate(() => {
+        const track = document.querySelector('[data-qa=partners-track]')
+        const strip = track.parentElement
+        const timing = track.getAnimations()[0]?.effect?.getComputedTiming()
+        const pills = [...track.querySelectorAll('[data-qa=partner]')]
+        return {
+          pxPerSecond: Math.round(track.scrollWidth / 2 / ((Number(timing?.duration) || 1) / 1000)),
+          inView: pills.filter((pill) => { const box = pill.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth }).length,
+          willChange: getComputedStyle(track).willChange,
+          mask: getComputedStyle(strip).maskImage || getComputedStyle(strip).webkitMaskImage || 'none',
+        }
+      })
+      const cdp = await on.context().newCDPSession(on)
+      await cdp.send('Performance.enable')
+      const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((item) => [item.name, item.value]))
+      const before = await metrics()
+      await on.waitForTimeout(1500)
+      const after = await metrics()
+      await cdp.detach()
+      return { ...looks, layouts: after.LayoutCount - before.LayoutCount, styles: after.RecalcStyleCount - before.RecalcStyleCount }
+    }
+    const phoneGlide = await glide(page)
+    const desk = await openPage({ width: 1280, route: '/', waitFor: '[data-qa=landing]' })
+    const deskGlide = await glide(desk.page)
+    await desk.context.close()
+    check(
+      '…at one calm speed on a phone and a computer (about 60 px a second; two or three pills in view on a phone), on its own layer, its ends faded without a mask; nothing laid out or styled again as it glides',
+      [phoneGlide, deskGlide].every((one) => one.pxPerSecond >= 45 && one.pxPerSecond <= 70 && one.willChange === 'transform' && one.mask === 'none' && one.layouts === 0 && one.styles <= 2) && phoneGlide.inView >= 2 && Math.abs(phoneGlide.pxPerSecond - deskGlide.pxPerSecond) <= 8,
+      JSON.stringify({ phone: phoneGlide, computer: deskGlide }),
+    )
     await context.close()
     const still = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]', reducedMotion: 'reduce' })
     await still.page.locator('[data-qa=partners]').scrollIntoViewIfNeeded()

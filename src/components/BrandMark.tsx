@@ -31,6 +31,7 @@ export function BrandMark({
   className,
   fallback = null,
   lazy = false,
+  fluid = false,
 }: {
   brand: Brand
   /** Its width; a mark wider than tall (Meta's) is given a smaller `height`, and fits in without stretching. */
@@ -40,6 +41,8 @@ export function BrandMark({
   fallback?: ReactNode
   /** Below the fold: load only when scrolled near. */
   lazy?: boolean
+  /** Sized by its `className` (a size per screen), `size` and `height` giving only its proportions. */
+  fluid?: boolean
 }) {
   const [failed, setFailed] = useState(() => missing.has(brand))
   if (failed) return <>{fallback}</>
@@ -57,7 +60,7 @@ export function BrandMark({
         setFailed(true)
       }}
       className={className}
-      style={{ width: size, height, objectFit: 'contain' }}
+      style={fluid ? { objectFit: 'contain' } : { width: size, height, objectFit: 'contain' }}
     />
   )
 }
