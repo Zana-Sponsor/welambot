@@ -777,6 +777,59 @@ async function backupsFlows() {
       await shot(page, 'admin-backups-390-en')
       await context.close()
     })
+
+    await step('A phone, with long names: an address or an image’s name wraps; nothing pushes the menu button off the screen', async () => {
+      const { context, page } = await openConsole(api, { width: 390, lang: 'ckb', section: 'backups' })
+      await page.locator('[data-qa=backups-last], [data-qa=backups-running]').first().waitFor()
+      // An admin's address and an image's name, long and without a space (the live server's console once widened to
+      // 421px on a phone, and the menu button went past the screen's edge).
+      const LONG = 'a.very.long.address.without.any.spaces.at.all@welambot-example.com'
+      const spill = () =>
+        page.evaluate(() => {
+          const root = document.querySelector('[data-qa=admin]')
+          root.style.overflowX = 'visible'
+          const wide = document.documentElement.scrollWidth - window.innerWidth
+          root.style.overflowX = ''
+          return wide
+        })
+      const lengthen = (selectors) =>
+        page.evaluate(
+          ({ selectors, LONG }) => selectors.map((selector) => {
+            const el = document.querySelector(selector)
+            if (el) el.append(` · ${LONG}`)
+            return Boolean(el)
+          }),
+          { selectors, LONG },
+        )
+      const backupsFound = await lengthen(['[data-qa=backups-last] p, [data-qa=backups-running] p', '[data-qa=backup-image] p', '[data-qa=backup-image] bdi'])
+      const backupsSpill = await spill()
+      check('Backups: a long address (who asked) and a long image name wrap within the screen', backupsFound.every(Boolean) && backupsSpill <= 0, `${JSON.stringify(backupsFound)} ${backupsSpill}px too wide`)
+      await page.click('[data-qa=admin-menu]')
+      await page.locator('[role=dialog][data-qa="admin-drawer"][data-state=open]').first().waitFor({ state: 'attached', timeout: 5000 })
+      await page.click('[data-qa=admin-nav-item][data-section=logs]')
+      await page.locator('[data-qa=admin][data-section=logs]').waitFor()
+      await page.locator('[data-qa=log-row]').first().waitFor()
+      const logsFound = await lengthen(['[data-qa=log-row] summary bdi', '[data-qa=log-row] summary > span.min-w-0 > span'])
+      const logsSpill = await spill()
+      check('Logs: a long address (who, what) wraps within the screen', logsFound.every(Boolean) && logsSpill <= 0, `${JSON.stringify(logsFound)} ${logsSpill}px too wide`)
+      // The safety net: even something wider than the screen cannot widen the page past the menu button.
+      await page.evaluate(() => {
+        const wide = document.createElement('div')
+        wide.dataset.qaWide = ''
+        wide.style.width = '700px'
+        wide.style.height = '4px'
+        document.querySelector('main').append(wide)
+      })
+      const frame = await page.evaluate(() => {
+        const box = document.querySelector('[data-qa=admin-menu]').getBoundingClientRect()
+        return { wide: document.documentElement.scrollWidth - window.innerWidth, inner: window.innerWidth, left: Math.round(box.left), right: Math.round(box.right) }
+      })
+      check('Even a row wider than the screen does not widen the page; the menu button stays on the screen', frame.wide <= 0 && frame.inner === 390 && frame.left >= 0 && frame.right <= 390, JSON.stringify(frame))
+      await page.click('[data-qa=admin-menu]', { timeout: 5000 })
+      await page.locator('[role=dialog][data-qa="admin-drawer"][data-state=open]').first().waitFor({ state: 'attached', timeout: 5000 })
+      check('…and it opens the menu', (await count(page, '[role=dialog][data-qa="admin-drawer"][data-state=open]')) >= 1)
+      await context.close()
+    })
   } finally {
     await api.close()
     await world.close()
@@ -816,7 +869,15 @@ export async function adminLayout() {
           iconColors: ICON_COLORS[theme],
           contentIcons: [...CONTENT_ICONS, ...ADMIN_ICONS],
         })
-        note(name, 'no sideways scrolling', a.overflowX <= 0, label, `${a.overflowX}px too wide`)
+        // Measured without the console's sideways clip too: the clip is a safety net, not a way to hide a wide row.
+        const spill = await page.evaluate(() => {
+          const root = document.querySelector('[data-qa=admin]')
+          root.style.overflowX = 'visible'
+          const wide = document.documentElement.scrollWidth - window.innerWidth
+          root.style.overflowX = ''
+          return wide
+        })
+        note(name, 'no sideways scrolling (even without the console’s clip)', a.overflowX <= 0 && spill <= 0, label, `${Math.max(a.overflowX, spill)}px too wide`)
         note(name, 'touch targets ≥ 44px on phones, 40px on desktop', a.small.length === 0, label, a.small.slice(0, 2).map((t) => `${t.el} ${t.w}×${t.h}`).join('; '))
         note(name, 'every control has a name', a.unnamed.length === 0, label, a.unnamed.slice(0, 2).map((t) => t.el).join('; '))
         note(name, 'no clipped text', a.truncated.length === 0 || !FONTS_PRESENT, label, a.truncated.slice(0, 2).join('; '))

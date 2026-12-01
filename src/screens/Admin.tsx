@@ -242,7 +242,8 @@ function Console({ section, user, onSignOut, onSignedOut }: { section: AdminSect
   // The same frame as the customer app: the pale page, the sidebar (a drawer on phones), the bar on top.
   return (
     <ConsoleContext.Provider value={value}>
-      <div data-qa="admin" data-section={section} className="min-h-dvh bg-canvas lg:ps-[280px]">
+      {/* Clipped sideways: nothing (a long name, say) can widen a phone's page and push the menu button off it. */}
+      <div data-qa="admin" data-section={section} className="min-h-dvh overflow-x-clip bg-canvas lg:ps-[280px]">
         {desktop && (
           <aside className="fixed inset-y-0 start-0 z-30 w-[280px] overflow-y-auto overscroll-contain border-e border-line bg-surface">{nav()}</aside>
         )}

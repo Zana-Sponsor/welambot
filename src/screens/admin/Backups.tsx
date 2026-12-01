@@ -187,9 +187,10 @@ export function BackupsSection() {
                     <span aria-hidden="true" className="inline-flex size-10 shrink-0 items-center justify-center rounded-control bg-subtle">
                       <Server size={20} className="text-icon" />
                     </span>
-                    <div className="min-w-0 flex-1">
+                    {/* An image's name has no spaces: it breaks anywhere rather than widen the row. */}
+                    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                       <p className="text-body text-fg">{item.at ? dates.dateTime(item.at) : item.name}</p>
-                      <p className="mt-0.5 break-words text-caption text-fg-3">
+                      <p className="mt-0.5 text-caption text-fg-3">
                         {b.imageKinds[item.kind]} · <bdi dir="ltr">{item.name}</bdi>
                       </p>
                       {item.expiresAt && <p className="text-caption text-fg-3">{b.expires(dates.day(item.expiresAt))}</p>}
@@ -305,7 +306,7 @@ function StatusPanel({ info, offline }: { info: Backups; offline: boolean }) {
         {(running || waiting) && (
           <div className="flex items-center gap-3" data-qa="backups-running" data-action={running?.action ?? waiting?.action}>
             <LoaderMark size={24} />
-            <div className="min-w-0">
+            <div className="min-w-0 [overflow-wrap:anywhere]">
               <p className="text-body text-fg">{running ? (b.running[running.action as keyof typeof b.running] ?? b.waiting) : b.waiting}</p>
               {running?.startedAt && (
                 <p className="text-caption text-fg-3">
@@ -318,7 +319,8 @@ function StatusPanel({ info, offline }: { info: Backups; offline: boolean }) {
         {!running && !waiting && last && (
           <div data-qa="backups-last" data-ok={last.ok ? 'true' : 'false'} data-action={last.action} className="flex flex-wrap items-start gap-3">
             <StatusPill tone={last.ok ? 'good' : 'bad'}>{last.ok ? b.done[last.action as Done] : b.failed[last.action as Done]}</StatusPill>
-            <div className="min-w-0 flex-1 text-caption text-fg-3">
+            {/* Names and addresses without spaces (an image's, an admin's e-mail) break anywhere rather than widen it. */}
+            <div className="min-w-0 flex-1 text-caption text-fg-3 [overflow-wrap:anywhere]">
               {!last.ok && <p className="text-label text-danger">{b.problems[last.error ?? ''] ?? a.errors.error}</p>}
               <p>
                 {last.finishedAt && <When iso={last.finishedAt} />} · {a.common.by(personName(info.people, last.by, a))}

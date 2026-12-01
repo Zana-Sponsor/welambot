@@ -112,7 +112,8 @@ function LogRow({ icon, tone, title, at, who, ip, target, details }: { icon: Rea
           <span aria-hidden="true" className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-subtle" data-round="" data-tone={tone}>
             {icon}
           </span>
-          <span className="min-w-0 flex-1">
+          {/* Addresses (who, what) have no spaces: they break anywhere rather than widen a phone's page. */}
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
             <span className="block text-label text-fg">
               {title}
               {target && (
