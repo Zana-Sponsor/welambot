@@ -17,7 +17,7 @@ describe('words: Kurdish and Arabic as people type them', () => {
     assert.equal(fold('٠٧٥٠ ۱۲۳'), '0750 123')
     assert.equal(fold('  نرخ 😍👍  ،  تکایە  '), 'نرخ تکایه')
     // Direction marks and joiners some keyboards add.
-    assert.equal(fold('نر‌خ‏'), 'نرخ')
+    assert.equal(fold('نر\u200cخ\u200f'), 'نرخ')
   })
 
   test('a word matches a whole word, its start (Kurdish endings), a phrase, and Arabic words with their article', () => {

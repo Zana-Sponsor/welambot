@@ -182,5 +182,5 @@ export async function exportOrders(pageId: string, filter: OrderFilter, lang: La
     ['#', 'Date', 'Buyer', 'Mobile', 'City', 'Address', 'Product', 'Price', 'Size', 'Colour', 'Quantity', 'Note', 'Status'],
     ...rows.map((order, index) => [index + 1, order.placedAt ?? order.createdAt, order.buyerName, order.phone, order.city, order.address, order.product, order.price, order.size, order.color, order.quantity, order.notes, order.status]),
   ].map((row) => row.map(cell).join(','))
-  saveFile(new Blob([`﻿${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' }), `welambot-orders-${today()}.csv`)
+  saveFile(new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' }), `welambot-orders-${today()}.csv`)
 }
