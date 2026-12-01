@@ -93,6 +93,21 @@ export interface PrivateMessage {
   button?: { title: string; payload: string }
 }
 
+/**
+ * A message in a conversation the person opened (Messenger lets the page answer for 24 hours after their last
+ * message): its text, buttons that bring back their payload when tapped, and the button with the person's
+ * phone number from their profile (Messenger shows it only when there is one).
+ */
+export interface ChatMessage {
+  text: string
+  buttons?: { title: string; payload: string }[]
+  askPhone?: boolean
+}
+
+/** Messenger's limits: a message's text, and its quick replies. */
+export const CHAT_TEXT_MAX = 2000
+export const QUICK_REPLIES_MAX = 13
+
 export type MetaPlatform = 'facebook' | 'instagram'
 
 export interface Graph {
@@ -124,6 +139,8 @@ export interface Graph {
   privateReply(senderId: string, token: string, commentId: string, message: PrivateMessage): Promise<{ recipientId: string | null }>
   /** Pictures in one message (Facebook: up to 30, Instagram: up to 10), to someone who has just written (24 hours). */
   sendImages(platform: MetaPlatform, senderId: string, token: string, recipientId: string, urls: readonly string[]): Promise<void>
+  /** A text (with buttons) in Messenger, to someone who wrote to the page in the last 24 hours. */
+  sendMessage(senderId: string, token: string, recipientId: string, message: ChatMessage): Promise<void>
 
   // Instagram, with the business's token (Unified Login)
   /** Whose app the token is for, whether it works and the permissions it carries. */
@@ -346,6 +363,21 @@ export function createGraph(settings: GraphSettings, doFetch: Fetch = fetch): Gr
         token,
         // Messenger asks what kind of message it is: an answer to the person's own message (they tapped the button).
         json: { recipient: { id: recipientId }, ...(platform === 'facebook' ? { messaging_type: 'RESPONSE' } : {}), message },
+      })
+    },
+
+    async sendMessage(senderId, token, recipientId, message) {
+      const quick = [
+        ...(message.askPhone ? [{ content_type: 'user_phone_number' }] : []),
+        ...(message.buttons ?? []).map((button) => ({ content_type: 'text', title: button.title, payload: button.payload })),
+      ].slice(0, QUICK_REPLIES_MAX)
+      await call('POST', `/${encodeURIComponent(senderId)}/messages`, {
+        token,
+        json: {
+          recipient: { id: recipientId },
+          messaging_type: 'RESPONSE',
+          message: { text: [...message.text].slice(0, CHAT_TEXT_MAX).join(''), ...(quick.length ? { quick_replies: quick } : {}) },
+        },
       })
     },
 

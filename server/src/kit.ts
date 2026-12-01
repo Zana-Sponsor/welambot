@@ -5,6 +5,7 @@ import type { Fastpay } from './fastpay.ts'
 import { HttpError, type Reply } from './http.ts'
 import type { Logger } from './log.ts'
 import type { Replier } from './replies.ts'
+import type { OrderDesk } from './shop.ts'
 import type { Store } from './store.ts'
 import type { AppSettings, EventKind, Package, Session, User } from './types.ts'
 
@@ -53,6 +54,8 @@ export interface Kit {
   fastpay: Fastpay | null
   /** Answers comments in the background (see replies.ts). */
   replier: Replier
+  /** Takes buyers through a page's order form in Messenger (see shop.ts). */
+  desk: OrderDesk
   route(method: string, path: string, access: Access, handler: (context: Context) => Promise<Reply>): void
   /** An admin's change, kept in the audit record (400 days). */
   audit(context: Context, actorId: string | null, action: string, target: string | null, details?: Record<string, unknown>): Promise<void>

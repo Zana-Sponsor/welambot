@@ -1,5 +1,6 @@
 import { MongoClient, MongoServerError, type Collection, type Db, type Filter, type UpdateFilter } from 'mongodb'
 import type { Logger } from './log.ts'
+import { withParts } from './answers.ts'
 import { DEFAULT_PACKAGES, freeDaysOf, UNLIMITED_PLANS_UPDATE, UNLIMITED_POSTS } from './packages.ts'
 import {
   ConflictError,
@@ -12,6 +13,8 @@ import {
   type PageQuery,
   type PlanState,
   type ReplyJobPatch,
+  type ShopOrderPatch,
+  type ShopOrderQuery,
   type SpecialOfferPatch,
   type Store,
   type UserPatch,
@@ -28,6 +31,7 @@ import type {
   Notice,
   NoticeKind,
   Order,
+  OrderOffer,
   OrderStatus,
   Package,
   PackageChanges,
@@ -41,6 +45,8 @@ import type {
   ReplyStatRow,
   Role,
   Session,
+  ShopOrder,
+  ShopOrderStatus,
   SpecialOffer,
   SpecialOfferStatus,
   Template,
@@ -70,6 +76,8 @@ type ReplyJobDoc = Doc<ReplyJob>
 type MediaDoc = Doc<Media>
 type OfferDoc = Doc<ImageOffer>
 type SpecialOfferDoc = Doc<SpecialOffer>
+type OrderOfferDoc = Doc<OrderOffer>
+type ShopOrderDoc = Doc<ShopOrder>
 interface SettingsDoc extends AppSettings {
   _id: 'app'
 }
@@ -110,9 +118,10 @@ const toNotice = (doc: NoticeDoc): Notice => {
 }
 
 /** Templates saved before private messages could offer pictures: none. */
+/** Templates saved before pictures, questions, Arabic and order forms: none of them. */
 const toTemplate = (doc: TemplateDoc): Template => {
   const template = fromDoc<Template>(doc)
-  return { ...template, images: Array.isArray(template.images) ? template.images : [], imageButton: typeof template.imageButton === 'string' ? template.imageButton : '' }
+  return withParts({ ...template, images: Array.isArray(template.images) ? template.images : [], imageButton: typeof template.imageButton === 'string' ? template.imageButton : '' })
 }
 
 /** Jobs saved before Instagram: no commenter's name. */
@@ -148,6 +157,8 @@ const toLink = ({ _id, ...rest }: LinkDoc): PageLink => ({ pageId: _id, ...rest,
 
 /** Offers are kept a month, like the comments they came from. */
 const OFFERS_KEEP_SECONDS = 31 * 24 * 60 * 60
+/** Orders a buyer started and never sent go after a month (the owner may still call those who left a number). */
+const UNSENT_ORDERS_KEEP_SECONDS = 30 * 24 * 60 * 60
 
 function planFilter(plan: PlanState | undefined, now: Date): Record<string, unknown> {
   if (plan === 'none') return { plan: null }
@@ -175,6 +186,8 @@ export class MongoStore implements Store {
   private readonly media: Collection<MediaDoc>
   private readonly offers: Collection<OfferDoc>
   private readonly specialOffers: Collection<SpecialOfferDoc>
+  private readonly orderOffers: Collection<OrderOfferDoc>
+  private readonly shopOrders: Collection<ShopOrderDoc>
 
   constructor(client: MongoClient) {
     this.client = client
@@ -195,6 +208,8 @@ export class MongoStore implements Store {
     this.media = this.db.collection<MediaDoc>('media')
     this.offers = this.db.collection<OfferDoc>('image_offers')
     this.specialOffers = this.db.collection<SpecialOfferDoc>('special_offers')
+    this.orderOffers = this.db.collection<OrderOfferDoc>('order_offers')
+    this.shopOrders = this.db.collection<ShopOrderDoc>('shop_orders')
   }
 
   /** Indexes (unique e-mails, records that remove themselves after a while) and the starting packages. */
@@ -236,6 +251,13 @@ export class MongoStore implements Store {
     await this.offers.createIndex({ status: 1, images: 1 })
     await this.offers.createIndex({ status: 1, updatedAt: 1 })
     await this.specialOffers.createIndex({ pageId: 1, status: 1, createdAt: -1 })
+    await this.templates.createIndex({ 'topics.images': 1 })
+    await this.orderOffers.createIndex({ createdAt: 1 }, { expireAfterSeconds: OFFERS_KEEP_SECONDS })
+    await this.shopOrders.createIndex({ ownerId: 1, pageId: 1, createdAt: -1 })
+    await this.shopOrders.createIndex({ pageId: 1, status: 1, createdAt: -1 })
+    await this.shopOrders.createIndex({ status: 1, createdAt: -1 })
+    await this.shopOrders.createIndex({ pageId: 1, buyerId: 1, status: 1, lastBuyerAt: -1 })
+    await this.shopOrders.createIndex({ updatedAt: 1 }, { expireAfterSeconds: UNSENT_ORDERS_KEEP_SECONDS, partialFilterExpression: { status: 'incomplete' } })
     // The 2-month package arrives with the unlimited plans: when it is not there yet, the packages saved
     // before become those plans (once).
     const unlimitedBefore = Boolean(await this.packages.findOne({ _id: 'pro2' }))
@@ -711,23 +733,43 @@ export class MongoStore implements Store {
   async replyStats(pageId: string, since: Date): Promise<ReplyStatRow[]> {
     // Counted in the database, one row per day (Erbil time, UTC+3 all year) and post: the jobs themselves never
     // leave it. At most 31 days × the page's posts; the cap is only a guard.
-    const rows = await this.replyJobs
-      .aggregate<{ _id: { day: string; postId: string }; comments: number; replied: number; liked: number; messaged: number; notMessaged: number }>([
-        { $match: { pageId, createdAt: { $gte: since }, error: { $ne: 'own_comment' } } },
-        {
-          $group: {
-            _id: { day: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: '+03:00' } }, postId: '$postId' },
-            comments: { $sum: 1 },
-            replied: { $sum: { $cond: ['$replied', 1, 0] } },
-            liked: { $sum: { $cond: ['$liked', 1, 0] } },
-            messaged: { $sum: { $cond: ['$messaged', 1, 0] } },
-            notMessaged: { $sum: { $cond: [{ $in: ['$error', [...MESSAGE_NOT_SENT]] }, 1, 0] } },
+    const match = { $match: { pageId, createdAt: { $gte: since }, error: { $ne: 'own_comment' } } }
+    const day = { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: '+03:00' } }
+    const [rows, asked] = await Promise.all([
+      this.replyJobs
+        .aggregate<{ _id: { day: string; postId: string }; comments: number; replied: number; liked: number; messaged: number; notMessaged: number; orders: number }>([
+          match,
+          {
+            $group: {
+              _id: { day, postId: '$postId' },
+              comments: { $sum: 1 },
+              replied: { $sum: { $cond: ['$replied', 1, 0] } },
+              liked: { $sum: { $cond: ['$liked', 1, 0] } },
+              messaged: { $sum: { $cond: ['$messaged', 1, 0] } },
+              notMessaged: { $sum: { $cond: [{ $in: ['$error', [...MESSAGE_NOT_SENT]] }, 1, 0] } },
+              orders: { $sum: { $cond: [{ $eq: ['$order', true] }, 1, 0] } },
+            },
           },
-        },
-        { $limit: 20_000 },
-      ])
-      .toArray()
-    return rows.map(({ _id, ...counts }) => ({ day: _id.day, postId: _id.postId, ...counts }))
+          { $limit: 20_000 },
+        ])
+        .toArray(),
+      // The questions the comments asked: one row per day, post and question.
+      this.replyJobs
+        .aggregate<{ _id: { day: string; postId: string; topic: string }; count: number }>([
+          match,
+          { $match: { 'topics.0': { $exists: true } } },
+          { $unwind: '$topics' },
+          { $group: { _id: { day, postId: '$postId', topic: '$topics' }, count: { $sum: 1 } } },
+          { $limit: 50_000 },
+        ])
+        .toArray(),
+    ])
+    const found = new Map(rows.map(({ _id, ...counts }) => [`${_id.day}|${_id.postId}`, { day: _id.day, postId: _id.postId, ...counts, topics: {} as Record<string, number> }]))
+    for (const { _id, count } of asked) {
+      const row = found.get(`${_id.day}|${_id.postId}`)
+      if (row && typeof _id.topic === 'string') row.topics[_id.topic] = count
+    }
+    return [...found.values()]
   }
 
   // ---------------------------------------------------------------- pictures and offers
@@ -764,10 +806,15 @@ export class MongoStore implements Store {
     if (!old.length) return []
     const ids = old.map((doc) => doc._id)
     const [templates, offers] = await Promise.all([
-      this.templates.find(where<TemplateDoc>({ images: { $in: ids } }), { projection: { images: 1 } }).toArray(),
+      this.templates
+        .find(where<TemplateDoc>({ $or: [{ images: { $in: ids } }, { 'topics.images': { $in: ids } }] }), { projection: { images: 1, 'topics.images': 1 } })
+        .toArray(),
       this.offers.find(where<OfferDoc>({ status: { $in: ['pending', 'sending'] }, images: { $in: ids } }), { projection: { images: 1 } }).toArray(),
     ])
-    const used = new Set<string>([...templates.flatMap((doc) => doc.images ?? []), ...offers.flatMap((doc) => doc.images ?? [])])
+    const used = new Set<string>([
+      ...templates.flatMap((doc) => [...(doc.images ?? []), ...(doc.topics ?? []).flatMap((topic) => topic.images ?? [])]),
+      ...offers.flatMap((doc) => doc.images ?? []),
+    ])
     return ids.filter((id) => !used.has(id))
   }
 
@@ -807,6 +854,72 @@ export class MongoStore implements Store {
       .limit(limit)
       .toArray()
     return docs.map((doc) => fromDoc<ImageOffer>(doc))
+  }
+
+  // ---------------------------------------------------------------- order forms and shop orders
+  async addOrderOffer(offer: OrderOffer): Promise<void> {
+    await this.orderOffers.insertOne(toDoc(offer))
+  }
+
+  async findOrderOffer(id: string): Promise<OrderOffer | null> {
+    const doc = await this.orderOffers.findOne({ _id: id })
+    return doc ? fromDoc<OrderOffer>(doc) : null
+  }
+
+  async startOrderOffer(id: string): Promise<OrderOffer | null> {
+    const doc = await this.orderOffers.findOneAndUpdate(where<OrderOfferDoc>({ _id: id, status: 'pending' }), { $set: { status: 'started' } }, { returnDocument: 'after' })
+    return doc ? fromDoc<OrderOffer>(doc) : null
+  }
+
+  async addShopOrder(order: ShopOrder): Promise<void> {
+    await this.shopOrders.insertOne(toDoc(order))
+  }
+
+  async findShopOrder(id: string): Promise<ShopOrder | null> {
+    const doc = await this.shopOrders.findOne({ _id: id })
+    return doc ? fromDoc<ShopOrder>(doc) : null
+  }
+
+  async openShopOrder(pageId: string, buyerId: string, since: Date): Promise<ShopOrder | null> {
+    const [doc] = await this.shopOrders.find(where<ShopOrderDoc>({ pageId, buyerId, status: 'incomplete', lastBuyerAt: { $gte: since } })).sort({ createdAt: -1, _id: -1 }).limit(1).toArray()
+    return doc ? fromDoc<ShopOrder>(doc) : null
+  }
+
+  async updateShopOrder(id: string, patch: ShopOrderPatch, now: Date): Promise<void> {
+    await this.shopOrders.updateOne({ _id: id }, { $set: { ...defined(patch), updatedAt: now } })
+  }
+
+  async listShopOrders(query: ShopOrderQuery): Promise<ShopOrder[]> {
+    const filter: Record<string, unknown> = {}
+    if (query.ownerId) filter.ownerId = query.ownerId
+    if (query.pageId) filter.pageId = query.pageId
+    if (query.status) filter.status = query.status === 'placed' ? { $ne: 'incomplete' } : query.status
+    if (query.before) filter.createdAt = { $lt: query.before }
+    const docs = await this.shopOrders.find(where<ShopOrderDoc>(filter)).sort({ createdAt: -1, _id: -1 }).limit(query.limit).toArray()
+    return docs.map((doc) => fromDoc<ShopOrder>(doc))
+  }
+
+  async countShopOrders(query: { ownerId?: string; pageId?: string }): Promise<Partial<Record<ShopOrderStatus, number>>> {
+    const match: Record<string, unknown> = {}
+    if (query.ownerId) match.ownerId = query.ownerId
+    if (query.pageId) match.pageId = query.pageId
+    const rows = await this.shopOrders.aggregate<{ _id: ShopOrderStatus; count: number }>([{ $match: match }, { $group: { _id: '$status', count: { $sum: 1 } } }]).toArray()
+    return Object.fromEntries(rows.map((row) => [row._id, row.count]))
+  }
+
+  async newShopOrders(ownerId: string): Promise<Record<string, number>> {
+    const rows = await this.shopOrders.aggregate<{ _id: string; count: number }>([{ $match: { ownerId, status: 'received' } }, { $group: { _id: '$pageId', count: { $sum: 1 } } }]).toArray()
+    return Object.fromEntries(rows.map((row) => [row._id, row.count]))
+  }
+
+  async deleteShopOrder(id: string): Promise<boolean> {
+    const result = await this.shopOrders.deleteOne({ _id: id })
+    return result.deletedCount > 0
+  }
+
+  async deleteShopOrdersOf(ownerId: string): Promise<number> {
+    const result = await this.shopOrders.deleteMany({ ownerId })
+    return result.deletedCount
   }
 }
 

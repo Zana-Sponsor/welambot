@@ -207,7 +207,9 @@ describe('the small pieces (Instagram and pictures)', () => {
 
   test('new Instagram comments are read from a notification; live comments, odd ids and other fields are not', () => {
     const found = commentsIn(igComment('18000000000000001', { parent: '18000000000000000' }))
-    assert.deepEqual(found, [{ platform: 'instagram', pageExternalId: IG_ACCOUNT, commentId: '18000000000000001', postId: IG_MEDIA, parentId: '18000000000000000', fromId: 'igsid_5', fromName: 'sara.k' }])
+    assert.deepEqual(found, [
+      { platform: 'instagram', pageExternalId: IG_ACCOUNT, commentId: '18000000000000001', postId: IG_MEDIA, parentId: '18000000000000000', fromId: 'igsid_5', fromName: 'sara.k', text: 'How much is it?' },
+    ])
     assert.deepEqual(commentsIn(igComment('18000000000000002', { field: 'live_comments' })), [])
     assert.deepEqual(commentsIn(igComment('../x')), [], 'only digits')
     assert.deepEqual(commentsIn(igComment('18000000000000003', { from: { id: 'igsid_5', username: 'bad name!' } }))[0]?.fromName, null)

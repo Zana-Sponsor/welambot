@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { describe, test } from 'node:test'
 import { silentLogger } from '../src/log.ts'
 import { MemoryStore } from '../src/store.ts'
-import type { Order, ReplyJob, ReplyStatRow } from '../src/types.ts'
+import type { Order, ReplyJob, ReplyStatRow, ShopOrder } from '../src/types.ts'
 
 /*
  * The MongoDB store against a real MongoDB (CI starts one: MONGO_TEST_URL), for what the in-memory store
@@ -41,9 +41,9 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
     const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
     try {
       const jobs = [
-        // 22:30 UTC on the 27th is 01:30 on the 28th in Erbil: counted on the 28th.
-        job('a', '2026-11-27T22:30:00Z', { liked: true, messaged: true }),
-        job('b', '2026-11-28T09:00:00Z', { error: 'dm_blocked' }),
+        // 22:30 UTC on the 27th is 01:30 on the 28th in Erbil: counted on the 28th. It asked two questions and to order.
+        job('a', '2026-11-27T22:30:00Z', { liked: true, messaged: true, topics: ['price', 'c:t_00000001'], order: true, lang: 'ar' }),
+        job('b', '2026-11-28T09:00:00Z', { error: 'dm_blocked', topics: ['price'] }),
         job('c', '2026-11-28T09:30:00Z', { postId: '1001_5002', error: 'dm_page', liked: true }),
         // 20:59 UTC on the 27th is 23:59 on the 27th in Erbil.
         job('d', '2026-11-27T20:59:00Z', { replied: false, status: 'failed', error: 'graph_100' }),
@@ -61,9 +61,9 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       const fromMemory = sorted(await memory.replyStats('pg_stats', since))
       assert.deepEqual(fromMongo, fromMemory)
       assert.deepEqual(fromMongo, [
-        { day: '2026-11-27', postId: '1001_5001', comments: 1, replied: 0, liked: 0, messaged: 0, notMessaged: 0 },
-        { day: '2026-11-28', postId: '1001_5001', comments: 2, replied: 2, liked: 1, messaged: 1, notMessaged: 1 },
-        { day: '2026-11-28', postId: '1001_5002', comments: 1, replied: 1, liked: 1, messaged: 0, notMessaged: 1 },
+        { day: '2026-11-27', postId: '1001_5001', comments: 1, replied: 0, liked: 0, messaged: 0, notMessaged: 0, orders: 0, topics: {} },
+        { day: '2026-11-28', postId: '1001_5001', comments: 2, replied: 2, liked: 1, messaged: 1, notMessaged: 1, orders: 1, topics: { price: 2, 'c:t_00000001': 1 } },
+        { day: '2026-11-28', postId: '1001_5002', comments: 1, replied: 1, liked: 1, messaged: 0, notMessaged: 1, orders: 0, topics: {} },
       ])
       // A job added twice is refused the second time (one answer per comment).
       assert.equal(await store.addReplyJob(jobs[0] as ReplyJob), false)
@@ -221,8 +221,8 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       const later = new Date('2026-11-02T10:00:00Z')
       const bytes = randomBytes(2048)
       const media = (id: string) => ({ id, ownerId: 'usr_1', type: 'image/jpeg' as const, size: bytes.length, width: 800, height: 600, data: bytes, createdAt: at })
-      const [a, b, c] = [`${'A'.repeat(22)}.jpg`, `${'B'.repeat(22)}.jpg`, `${'C'.repeat(22)}.jpg`]
-      for (const id of [a, b, c]) await store.addMedia(media(id))
+      const [a, b, c, d] = [`${'A'.repeat(22)}.jpg`, `${'B'.repeat(22)}.jpg`, `${'C'.repeat(22)}.jpg`, `${'D'.repeat(22)}.jpg`]
+      for (const id of [a, b, c, d]) await store.addMedia(media(id))
       await assert.rejects(store.addMedia(media(a)), 'one id, one picture')
       const found = await store.findMedia(a)
       assert.ok(found && Buffer.isBuffer(found.data), 'a Buffer, whatever the driver gives')
@@ -233,10 +233,28 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       assert.deepEqual(own.map((entry) => entry.id).sort(), [a, b].sort())
       assert.equal('data' in (own[0] ?? {}), false, 'no bytes when only the ids are needed')
       assert.equal((await store.findOwnMedia('usr_2', [a])).length, 0, 'someone else’s')
-      assert.equal(await store.countMediaOf('usr_1'), 3)
+      assert.equal(await store.countMediaOf('usr_1'), 4)
 
-      // A template uses a, an offer waiting for its tap uses b, nothing uses c.
-      await store.saveTemplate({ id: 'tpl_pics', ownerId: 'usr_1', name: 'P', replies: ['Hi'], tag: false, dm: true, dmText: 'Price', images: [a], imageButton: 'Photos', createdAt: at, updatedAt: at })
+      // A template uses a (and d, in one of its questions), an offer waiting for its tap uses b, nothing uses c.
+      const sizes = { id: 't_00000001', kind: 'size' as const, name: '', words: ['سایز'], replies: ['Sent'], repliesAr: [], send: 'images' as const, message: '', messageAr: '', images: [d] }
+      await store.saveTemplate({
+        id: 'tpl_pics',
+        ownerId: 'usr_1',
+        name: 'P',
+        replies: ['Hi'],
+        repliesAr: [],
+        tag: false,
+        dm: true,
+        dmText: 'Price',
+        dmTextAr: '',
+        dmSend: 'both',
+        images: [a],
+        imageButton: 'Photos',
+        topics: [sizes],
+        order: null,
+        createdAt: at,
+        updatedAt: at,
+      })
       const offerId = `io_${'a'.repeat(24)}`
       await store.addImageOffer({ id: offerId, pageId: 'pg_1', recipientId: 'psid_1', commentId: 'c_1', images: [b], status: 'pending', attempts: 0, error: null, createdAt: at, updatedAt: at, sentAt: null })
       assert.deepEqual(await store.unusedMedia(later, 10), [c])
@@ -251,7 +269,7 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       assert.deepEqual(await store.retryableImageOffers(at, 10), [])
       assert.deepEqual((await store.unusedMedia(later, 10)).sort(), [b, c].sort(), 'once sent, the offer no longer needs its pictures')
       assert.equal(await store.deleteMedia([c]), 1)
-      assert.equal(await store.deleteMediaOf('usr_1'), 2)
+      assert.equal(await store.deleteMediaOf('usr_1'), 3)
       assert.equal(await store.countMediaOf('usr_1'), 0)
     } finally {
       await store.dropDatabaseForTests()
@@ -277,6 +295,8 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       // Read before the update: the same answers.
       const template = await store.findTemplate('tpl_old')
       assert.deepEqual([template?.images, template?.imageButton], [[], ''])
+      // Nor questions, Arabic or an order form: none, and its message is its text.
+      assert.deepEqual([template?.repliesAr, template?.dmTextAr, template?.dmSend, template?.topics, template?.order], [[], '', 'text', [], null])
       assert.deepEqual((await store.listTemplates('usr_1'))[0]?.images, [])
       assert.deepEqual((await store.findPageLink('pg_on'))?.fields, ['feed'], 'a subscribed page sent its feed')
       assert.deepEqual((await store.findPageLink('pg_off'))?.fields, [])
@@ -292,6 +312,87 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       assert.deepEqual((await store.findPageLink('pg_on'))?.fields, ['feed'])
     } finally {
       await raw.close()
+      await store.dropDatabaseForTests()
+      await store.close()
+    }
+  })
+
+  test('order forms and shop orders: an offer taken once; the open order, lists, counts and deletes as the in-memory store', async () => {
+    const { connectMongo } = await import('../src/mongo.ts')
+    const name = `welambot_test_${randomBytes(4).toString('hex')}`
+    const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
+    try {
+      const memory = new MemoryStore()
+      const at = (minute: number) => new Date(Date.parse('2026-11-28T10:00:00Z') + minute * 60_000)
+      const offer = { id: `oo_${'a'.repeat(24)}`, pageId: 'pg_1', postId: '1001_5001', templateId: 'tpl_1', buyerName: 'Sara', commentId: 'c_1', lang: 'ckb' as const, status: 'pending' as const, createdAt: at(0) }
+      for (const each of [store, memory]) {
+        await each.addOrderOffer(offer)
+        assert.equal((await each.findOrderOffer(offer.id))?.buyerName, 'Sara')
+        assert.equal((await each.startOrderOffer(offer.id))?.status, 'started')
+        assert.equal(await each.startOrderOffer(offer.id), null, 'taken once')
+      }
+      const order = (id: string, minute: number, fields: Partial<ShopOrder> = {}): ShopOrder => ({
+        id,
+        ownerId: 'usr_1',
+        pageId: 'pg_1',
+        postId: '1001_5001',
+        templateId: 'tpl_1',
+        buyerId: 'psid_1',
+        buyerName: 'Sara',
+        lang: 'ckb',
+        category: 'clothing',
+        product: 'Coat',
+        price: '',
+        phone: null,
+        city: null,
+        address: null,
+        size: null,
+        color: null,
+        quantity: null,
+        notes: null,
+        status: 'received',
+        steps: ['phone', 'city', 'address', 'confirm'],
+        step: null,
+        lastMessageId: null,
+        lastBuyerAt: at(minute),
+        placedAt: at(minute),
+        createdAt: at(minute),
+        updatedAt: at(minute),
+        ...fields,
+      })
+      const orders = [
+        order('so_1', 1),
+        order('so_2', 2, { status: 'approved' }),
+        order('so_3', 3, { status: 'incomplete', step: 'city', placedAt: null }),
+        order('so_4', 4, { status: 'incomplete', step: 'phone', placedAt: null }),
+        order('so_5', 5, { pageId: 'pg_2', status: 'received' }),
+        order('so_6', 6, { ownerId: 'usr_2', pageId: 'pg_3', buyerId: 'psid_2' }),
+      ]
+      for (const each of [store, memory]) for (const entry of orders) await each.addShopOrder(entry)
+      const ids = (list: ShopOrder[]) => list.map((entry) => entry.id)
+      for (const each of [store, memory]) {
+        // The buyer's newest open order, if they wrote since then.
+        assert.equal((await each.openShopOrder('pg_1', 'psid_1', at(0)))?.id, 'so_4')
+        assert.equal(await each.openShopOrder('pg_1', 'psid_1', at(5)), null)
+        assert.equal(await each.openShopOrder('pg_1', 'psid_9', at(0)), null)
+        assert.deepEqual(ids(await each.listShopOrders({ limit: 10, ownerId: 'usr_1', pageId: 'pg_1', status: 'placed' })), ['so_2', 'so_1'])
+        assert.deepEqual(ids(await each.listShopOrders({ limit: 10, ownerId: 'usr_1', status: 'incomplete' })), ['so_4', 'so_3'])
+        assert.deepEqual(ids(await each.listShopOrders({ limit: 2, ownerId: 'usr_1' })), ['so_5', 'so_4'])
+        assert.deepEqual(ids(await each.listShopOrders({ limit: 10, ownerId: 'usr_1', before: at(3) })), ['so_2', 'so_1'])
+        assert.deepEqual(ids(await each.listShopOrders({ limit: 10, status: 'received' })), ['so_6', 'so_5', 'so_1'])
+        assert.deepEqual(await each.countShopOrders({ ownerId: 'usr_1', pageId: 'pg_1' }), { received: 1, approved: 1, incomplete: 2 })
+        assert.deepEqual(await each.newShopOrders('usr_1'), { pg_1: 1, pg_2: 1 })
+      }
+      for (const each of [store, memory]) {
+        await each.updateShopOrder('so_3', { phone: '07501234567', city: null, step: 'address', lastMessageId: 'm_1' }, at(10))
+        const updated = await each.findShopOrder('so_3')
+        assert.deepEqual([updated?.phone, updated?.city, updated?.step, updated?.lastMessageId, updated?.updatedAt.toISOString()], ['07501234567', null, 'address', 'm_1', at(10).toISOString()])
+        assert.equal(await each.deleteShopOrder('so_3'), true)
+        assert.equal(await each.deleteShopOrder('so_3'), false)
+        assert.equal(await each.deleteShopOrdersOf('usr_1'), 4)
+        assert.deepEqual(ids(await each.listShopOrders({ limit: 10 })), ['so_6'])
+      }
+    } finally {
       await store.dropDatabaseForTests()
       await store.close()
     }

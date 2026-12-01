@@ -157,7 +157,8 @@ describe('the small pieces', () => {
       object: 'page',
       entry: [{ id: PAGE_FB, changes: [comment('c1').entry[0]?.changes[0], { field: 'feed', value: { item: 'reaction', verb: 'add' } }, { field: 'feed', value: { item: 'comment', verb: 'edited', comment_id: 'c2', post_id: POST } }] }],
     })
-    assert.deepEqual(found, [{ platform: 'facebook', pageExternalId: PAGE_FB, commentId: 'c1', postId: POST, parentId: POST, fromId: 'psid_77', fromName: null }])
+    // The commenter's name (kept only with an order they place) and the words (read for questions, then dropped).
+    assert.deepEqual(found, [{ platform: 'facebook', pageExternalId: PAGE_FB, commentId: 'c1', postId: POST, parentId: POST, fromId: 'psid_77', fromName: 'Sara', text: 'How much is it?' }])
     assert.deepEqual(commentsIn({ object: 'instagram', entry: [] }), [])
     assert.equal(pickReply(['a', 'b', 'c'], () => 0.99), 'c')
   })
@@ -640,12 +641,12 @@ describe('statistics', () => {
     assert.equal(month.status, 200, JSON.stringify(month.body))
     assert.equal(month.body.days, 30)
     assert.equal(month.body.daily.length, 30)
-    assert.deepEqual(month.body.totals, { comments: 3, replied: 3, liked: 2, messaged: 1, notMessaged: 1 })
+    assert.deepEqual(month.body.totals, { comments: 3, replied: 3, liked: 2, messaged: 1, notMessaged: 1, orders: 0, topics: {} })
     assert.equal(month.body.daily.at(-1).day, '2026-11-28', 'the last day is today (Erbil)')
     assert.deepEqual(month.body.daily.at(-1), { day: '2026-11-28', comments: 2, replied: 2, liked: 2, messaged: 1, notMessaged: 1 })
     assert.equal(month.body.daily.at(-3).comments, 1)
     assert.equal(month.body.daily.at(0).day, '2026-10-30')
-    assert.deepEqual(month.body.posts, [{ postId: POST, comments: 3, replied: 3, liked: 2, messaged: 1, notMessaged: 1 }])
+    assert.deepEqual(month.body.posts, [{ postId: POST, comments: 3, replied: 3, liked: 2, messaged: 1, notMessaged: 1, orders: 0, topics: {} }])
     assert.equal(month.body.since, '2026-10-29T21:00:00.000Z', 'midnight in Erbil')
 
     const week = await me.get(`/v1/my/pages/${pageId}/stats?days=7`)

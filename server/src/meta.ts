@@ -20,6 +20,9 @@ export const INSTAGRAM_FIELDS = ['comments', 'messages'] as const
 
 /** The private message's button brings this back, then the offer's id (types.ts: ImageOffer). */
 export const IMAGE_PAYLOAD_PREFIX = 'WB_IMG:'
+/** An order form's button (+ the offer's id), and the answers its questions offer as buttons (+ the answer). */
+export const ORDER_PAYLOAD_PREFIX = 'WB_ORD:'
+export const ANSWER_PAYLOAD_PREFIX = 'WB_ANS:'
 
 /** Meta's limit for a quick reply's words (longer ones are cut by Meta). */
 export const BUTTON_MAX = 20

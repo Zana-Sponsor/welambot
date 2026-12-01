@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { readArabic, readDmSend, readOrderForm, readTopics, topicImages } from './answers.ts'
 import { appClosed } from './app.ts'
 import { facebookReady, instagramReady } from './config.ts'
 import { pagePicture } from './fbkit.ts'
@@ -26,6 +27,8 @@ import { customerNoticeJson, customerOrderJson } from './views.ts'
  */
 
 const BODY_LIMIT = 32 * 1024
+/** A template with its questions in two languages is bigger than other requests. */
+const TEMPLATE_BODY_LIMIT = 256 * 1024
 const POSTS_FRESH_MS = 60_000
 const POSTS_READ = 50
 const TEMPLATES_MAX = 50
@@ -47,16 +50,24 @@ export const MEDIA_PER_USER = 150
 const STATS_POSTS = 5
 
 type Counts = Omit<ReplyStatRow, 'day' | 'postId'>
-const noCounts = (): Counts => ({ comments: 0, replied: 0, liked: 0, messaged: 0, notMessaged: 0 })
+const noCounts = (): Counts => ({ comments: 0, replied: 0, liked: 0, messaged: 0, notMessaged: 0, orders: 0, topics: {} })
 function addCounts(into: Counts, from: Counts): void {
   into.comments += from.comments
   into.replied += from.replied
   into.liked += from.liked
   into.messaged += from.messaged
   into.notMessaged += from.notMessaged
+  into.orders += from.orders ?? 0
+  for (const [key, count] of Object.entries(from.topics ?? {})) into.topics[key] = (into.topics[key] ?? 0) + count
 }
+/** A day's counts in the list of days: what Welambot did (the questions and orders are counted per post and in all). */
+const dayCounts = ({ comments, replied, liked, messaged, notMessaged }: Counts) => ({ comments, replied, liked, messaged, notMessaged })
 
-/** A page's statistics: the totals, every day of the period (days without comments as zeros), the top posts. */
+/**
+ * A page's statistics: the totals, every day of the period (days without comments as zeros), the top posts.
+ * The totals and each post also say what the comments asked (the template's questions, by key) and how many
+ * asked to order.
+ */
 export function statsJson(rows: readonly ReplyStatRow[], since: Date, days: number) {
   const daily = new Map<string, Counts>()
   for (let index = 0; index < days; index++) daily.set(erbilDay(new Date(since.getTime() + index * DAY_MS)), noCounts())
@@ -75,7 +86,7 @@ export function statsJson(rows: readonly ReplyStatRow[], since: Date, days: numb
     .sort(([a, x], [b, y]) => y.replied - x.replied || y.comments - x.comments || a.localeCompare(b))
     .slice(0, STATS_POSTS)
     .map(([postId, counts]) => ({ postId, ...counts }))
-  return { days, since: since.toISOString(), totals, daily: [...daily.entries()].map(([day, counts]) => ({ day, ...counts })), posts: top }
+  return { days, since: since.toISOString(), totals, daily: [...daily.entries()].map(([day, counts]) => ({ day, ...dayCounts(counts) })), posts: top }
 }
 
 export function contentRoutes(kit: Kit): void {
@@ -130,15 +141,21 @@ export function contentRoutes(kit: Kit): void {
     }
   }
 
+  const imageJson = (id: string) => ({ id, url: mediaUrl(facebook.apiUrl, id) })
   const templateJson = (template: Template) => ({
     id: template.id,
     name: template.name,
     replies: template.replies,
+    repliesAr: template.repliesAr,
     tag: template.tag,
     dm: template.dm,
     dmText: template.dmText,
-    images: template.images.map((id) => ({ id, url: mediaUrl(facebook.apiUrl, id) })),
+    dmTextAr: template.dmTextAr,
+    dmSend: template.dmSend,
+    images: template.images.map(imageJson),
     imageButton: template.imageButton,
+    topics: template.topics.map((topic) => ({ ...topic, images: topic.images.map(imageJson) })),
+    order: template.order,
     updatedAt: iso(template.updatedAt),
   })
 
@@ -211,11 +228,12 @@ export function contentRoutes(kit: Kit): void {
     if (!user) return { status: 200, body: { user: null, facebook: { ready: facebookReady(facebook), instagram: instagramReady(facebook) } } }
     const settings = await kit.appSettings()
     if (user.role !== 'super_admin' && !settings.open) throw appClosed(settings)
-    const [pages, templates, orders, notices] = await Promise.all([
+    const [pages, templates, orders, notices, newShopOrders] = await Promise.all([
       store.listPages({ limit: 100, ownerId: user.id, now: context.now }),
       store.listTemplates(user.id),
       store.listOrders({ limit: 100, userId: user.id }),
       store.listNotices({ limit: 50, userId: user.id }),
+      store.newShopOrders(user.id),
     ])
     const pageIds = pages.map((page) => page.id)
     const [linked, offers] = await Promise.all([store.listPageLinks(pageIds), store.openSpecialOffers(pageIds)])
@@ -235,6 +253,8 @@ export function contentRoutes(kit: Kit): void {
         offers: offers.filter((offer) => offer.endsAt > context.now).map(customerOfferJson),
         // How orders can be paid in the app: online with FastPay once its keys are set.
         payments: { fastpay: Boolean(kit.fastpay) },
+        // Buyers' orders not looked at yet, per page (the Orders screen's count).
+        shopOrders: Object.fromEntries(pageIds.map((id) => [id, newShopOrders[id] ?? 0])),
       },
     }
   })
@@ -412,10 +432,12 @@ export function contentRoutes(kit: Kit): void {
   /**
    * A template's fields from the app. The private message's text fits Instagram's limit (1000 bytes: about 500
    * Kurdish letters), so one template works on both. Its pictures (at most five, the customer's own uploads)
-   * need the private message, and a button to bring them.
+   * need the private message, and a button to bring them; the message carries its text, its pictures, or
+   * both. The questions, the Arabic texts and the order form (answers.ts) are new: an app that does not send
+   * them leaves the template's as they are.
    */
-  async function readTemplate(body: Record<string, unknown>, user: User) {
-    onlyFields(body, ['name', 'replies', 'tag', 'dm', 'dmText', 'images', 'imageButton'])
+  async function readTemplate(body: Record<string, unknown>, user: User, existing: Template | null) {
+    onlyFields(body, ['name', 'replies', 'tag', 'dm', 'dmText', 'images', 'imageButton', 'repliesAr', 'dmTextAr', 'dmSend', 'topics', 'order'])
     const name = typeof body.name === 'string' ? body.name.trim() : ''
     if (!name || name.length > NAME_MAX) throw new HttpError(400, 'invalid', { field: 'name' })
     if (!Array.isArray(body.replies)) throw new HttpError(400, 'invalid', { field: 'replies' })
@@ -424,7 +446,7 @@ export function contentRoutes(kit: Kit): void {
     const tag = body.tag === true
     const dm = body.dm === true
     const dmText = typeof body.dmText === 'string' ? body.dmText.trim() : ''
-    if (dmText.length > TEXT_MAX || Buffer.byteLength(dmText, 'utf8') > INSTAGRAM_TEXT_BYTES || (dm && !dmText)) throw new HttpError(400, 'invalid', { field: 'dmText' })
+    if (dmText.length > TEXT_MAX || Buffer.byteLength(dmText, 'utf8') > INSTAGRAM_TEXT_BYTES) throw new HttpError(400, 'invalid', { field: 'dmText' })
 
     if (body.images !== undefined && !Array.isArray(body.images)) throw new HttpError(400, 'invalid', { field: 'images' })
     const images = (body.images ?? []) as unknown[]
@@ -434,17 +456,39 @@ export function contentRoutes(kit: Kit): void {
     const ids = images as string[]
     // Pictures go with the private message only.
     if (ids.length && !dm) throw new HttpError(400, 'invalid', { field: 'images' })
-    if (ids.length && (await store.findOwnMedia(user.id, ids)).length !== ids.length) throw new HttpError(404, 'not_found', { field: 'images' })
+    // What the message carries; an app that does not say: its text, with the pictures if there are any.
+    const dmSend = body.dmSend === undefined ? (ids.length ? (existing?.dmSend === 'images' ? 'images' : 'both') : 'text') : readDmSend(body.dmSend)
+    if (dm && dmSend !== 'images' && !dmText) throw new HttpError(400, 'invalid', { field: 'dmText' })
+    if (dm && (dmSend === 'text' ? ids.length > 0 : ids.length === 0)) throw new HttpError(400, 'invalid', { field: 'images' })
     if (body.imageButton !== undefined && typeof body.imageButton !== 'string') throw new HttpError(400, 'invalid', { field: 'imageButton' })
     const button = typeof body.imageButton === 'string' ? body.imageButton.trim() : ''
     if ([...button].length > BUTTON_MAX || (ids.length && !button)) throw new HttpError(400, 'invalid', { field: 'imageButton' })
-    return { name, replies, tag, dm, dmText, images: ids, imageButton: ids.length ? button : '' }
+    const arabic = readArabic(body)
+    const topics = body.topics === undefined ? (existing?.topics ?? []) : readTopics(body.topics)
+    const order = body.order === undefined ? (existing?.order ?? null) : readOrderForm(body.order)
+    // Every picture, the message's and the questions', is one of the customer's own uploads.
+    const pictures = [...new Set([...ids, ...topicImages(topics)])]
+    if (pictures.length && (await store.findOwnMedia(user.id, pictures)).length !== pictures.length) throw new HttpError(404, 'not_found', { field: 'images' })
+    return {
+      name,
+      replies,
+      repliesAr: body.repliesAr === undefined ? (existing?.repliesAr ?? []) : arabic.repliesAr,
+      tag,
+      dm,
+      dmText,
+      dmTextAr: body.dmTextAr === undefined ? (existing?.dmTextAr ?? '') : arabic.dmTextAr,
+      dmSend,
+      images: ids,
+      imageButton: ids.length ? button : '',
+      topics,
+      order,
+    }
   }
 
   route('POST', '/v1/my/templates', 'customer', async (context) => {
     const { user } = signedIn(context)
     limitWrites(user)
-    const fields = await readTemplate(asObject(await readJson(context.request, BODY_LIMIT)), user)
+    const fields = await readTemplate(asObject(await readJson(context.request, TEMPLATE_BODY_LIMIT)), user, null)
     if ((await store.listTemplates(user.id)).length >= TEMPLATES_MAX) throw new HttpError(409, 'too_many_templates')
     const template: Template = { id: newId('tpl'), ownerId: user.id, ...fields, createdAt: context.now, updatedAt: context.now }
     await store.saveTemplate(template)
@@ -463,7 +507,7 @@ export function contentRoutes(kit: Kit): void {
     const { user } = signedIn(context)
     limitWrites(user)
     const template = await ownTemplate(context)
-    const fields = await readTemplate(asObject(await readJson(context.request, BODY_LIMIT)), user)
+    const fields = await readTemplate(asObject(await readJson(context.request, TEMPLATE_BODY_LIMIT)), user, template)
     const saved: Template = { ...template, ...fields, updatedAt: context.now }
     await store.saveTemplate(saved)
     return { status: 200, body: { template: templateJson(saved) } }

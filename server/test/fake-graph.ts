@@ -1,4 +1,4 @@
-import { GraphError, type Graph, type GraphInstagramAccount, type GraphPage, type GraphPost, type GraphTokenInfo, type MetaPlatform, type PrivateMessage } from '../src/graph.ts'
+import { type ChatMessage, GraphError, type Graph, type GraphInstagramAccount, type GraphPage, type GraphPost, type GraphTokenInfo, type MetaPlatform, type PrivateMessage } from '../src/graph.ts'
 
 /*
  * A fake Meta that records every call, for the Facebook and Instagram tests: a person with one page, an
@@ -99,6 +99,9 @@ export class FakeGraph implements Graph {
   }
   async sendImages(platform: MetaPlatform, senderId: string, token: string, recipientId: string, urls: readonly string[]) {
     this.record('sendImages', platform, senderId, token, recipientId, [...urls])
+  }
+  async sendMessage(senderId: string, token: string, recipientId: string, message: ChatMessage) {
+    this.record('sendMessage', senderId, token, recipientId, structuredClone(message))
   }
   async picture(personId: string) {
     this.record('picture', personId)

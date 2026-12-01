@@ -21,6 +21,7 @@ import { type Context, header, iso, KeyedLock, type Kit, MINUTE } from './kit.ts
 import { canReply, INSTAGRAM_FIELDS, instagramOffered, instagramUrl, PAGE_FIELDS } from './meta.ts'
 import { newId } from './security.ts'
 import { commentsIn, tapsIn } from './replies.ts'
+import { chatsIn } from './shop.ts'
 import type { Page, PageLink, User } from './types.ts'
 
 /*
@@ -430,8 +431,11 @@ export function facebookRoutes(kit: Kit): FacebookApi {
     }
     const comments = commentsIn(body)
     const taps = tapsIn(body)
+    // Messages to a page: answers to its order form (shop.ts looks at each one, and answers only those).
+    const chats = chatsIn(body)
     const result = comments.length ? await kit.replier.receive(comments) : { jobs: 0, skipped: {} }
     const tapped = taps.length ? await kit.replier.receiveTaps(taps) : { offers: 0, ignored: 0 }
+    if (chats.length) kit.desk.receive(chats)
     // One line per delivery (what kinds of change came, what became of the comments and taps), for the log:
     // never a message's text or who wrote it.
     const object = (body as { object?: unknown } | null)?.object
@@ -443,6 +447,7 @@ export function facebookRoutes(kit: Kit): FacebookApi {
       skipped: result.skipped,
       taps: taps.length,
       offers: tapped.offers,
+      chats: chats.length,
     })
     // Meta only needs to hear it arrived; the replies and pictures go out in the background.
     return { status: 200, body: { ok: true } }
@@ -492,8 +497,9 @@ export function facebookRoutes(kit: Kit): FacebookApi {
         await store.deletePageLink(page.id)
       }
       await store.deleteTemplatesOf(user.id)
-      // The pictures uploaded for private messages go with the templates.
+      // The pictures uploaded for private messages go with the templates; buyers' orders from Messenger go too.
       await store.deleteMediaOf(user.id)
+      await store.deleteShopOrdersOf(user.id)
       await store.updateUser(user.id, { name: '' }, context.now)
       await store.deleteUserSessions(user.id)
       await audit(context, null, 'facebook.data_deleted', user.id, { code, pages: pages.length })

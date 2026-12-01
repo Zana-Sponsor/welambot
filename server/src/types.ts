@@ -300,6 +300,10 @@ export interface ReplyStatRow {
   messaged: number
   /** The template had a private message, and Facebook did not deliver it (a Page, or the person's settings). */
   notMessaged: number
+  /** Comments that asked each of the template's questions (by question key: the kind, or custom:<id>). */
+  topics: Record<string, number>
+  /** Comments that asked to order (the order form went in a private message). */
+  orders: number
 }
 
 export const EVENT_KINDS = ['error', 'activity', 'security'] as const
@@ -357,17 +361,77 @@ export interface PageLink {
 /** The most pictures a private message can offer. */
 export const TEMPLATE_IMAGES_MAX = 5
 
+/** What a private message carries: its text, its pictures (after a tap on its button), or both. */
+export const REPLY_SENDS = ['text', 'images', 'both'] as const
+export type ReplySend = (typeof REPLY_SENDS)[number]
+
+/** The questions a template can answer by their words (paid plans), and the most it answers. */
+export const TOPIC_KINDS = ['price', 'address', 'delivery', 'phone', 'hours', 'size', 'custom'] as const
+export type TopicKind = (typeof TOPIC_KINDS)[number]
+export const TOPICS_MAX = 10
+
+/**
+ * A question a template answers when a comment has one of its words: a reply under the comment and a private
+ * message, each in Kurdish and (optionally) Arabic, for a commenter who wrote in Arabic.
+ */
+export interface TemplateTopic {
+  /** `t_` + 8 hex: stays the same while the question is kept (its statistics follow it). */
+  id: string
+  kind: TopicKind
+  /** The owner's name for a custom question (the app names the others). */
+  name: string
+  words: string[]
+  /** Replies under the comment (one at random); the Arabic ones are used for Arabic when there are any. */
+  replies: string[]
+  repliesAr: string[]
+  send: ReplySend
+  message: string
+  messageAr: string
+  /** Media ids (at most TEMPLATE_IMAGES_MAX), sent when the person taps the message's button. */
+  images: string[]
+}
+
+/** What a shop sells, for the questions its order form asks. */
+export const ORDER_CATEGORIES = ['clothing', 'shoes', 'beauty', 'cleaning', 'food', 'electronics', 'other'] as const
+export type OrderCategory = (typeof ORDER_CATEGORIES)[number]
+/** Questions an order form may ask after the phone number, the city and the address (always asked). */
+export const ORDER_FIELDS = ['size', 'color', 'quantity', 'notes'] as const
+export type OrderField = (typeof ORDER_FIELDS)[number]
+
+/**
+ * The order form a template sends (Facebook pages on a paid plan): when a comment has one of its words, the
+ * private message offers it, and Messenger asks the buyer's details one by one; confirmed, it is the page's order.
+ */
+export interface TemplateOrderForm {
+  on: boolean
+  category: OrderCategory
+  words: string[]
+  /** What is ordered and its price, as the buyer and the owner see them. */
+  product: string
+  price: string
+  fields: OrderField[]
+  /** The answers offered as buttons (a buyer may still type another); cities: where the shop delivers. */
+  sizes: string[]
+  colors: string[]
+  cities: string[]
+}
+
 /** Reply texts and what goes with them; one text is picked at random for each comment. */
 export interface Template {
   id: string
   ownerId: string
   name: string
   replies: string[]
+  /** The same in Arabic, for a commenter who wrote in Arabic (none: the replies above). */
+  repliesAr: string[]
   /** The commenter is mentioned at the start of the reply. */
   tag: boolean
   /** A private message goes to the commenter as well. */
   dm: boolean
   dmText: string
+  dmTextAr: string
+  /** What the private message carries (pictures need a button, so they go after a tap). */
+  dmSend: ReplySend
   /**
    * Pictures (Media ids, at most TEMPLATE_IMAGES_MAX) offered in the private message: Meta allows one message
    * per comment, so the message carries a button, and the pictures go when the person taps it.
@@ -375,6 +439,10 @@ export interface Template {
   images: string[]
   /** The button's words (at most 20 characters); empty when there are no pictures. */
   imageButton: string
+  /** Questions answered by their words (paid plans); a comment without any gets the replies above. */
+  topics: TemplateTopic[]
+  /** The order form (paid plans, Facebook); null: none. */
+  order: TemplateOrderForm | null
   createdAt: Date
   updatedAt: Date
 }
@@ -462,7 +530,81 @@ export interface ReplyJob {
   replied: boolean
   liked: boolean
   messaged: boolean
+  /**
+   * What the comment asked, read from its words when it came in (the words themselves are not kept): the
+   * template's questions (their keys: the kind, or `c:` + a custom question's id) and whether it asked to order;
+   * both counted in the statistics. Jobs kept before questions came have neither.
+   */
+  topics?: string[]
+  order?: boolean
+  /** The language to answer in (the comment's): Kurdish, or Arabic when it was written in Arabic. */
+  lang?: 'ckb' | 'ar'
   error: string | null
+  createdAt: Date
+  updatedAt: Date
+}
+
+/**
+ * An order form's button, waiting for the buyer to tap it (it carries `WB_ORD:` + the offer's id, in the private
+ * reply to their comment: only they see it). A month later it is gone.
+ */
+export interface OrderOffer {
+  /** `oo_` + 24 hex. */
+  id: string
+  pageId: string
+  postId: string
+  templateId: string
+  /** The commenter's name on Facebook, as the comment's notification gave it ('' when it did not). */
+  buyerName: string
+  commentId: string
+  lang: 'ckb' | 'ar'
+  /** pending: not tapped yet; started: its order is under way (a second tap starts nothing). */
+  status: 'pending' | 'started'
+  createdAt: Date
+}
+
+/** An order's life: being filled in Messenger, then the owner's steps with it. */
+export const SHOP_ORDER_STATUSES = ['incomplete', 'received', 'approved', 'rejected', 'shipped', 'delivered', 'cancelled'] as const
+export type ShopOrderStatus = (typeof SHOP_ORDER_STATUSES)[number]
+/** The questions of an order's conversation, in the order they are asked; confirm: the summary. */
+export const ORDER_STEPS = ['phone', 'city', 'address', 'size', 'color', 'quantity', 'notes', 'confirm'] as const
+export type OrderStep = (typeof ORDER_STEPS)[number]
+
+/**
+ * An order a buyer placed through a page's order form in Messenger. The buyer's details are for the page's
+ * owner (and Welambot's admins) only, and leave with the order when the owner deletes it.
+ */
+export interface ShopOrder {
+  /** `so_` + 24 hex. */
+  id: string
+  ownerId: string
+  pageId: string
+  postId: string
+  templateId: string
+  /** The buyer: Messenger's page-scoped id (to answer in the conversation) and their name on Facebook. */
+  buyerId: string
+  buyerName: string
+  lang: 'ckb' | 'ar'
+  category: OrderCategory
+  product: string
+  price: string
+  phone: string | null
+  city: string | null
+  address: string | null
+  size: string | null
+  color: string | null
+  quantity: number | null
+  notes: string | null
+  status: ShopOrderStatus
+  /** The questions asked, fixed when the form started; the one waiting for an answer (null once it ended). */
+  steps: OrderStep[]
+  step: OrderStep | null
+  /** The last message of the buyer's this order took (Meta may send one twice). */
+  lastMessageId: string | null
+  /** When the buyer last wrote: the page may answer for 24 hours after it. */
+  lastBuyerAt: Date
+  /** When the buyer confirmed it. */
+  placedAt: Date | null
   createdAt: Date
   updatedAt: Date
 }

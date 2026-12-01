@@ -1,13 +1,14 @@
+import { type CommentAsk, planAnswer, type PlannedMessage, readComment } from './answers.ts'
 import type { FacebookConfig } from './config.ts'
 import { openToken } from './fbkit.ts'
-import { GraphError, type Graph, type GraphComment, type MetaPlatform, type PrivateMessage } from './graph.ts'
+import { CHAT_TEXT_MAX, GraphError, type Graph, type GraphComment, type MetaPlatform, type PrivateMessage } from './graph.ts'
 import { KeyedLock } from './kit.ts'
 import type { Logger } from './log.ts'
-import { BUTTON_MAX, canLike, canMessage, IMAGE_PAYLOAD_PREFIX, INSTAGRAM_TEXT_BYTES, instagramUsername, mediaUrl, truncateBytes } from './meta.ts'
+import { BUTTON_MAX, canLike, canMessage, IMAGE_PAYLOAD_PREFIX, INSTAGRAM_TEXT_BYTES, instagramUsername, mediaUrl, ORDER_PAYLOAD_PREFIX, truncateBytes } from './meta.ts'
 import { UNLIMITED_POSTS } from './packages.ts'
 import { newId } from './security.ts'
 import type { Store } from './store.ts'
-import { TEMPLATE_IMAGES_MAX, type ImageOffer, type Page, type PageLink, type PostSetting, type ReplyJob, type Template } from './types.ts'
+import type { ImageOffer, OrderOffer, Page, PageLink, PostSetting, ReplyJob, Template } from './types.ts'
 
 /*
  * Answering comments, on Facebook pages and Instagram accounts. Meta tells the API about each new comment (a
@@ -16,6 +17,11 @@ import { TEMPLATE_IMAGES_MAX, type ImageOffer, type Page, type PageLink, type Po
  * number of posts). Then, in this order: a reply in public with one of the template's texts picked at random
  * (the commenter mentioned at its start, if the template says so), a like if the post asks for one, and the
  * private message if the template has one.
+ *
+ * On a paid plan the comment's words are read too (answers.ts), when it comes in: a question the template
+ * answers (the price, the address...) gets that answer, under the comment and in the private message, in
+ * Arabic when it was written in Arabic and the owner wrote the Arabic; asking to order (Facebook) gets the
+ * order form's button (shop.ts takes the conversation from there). Only what it asked is kept, not the words.
  *
  * Each comment is a job kept in the database before Meta hears back, so a restart loses nothing and a
  * notification sent twice is answered once. A job remembers which steps are done, so trying again never
@@ -58,8 +64,13 @@ export interface NewComment {
   postId: string
   parentId: string | null
   fromId: string | null
-  /** Instagram: the commenter's username (for the mention, and to know the account's own comments). */
+  /**
+   * Instagram: the commenter's username (for the mention, and to know the account's own comments). Facebook:
+   * their name, for an order they place (the mention uses the id).
+   */
   fromName: string | null
+  /** What the comment says (read for the template's questions, then dropped); null without words. */
+  text: string | null
 }
 
 /** A tap on a private message's button, as the webhook reads it. */
@@ -85,6 +96,8 @@ export interface MessageOutcome {
    * or no button, as the page does not send its messages to the app (its taps could not come back).
    */
   images?: 'offered' | 'dropped' | 'no_recipient' | 'no_taps'
+  /** The order form's button: offered, refused by Meta (the text went alone), or not offered (no taps come back). */
+  order?: 'offered' | 'dropped' | 'no_taps'
 }
 
 /** Why a comment is not answered (counted, not stored). */
@@ -100,6 +113,12 @@ const RESUME_WINDOW_MS = 60 * 60 * 1000
 const OFFER_KEY = 'offer:'
 
 const IG_ID = /^\d{3,40}$/
+/** A comment's words read for questions (longer ones are cut there: questions come first). */
+const COMMENT_READ_MAX = 2000
+
+const textOf = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.slice(0, COMMENT_READ_MAX) : null)
+/** A Facebook commenter's name, as the notification gives it (kept only with an order they place). */
+const nameOf = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim().slice(0, 100) : null)
 
 /** The comment changes worth a look in a webhook body: new comments on a page's or an Instagram account's posts. */
 export function commentsIn(body: unknown): NewComment[] {
@@ -119,15 +138,16 @@ export function commentsIn(body: unknown): NewComment[] {
       if (object === 'page') {
         if (field !== 'feed' || v.item !== 'comment' || v.verb !== 'add') continue
         if (typeof v.comment_id !== 'string' || typeof v.post_id !== 'string') continue
-        const from = v.from && typeof v.from === 'object' ? (v.from as { id?: unknown }).id : undefined
+        const from = v.from && typeof v.from === 'object' ? (v.from as { id?: unknown; name?: unknown }) : null
         found.push({
           platform: 'facebook',
           pageExternalId: id,
           commentId: v.comment_id,
           postId: v.post_id,
           parentId: typeof v.parent_id === 'string' ? v.parent_id : null,
-          fromId: typeof from === 'string' ? from : null,
-          fromName: null,
+          fromId: typeof from?.id === 'string' ? from.id : null,
+          fromName: nameOf(from?.name),
+          text: textOf(v.message),
         })
         continue
       }
@@ -144,6 +164,7 @@ export function commentsIn(body: unknown): NewComment[] {
         parentId: typeof v.parent_id === 'string' ? v.parent_id : null,
         fromId: typeof from?.id === 'string' ? from.id : null,
         fromName: typeof from?.username === 'string' && /^[A-Za-z0-9._]{1,30}$/.test(from.username) ? from.username : null,
+        text: textOf(v.text),
       })
     }
   }
@@ -183,6 +204,9 @@ export function tapsIn(body: unknown): ButtonTap[] {
 
 /** One of the texts, at random. */
 export const pickReply = (replies: readonly string[], random: () => number) => replies[Math.min(replies.length - 1, Math.floor(random() * replies.length))] ?? ''
+
+/** Whether a page's plan is a paid one (questions, Arabic and order forms are not in the free plan). */
+export const paidPlan = (page: Pick<Page, 'plan'>): boolean => Boolean(page.plan && page.plan.packageId !== 'free')
 
 const sameName = (a: string, b: string) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase()
 
@@ -244,6 +268,9 @@ export class Replier {
     const setting = await store.findPostSetting(page.id, comment.postId)
     if (!setting?.active || !setting.templateId) return 'post_off'
     if (!(await this.withinLimit(page, setting))) return 'over_limit'
+    // What the comment asks (read now: its words are not kept).
+    const template = await store.findTemplate(setting.templateId)
+    const ask: CommentAsk = template ? readComment(template, comment.text, { paid: paidPlan(page), platform: comment.platform }) : { topics: [], order: false, lang: 'ckb' }
     const job: ReplyJob = {
       id: comment.commentId,
       pageId: page.id,
@@ -255,6 +282,9 @@ export class Replier {
       replied: false,
       liked: false,
       messaged: false,
+      ...(ask.topics.length ? { topics: ask.topics } : {}),
+      ...(ask.order ? { order: true } : {}),
+      lang: ask.lang,
       error: null,
       createdAt: at,
       updatedAt: at,
@@ -395,7 +425,9 @@ export class Replier {
     const attempts = job.attempts + 1
     await store.updateReplyJob(job.id, { attempts }, now())
     const done = { replied: job.replied, liked: job.liked, messaged: job.messaged }
-    const wantsMessage = template.dm && Boolean(template.dmText.trim())
+    // What it gets: the order form, the answers to its questions, or the template's usual replies.
+    const planned = planAnswer(template, job, { paid: paidPlan(page), platform, random: this.options.random ?? Math.random })
+    const wantsMessage = planned.message !== null
     let author: Author = 'unknown'
     let canReplyPrivately: boolean | null = null
     let like: 'off' | 'done' | 'unavailable' | 'refused' = setting.autoLike ? 'done' : 'off'
@@ -410,7 +442,7 @@ export class Replier {
       // The page's own comment, when the notification did not say who wrote it: never answered (no loops).
       if (author === 'own') return this.finish(job, 'failed', 'own_comment', { author, platform })
       if (!done.replied) {
-        await this.reply(graph, page, { ...job, fromId }, token, template)
+        await this.reply(graph, page, { ...job, fromId }, token, template, planned.reply)
         done.replied = true
         await store.updateReplyJob(job.id, { replied: true }, now())
       }
@@ -431,7 +463,8 @@ export class Replier {
       if (wantsMessage && !done.messaged) {
         // Facebook never lets a Page message another Page: not tried. Anyone else: tried, and Meta's answer
         // decides (Facebook's can_reply_privately is kept in the event, but it is not trusted to skip the attempt).
-        message = author === 'page' && platform === 'facebook' ? { outcome: 'page' } : await this.message(graph, page, link, job, token, template)
+        message =
+          author === 'page' && platform === 'facebook' ? { outcome: 'page' } : await this.message(graph, page, link, job, token, template, planned.message as PlannedMessage)
         if (message.outcome === 'sent') {
           done.messaged = true
           await store.updateReplyJob(job.id, { messaged: true }, now())
@@ -446,6 +479,10 @@ export class Replier {
         dmCode: message.code ?? null,
         dmSubcode: message.subcode ?? null,
         images: message.images ?? null,
+        ...(message.order ? { order: message.order } : {}),
+        // What answered it (the order form, its questions, the usual replies) and how many questions it asked.
+        by: planned.by,
+        asked: job.topics?.length ?? 0,
         like,
         likeCode,
         // Private messages need the MESSAGING task (Facebook) or the messages permission (Instagram).
@@ -472,8 +509,7 @@ export class Replier {
    * The public reply, with the commenter mentioned first when asked (Facebook by id, Instagram by @username);
    * without the mention if Meta refuses it.
    */
-  private async reply(graph: Graph, page: Page, job: ReplyJob, token: string, template: Template): Promise<void> {
-    const text = pickReply(template.replies, this.options.random ?? Math.random)
+  private async reply(graph: Graph, page: Page, job: ReplyJob, token: string, template: Template, text: string): Promise<void> {
     const send = (message: string) => (page.platform === 'instagram' ? graph.instagramReply(job.id, token, message) : graph.reply(job.id, token, message))
     const mention = template.tag ? (page.platform === 'instagram' ? (job.fromName ? `@${job.fromName}` : null) : job.fromId ? `@[${job.fromId}]` : null) : null
     if (mention) {
@@ -525,22 +561,30 @@ export class Replier {
   }
 
   /**
-   * The one private reply, and Meta's answer to it. With pictures in the template, it carries their button,
-   * and an offer is kept for the person it reached. 'blocked': Meta will not deliver it to this commenter (a
-   * Page, or a person whose settings or Messenger block it); 'failed': another refusal, kept with its code.
-   * Busy, "too many calls" and a token that no longer works are thrown, for the retry and the reconnect.
+   * The one private reply, and Meta's answer to it. With pictures, it carries their button, and an offer is
+   * kept for the person it reached; with the order form, the form's button, and an offer for its tap. 'blocked':
+   * Meta will not deliver it to this commenter (a Page, or a person whose settings or Messenger block it);
+   * 'failed': another refusal, kept with its code. Busy, "too many calls" and a token that no longer works are
+   * thrown, for the retry and the reconnect.
    */
-  private async message(graph: Graph, page: Page, link: PageLink, job: ReplyJob, token: string, template: Template): Promise<MessageOutcome> {
+  private async message(graph: Graph, page: Page, link: PageLink, job: ReplyJob, token: string, template: Template, planned: PlannedMessage): Promise<MessageOutcome> {
     const { store, now } = this.options
-    const raw = template.dmText.trim()
-    // Instagram counts a message's text in bytes (1000): an older, longer template is cut rather than refused.
-    const text = page.platform === 'instagram' ? truncateBytes(raw, INSTAGRAM_TEXT_BYTES) : raw
-    const images = template.images.slice(0, TEMPLATE_IMAGES_MAX)
-    const button = [...template.imageButton.trim()].slice(0, BUTTON_MAX).join('')
+    const raw = planned.text.trim()
+    // Instagram counts a message's text in bytes (1000), Messenger in characters (2000): cut rather than refused.
+    const text = page.platform === 'instagram' ? truncateBytes(raw, INSTAGRAM_TEXT_BYTES) : [...raw].slice(0, CHAT_TEXT_MAX).join('')
+    const images = planned.images
+    const button = [...planned.imagesButton.trim()].slice(0, BUTTON_MAX).join('')
     // The button only where its tap can come back: the page (or account) sends its messages to the app.
     const tapsArrive = link.fields.includes('messages')
-    const offerId = images.length && button && tapsArrive ? newId('io') : null
-    const message: PrivateMessage = offerId ? { text, button: { title: button, payload: `${IMAGE_PAYLOAD_PREFIX}${offerId}` } } : { text }
+    const orderId = planned.order && tapsArrive && page.platform === 'facebook' ? newId('oo') : null
+    const offerId = !planned.order && images.length && button && tapsArrive ? newId('io') : null
+    const lang = job.lang === 'ar' ? 'ar' : 'ckb'
+    const orderButton = lang === 'ar' ? '🛒 اطلب الآن' : '🛒 داواکردن'
+    const message: PrivateMessage = orderId
+      ? { text, button: { title: orderButton, payload: `${ORDER_PAYLOAD_PREFIX}${orderId}` } }
+      : offerId
+        ? { text, button: { title: button, payload: `${IMAGE_PAYLOAD_PREFIX}${offerId}` } }
+        : { text }
     const sender = page.externalId as string
     try {
       let sent: { recipientId: string | null }
@@ -549,10 +593,28 @@ export class Replier {
         sent = await graph.privateReply(sender, token, job.id, message)
       } catch (error) {
         // A button Meta will not take ("invalid parameter"): the text alone, as the one message is still unused.
-        if (!offerId || !(error instanceof GraphError) || error.tokenGone || error.transient || error.code !== 100 || error.subcode === 33) throw error
+        if ((!offerId && !orderId) || !(error instanceof GraphError) || error.tokenGone || error.transient || error.code !== 100 || error.subcode === 33) throw error
         this.options.log.warn('reply.button_refused', { job: job.id, page: page.id, code: error.code, subcode: error.subcode })
         dropped = true
         sent = await graph.privateReply(sender, token, job.id, { text })
+      }
+      if (planned.order) {
+        if (!orderId) return { outcome: 'sent', order: 'no_taps' }
+        if (dropped) return { outcome: 'sent', order: 'dropped' }
+        // The buyer's name stays with the offer (and the order they place), not with the job.
+        const offer: OrderOffer = {
+          id: orderId,
+          pageId: page.id,
+          postId: job.postId,
+          templateId: template.id,
+          buyerName: job.fromName ?? '',
+          commentId: job.id,
+          lang,
+          status: 'pending',
+          createdAt: now(),
+        }
+        await store.addOrderOffer(offer)
+        return { outcome: 'sent', order: 'offered' }
       }
       if (!offerId) return images.length ? { outcome: 'sent', images: 'no_taps' } : { outcome: 'sent' }
       if (dropped) return { outcome: 'sent', images: 'dropped' }

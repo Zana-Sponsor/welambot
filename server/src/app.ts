@@ -14,6 +14,7 @@ import type { Logger } from './log.ts'
 import { packageJson } from './packages.ts'
 import { paymentRoutes, type Payments } from './payments.ts'
 import { Replier } from './replies.ts'
+import { OrderDesk, shopRoutes } from './shop.ts'
 import { publicDeviceId } from './devices.ts'
 import { createPlanSweep, type PlanSweep } from './sweep.ts'
 import { BusyError, dummyHash, hashPassword, needsRehash, newId, newToken, normaliseEmail, PASSWORD_MAX, passwordProblem, tokenId, verifyPassword } from './security.ts'
@@ -83,6 +84,8 @@ export interface App {
   handle(request: IncomingMessage, response: ServerResponse): void
   /** Answers comments in the background. */
   replier: Replier
+  /** Order forms in Messenger. */
+  desk: OrderDesk
   facebook: FacebookApi
   /** Finishes plans that ended: their posts off, their owners told (main.ts runs it every few minutes). */
   sweep: PlanSweep
@@ -120,6 +123,19 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
     log: log.child({ part: 'replies' }),
     now,
     random,
+    record: (action, userId, details) => {
+      if (!replyEvents.hit('all').ok) return
+      store
+        .addEvent({ id: newId('evt'), at: now(), kind: 'activity', action, userId, ip: null, path: null, status: null, message: null, requestId: null, details })
+        .catch((error: unknown) => log.error('event.failed', { action, error }))
+    },
+  })
+  const desk = new OrderDesk({
+    store,
+    graph,
+    facebook: config.facebook,
+    log: log.child({ part: 'shop' }),
+    now,
     record: (action, userId, details) => {
       if (!replyEvents.hit('all').ok) return
       store
@@ -166,6 +182,7 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
     graph,
     fastpay,
     replier,
+    desk,
     pageLock,
     route(method, path, access, handler) {
       accessOf.set(`${method} ${path}`, access)
@@ -355,6 +372,7 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
 
   customerRoutes(kit)
   contentRoutes(kit)
+  shopRoutes(kit, desk)
   const facebook = facebookRoutes(kit)
   adminRoutes(kit)
   backupRoutes(kit)
@@ -497,5 +515,5 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
       })
   }
 
-  return { handle, replier, facebook, sweep, payments }
+  return { handle, replier, desk, facebook, sweep, payments }
 }
