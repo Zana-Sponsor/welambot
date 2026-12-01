@@ -1,3 +1,4 @@
+import type { ChoiceList, OrderCategory, OrderField } from '../data/demo'
 import type { Lang } from './types'
 
 /*
@@ -8,8 +9,8 @@ import type { Lang } from './types'
  */
 
 export type ShopTopicKind = 'price' | 'address' | 'delivery' | 'phone' | 'hours' | 'size' | 'custom'
-export type ShopCategory = 'clothing' | 'shoes' | 'beauty' | 'cleaning' | 'food' | 'electronics' | 'other'
-export type ShopField = 'phone' | 'city' | 'address' | 'size' | 'color' | 'quantity' | 'notes'
+export type ShopCategory = OrderCategory
+export type ShopField = 'phone' | 'city' | 'address' | OrderField
 export type ShopStatus = 'incomplete' | 'received' | 'approved' | 'rejected' | 'shipped' | 'delivered' | 'cancelled'
 
 export interface ShopMessages {
@@ -71,10 +72,14 @@ export interface ShopMessages {
   questionsHint: string
   fields: Record<ShopField, string>
   always: string
-  sizes: string
-  colors: string
+  /** The choices' lists: each question's answers offered as buttons. */
+  lists: Record<ChoiceList, string>
   cities: string
   choicesHint: string
+  /** Each kind of shop's answers ready in a new form, in the owner's language (sizes like S or 37: data/orderForm.ts). */
+  defaultChoices: Partial<Record<ShopCategory, Partial<Record<ChoiceList, string[]>>>>
+  changeCategory: string
+  moreQuestions: string
   orderWords: string
   orderWordsHint: string
   howTitle: string
@@ -129,6 +134,30 @@ export interface ShopMessages {
   changed: (status: string) => string
   told: string
   notTold: string
+  /** Outside Messenger's 24 hours: the buyer is told when they next write to the page. */
+  queued: string
+  toldReceipt: string
+  /** A message waits for the buyer to write again. */
+  waiting: string
+  code: string
+  receipt: string
+  receiptPdf: string
+  receiptImage: string
+  receiptMaking: string
+  receiptFailed: string
+  /** The receipt itself (an image for the buyer, a PDF for the owner), in its own language. */
+  doc: {
+    title: string
+    /** The buyer's picture's first line, once approved. */
+    approved: string
+    order: string
+    delivery: string
+    date: string
+    status: string
+    total: string
+    thanks: string
+    madeWith: string
+  }
   deleteOrder: string
   deleteTitle: string
   deleteBody: string
@@ -204,7 +233,31 @@ const ckb: ShopMessages = {
   orderOnHint: 'تەنها بۆ پەیجی فەیسبووک',
   facebookOnly: 'فۆڕمی داواکاری لە ماسنجەری فەیسبووکدا کار دەکات، نەک لە ئینستاگرام.',
   category: 'جۆری بەرهەم',
-  categories: { clothing: 'جلوبەرگ', shoes: 'پێڵاو', beauty: 'جوانکاری', cleaning: 'پاککەرەوە', food: 'خواردن', electronics: 'ئەلیکترۆنی', other: 'هی تر' },
+  categories: {
+    clothing: 'جلوبەرگ',
+    shoes: 'پێڵاو',
+    kids: 'منداڵان',
+    bags: 'جانتا',
+    accessories: 'کاتژمێر و ئێکسسوار',
+    jewelry: 'زێڕ و زیو',
+    perfume: 'بۆن',
+    beauty: 'جوانکاری',
+    cleaning: 'پاککەرەوە',
+    food: 'خواردن',
+    sweets: 'شیرینی و کێک',
+    meals: 'خواردنی ئامادە',
+    electronics: 'ئەلیکترۆنی',
+    phones: 'مۆبایل و پێداویستی',
+    home: 'پێداویستی ماڵ',
+    furniture: 'مۆبیلیات',
+    books: 'کتێب و قرتاسیە',
+    health: 'تەندروستی و ڤیتامین',
+    sports: 'وەرزش',
+    car: 'پێداویستی ئۆتۆمبێل',
+    flowers: 'گوڵ و دیاری',
+    pets: 'ئاژەڵی ماڵی',
+    other: 'هی تر',
+  },
   product: 'ناوی بەرهەم',
   productPlaceholder: 'وەک: قەمیسی زستانە',
   price: 'نرخ',
@@ -212,12 +265,33 @@ const ckb: ShopMessages = {
   optional: 'ئارەزوومەندانە',
   questions: 'پرسیارەکان',
   questionsHint: 'مۆبایل، شار و ناونیشان هەمیشە دەپرسرێن؛ ژمارەی مۆبایل دەپشکنرێت کە عێراقی و دروست بێت.',
-  fields: { phone: 'مۆبایل', city: 'شار', address: 'ناونیشان', size: 'قەبارە', color: 'ڕەنگ', quantity: 'دانە', notes: 'تێبینی' },
+  fields: {
+    phone: 'مۆبایل',
+    city: 'شار',
+    address: 'ناونیشان',
+    model: 'مۆدێل',
+    size: 'قەبارە',
+    age: 'تەمەن',
+    color: 'ڕەنگ',
+    flavor: 'تام',
+    weight: 'کێش',
+    quantity: 'دانە',
+    date: 'کاتی گەیاندن',
+    message: 'نووسین',
+    notes: 'تێبینی',
+  },
   always: 'هەمیشە',
-  sizes: 'قەبارەکان',
-  colors: 'ڕەنگەکان',
+  lists: { models: 'مۆدێلەکان', sizes: 'قەبارەکان', ages: 'تەمەنەکان', colors: 'ڕەنگەکان', flavors: 'تامەکان', weights: 'کێشەکان', dates: 'کاتەکانی گەیاندن' },
   cities: 'شارەکان',
   choicesHint: 'وەک دوگمە پیشان دەدرێن؛ کڕیار دەتوانێت شتێکی تریش بنووسێت.',
+  defaultChoices: {
+    kids: { ages: ['0-6 مانگ', '6-12 مانگ', '1-2 ساڵ', '2-3 ساڵ', '3-4 ساڵ', '4-6 ساڵ', '6-8 ساڵ', '8-10 ساڵ'] },
+    food: { weights: ['½ کیلۆ', '1 کیلۆ', '2 کیلۆ'] },
+    sweets: { flavors: ['شۆکۆلاتە', 'ڤانێلا', 'فراولە'], weights: ['1 کیلۆ', '2 کیلۆ', '3 کیلۆ'], dates: ['ئەمڕۆ', 'سبەینێ'] },
+    flowers: { dates: ['ئەمڕۆ', 'سبەینێ'] },
+  },
+  changeCategory: 'گۆڕینی جۆر',
+  moreQuestions: 'پرسیاری زیاتر',
   orderWords: 'وشەکانی داواکردن',
   orderWordsHint: 'کۆمێنتێک یەکێک لەم وشانەی تێدابێت، فۆڕمی داواکاری بۆ دەچێت.',
   howTitle: 'چۆن کار دەکات',
@@ -272,11 +346,31 @@ const ckb: ShopMessages = {
   startedAt: 'دەستیپێکرد',
   statusTitle: 'دۆخی داواکاری',
   notify: 'ئاگادارکردنەوەی کڕیار لە ماسنجەر',
-  notifyHint: 'تا 24 کاتژمێر دوای دوایین نامەی کڕیار دەکرێت.',
-  notifyClosed: 'ماوەی 24 کاتژمێرەکەی ماسنجەر تەواو بووە، بۆیە کڕیار ئاگادار ناکرێتەوە.',
+  notifyHint: 'لەگەڵ کۆدی داواکاری دەچێت؛ کاتی پەسەندکردنیش پسووڵەکەی بۆ دەچێت.',
+  notifyClosed: 'ماوەی 24 کاتژمێرەکەی ماسنجەر تێپەڕیوە؛ ئاگادارکردنەوەکە دەچێت هەر کاتێک کڕیار نامە بۆ پەیجەکە بنووسێت.',
   changed: (status) => `دۆخ گۆڕا: ${status}`,
   told: 'کڕیار لە ماسنجەر ئاگادار کرایەوە',
   notTold: 'دۆخ گۆڕا، بەڵام کڕیار ئاگادار نەکرایەوە',
+  queued: 'دۆخ گۆڕا؛ کاتێک کڕیار نامە بنووسێت ئاگادار دەکرێتەوە',
+  toldReceipt: 'کڕیار ئاگادار کرایەوە و پسووڵەکەی بۆ چوو',
+  waiting: 'ئاگادارکردنەوەیەک چاوەڕێی نامەی کڕیارە',
+  code: 'کۆدی داواکاری',
+  receipt: 'پسووڵە',
+  receiptPdf: 'PDF',
+  receiptImage: 'وێنە',
+  receiptMaking: 'ئامادە دەکرێت…',
+  receiptFailed: 'پسووڵەکە ئامادە نەکرا؛ تکایە دووبارە هەوڵ بدەرەوە.',
+  doc: {
+    title: 'پسووڵەی داواکاری',
+    approved: 'داواکارییەکەت پەسەندکرا',
+    order: 'وردەکاری داواکاری',
+    delivery: 'زانیاری گەیاندن',
+    date: 'بەروار',
+    status: 'دۆخ',
+    total: 'کۆی گشتی',
+    thanks: 'سوپاس بۆ متمانەکەت',
+    madeWith: 'ئەم پسووڵەیە لە ڕێگەی Welambot دروستکراوە',
+  },
   deleteOrder: 'سڕینەوەی داواکاری',
   deleteTitle: 'ئەم داواکارییە بسڕیتەوە؟',
   deleteBody: 'زانیارییەکانی کڕیار بە یەکجاری دەسڕدرێنەوە.',
@@ -352,7 +446,31 @@ const ar: ShopMessages = {
   orderOnHint: 'لصفحات فيسبوك فقط',
   facebookOnly: 'تعمل استمارة الطلب في ماسنجر فيسبوك، وليس في إنستغرام.',
   category: 'نوع المنتج',
-  categories: { clothing: 'ملابس', shoes: 'أحذية', beauty: 'تجميل', cleaning: 'منظفات', food: 'طعام', electronics: 'إلكترونيات', other: 'أخرى' },
+  categories: {
+    clothing: 'ملابس',
+    shoes: 'أحذية',
+    kids: 'أطفال',
+    bags: 'حقائب',
+    accessories: 'ساعات وإكسسوارات',
+    jewelry: 'ذهب وفضة',
+    perfume: 'عطور',
+    beauty: 'تجميل',
+    cleaning: 'منظفات',
+    food: 'مواد غذائية',
+    sweets: 'حلويات وكيك',
+    meals: 'وجبات جاهزة',
+    electronics: 'إلكترونيات',
+    phones: 'موبايلات وملحقاتها',
+    home: 'مستلزمات المنزل',
+    furniture: 'أثاث',
+    books: 'كتب وقرطاسية',
+    health: 'صحة وفيتامينات',
+    sports: 'رياضة',
+    car: 'مستلزمات السيارات',
+    flowers: 'ورود وهدايا',
+    pets: 'حيوانات أليفة',
+    other: 'أخرى',
+  },
   product: 'اسم المنتج',
   productPlaceholder: 'مثل: قميص شتوي',
   price: 'السعر',
@@ -360,12 +478,33 @@ const ar: ShopMessages = {
   optional: 'اختياري',
   questions: 'الأسئلة',
   questionsHint: 'الموبايل والمدينة والعنوان تُسأل دائمًا، ويُتحقق من أن رقم الموبايل عراقي وصحيح.',
-  fields: { phone: 'الموبايل', city: 'المدينة', address: 'العنوان', size: 'القياس', color: 'اللون', quantity: 'العدد', notes: 'ملاحظة' },
+  fields: {
+    phone: 'الموبايل',
+    city: 'المدينة',
+    address: 'العنوان',
+    model: 'الموديل',
+    size: 'القياس',
+    age: 'العمر',
+    color: 'اللون',
+    flavor: 'النكهة',
+    weight: 'الوزن',
+    quantity: 'العدد',
+    date: 'موعد التوصيل',
+    message: 'النص',
+    notes: 'ملاحظة',
+  },
   always: 'دائمًا',
-  sizes: 'القياسات',
-  colors: 'الألوان',
+  lists: { models: 'الموديلات', sizes: 'القياسات', ages: 'الأعمار', colors: 'الألوان', flavors: 'النكهات', weights: 'الأوزان', dates: 'مواعيد التوصيل' },
   cities: 'المدن',
   choicesHint: 'تظهر كأزرار، ويمكن للزبون كتابة غيرها.',
+  defaultChoices: {
+    kids: { ages: ['0-6 أشهر', '6-12 شهراً', '1-2 سنة', '2-3 سنوات', '3-4 سنوات', '4-6 سنوات', '6-8 سنوات', '8-10 سنوات'] },
+    food: { weights: ['½ كيلو', '1 كيلو', '2 كيلو'] },
+    sweets: { flavors: ['شوكولاتة', 'فانيلا', 'فراولة'], weights: ['1 كيلو', '2 كيلو', '3 كيلو'], dates: ['اليوم', 'غداً'] },
+    flowers: { dates: ['اليوم', 'غداً'] },
+  },
+  changeCategory: 'تغيير النوع',
+  moreQuestions: 'أسئلة أخرى',
   orderWords: 'كلمات الطلب',
   orderWordsHint: 'التعليق الذي يحتوي على إحدى هذه الكلمات تُرسل له استمارة الطلب.',
   howTitle: 'كيف يعمل',
@@ -412,11 +551,31 @@ const ar: ShopMessages = {
   startedAt: 'بدأ',
   statusTitle: 'حالة الطلب',
   notify: 'إبلاغ الزبون في ماسنجر',
-  notifyHint: 'ممكن خلال 24 ساعة من آخر رسالة للزبون.',
-  notifyClosed: 'انتهت مهلة الـ 24 ساعة في ماسنجر، لذا لن يُبلَّغ الزبون.',
+  notifyHint: 'تصل مع رمز الطلب، وعند القبول يصل الإيصال أيضًا.',
+  notifyClosed: 'انتهت مهلة الـ 24 ساعة في ماسنجر؛ يصل الإشعار عندما يراسل الزبون الصفحة.',
   changed: (status) => `تغيّرت الحالة: ${status}`,
   told: 'أُبلغ الزبون في ماسنجر',
   notTold: 'تغيّرت الحالة، لكن لم يُبلَّغ الزبون',
+  queued: 'تغيّرت الحالة؛ سيُبلَّغ الزبون عندما يراسل الصفحة',
+  toldReceipt: 'أُبلغ الزبون ووصله الإيصال',
+  waiting: 'إشعار ينتظر رسالة من الزبون',
+  code: 'رمز الطلب',
+  receipt: 'الإيصال',
+  receiptPdf: 'PDF',
+  receiptImage: 'صورة',
+  receiptMaking: 'جارٍ التجهيز…',
+  receiptFailed: 'تعذّر تجهيز الإيصال، حاول مجددًا.',
+  doc: {
+    title: 'إيصال الطلب',
+    approved: 'تم قبول طلبك',
+    order: 'تفاصيل الطلب',
+    delivery: 'معلومات التوصيل',
+    date: 'التاريخ',
+    status: 'الحالة',
+    total: 'المجموع',
+    thanks: 'شكرًا لثقتك',
+    madeWith: 'أُنشئ هذا الإيصال عبر Welambot',
+  },
   deleteOrder: 'حذف الطلب',
   deleteTitle: 'حذف هذا الطلب؟',
   deleteBody: 'تُحذف بيانات الزبون نهائيًا.',
@@ -484,7 +643,31 @@ const en: ShopMessages = {
   orderOnHint: 'Facebook pages only',
   facebookOnly: 'The order form works in Facebook Messenger, not on Instagram.',
   category: 'Kind of product',
-  categories: { clothing: 'Clothing', shoes: 'Shoes', beauty: 'Beauty', cleaning: 'Cleaning', food: 'Food', electronics: 'Electronics', other: 'Other' },
+  categories: {
+    clothing: 'Clothing',
+    shoes: 'Shoes',
+    kids: 'Kids',
+    bags: 'Bags',
+    accessories: 'Watches and accessories',
+    jewelry: 'Gold and silver',
+    perfume: 'Perfume',
+    beauty: 'Beauty',
+    cleaning: 'Cleaning',
+    food: 'Food',
+    sweets: 'Sweets and cakes',
+    meals: 'Meals',
+    electronics: 'Electronics',
+    phones: 'Phones and accessories',
+    home: 'Home supplies',
+    furniture: 'Furniture',
+    books: 'Books and stationery',
+    health: 'Health and vitamins',
+    sports: 'Sports',
+    car: 'Car accessories',
+    flowers: 'Flowers and gifts',
+    pets: 'Pets',
+    other: 'Other',
+  },
   product: 'Product',
   productPlaceholder: 'e.g. Winter shirt',
   price: 'Price',
@@ -492,12 +675,33 @@ const en: ShopMessages = {
   optional: 'Optional',
   questions: 'Questions',
   questionsHint: 'Mobile, city and address are always asked; the mobile number is checked to be a valid Iraqi one.',
-  fields: { phone: 'Mobile', city: 'City', address: 'Address', size: 'Size', color: 'Colour', quantity: 'Quantity', notes: 'Note' },
+  fields: {
+    phone: 'Mobile',
+    city: 'City',
+    address: 'Address',
+    model: 'Model',
+    size: 'Size',
+    age: 'Age',
+    color: 'Colour',
+    flavor: 'Flavour',
+    weight: 'Weight',
+    quantity: 'Quantity',
+    date: 'Delivery time',
+    message: 'Message',
+    notes: 'Note',
+  },
   always: 'Always',
-  sizes: 'Sizes',
-  colors: 'Colours',
+  lists: { models: 'Models', sizes: 'Sizes', ages: 'Ages', colors: 'Colours', flavors: 'Flavours', weights: 'Weights', dates: 'Delivery times' },
   cities: 'Cities',
   choicesHint: 'Shown as buttons; the buyer can type another.',
+  defaultChoices: {
+    kids: { ages: ['0–6 months', '6–12 months', '1–2 years', '2–3 years', '3–4 years', '4–6 years', '6–8 years', '8–10 years'] },
+    food: { weights: ['½ kg', '1 kg', '2 kg'] },
+    sweets: { flavors: ['Chocolate', 'Vanilla', 'Strawberry'], weights: ['1 kg', '2 kg', '3 kg'], dates: ['Today', 'Tomorrow'] },
+    flowers: { dates: ['Today', 'Tomorrow'] },
+  },
+  changeCategory: 'Change',
+  moreQuestions: 'More questions',
   orderWords: 'Order words',
   orderWordsHint: 'A comment with one of these words gets the order form.',
   howTitle: 'How it works',
@@ -544,11 +748,31 @@ const en: ShopMessages = {
   startedAt: 'Started',
   statusTitle: 'Order status',
   notify: 'Tell the buyer in Messenger',
-  notifyHint: 'Possible for 24 hours after the buyer’s last message.',
-  notifyClosed: 'Messenger’s 24 hours have passed, so the buyer is not told.',
+  notifyHint: 'Sent with the order code; on approval the receipt goes too.',
+  notifyClosed: 'Messenger’s 24 hours have passed; the message goes when the buyer next writes to the page.',
   changed: (status) => `Status changed: ${status}`,
   told: 'The buyer was told in Messenger',
   notTold: 'Status changed; the buyer was not told',
+  queued: 'Status changed; the buyer is told when they next write to the page',
+  toldReceipt: 'The buyer was told and got the receipt',
+  waiting: 'A message is waiting for the buyer',
+  code: 'Order code',
+  receipt: 'Receipt',
+  receiptPdf: 'PDF',
+  receiptImage: 'Image',
+  receiptMaking: 'Preparing…',
+  receiptFailed: 'The receipt could not be made; please try again.',
+  doc: {
+    title: 'Order receipt',
+    approved: 'Your order is approved',
+    order: 'Order details',
+    delivery: 'Delivery details',
+    date: 'Date',
+    status: 'Status',
+    total: 'Total',
+    thanks: 'Thank you for your trust',
+    madeWith: 'Receipt made with Welambot',
+  },
   deleteOrder: 'Delete order',
   deleteTitle: 'Delete this order?',
   deleteBody: 'The buyer’s details are deleted for good.',

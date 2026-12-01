@@ -23,6 +23,8 @@ import type { PreparedImage } from '../lib/images'
 export type {
   MediaType,
   Notice,
+  ChoiceField,
+  ChoiceList,
   OrderCategory,
   OrderField,
   OrderForm,
@@ -140,7 +142,11 @@ function load(): AppState {
         const images = (Array.isArray(template.images) ? (template.images as unknown[]) : []).flatMap((image, index) =>
           typeof image === 'string' ? [{ id: `img-${index}`, url: image }] : image && typeof image === 'object' && typeof (image as TemplateImage).url === 'string' ? [image as TemplateImage] : [],
         )
-        return { ...template, images, imageButton: typeof template.imageButton === 'string' ? template.imageButton : '', dmSend: template.dmSend ?? (sendImages && images.length ? 'both' : 'text') }
+        // An order form from before more questions: their lists empty.
+        const order = template.order
+          ? { ...template.order, ...Object.fromEntries((['models', 'sizes', 'ages', 'colors', 'flavors', 'weights', 'dates', 'cities'] as const).map((list) => [list, template.order?.[list] ?? []])) }
+          : (template.order ?? null)
+        return { ...template, images, imageButton: typeof template.imageButton === 'string' ? template.imageButton : '', dmSend: template.dmSend ?? (sendImages && images.length ? 'both' : 'text'), order }
       }),
       purchases: data.purchases as Purchase[],
       notices: data.notices as Notice[],
@@ -199,7 +205,15 @@ function update(next: Partial<AppState>) {
 }
 
 const live = __LIVE__ ? createLive({ get: () => state, set: update }) : null
-if (live) void live.boot()
+if (live) {
+  void live.boot()
+  // While the app is open and in view: a buyer's new order and the notices, once a minute and on coming back.
+  const beat = () => {
+    if (document.visibilityState === 'visible') void live.pulse()
+  }
+  window.setInterval(beat, 60_000)
+  document.addEventListener('visibilitychange', beat)
+}
 
 function subscribe(listener: () => void) {
   listeners.add(listener)

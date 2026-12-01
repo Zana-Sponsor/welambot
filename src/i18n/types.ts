@@ -30,6 +30,8 @@ export interface Messages {
   nav: { home: string; posts: string; reels: string; templates: string; orders: string; stats: string; plans: string; profile: string }
   menu: {
     open: string
+    /** The phone's menu button when the page has new orders (counted on the button). */
+    openNew: N
     close: string
     title: string
     switchPage: string
@@ -69,6 +71,9 @@ export interface Messages {
     /** A special offer an admin sent a page: the package, the page, the price (with its currency), until when. */
     specialOffer: string
     specialOfferBody: (pkg: string, page: string, price: string, date: string) => string
+    /** A buyer's new order through Messenger: who sent it, to which page, what; then its code. */
+    newOrder: string
+    newOrderBody: (buyer: string, product: string, page: string, code: string) => string
     minutesAgo: N
     hoursAgo: N
     /** From a day on: "3 days ago". */

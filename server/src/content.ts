@@ -8,6 +8,7 @@ import { GraphError, type GraphPost } from './graph.ts'
 import { HttpError, RateLimiter, readJson, readRaw } from './http.ts'
 import { asObject, type Context, header, HOUR, iso, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
 import { BUTTON_MAX, canLike, canMessage, handleOf, imageInfo, INSTAGRAM_TEXT_BYTES, instagramOffered, MEDIA_ID, mediaUrl } from './meta.ts'
+import { customerNotices } from './notices.ts'
 import { freePlan, freeProblem, transferProblem } from './plans.ts'
 import { newId } from './security.ts'
 import { customerOfferJson } from './special-offers.ts'
@@ -232,7 +233,7 @@ export function contentRoutes(kit: Kit): void {
       store.listPages({ limit: 100, ownerId: user.id, now: context.now }),
       store.listTemplates(user.id),
       store.listOrders({ limit: 100, userId: user.id }),
-      store.listNotices({ limit: 50, userId: user.id }),
+      customerNotices(store, user.id),
       store.newShopOrders(user.id),
     ])
     const pageIds = pages.map((page) => page.id)
@@ -257,6 +258,16 @@ export function contentRoutes(kit: Kit): void {
         shopOrders: Object.fromEntries(pageIds.map((id) => [id, newShopOrders[id] ?? 0])),
       },
     }
+  })
+
+  // What changes while the app is open, asked about once a minute: the notices (a buyer's new order among
+  // them) and each page's new orders.
+  route('GET', '/v1/my/pulse', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    const settings = await kit.appSettings()
+    if (user.role !== 'super_admin' && !settings.open) throw appClosed(settings)
+    const [notices, newShopOrders] = await Promise.all([customerNotices(store, user.id), store.newShopOrders(user.id)])
+    return { status: 200, body: { notices: notices.map(customerNoticeJson), shopOrders: newShopOrders } }
   })
 
   // ------------------------------------------------------------------ posts and reels

@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, ORDER_FILTERS, ordersPath, usePanel, useRouterActions, type OrderFilter } from '../app/router'
 import { useSettings } from '../app/settings'
-import { MessageCircle, ShoppingBag } from '../components/icons'
+import { FileText, ImageIcon, MessageCircle, ShoppingBag } from '../components/icons'
 import { Copy, Download, MapPin, Phone } from '../components/shopIcons'
 import { ScreenLoader } from '../components/Loader'
 import { Modal, PanelHeader } from '../components/Overlay'
 import { PlanLock } from '../components/PlanLock'
 import { Avatar, buttonClass, EmptyState, ScreenHeader, Switch, toast } from '../components/ui'
-import { deleteOrder, exportOrders, listOrders, OWNER_STATUSES, phoneIntl, phoneShown, setOrderStatus, type Counts, type ShopOrder } from '../data/shop'
+import { ORDER_FIELDS } from '../data/orderForm'
+import { answerOf, deleteOrder, exportOrders, listOrders, OWNER_STATUSES, phoneIntl, phoneShown, saveFile, sendReceipt, setOrderStatus, type Counts, type ShopOrder, type Told } from '../data/shop'
 import { hasActivePaidPlan, selectedPage, setNewOrders, useApp } from '../data/store'
-import { formatNumber } from '../i18n'
+import { formatNumber, type Lang } from '../i18n'
 import { shopText, type ShopField, type ShopMessages, type ShopStatus } from '../i18n/shop'
 import { cx } from '../lib/cx'
+import { receiptImage, receiptPdf } from '../lib/receipt'
 
 /*
  * The selected page's orders from its order form in Messenger: the ones sent (or one status, or those the
@@ -67,6 +69,9 @@ function OrderRow({ order, w, onOpen }: { order: ShopOrder; w: ShopMessages; onO
             {order.quantity ? ` · ${w.quantity(order.quantity)}` : ''}
           </span>
           <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption text-fg-3">
+            <span data-qa="order-code" dir="ltr" className="tabular-nums">
+              #{order.code}
+            </span>
             {order.city && (
               <span className="inline-flex min-w-0 items-center gap-1">
                 <MapPin size={14} className="shrink-0 text-icon" />
@@ -106,25 +111,109 @@ function Detail({ label, value, copy }: { label: string; value: string | null; c
   )
 }
 
-/** One order: the buyer's details, calling them, its status, deleting it. */
+/** A receipt's file: shared on a phone (WhatsApp, Viber, a delivery company), else downloaded. */
+function deliverFile(blob: Blob, name: string) {
+  const file = new File([blob], name, { type: blob.type })
+  const phone = window.matchMedia?.('(pointer: coarse)').matches
+  if (phone && typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] })) {
+    // Refused (no tap left to share with): downloaded instead; closed by the person: nothing.
+    navigator.share({ files: [file] }).catch((error: unknown) => {
+      if ((error as { name?: string } | null)?.name !== 'AbortError') saveFile(blob, name)
+    })
+    return
+  }
+  saveFile(blob, name)
+}
+
+type ReceiptFile = 'pdf' | 'image'
+
+/**
+ * The order's receipt files, made ahead while the order is open (a phone shares a file only right after a tap):
+ * the PDF in the owner's language, the picture in the buyer's.
+ */
+function useReceipts(order: ShopOrder, pageName: string, lang: Lang) {
+  const make = useCallback(
+    (kind: ReceiptFile) => (kind === 'pdf' ? receiptPdf({ order, pageName, lang }) : receiptImage({ order, pageName, lang: order.lang })),
+    [order, pageName, lang],
+  )
+  // The files made for this order as it is now (made for an older version of it: made again).
+  const [made, setMade] = useState<{ by: typeof make | null; pdf?: Blob; image?: Blob }>({ by: null })
+  useEffect(() => {
+    if (order.status === 'incomplete') return
+    let gone = false
+    const start = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const pdf = await make('pdf')
+          if (gone) return
+          setMade({ by: make, pdf })
+          const image = await make('image')
+          if (!gone) setMade({ by: make, pdf, image })
+        } catch {
+          // Made when tapped instead.
+        }
+      })()
+    }, 250)
+    return () => {
+      gone = true
+      window.clearTimeout(start)
+    }
+  }, [make, order.status])
+  const ready: { pdf?: Blob; image?: Blob } = made.by === make ? made : {}
+  return { ready, make }
+}
+
+/** One order: its code, the buyer's details, calling them, the receipt, its status, deleting it. */
 function OrderDetails({ order, w, onChanged, onDeleted, onClose }: { order: ShopOrder; w: ShopMessages; onChanged: (order: ShopOrder) => void; onDeleted: (id: string) => void; onClose: () => void }) {
-  const { t } = useSettings()
-  const [notify, setNotify] = useState(order.canTell)
+  const { t, lang } = useSettings()
+  const app = useApp()
+  const pageName = app.pages.find((page) => page.id === order.pageId)?.name ?? ''
+  const [notify, setNotify] = useState(true)
   const [busy, setBusy] = useState<ShopStatus | 'delete' | null>(null)
+  const [making, setMaking] = useState<ReceiptFile | null>(null)
   const [confirming, setConfirming] = useState(false)
+  const receipts = useReceipts(order, pageName, lang)
   const copy = (value: string) => {
     void navigator.clipboard?.writeText(value).then(
       () => toast(w.copied),
       () => undefined,
     )
   }
+  const file = async (kind: ReceiptFile) => {
+    const name = `welambot-${order.code}.${kind === 'pdf' ? 'pdf' : 'png'}`
+    const ready = receipts.ready[kind]
+    // Ready: shared or saved within the tap.
+    if (ready) return deliverFile(ready, name)
+    if (making) return
+    setMaking(kind)
+    try {
+      deliverFile(await receipts.make(kind), name)
+    } catch {
+      toast(w.receiptFailed)
+    } finally {
+      setMaking(null)
+    }
+  }
   const change = async (status: ShopStatus) => {
     if (busy || status === order.status) return
     setBusy(status)
     try {
-      const { order: saved, told } = await setOrderStatus(order.id, status, notify && order.canTell)
-      onChanged({ ...order, ...saved })
-      toast(told === 'sent' ? w.told : notify && order.canTell && told !== 'off' ? w.notTold : w.changed(w.statuses[status]))
+      const { order: saved, told } = await setOrderStatus(order.id, status, notify)
+      let shown = { ...order, ...saved }
+      // Approved, and the buyer is told: the receipt's picture goes too (sent now, or waiting with the news).
+      let pictured: Told = 'off'
+      if (status === 'approved' && notify && told !== 'off' && told !== 'failed') {
+        try {
+          const picture = await receiptImage({ order: shown, pageName, lang: order.lang })
+          const sent = await sendReceipt(order.id, picture)
+          pictured = sent.told
+          shown = { ...shown, ...sent.order }
+        } catch {
+          // The status and its message went; the picture did not.
+        }
+      }
+      onChanged(shown)
+      toast(told === 'queued' ? w.queued : told === 'sent' ? (pictured === 'sent' ? w.toldReceipt : w.told) : notify && told !== 'off' ? w.notTold : w.changed(w.statuses[status]))
     } catch {
       toast(w.saveFailed)
     } finally {
@@ -144,7 +233,7 @@ function OrderDetails({ order, w, onChanged, onDeleted, onClose }: { order: Shop
     }
   }
   const name = order.buyerName || w.buyer
-  const asked = (field: ShopField) => order.steps.includes(field)
+  const sent = order.status !== 'incomplete'
   return (
     <>
       <PanelHeader id={DETAILS_TITLE} title={name} onClose={onClose} closeLabel={w.close} />
@@ -154,6 +243,15 @@ function OrderDetails({ order, w, onChanged, onDeleted, onClose }: { order: Shop
           <span className="text-caption text-fg-3 tabular-nums">
             {order.placedAt ? w.placedAt : w.startedAt}: {t.formatDayTime(when(order))}
           </span>
+        </div>
+        <div data-qa="order-code-card" className="mt-4 flex items-center gap-3 rounded-control bg-subtle py-1.5 pe-1.5 ps-4">
+          <span className="min-w-0 flex-1 text-label text-fg-3">{w.code}</span>
+          <span data-qa="order-code-value" dir="ltr" className="text-title-sm text-fg tabular-nums">
+            {order.code}
+          </span>
+          <button type="button" onClick={() => copy(order.code)} aria-label={`${w.code}: ${order.code}`} data-qa="order-code-copy" className="inline-flex size-11 shrink-0 items-center justify-center rounded-control hover:bg-tint">
+            <Copy size={18} className="text-icon" />
+          </button>
         </div>
         {order.phone && (
           <div className="mt-4 grid grid-cols-3 gap-2">
@@ -175,13 +273,31 @@ function OrderDetails({ order, w, onChanged, onDeleted, onClose }: { order: Shop
           <Detail label={w.fields.phone} value={order.phone ? phoneShown(order.phone) : null} />
           <Detail label={w.product} value={order.product} />
           <Detail label={w.price} value={order.price || null} />
-          {asked('size') && <Detail label={w.fields.size} value={order.size} />}
-          {asked('color') && <Detail label={w.fields.color} value={order.color} />}
-          {asked('quantity') && <Detail label={w.fields.quantity} value={order.quantity ? formatNumber(order.quantity) : null} />}
+          {ORDER_FIELDS.filter((field) => field !== 'notes' && order.steps.includes(field)).map((field) => (
+            <Detail key={field} label={w.fields[field]} value={field === 'quantity' ? (order.quantity ? formatNumber(order.quantity) : null) : answerOf(order, field)} />
+          ))}
           <Detail label={w.fields.city} value={order.city} />
           <Detail label={w.fields.address} value={order.address} copy={order.address ? () => copy([order.city, order.address].filter(Boolean).join('، ')) : undefined} />
-          {asked('notes') && <Detail label={w.fields.notes} value={order.notes} />}
+          {order.steps.includes('notes') && <Detail label={w.fields.notes} value={order.notes} />}
         </dl>
+        {sent && (
+          <section aria-labelledby="order-receipt-title" className="mt-5">
+            <h3 id="order-receipt-title" className="text-label text-fg">
+              {w.receipt}
+            </h3>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {(['pdf', 'image'] as const).map((kind) => {
+                const Icon = kind === 'pdf' ? FileText : ImageIcon
+                return (
+                  <button key={kind} type="button" onClick={() => void file(kind)} disabled={making !== null} data-qa="order-receipt" data-kind={kind} className={buttonClass('secondary', 'w-full')}>
+                    <Icon size={18} className="text-icon" />
+                    {making === kind ? w.receiptMaking : kind === 'pdf' ? w.receiptPdf : w.receiptImage}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        )}
         <section aria-labelledby="order-status-title" className="mt-5">
           <h3 id="order-status-title" className="text-label text-fg">
             {w.statusTitle}
@@ -213,8 +329,14 @@ function OrderDetails({ order, w, onChanged, onDeleted, onClose }: { order: Shop
               <p className="text-label text-fg">{w.notify}</p>
               <p className="text-caption text-fg-3">{order.canTell ? w.notifyHint : w.notifyClosed}</p>
             </div>
-            <Switch checked={notify && order.canTell} onChange={() => setNotify((value) => !value)} label={w.notify} disabled={!order.canTell} qa="order-notify" />
+            <Switch checked={notify} onChange={() => setNotify((value) => !value)} label={w.notify} qa="order-notify" />
           </div>
+          {order.waiting > 0 && (
+            <p data-qa="order-waiting" className="mt-2 flex items-center gap-1.5 text-caption text-fg-3">
+              <MessageCircle size={14} className="shrink-0 text-icon" />
+              {w.waiting}
+            </p>
+          )}
         </section>
         <div className="mt-6 border-t border-line pt-4">
           {confirming ? (
@@ -257,29 +379,48 @@ export function OrdersScreen({ filter }: { filter: OrderFilter }) {
   const [more, setMore] = useState(false)
   const [exporting, setExporting] = useState(false)
   const asked = useRef(0)
+  // The order open in its panel: kept in the list when the list comes again.
+  const openId = useRef<string | null>(null)
   const pageId = page?.id ?? ''
   const instagram = page?.platform === 'instagram'
 
-  const load = useCallback(async () => {
-    if (!pageId || instagram) return
-    const call = (asked.current += 1)
-    setState('loading')
-    try {
-      const found = await listOrders(pageId, filter)
-      if (call !== asked.current) return
-      setOrders(found.orders)
-      setNext(found.next)
-      setCounts(found.counts)
-      setState('ready')
-      setNewOrders(pageId, found.counts.received ?? 0)
-    } catch {
-      if (call === asked.current) setState('error')
-    }
-  }, [pageId, filter, instagram])
+  // `quiet`: the list as it is stays in view meanwhile (a new order came while it is open); failing, it stays.
+  const load = useCallback(
+    async (quiet = false) => {
+      if (!pageId || instagram) return
+      const call = (asked.current += 1)
+      if (!quiet) setState('loading')
+      try {
+        const found = await listOrders(pageId, filter)
+        if (call !== asked.current) return
+        // Quiet, the orders already shown below the first page stay, and so does the one open in its panel.
+        const kept = (order: ShopOrder) => !found.orders.some((fresh) => fresh.id === order.id) && (found.next !== null || order.id === openId.current)
+        setOrders((list) => (quiet ? [...found.orders, ...list.filter(kept)] : found.orders))
+        if (!quiet) setNext(found.next)
+        setCounts(found.counts)
+        setState('ready')
+        setNewOrders(pageId, found.counts.received ?? 0)
+      } catch {
+        if (call === asked.current && !quiet) setState('error')
+      }
+    },
+    [pageId, filter, instagram],
+  )
 
   useEffect(() => {
     void load()
   }, [load])
+
+  // A buyer's order arrived while the list is open (the app checks once a minute): it comes into the list.
+  const fresh = app.newOrders[pageId] ?? 0
+  const shown = counts.received ?? 0
+  useEffect(() => {
+    if (state === 'ready' && fresh !== shown) void load(true)
+  }, [fresh, shown, state, load])
+
+  useEffect(() => {
+    openId.current = details.open ? (details.param ?? null) : null
+  }, [details.open, details.param])
 
   // An order whose status left this list stays in view while it is open; closed, it goes.
   useEffect(() => {

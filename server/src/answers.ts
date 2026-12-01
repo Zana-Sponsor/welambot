@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto'
 import { HttpError } from './http.ts'
 import { BUTTON_MAX, INSTAGRAM_TEXT_BYTES, MEDIA_ID } from './meta.ts'
 import {
+  CHOICE_FIELDS,
+  CHOICE_LISTS,
   ORDER_CATEGORIES,
   ORDER_FIELDS,
   REPLY_SENDS,
@@ -41,15 +43,37 @@ export const ORDER_CHOICES_MAX = 12
 const OFFER_IMAGES_MAX = 10
 const TOPIC_ID = /^t_[0-9a-f]{8}$/
 
-/** The order form's questions for each kind of shop, before the owner changes them. */
+/** The order form's questions for each kind of shop, before the owner changes them (the app's are the same). */
 export const CATEGORY_FIELDS: Readonly<Record<OrderCategory, readonly OrderField[]>> = {
   clothing: ['size', 'color', 'quantity', 'notes'],
   shoes: ['size', 'color', 'quantity', 'notes'],
-  beauty: ['quantity', 'notes'],
+  kids: ['age', 'color', 'quantity', 'notes'],
+  bags: ['color', 'quantity', 'notes'],
+  accessories: ['color', 'quantity', 'notes'],
+  jewelry: ['size', 'quantity', 'notes'],
+  perfume: ['size', 'quantity', 'notes'],
+  beauty: ['color', 'quantity', 'notes'],
   cleaning: ['quantity', 'notes'],
-  food: ['quantity', 'notes'],
-  electronics: ['color', 'quantity', 'notes'],
+  food: ['weight', 'quantity', 'notes'],
+  sweets: ['flavor', 'weight', 'date', 'message', 'notes'],
+  meals: ['quantity', 'notes'],
+  electronics: ['model', 'color', 'quantity', 'notes'],
+  phones: ['model', 'color', 'quantity', 'notes'],
+  home: ['color', 'quantity', 'notes'],
+  furniture: ['size', 'color', 'quantity', 'notes'],
+  books: ['quantity', 'notes'],
+  health: ['quantity', 'notes'],
+  sports: ['size', 'color', 'quantity', 'notes'],
+  car: ['model', 'quantity', 'notes'],
+  flowers: ['date', 'message', 'notes'],
+  pets: ['quantity', 'notes'],
   other: ['quantity', 'notes'],
+}
+
+/** An order form as kept, with every list of answers (forms saved before some questions existed have none). */
+export function withLists(order: TemplateOrderForm): TemplateOrderForm {
+  const lists = Object.fromEntries(CHOICE_FIELDS.map((field) => [CHOICE_LISTS[field], Array.isArray(order[CHOICE_LISTS[field]]) ? order[CHOICE_LISTS[field]] : []]))
+  return { ...order, ...lists, cities: Array.isArray(order.cities) ? order.cities : [] }
 }
 
 /** A question's key in a job and in the statistics: its kind, or `c:` + its id for the owner's own. */
@@ -216,7 +240,7 @@ export function withParts(template: Omit<Template, 'repliesAr' | 'dmTextAr' | 'd
     dmTextAr: typeof template.dmTextAr === 'string' ? template.dmTextAr : '',
     dmSend: (REPLY_SENDS as readonly string[]).includes(template.dmSend ?? '') ? (template.dmSend as ReplySend) : template.images.length ? 'both' : 'text',
     topics: Array.isArray(template.topics) ? template.topics : [],
-    order: template.order && typeof template.order === 'object' ? template.order : null,
+    order: template.order && typeof template.order === 'object' ? withLists(template.order) : null,
   }
 }
 
@@ -329,14 +353,16 @@ export function readOrderForm(value: unknown): TemplateOrderForm | null {
   if (value === undefined || value === null) return null
   if (typeof value !== 'object' || Array.isArray(value)) throw invalid('order')
   const item = value as Record<string, unknown>
-  const unknown = Object.keys(item).find((key) => !['on', 'category', 'words', 'product', 'price', 'fields', 'sizes', 'colors', 'cities'].includes(key))
+  const lists: readonly string[] = [...Object.values(CHOICE_LISTS), 'cities']
+  const unknown = Object.keys(item).find((key) => !['on', 'category', 'words', 'product', 'price', 'fields', ...lists].includes(key))
   if (unknown) throw new HttpError(400, 'unknown_field', { field: `order.${unknown}` })
   if (typeof item.on !== 'boolean') throw invalid('order.on')
   if (!(ORDER_CATEGORIES as readonly unknown[]).includes(item.category)) throw invalid('order.category')
   if (!Array.isArray(item.fields) || item.fields.some((field) => !(ORDER_FIELDS as readonly unknown[]).includes(field))) throw invalid('order.fields')
   const chosen = new Set(item.fields as OrderField[])
   const on = item.on
-  const choice = (key: 'sizes' | 'colors' | 'cities') => readWords(item[key], `order.${key}`, { max: ORDER_CHOICES_MAX, length: BUTTON_MAX, exact: true })
+  // A list an older app does not send is kept empty (its question then waits for the buyer's own words).
+  const choice = (key: string) => readWords(item[key], `order.${key}`, { max: ORDER_CHOICES_MAX, length: BUTTON_MAX, exact: true })
   return {
     on,
     category: item.category as OrderCategory,
@@ -345,8 +371,13 @@ export function readOrderForm(value: unknown): TemplateOrderForm | null {
     price: readText(item.price, 'order.price', { max: PRICE_MAX, bytes: false }),
     // In the order they are asked.
     fields: ORDER_FIELDS.filter((field) => chosen.has(field)),
+    models: choice('models'),
     sizes: choice('sizes'),
+    ages: choice('ages'),
     colors: choice('colors'),
+    flavors: choice('flavors'),
+    weights: choice('weights'),
+    dates: choice('dates'),
     cities: choice('cities'),
   }
 }

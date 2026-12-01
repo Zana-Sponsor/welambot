@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { describe, test } from 'node:test'
 import { silentLogger } from '../src/log.ts'
-import { MemoryStore } from '../src/store.ts'
+import { ConflictError, MemoryStore } from '../src/store.ts'
 import type { Order, ReplyJob, ReplyStatRow, ShopOrder } from '../src/types.ts'
 
 /*
@@ -333,6 +333,7 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       }
       const order = (id: string, minute: number, fields: Partial<ShopOrder> = {}): ShopOrder => ({
         id,
+        code: `K7Q29${id.slice(-1)}`,
         ownerId: 'usr_1',
         pageId: 'pg_1',
         postId: '1001_5001',
@@ -346,11 +347,18 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
         phone: null,
         city: null,
         address: null,
+        model: null,
         size: null,
+        age: null,
         color: null,
+        flavor: null,
+        weight: null,
         quantity: null,
+        date: null,
+        message: null,
         notes: null,
         status: 'received',
+        pending: [],
         steps: ['phone', 'city', 'address', 'confirm'],
         step: null,
         lastMessageId: null,
@@ -392,6 +400,111 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
         assert.equal(await each.deleteShopOrdersOf('usr_1'), 4)
         assert.deepEqual(ids(await each.listShopOrders({ limit: 10 })), ['so_6'])
       }
+    } finally {
+      await store.dropDatabaseForTests()
+      await store.close()
+    }
+  })
+
+  test('order codes: unique, and given to orders kept before them; a buyer’s touch; receipts’ pictures; order notices', async () => {
+    const { connectMongo } = await import('../src/mongo.ts')
+    const name = `welambot_test_${randomBytes(4).toString('hex')}`
+    const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
+    try {
+      const memory = new MemoryStore()
+      const at = (minute: number) => new Date(Date.parse('2026-12-01T10:00:00Z') + minute * 60_000)
+      const order = (id: string, code: string, fields: Partial<ShopOrder> = {}): ShopOrder => ({
+        id,
+        code,
+        ownerId: 'usr_1',
+        pageId: 'pg_1',
+        postId: '1001_5001',
+        templateId: 'tpl_1',
+        buyerId: 'psid_1',
+        buyerName: 'Sara',
+        lang: 'ckb',
+        category: 'sweets',
+        product: 'Cake',
+        price: '',
+        phone: '07501234567',
+        city: 'Erbil',
+        address: 'Azadi',
+        model: null,
+        size: null,
+        age: null,
+        color: null,
+        flavor: 'Chocolate',
+        weight: '2 kg',
+        quantity: null,
+        date: 'Friday',
+        message: 'Happy birthday',
+        notes: null,
+        status: 'received',
+        pending: [],
+        steps: ['phone', 'city', 'address', 'flavor', 'weight', 'date', 'message', 'confirm'],
+        step: null,
+        lastMessageId: null,
+        lastBuyerAt: at(0),
+        placedAt: at(0),
+        createdAt: at(0),
+        updatedAt: at(0),
+        ...fields,
+      })
+      const waitingNews = [{ status: 'approved' as const, receiptId: 'r2.png', at: at(1) }]
+      for (const each of [store, memory]) {
+        await each.addShopOrder(order('so_1', 'AAAAAA'))
+        await assert.rejects(each.addShopOrder(order('so_2', 'AAAAAA')), ConflictError, 'a code is one order’s')
+        await each.addShopOrder(order('so_2', 'BBBBBB', { status: 'incomplete', step: 'city', placedAt: null }))
+        await each.addShopOrder(order('so_3', 'CCCCCC', { pending: waitingNews, createdAt: at(1) }))
+        await each.addShopOrder(order('so_4', 'DDDDDD', { buyerId: 'psid_2', pending: waitingNews }))
+        const read = await each.findShopOrder('so_3')
+        assert.deepEqual([read?.code, read?.flavor, read?.date, read?.message, read?.pending], ['CCCCCC', 'Chocolate', 'Friday', 'Happy birthday', waitingNews])
+        // The buyer writes: their sent orders note the time; the one being filled keeps its own; those waiting come back.
+        const waiting = await each.touchShopBuyer('pg_1', 'psid_1', at(30))
+        assert.deepEqual(waiting.map((entry) => entry.id), ['so_3'])
+        assert.equal((await each.findShopOrder('so_1'))?.lastBuyerAt.toISOString(), at(30).toISOString())
+        assert.equal((await each.findShopOrder('so_2'))?.lastBuyerAt.toISOString(), at(0).toISOString())
+        assert.equal((await each.findShopOrder('so_4'))?.lastBuyerAt.toISOString(), at(0).toISOString(), 'another buyer’s')
+        await each.updateShopOrder('so_3', { pending: [] }, at(31))
+        assert.deepEqual(await each.touchShopBuyer('pg_1', 'psid_1', at(32)), [])
+        // A receipt's picture: its bytes back as a Buffer; kept until it expires (never later than set); gone with its order.
+        const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 250])
+        await each.addShopReceipt({ id: 'r1.png', orderId: 'so_1', ownerId: 'usr_1', data: bytes, size: bytes.length, createdAt: at(0), expiresAt: at(100) })
+        const kept = await each.findShopReceipt('r1.png')
+        assert.ok(kept && Buffer.isBuffer(kept.data) && kept.data.equals(bytes))
+        await each.expireShopReceipt('r1.png', at(50))
+        await each.expireShopReceipt('r1.png', at(90))
+        assert.equal((await each.findShopReceipt('r1.png'))?.expiresAt.toISOString(), at(50).toISOString())
+        assert.equal(await each.deleteShopOrder('so_1'), true)
+        assert.equal(await each.findShopReceipt('r1.png'), null)
+        // Notices about new orders, apart from the rest; removed one order's at a time, or all.
+        const notice = (id: string, kind: 'shop_order' | 'plan_active', minute: number, orderId?: string) => ({
+          id,
+          audience: 'user' as const,
+          userId: 'usr_1',
+          kind,
+          pageId: 'pg_1',
+          data: orderId ? { orderId, code: 'CCCCCC' } : {},
+          title: '',
+          body: '',
+          createdAt: at(minute),
+          createdBy: 'system',
+        })
+        await each.createNotice(notice('ntc_1', 'shop_order', 1, 'so_3'))
+        await each.createNotice(notice('ntc_2', 'plan_active', 2))
+        await each.createNotice(notice('ntc_3', 'shop_order', 3, 'so_4'))
+        assert.deepEqual((await each.listNotices({ limit: 10, userId: 'usr_1', notKind: 'shop_order' })).map((entry) => entry.id), ['ntc_2'])
+        assert.deepEqual((await each.listNotices({ limit: 10, userId: 'usr_1', kind: 'shop_order' })).map((entry) => entry.id), ['ntc_3', 'ntc_1'])
+        assert.equal(await each.deleteNotices({ userId: 'usr_1', orderId: 'so_3' }), 1)
+        assert.equal(await each.deleteNotices({ userId: 'usr_1', kind: 'shop_order' }), 1)
+        assert.deepEqual((await each.listNotices({ limit: 10, userId: 'usr_1' })).map((entry) => entry.id), ['ntc_2'])
+      }
+      // An order kept before codes and waiting messages: given a code of its own, and none waiting.
+      await store.addShopOrder({ ...order('so_9', 'unused'), code: undefined, pending: undefined } as never)
+      await (store as unknown as { migrate(): Promise<void> }).migrate()
+      const coded = await store.findShopOrder('so_9')
+      assert.match(coded?.code ?? '', /^[2-9A-HJ-NP-Z]{6}$/)
+      assert.deepEqual(coded?.pending, [])
     } finally {
       await store.dropDatabaseForTests()
       await store.close()

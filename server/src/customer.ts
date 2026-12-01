@@ -1,6 +1,7 @@
 import { deviceOf, maskIp, publicDeviceId } from './devices.ts'
 import { HttpError, RateLimiter, readJson } from './http.ts'
 import { asObject, HOUR, iso, type Kit, onlyFields, signedIn } from './kit.ts'
+import { customerNotices } from './notices.ts'
 import { isPackageId } from './packages.ts'
 import { currentPrice } from './plans.ts'
 import { newId } from './security.ts'
@@ -106,7 +107,7 @@ export function customerRoutes(kit: Kit): void {
 
   route('GET', '/v1/notifications', 'customer', async (context) => {
     const { user } = signedIn(context)
-    const notices = await store.listNotices({ limit: 50, userId: user.id })
+    const notices = await customerNotices(store, user.id)
     return { status: 200, body: { notices: notices.map(customerNoticeJson) } }
   })
 

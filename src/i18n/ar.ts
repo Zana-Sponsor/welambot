@@ -44,6 +44,7 @@ export const ar: Messages = {
   nav: { home: 'الرئيسية', posts: 'المنشورات', reels: 'الريلز', templates: 'القوالب', orders: 'الطلبات', stats: 'الإحصاءات', plans: 'الخطط', profile: 'الملف الشخصي' },
   menu: {
     open: 'فتح القائمة',
+    openNew: (orders) => `فتح القائمة، طلبات جديدة: ${orders}`,
     close: 'إغلاق القائمة',
     title: 'القائمة',
     switchPage: 'تبديل الصفحة',
@@ -82,6 +83,8 @@ export const ar: Messages = {
     orderCancelledBody: (pkg, page) => `تم رفض طلب خطة ${pkg} لصفحة ${page}؛ تواصل معنا لمزيد من المعلومات.`,
     specialOffer: 'عرض خاص لك',
     specialOfferBody: (pkg, page, price, date) => `${pkg} لصفحة ${page} بسعر ${price}، حتى ${date}.`,
+    newOrder: 'طلب جديد',
+    newOrderBody: (buyer, product, page, code) => `من ${buyer || 'زبون'}${page ? ` لصفحة ${page}` : ''}: ${product}\nرمز الطلب: ${code}`,
     planEnded: 'انتهت خطتك',
     planEndedBody: (page, posts) =>
       posts > 0 ? `انتهت خطة ${page} وتوقف الرد في ${postsCount(posts)}؛ للمتابعة، اشترك في إحدى الخطط.` : `انتهت خطة ${page}؛ لمواصلة الرد التلقائي، اشترك في إحدى الخطط.`,

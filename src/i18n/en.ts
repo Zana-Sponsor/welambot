@@ -29,6 +29,7 @@ export const en: Messages = {
   nav: { home: 'Home', posts: 'Posts', reels: 'Reels', templates: 'Templates', orders: 'Orders', stats: 'Statistics', plans: 'Plans', profile: 'Profile' },
   menu: {
     open: 'Open menu',
+    openNew: (orders) => `Open menu, ${orders} new ${orders === 1 ? 'order' : 'orders'}`,
     close: 'Close menu',
     title: 'Menu',
     switchPage: 'Switch page',
@@ -60,6 +61,8 @@ export const en: Messages = {
     orderCancelledBody: (pkg, page) => `Your ${pkg} order for ${page} was declined; contact us for details.`,
     specialOffer: 'A special offer for you',
     specialOfferBody: (pkg, page, price, date) => `${pkg} for ${page} at ${price}, until ${date}.`,
+    newOrder: 'New order',
+    newOrderBody: (buyer, product, page, code) => `${buyer || 'A buyer'} ordered ${product}${page ? ` from ${page}` : ''}.\nOrder code: ${code}`,
     planEnded: 'Your plan has ended',
     planEndedBody: (page, posts) =>
       posts > 0 ? `The plan for ${page} has ended and replies stopped on ${s(posts, 'post', 'posts')}; subscribe to a plan to continue.` : `The plan for ${page} has ended; subscribe to a plan to keep replying.`,

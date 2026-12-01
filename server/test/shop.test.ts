@@ -42,8 +42,13 @@ const form = (parts: Partial<TemplateOrderForm> = {}): TemplateOrderForm => ({
   product: 'Winter coat',
   price: '45,000 IQD',
   fields: ['size', 'color', 'quantity', 'notes'],
+  models: [],
   sizes: ['S', 'M', 'L'],
+  ages: [],
   colors: ['Black', 'Red'],
+  flavors: [],
+  weights: [],
+  dates: [],
   cities: ['Erbil', 'Duhok'],
   ...parts,
 })
@@ -211,6 +216,7 @@ describe('a template’s questions and order form, checked', () => {
 describe('the order form’s conversation, piece by piece', () => {
   const order = (parts: Partial<ShopOrder> = {}): ShopOrder => ({
     id: 'so_1',
+    code: 'K7Q29P',
     ownerId: 'usr_1',
     pageId: 'pg_1',
     postId: POST,
@@ -224,11 +230,18 @@ describe('the order form’s conversation, piece by piece', () => {
     phone: null,
     city: null,
     address: null,
+    model: null,
     size: null,
+    age: null,
     color: null,
+    flavor: null,
+    weight: null,
     quantity: null,
+    date: null,
+    message: null,
     notes: null,
     status: 'incomplete',
+    pending: [],
     steps: ['phone', 'city', 'address', 'size', 'color', 'quantity', 'notes', 'confirm'],
     step: 'phone',
     lastMessageId: null,
@@ -260,7 +273,7 @@ describe('the order form’s conversation, piece by piece', () => {
     assert.deepEqual(phone.buttons?.map((b) => b.payload), ['WB_ANS:cancel'])
     assert.deepEqual(questionOf(order(), 'city', form()).buttons?.map((b) => b.title), ['Erbil', 'Duhok', FORM_WORDS.ckb.buttons.cancel])
     assert.deepEqual(questionOf(order({ lang: 'ar' }), 'quantity', null).buttons?.map((b) => b.payload), ['WB_ANS:v:1', 'WB_ANS:v:2', 'WB_ANS:v:3', 'WB_ANS:v:4', 'WB_ANS:v:5', 'WB_ANS:cancel'])
-    assert.equal(questionOf(order({ lang: 'ar' }), 'notes', null).text, FORM_WORDS.ar.notes)
+    assert.equal(questionOf(order({ lang: 'ar' }), 'notes', null).text, FORM_WORDS.ar.questions.notes)
     const many = form({ sizes: Array.from({ length: 12 }, (_, index) => `S${index}`) })
     assert.equal(questionOf(order(), 'size', many).buttons?.length, 13, 'Messenger’s most: 12 choices and “cancel”')
     for (const words of Object.values(FORM_WORDS)) for (const title of Object.values(words.buttons)) assert.ok([...title].length <= 20, title)
@@ -320,7 +333,10 @@ describe('the order form’s conversation, piece by piece', () => {
     const sheet = files.get('xl/worksheets/sheet1.xml') ?? ''
     assert.ok(sheet.includes('rightToLeft="1"'))
     assert.ok(sheet.includes('<pane ySplit="1"'), 'the header stays in view')
-    assert.ok(sheet.includes('<autoFilter ref="A1:M3"/>'))
+    // #, code, date, buyer, phone, city, address, product, price; the four questions asked; the status.
+    assert.ok(sheet.includes('<autoFilter ref="A1:N3"/>'))
+    assert.ok(sheet.includes('<t xml:space="preserve">کۆد</t>') && sheet.includes('K7Q29P'), 'each order’s code')
+    assert.ok(!sheet.includes('مۆدێل'), 'no column for a question none of them was asked')
     // 21:30 UTC on the 27th is 00:30 on the 28th in Erbil; the older order first.
     assert.ok(sheet.indexOf('2026-11-28 00:30') < sheet.indexOf('2026-11-28 12:00'))
     assert.ok(sheet.includes('<t xml:space="preserve">07501234567</t>'), 'a phone keeps its 0')
@@ -329,6 +345,11 @@ describe('the order form’s conversation, piece by piece', () => {
     assert.ok(files.get('xl/workbook.xml')?.includes('داواکارییەکان'))
     const english = unzip(ordersSheet(orders, 'en')).get('xl/worksheets/sheet1.xml') ?? ''
     assert.ok(!english.includes('rightToLeft') && english.includes('Approved'))
+    // A cake shop's questions: a column each, the delivery date apart from the order's date.
+    const cake = order({ id: 'so_3', flavor: 'Chocolate', weight: '2 kg', date: 'Friday 5pm', message: 'Happy birthday', status: 'received', steps: ['phone', 'city', 'address', 'flavor', 'weight', 'date', 'message', 'confirm'] })
+    const cakes = unzip(ordersSheet([cake], 'en')).get('xl/worksheets/sheet1.xml') ?? ''
+    for (const title of ['Flavour', 'Weight', 'Delivery date', 'Message', 'Chocolate', 'Friday 5pm', 'Happy birthday']) assert.ok(cakes.includes(`>${title}<`), title)
+    assert.ok(cakes.includes('<autoFilter ref="A1:N2"/>'))
   })
 })
 
@@ -366,6 +387,10 @@ const as = (cookie: string) => ({
   bytes: async (path: string) => {
     const response = await fetch(app.base + path, { headers: { origin: SITE, cookie } })
     return { status: response.status, type: response.headers.get('content-type'), disposition: response.headers.get('content-disposition'), body: Buffer.from(await response.arrayBuffer()) }
+  },
+  receipt: async (id: string, bytes: Buffer, type = 'image/png') => {
+    const response = await fetch(`${app.base}/v1/my/shop-orders/${id}/receipt`, { method: 'PUT', headers: { origin: SITE, cookie, 'content-type': type }, body: bytes })
+    return { status: response.status, body: (await response.json()) as { told?: string; order?: { waiting: number } } }
   },
   upload: async (bytes: Buffer) => {
     const response = await fetch(`${app.base}/v1/my/media`, { method: 'POST', headers: { origin: SITE, cookie, 'content-type': 'image/jpeg' }, body: bytes })
@@ -455,7 +480,8 @@ describe('templates with questions, Arabic and an order form', () => {
     assert.deepEqual(template.repliesAr, ['شكراً'])
     assert.equal(template.dmTextAr, 'أهلاً بك')
     assert.equal(template.dmSend, 'text')
-    assert.deepEqual(template.order, ORDER)
+    // Sent as an older app does (no lists for the newer questions): kept, with those lists empty.
+    assert.deepEqual(template.order, { ...ORDER, models: [], ages: [], flavors: [], weights: [], dates: [] })
     // An app from before: name, replies and the message only.
     const old = await me.put(`/v1/my/templates/${template.id}`, { name: 'Shop 2', replies: ['Hi'], tag: false, dm: true, dmText: 'Welcome', images: [], imageButton: '' })
     assert.equal(old.status, 200, JSON.stringify(old.body))
@@ -585,24 +611,28 @@ describe('the order form in Messenger', () => {
     out = await say({ text: 'aa' })
     assert.equal(out[0]?.text, `${FORM_WORDS.ckb.addressWrong}\n\n${FORM_WORDS.ckb.address}`)
     out = await say({ text: 'گەڕەکی ئازادی، نزیک مزگەوتی گەورە' })
-    assert.equal(out[0]?.text, FORM_WORDS.ckb.size)
+    assert.equal(out[0]?.text, FORM_WORDS.ckb.questions.size)
     out = await say({ text: 'M', payload: 'WB_ANS:v:M' })
-    assert.equal(out[0]?.text, FORM_WORDS.ckb.color)
+    assert.equal(out[0]?.text, FORM_WORDS.ckb.questions.color)
     out = await say({ text: 'ڕەش' })
-    assert.equal(out[0]?.text, FORM_WORDS.ckb.quantity)
+    assert.equal(out[0]?.text, FORM_WORDS.ckb.questions.quantity)
     out = await say({ text: 'دوو دانە' })
-    assert.equal(out[0]?.text, FORM_WORDS.ckb.notes)
+    assert.equal(out[0]?.text, FORM_WORDS.ckb.questions.notes)
     out = await say({ text: 'نییە', payload: 'WB_ANS:skip' })
     assert.ok(out[0]?.text.includes('0750 123 4567') && out[0]?.text.includes('ڕەش') && out[0]?.text.includes(': 2'))
     assert.deepEqual(out[0]?.buttons?.map((b) => b.payload), ['WB_ANS:yes', 'WB_ANS:edit', 'WB_ANS:cancel'])
     // Not on the open list yet: still being filled.
     assert.deepEqual((await me.get(`/v1/my/shop-orders?pageId=${pageId}`)).body.orders, [])
     out = await say({ text: '✅ بەڵێ، بینێرە', payload: 'WB_ANS:yes' })
-    assert.equal(out[0]?.text, FORM_WORDS.ckb.placed)
+    const code = app.store.shopOrderList()[0]?.code ?? ''
+    assert.match(code, /^[2-9A-HJ-NP-Z]{6}$/, 'a short code with no look-alike letters')
+    assert.equal(out[0]?.text, FORM_WORDS.ckb.placed(code))
+    assert.ok(out[0]?.text.includes(`کۆدی داواکاری: ${code}`))
 
     const list = await me.get(`/v1/my/shop-orders?pageId=${pageId}`)
     assert.equal(list.status, 200)
     const [order] = list.body.orders
+    assert.equal(order.code, code)
     assert.deepEqual(
       { buyerName: order.buyerName, phone: order.phone, city: order.city, address: order.address, size: order.size, color: order.color, quantity: order.quantity, notes: order.notes, status: order.status, product: order.product, price: order.price, step: order.step, canTell: order.canTell },
       { buyerName: 'Sara Ali', phone: '07501234567', city: 'Erbil', address: 'گەڕەکی ئازادی، نزیک مزگەوتی گەورە', size: 'M', color: 'ڕەش', quantity: 2, notes: null, status: 'received', product: 'Winter coat', price: '45,000 IQD', step: null, canTell: true },
@@ -611,6 +641,13 @@ describe('the order form in Messenger', () => {
     assert.deepEqual(list.body.counts, { received: 1 })
     // The first screen counts the new ones per page.
     assert.deepEqual((await me.get('/v1/my/state')).body.shopOrders, { [pageId]: 1 })
+    // The owner's notice: the buyer's first name, what and the code (worded by the app); the pulse has it too.
+    const notice = (await me.get('/v1/my/state')).body.notices.find((entry: { kind: string }) => entry.kind === 'shop_order')
+    assert.deepEqual(notice?.data, { pageName: 'Shilan Shop', orderId: order.id, code, product: 'Winter coat', buyer: 'Sara' })
+    assert.equal(notice?.pageId, pageId)
+    const pulse = await me.get('/v1/my/pulse')
+    assert.equal(pulse.status, 200)
+    assert.deepEqual([pulse.body.shopOrders, pulse.body.notices[0]?.id], [{ [pageId]: 1 }, notice?.id])
     // Done: what the buyer writes now is the page's to answer.
     assert.deepEqual(await say({ text: 'سوپاس' }), [])
     // Logged without the buyer.
@@ -699,12 +736,22 @@ describe('the order form in Messenger', () => {
     const approved = await me.patch(`/v1/my/shop-orders/${id}`, { status: 'approved' })
     assert.equal(approved.status, 200, JSON.stringify(approved.body))
     assert.deepEqual([approved.body.order.status, approved.body.told], ['approved', 'sent'])
-    assert.equal(sent(before)[0]?.text, `${FORM_WORDS.ckb.told.approved}\n🛍️ Winter coat`)
+    const code = placed.orders[0].code
+    assert.equal(sent(before)[0]?.text, `${FORM_WORDS.ckb.told.approved}\n🧾 کۆدی داواکاری: ${code}\n🛍️ بەرهەم: Winter coat`)
     assert.equal((await me.patch(`/v1/my/shop-orders/${id}`, { status: 'shipped', notify: false })).body.told, 'off')
     assert.equal((await me.patch(`/v1/my/shop-orders/${id}`, { status: 'received' })).body.told, 'off', 'nothing to tell')
+    // A day later Messenger no longer lets the page write: the news waits for the buyer.
     app.clock.advance(25 * 60 * 60 * 1000)
+    const quiet = graph.named('sendMessage').length
     const late = await me.patch(`/v1/my/shop-orders/${id}`, { status: 'delivered' })
-    assert.deepEqual([late.body.order.status, late.body.told, late.body.order.canTell], ['delivered', 'window', false])
+    assert.deepEqual([late.body.order.status, late.body.told, late.body.order.canTell, late.body.order.waiting], ['delivered', 'queued', false, 1])
+    assert.equal(graph.named('sendMessage').length, quiet, 'nothing sent outside the 24 hours')
+    // The buyer writes (about anything): the waiting news goes first, with the code; the window is open again.
+    const back = await say({ text: 'سڵاو، کەی دەگات؟' })
+    assert.deepEqual(back.map((entry) => entry.text), [`${FORM_WORDS.ckb.told.delivered}\n🧾 کۆدی داواکاری: ${code}\n🛍️ بەرهەم: Winter coat`])
+    const after = (await me.get(`/v1/my/shop-orders?pageId=${pageId}`)).body.orders[0]
+    assert.deepEqual([after.waiting, after.canTell], [0, true])
+    assert.deepEqual(await say({ text: 'سوپاس' }), [], 'sent once')
     assert.equal((await me.patch(`/v1/my/shop-orders/${id}`, { status: 'incomplete' })).status, 400)
     assert.equal((await me.patch(`/v1/my/shop-orders/${id}`, { status: 'approved', extra: 1 })).status, 400)
 
@@ -740,6 +787,91 @@ describe('the order form in Messenger', () => {
     assert.equal((await me.get(`/v1/my/shop-orders?pageId=${pageId}`)).body.orders.length, 0)
   })
 
+  test('the receipt’s picture: sent with the approval, or waiting with it; Meta fetches it; checked; gone with the order', async () => {
+    const { me, pageId } = await ready({ order: { ...ORDER, fields: [] } })
+    const message = await asked()
+    await say({ payload: message.button?.payload ?? '', text: 'x' })
+    for (const text of ['07501234567', 'Erbil', 'Azadi street 12']) await say({ text })
+    await say({ payload: 'WB_ANS:yes', text: 'yes' })
+    const [order] = (await me.get(`/v1/my/shop-orders?pageId=${pageId}`)).body.orders
+    assert.equal((await me.patch(`/v1/my/shop-orders/${order.id}`, { status: 'approved' })).body.told, 'sent')
+    // Within Messenger's 24 hours: the picture goes at once, by its address on the API.
+    const sentReceipt = await me.receipt(order.id, png(1080, 1600))
+    assert.equal(sentReceipt.status, 200, JSON.stringify(sentReceipt.body))
+    assert.equal(sentReceipt.body.told, 'sent')
+    const [picture] = graph.named('sendImages')
+    assert.deepEqual([picture?.args[0], picture?.args[1], picture?.args[3]], ['facebook', PAGE_FB, 'psid_77'])
+    const url = (picture?.args[4] as string[])[0] ?? ''
+    assert.match(url, /\/v1\/receipts\/[A-Za-z0-9_-]{22}\.png$/)
+    const fetched = await fetch(app.base + new URL(url).pathname)
+    assert.deepEqual([fetched.status, fetched.headers.get('content-type'), fetched.headers.get('cache-control')], [200, 'image/png', 'private, no-store'])
+    assert.equal(Buffer.from(await fetched.arrayBuffer()).length, png(1080, 1600).length)
+    // Kept an hour after Messenger has it, then gone.
+    app.clock.advance(61 * 60 * 1000)
+    assert.equal((await fetch(app.base + new URL(url).pathname)).status, 404)
+    assert.equal((await fetch(`${app.base}/v1/receipts/..%2Fsecret.png`)).status, 404)
+
+    // Outside the 24 hours: it waits with the approval's message, and both go when the buyer writes.
+    await me.patch(`/v1/my/shop-orders/${order.id}`, { status: 'received' })
+    app.clock.advance(25 * 60 * 60 * 1000)
+    assert.equal((await me.patch(`/v1/my/shop-orders/${order.id}`, { status: 'approved' })).body.told, 'queued')
+    const waiting = await me.receipt(order.id, png(1080, 1600))
+    assert.deepEqual([waiting.body.told, waiting.body.order?.waiting], ['queued', 1], 'with the approval, not a second message')
+    const images = graph.named('sendImages').length
+    const back = await say({ text: 'سڵاو' })
+    assert.deepEqual(back.map((entry) => entry.text), [`${FORM_WORDS.ckb.told.approved}\n🧾 کۆدی داواکاری: ${order.code}\n🛍️ بەرهەم: Winter coat`])
+    assert.equal(graph.named('sendImages').length, images + 1, 'then the picture')
+
+    // Checked: a PNG of a receipt's size, of the owner's own sent order.
+    assert.equal((await me.receipt(order.id, jpeg(1080, 1600), 'image/jpeg')).status, 415)
+    assert.equal((await me.receipt(order.id, png(200, 200))).status, 400)
+    assert.equal((await me.receipt(order.id, Buffer.from('not a picture'))).status, 400)
+    assert.equal((await me.receipt('so_missing', png(1080, 1600))).status, 404)
+    await addUser(app.store, { email: 'other@example.com', password: 'Other-pass-2026!', name: 'Other' })
+    const other = as(await signIn(app.base, 'other@example.com', 'Other-pass-2026!'))
+    assert.equal((await other.receipt(order.id, png(1080, 1600))).status, 404)
+
+    // Deleted: its notice and its pictures go with it.
+    assert.ok(app.store.receiptList().length >= 1)
+    assert.equal((await me.del(`/v1/my/shop-orders/${order.id}`)).status, 200)
+    assert.deepEqual(app.store.receiptList(), [])
+    assert.equal((await me.get('/v1/my/pulse')).body.notices.filter((entry: { kind: string }) => entry.kind === 'shop_order').length, 0)
+  })
+
+  test('a cake shop’s questions: flavour and weight from the owner’s choices, when it is wanted, words to write; in the summary', async () => {
+    const cakes = { ...ORDER, category: 'sweets', product: 'Birthday cake', fields: ['flavor', 'weight', 'date', 'message'], flavors: ['Chocolate', 'Vanilla'], weights: ['1 kg', '2 kg'], dates: ['ئەمڕۆ', 'سبەینێ'] }
+    const { me, pageId } = await ready({ order: cakes })
+    const message = await asked()
+    await say({ payload: message.button?.payload ?? '', text: 'x' })
+    for (const text of ['07501234567', 'Erbil']) await say({ text })
+    let out = await say({ text: 'Azadi street 12' })
+    assert.equal(out[0]?.text, FORM_WORDS.ckb.questions.flavor)
+    assert.deepEqual(out[0]?.buttons?.map((b) => b.title), ['Chocolate', 'Vanilla', FORM_WORDS.ckb.buttons.cancel])
+    out = await say({ text: 'Chocolate', payload: 'WB_ANS:v:Chocolate' })
+    assert.equal(out[0]?.text, FORM_WORDS.ckb.questions.weight)
+    out = await say({ text: '3 kg' })
+    assert.equal(out[0]?.text, FORM_WORDS.ckb.questions.date)
+    assert.deepEqual(out[0]?.buttons?.map((b) => b.title), ['ئەمڕۆ', 'سبەینێ', FORM_WORDS.ckb.buttons.cancel])
+    out = await say({ text: 'x'.repeat(81) })
+    assert.ok(out[0]?.text.startsWith(FORM_WORDS.ckb.choiceWrong), 'too long for a day and a time')
+    out = await say({ text: 'هەینی، کاتژمێر 5ی ئێوارە' })
+    assert.equal(out[0]?.text, FORM_WORDS.ckb.questions.message)
+    assert.deepEqual(out[0]?.buttons?.map((b) => b.payload), ['WB_ANS:skip', 'WB_ANS:cancel'])
+    out = await say({ text: 'لەدایکبوونت پیرۆز بێت شیلان' })
+    assert.ok(out[0]?.text.startsWith(FORM_WORDS.ckb.summary))
+    for (const part of ['😋 تام: Chocolate', '⚖️ کێش: 3 kg', '📅 کات: هەینی، کاتژمێر 5ی ئێوارە', '✍️ نووسین: لەدایکبوونت پیرۆز بێت شیلان']) assert.ok(out[0]?.text.includes(part), part)
+    await say({ payload: 'WB_ANS:yes', text: 'yes' })
+    const [order] = (await me.get(`/v1/my/shop-orders?pageId=${pageId}`)).body.orders
+    assert.deepEqual([order.category, order.flavor, order.weight, order.date, order.message, order.quantity], ['sweets', 'Chocolate', '3 kg', 'هەینی، کاتژمێر 5ی ئێوارە', 'لەدایکبوونت پیرۆز بێت شیلان', null])
+  })
+
+  test('car accessories ask the car’s model and year', () => {
+    const order = { lang: 'ckb' as const, category: 'car' as const, product: 'Seat covers', price: '', phone: null, city: null, address: null, steps: [], model: null, size: null, age: null, color: null, flavor: null, weight: null, quantity: null, date: null, message: null, notes: null }
+    assert.equal(questionOf(order, 'model', null).text, FORM_WORDS.ckb.carModel)
+    assert.equal(questionOf({ ...order, category: 'phones' }, 'model', null).text, FORM_WORDS.ckb.questions.model)
+    assert.equal(questionOf({ ...order, lang: 'ar' }, 'model', null).text, FORM_WORDS.ar.carModel)
+  })
+
   test('Facebook’s deletion request takes the owner’s orders with it', async () => {
     await ready({ order: ORDER })
     const message = await asked()
@@ -752,6 +884,17 @@ describe('the order form in Messenger', () => {
     assert.equal(app.store.shopOrderList().length, 0)
   })
 })
+
+/** A PNG's first bytes (the signature and its size): enough for the API to take it as one. */
+function png(width: number, height: number): Buffer {
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header.set([8, 2, 0, 0, 0], 8)
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(13)
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), length, Buffer.from('IHDR'), header, Buffer.alloc(4), Buffer.alloc(2048, 7)])
+}
 
 /** A JPEG's first bytes: enough for the API to take it as one. */
 function jpeg(width = 640, height = 480): Buffer {

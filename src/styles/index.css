@@ -429,6 +429,12 @@
  * with three dots typing. With reduced motion the dots stay in place and only fade.
  */
 @layer components {
+  /* The side menu's middle, when it scrolls: a thin bar in the line colour, not the system's wide one. */
+  .thin-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--c-line-strong) transparent;
+  }
+
   .wb-loader-bubble {
     fill: var(--c-accent);
   }

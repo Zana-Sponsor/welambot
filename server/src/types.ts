@@ -224,9 +224,10 @@ export interface SpecialOffer {
 
 /**
  * What a notice is about. `message`: written by an admin (its title and body). The others are written by the
- * app about one page's plan, and the customer's app words them in the customer's language from `data`.
+ * app about one page (its plan, or a buyer's new order: `shop_order`), and the customer's app words them in the
+ * customer's language from `data`.
  */
-export const NOTICE_KINDS = ['message', 'plan_active', 'order_cancelled', 'plan_ended', 'special_offer'] as const
+export const NOTICE_KINDS = ['message', 'plan_active', 'order_cancelled', 'plan_ended', 'special_offer', 'shop_order'] as const
 export type NoticeKind = (typeof NOTICE_KINDS)[number]
 
 /** The facts a notice from the app is worded from. */
@@ -241,6 +242,11 @@ export interface NoticeData {
   posts?: number
   /** The page's name when the notice was made (shown if the page is no longer in the customer's list). */
   pageName?: string
+  /** A buyer's new order (shop_order): which, its code, what, and the buyer's first name. */
+  orderId?: string
+  code?: string
+  product?: string
+  buyer?: string
 }
 
 /** A message to every customer, or to one. */
@@ -391,12 +397,53 @@ export interface TemplateTopic {
   images: string[]
 }
 
-/** What a shop sells, for the questions its order form asks. */
-export const ORDER_CATEGORIES = ['clothing', 'shoes', 'beauty', 'cleaning', 'food', 'electronics', 'other'] as const
+/** What a shop sells, for the questions its order form asks (each kind has its own, the owner can change them). */
+export const ORDER_CATEGORIES = [
+  'clothing',
+  'shoes',
+  'kids',
+  'bags',
+  'accessories',
+  'jewelry',
+  'perfume',
+  'beauty',
+  'cleaning',
+  'food',
+  'sweets',
+  'meals',
+  'electronics',
+  'phones',
+  'home',
+  'furniture',
+  'books',
+  'health',
+  'sports',
+  'car',
+  'flowers',
+  'pets',
+  'other',
+] as const
 export type OrderCategory = (typeof ORDER_CATEGORIES)[number]
-/** Questions an order form may ask after the phone number, the city and the address (always asked). */
-export const ORDER_FIELDS = ['size', 'color', 'quantity', 'notes'] as const
+/**
+ * Questions an order form may ask after the phone number, the city and the address (always asked), in the
+ * order Messenger asks them: what is ordered first (model, size, age, colour, flavour, weight, how many), then
+ * when it is wanted, words to write on it (a cake, a card), and a note.
+ */
+export const ORDER_FIELDS = ['model', 'size', 'age', 'color', 'flavor', 'weight', 'quantity', 'date', 'message', 'notes'] as const
 export type OrderField = (typeof ORDER_FIELDS)[number]
+/** The questions answered by a choice (the form's buttons, or words the buyer types), and their lists' names. */
+export const CHOICE_FIELDS = ['model', 'size', 'age', 'color', 'flavor', 'weight', 'date'] as const
+export type ChoiceField = (typeof CHOICE_FIELDS)[number]
+export const CHOICE_LISTS = {
+  model: 'models',
+  size: 'sizes',
+  age: 'ages',
+  color: 'colors',
+  flavor: 'flavors',
+  weight: 'weights',
+  date: 'dates',
+} as const satisfies Record<ChoiceField, string>
+export type ChoiceList = (typeof CHOICE_LISTS)[ChoiceField]
 
 /**
  * The order form a template sends (Facebook pages on a paid plan): when a comment has one of its words, the
@@ -411,8 +458,13 @@ export interface TemplateOrderForm {
   price: string
   fields: OrderField[]
   /** The answers offered as buttons (a buyer may still type another); cities: where the shop delivers. */
+  models: string[]
   sizes: string[]
+  ages: string[]
   colors: string[]
+  flavors: string[]
+  weights: string[]
+  dates: string[]
   cities: string[]
 }
 
@@ -567,8 +619,29 @@ export interface OrderOffer {
 export const SHOP_ORDER_STATUSES = ['incomplete', 'received', 'approved', 'rejected', 'shipped', 'delivered', 'cancelled'] as const
 export type ShopOrderStatus = (typeof SHOP_ORDER_STATUSES)[number]
 /** The questions of an order's conversation, in the order they are asked; confirm: the summary. */
-export const ORDER_STEPS = ['phone', 'city', 'address', 'size', 'color', 'quantity', 'notes', 'confirm'] as const
+export const ORDER_STEPS = ['phone', 'city', 'address', ...ORDER_FIELDS, 'confirm'] as const
 export type OrderStep = (typeof ORDER_STEPS)[number]
+
+/** A message for the buyer that waits until Messenger lets the page write again (the buyer writes to it). */
+export interface PendingNotice {
+  status: ShopOrderStatus
+  /** The receipt's picture to send with it (shop_receipts), or null. */
+  receiptId: string | null
+  at: Date
+}
+
+/** A receipt's picture made in the owner's app, kept until Messenger has it (or, waiting, a week). */
+export interface ShopReceipt {
+  /** Random (unguessable: its address is public, for Meta to fetch it) + `.png`. */
+  id: string
+  orderId: string
+  ownerId: string
+  data: Buffer
+  size: number
+  createdAt: Date
+  /** When it goes by itself: a week while it waits; an hour once Messenger has it. */
+  expiresAt: Date
+}
 
 /**
  * An order a buyer placed through a page's order form in Messenger. The buyer's details are for the page's
@@ -577,6 +650,8 @@ export type OrderStep = (typeof ORDER_STEPS)[number]
 export interface ShopOrder {
   /** `so_` + 24 hex. */
   id: string
+  /** The order's short code for people (6 letters and digits, random, unique): the buyer's and the owner's. */
+  code: string
   ownerId: string
   pageId: string
   postId: string
@@ -591,11 +666,21 @@ export interface ShopOrder {
   phone: string | null
   city: string | null
   address: string | null
+  model: string | null
   size: string | null
+  age: string | null
   color: string | null
+  flavor: string | null
+  weight: string | null
   quantity: number | null
+  /** When the buyer wants it (their words: a day, a time). */
+  date: string | null
+  /** Words to write on it (a cake, a card). */
+  message: string | null
   notes: string | null
   status: ShopOrderStatus
+  /** Messages about it waiting for Messenger's 24 hours to open again (oldest first). */
+  pending: PendingNotice[]
   /** The questions asked, fixed when the form started; the one waiting for an answer (null once it ended). */
   steps: OrderStep[]
   step: OrderStep | null

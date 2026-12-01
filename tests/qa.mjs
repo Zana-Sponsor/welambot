@@ -494,7 +494,7 @@ async function landingFlows() {
       h1: document.querySelector('h1').textContent,
       sections: document.querySelectorAll('main section h2').length,
       deletion: Boolean(document.getElementById('delete-data')),
-      orders: Boolean(document.getElementById('orders')?.querySelectorAll('li').length === 6),
+      orders: Boolean(document.getElementById('orders')?.querySelectorAll('li').length === 7),
     }))
     check('Privacy policy page: title, 13 sections (orders through Messenger among them), and a data-deletion section with its own address', privacy.h1 === 'Privacy policy' && privacy.sections === 13 && privacy.deletion && privacy.orders, JSON.stringify(privacy))
     await page.click('main a[href="/terms"]')
@@ -1429,6 +1429,13 @@ async function shopFlows() {
       return block.replace(/\s+/g, ' ')
     }
     check('The suggested words are the same in the app and on the server (server/src/words.ts)', lists(client).length > 500 && lists(client) === lists(server), `${lists(client).length} / ${lists(server).length}`)
+    const questions = (source) => {
+      const start = source.indexOf('CATEGORY_FIELDS: Readonly')
+      return source.slice(start, source.indexOf('\n}\n', start)).replace(/\s+/g, ' ')
+    }
+    const app = questions(readFileSync('src/data/orderForm.ts', 'utf8'))
+    const api = questions(readFileSync('server/src/answers.ts', 'utf8'))
+    check('Each kind of shop (23) asks the same questions in the app and on the server (server/src/answers.ts)', app.length > 800 && app === api && (app.match(/ [a-z]+: \[/g) ?? []).length === 23, `${app.length} / ${api.length}`)
   })
 
   await step('Template editor: questions, Arabic replies and the order form (a paid plan)', async () => {
@@ -1461,9 +1468,24 @@ async function shopFlows() {
     await page.click('[data-qa=arabic-switch]')
     await page.locator('[data-qa=reply-text-ar]').first().fill('شكراً لتعليقك، أرسلنا لك التفاصيل')
     check('Arabic: replies and the message in Arabic, and each question’s', (await count(page, '[data-qa=dm-text-ar]')) === 1 && (await address.locator('[data-qa=topic-reply-ar]').count()) === 1)
-    await page.click('label:has(input[name=order-category][value=shoes])')
+    const kind = await page.evaluate(() => ({
+      current: document.querySelector('[data-qa=order-category-current]')?.dataset.category,
+      words: document.querySelector('[data-qa=order-category-field]')?.innerText.replace(/\s+/g, ' ').trim(),
+      list: document.querySelectorAll('[data-qa=order-categories]').length,
+    }))
+    check('The kind of shop is one row (bags, with its mark), its list closed until asked for', kind.current === 'bags' && kind.words.includes('جانتا') && kind.list === 0, JSON.stringify(kind))
+    await page.click('[data-qa=order-category-change]')
+    const shops = await page.$$eval('[data-qa=order-category]', (els) => els.map((e) => `${e.dataset.category}:${e.getAttribute('aria-checked')}`))
+    check(
+      '“Change” opens every kind of shop (23), the current one chosen',
+      shops.length === 23 && shops.includes('bags:true') && shops.filter((k) => k.endsWith(':true')).length === 1 && (await page.getAttribute('[data-qa=order-category-change]', 'aria-expanded')) === 'true',
+      shops.join(' '),
+    )
+    await page.click('[data-qa=order-category][data-category=shoes]')
+    check('Choosing one closes the list and shows it', (await count(page, '[data-qa=order-categories]')) === 0 && (await page.getAttribute('[data-qa=order-category-current]', 'data-category')) === 'shoes')
     const sizes = await page.locator('[data-qa=order-sizes] [data-qa=word]').allInnerTexts()
-    check('The order form: shoes offer their sizes (37 to 44)', sizes.map((s) => s.trim()).join(',') === '37,38,39,40,41,42,43,44', sizes.join(','))
+    const colours = await page.locator('[data-qa=order-colors] [data-qa=word]').allInnerTexts()
+    check('Shoes ask their sizes (37 to 44, ready to change); the colours the owner wrote stay', sizes.map((s) => s.trim()).join(',') === '37,38,39,40,41,42,43,44' && colours.map((s) => s.trim()).join(',') === 'قاوەیی,ڕەش', `${sizes.join(',')} | ${colours.join(',')}`)
     await page.click('[data-qa=order-field][data-field=color]')
     check('A question can be left out (colour), and its choices go with it', (await page.getAttribute('[data-qa=order-field][data-field=color]', 'aria-checked')) === 'false' && (await count(page, '[data-qa=order-colors]')) === 0)
     await page.fill('[data-qa=order-product]', '')
@@ -1495,6 +1517,23 @@ async function shopFlows() {
     check('Template editor: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
     await context.close()
   })
+
+  /** What the design rules (the same as every screen's) find on the screen as it is now. */
+  const designProblems = async (page, width, theme) => {
+    const a = await page.evaluate(auditInPage, { minTarget: width < 1024 ? 44 : 40, palette: [...PALETTE[theme], ...PALETTE.shared], iconColors: ICON_COLORS[theme], contentIcons: CONTENT_ICONS })
+    const offScale = Object.keys(a.typeScale).filter((k) => !TYPE_SCALE.has(k))
+    return [
+      a.overflowX > 0 && `${a.overflowX}px too wide`,
+      a.small.length && `small ${a.small.slice(0, 2).map((t) => `${t.el} ${t.w}×${t.h}`).join('; ')}`,
+      a.unnamed.length && `unnamed ${a.unnamed[0].el}`,
+      a.truncated.length && FONTS_PRESENT && `clipped ${a.truncated[0]}`,
+      a.contrastFails.length && `contrast ${a.contrastFails[0].el} ${a.contrastFails[0].ratio}`,
+      offScale.length && `type ${offScale.join(', ')}`,
+      a.rounded.length && `radius ${a.rounded[0]}`,
+      a.offPalette.length && `colour ${a.offPalette[0]}`,
+      (a.icons.misplaced.length || a.icons.offColor.length || a.icons.offStroke) && `icons ${[...a.icons.misplaced, ...a.icons.offColor].join('; ')} ${a.icons.offStroke}`,
+    ].filter(Boolean)
+  }
 
   // Every page on the free plan (and, with `noOrders`, no orders yet): the app as such an account sees it.
   const freePlan = async (page, noOrders = false) => {
@@ -1597,19 +1636,7 @@ async function shopFlows() {
         const label = `${qa} ${width}px ${lang} ${theme}`
         const lock = await lockOf(page, qa)
         if (!lockRight(lock)) fails.push(`${label}: ${JSON.stringify(lock).slice(0, 160)}`)
-        const a = await page.evaluate(auditInPage, { minTarget: width < 1024 ? 44 : 40, palette: [...PALETTE[theme], ...PALETTE.shared], iconColors: ICON_COLORS[theme], contentIcons: CONTENT_ICONS })
-        const offScale = Object.keys(a.typeScale).filter((k) => !TYPE_SCALE.has(k))
-        const problems = [
-          a.overflowX > 0 && `${a.overflowX}px too wide`,
-          a.small.length && `small ${a.small.slice(0, 2).map((t) => `${t.el} ${t.w}×${t.h}`).join('; ')}`,
-          a.unnamed.length && `unnamed ${a.unnamed[0].el}`,
-          a.truncated.length && FONTS_PRESENT && `clipped ${a.truncated[0]}`,
-          a.contrastFails.length && `contrast ${a.contrastFails[0].el} ${a.contrastFails[0].ratio}`,
-          offScale.length && `type ${offScale.join(', ')}`,
-          a.rounded.length && `radius ${a.rounded[0]}`,
-          a.offPalette.length && `colour ${a.offPalette[0]}`,
-          (a.icons.misplaced.length || a.icons.offColor.length || a.icons.offStroke) && `icons ${[...a.icons.misplaced, ...a.icons.offColor].join('; ')} ${a.icons.offStroke}`,
-        ].filter(Boolean)
+        const problems = await designProblems(page, width, theme)
         if (problems.length) fails.push(`${label}: ${problems.join(' | ')}`)
         if (width === 390 && theme === 'light') await shot(page, `plan-lock-${qa}-${lang}`, false)
       }
@@ -1673,6 +1700,162 @@ async function shopFlows() {
     const bad = unexpected(log)
     check('Orders: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
     await context.close()
+  })
+
+  // A receipt's pixels where the app's colours must be: [x, y] in its picture → the colour there.
+  const pixelsOf = (page, bytes, type, points) =>
+    page.evaluate(
+      async ({ data, type, points }) => {
+        const raw = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+        const bitmap = await createImageBitmap(new Blob([raw], { type }))
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+        const ctx = canvas.getContext('2d')
+        ctx.drawImage(bitmap, 0, 0)
+        return points.map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data.slice(0, 3)])
+      },
+      { data: Buffer.from(bytes).toString('base64'), type, points },
+    )
+  const nearColour = (got, want, tolerance) => got.every((value, index) => Math.abs(value - want[index]) <= tolerance)
+  /** The JPEG a receipt's PDF shows (its one picture). */
+  const jpegOf = (pdf) => {
+    const body = pdf.toString('latin1')
+    const start = body.indexOf('stream\n', body.indexOf('/DCTDecode')) + 'stream\n'.length
+    return pdf.subarray(start, body.indexOf('\nendstream', start))
+  }
+
+  await step('Orders: each order’s code, every answer, and its receipt (a PDF for the owner, a picture for the buyer)', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/orders', session: true, waitFor: '[data-qa=orders-list]' })
+    const codes = await page.$$eval('[data-qa=order-row]', (rows) => rows.map((row) => row.querySelector('[data-qa=order-code]')?.textContent.trim()))
+    check('Each order shows its short code (6 letters and digits, none that look alike)', codes.length === 5 && new Set(codes).size === 5 && codes.every((c) => /^#[2-9A-HJ-NP-Z]{6}$/.test(c)), codes.join(' '))
+    await page.click('[data-qa=order-row][data-order=so_d2]')
+    await waitOpen(page, 'order')
+    const code = (await text(page, `${dialog('order')} [data-qa=order-code-value]`)).trim()
+    check('Its details start with the code, to copy in one tap', code === 'M4XH82' && (await count(page, `${dialog('order')} [data-qa=order-code-copy]`)) === 1, code)
+    const labels = await page.$$eval(`${dialog('order')} [data-qa=order-details] dt`, (els) => els.map((e) => e.textContent.trim()))
+    check('Every question the form asked is in its details (colour, how many, the note)', ['ڕەنگ', 'دانە', 'تێبینی'].every((label) => labels.includes(label)), labels.join(', '))
+
+    const [pdf] = await Promise.all([page.waitForEvent('download'), page.click(`${dialog('order')} [data-qa=order-receipt][data-kind=pdf]`)])
+    const pdfBytes = readFileSync(await pdf.path())
+    const body = pdfBytes.toString('latin1')
+    const box = /\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(body)
+    check(
+      'The PDF: one A5 page (148 mm wide, 210 mm or longer) with the receipt drawn sharp, named by its code',
+      pdf.suggestedFilename() === 'welambot-M4XH82.pdf' && body.startsWith('%PDF-1.4') && /\/Count 1\b/.test(body) && Number(box?.[1]) === 419.53 && Number(box?.[2]) >= 595 && body.includes('/Width 1260') && body.trimEnd().endsWith('%%EOF') && pdfBytes.length < 1_500_000,
+      `${pdf.suggestedFilename()} ${pdfBytes.length} bytes ${box?.[0]}`,
+    )
+    const [png] = await Promise.all([page.waitForEvent('download'), page.click(`${dialog('order')} [data-qa=order-receipt][data-kind=image]`)])
+    const pngBytes = readFileSync(await png.path())
+    const size = { width: pngBytes.readUInt32BE(16), height: pngBytes.readUInt32BE(20) }
+    check('The picture: a PNG a phone’s width (1080 px), as Messenger shows it', png.suggestedFilename() === 'welambot-M4XH82.png' && pngBytes.readUInt32BE(0) === 0x89504e47 && size.width === 1080 && size.height >= 1500 && size.height <= 6000, JSON.stringify(size))
+    // The picture: the app's canvas around the card, the white card, the tick's light blue circle. The PDF: the
+    // blue band with Welambot, the white page, the summary's light grey.
+    const picture = await pixelsOf(page, pngBytes, 'image/png', [[5, 5], [540, 303], [486, 438]])
+    const page1 = await pixelsOf(page, jpegOf(pdfBytes), 'image/jpeg', [[30, 30], [30, 300], [600, 336]])
+    check(
+      'Both in the app’s colours: the picture’s canvas, card and tick; the PDF’s blue band, white page and grey summary',
+      nearColour(picture[0], [245, 248, 252], 1) && nearColour(picture[1], [255, 255, 255], 1) && nearColour(picture[2], [237, 244, 255], 1) && nearColour(page1[0], [0, 90, 238], 8) && nearColour(page1[1], [255, 255, 255], 6) && nearColour(page1[2], [245, 248, 252], 6),
+      JSON.stringify({ picture, pdf: page1 }),
+    )
+
+    // Approved with "tell the buyer" on (its buyer wrote within 24 hours): the news and the receipt go.
+    await page.click(`${dialog('order')} [data-qa=order-set-status][data-status=approved]`)
+    const told = await toastText(page)
+    check('Approved, the buyer told: the message and the receipt’s picture go to Messenger, it says', told === 'کڕیار ئاگادار کرایەوە و پسووڵەکەی بۆ چوو', told)
+    await page.goBack()
+    await waitClosed(page, 'order')
+    // A buyer whose 24 hours have passed.
+    await page.click('[data-qa=order-row][data-order=so_d4]')
+    await waitOpen(page, 'order')
+    const closed = await text(page, `${dialog('order')} [data-qa=order-details]`)
+    check(
+      'Outside Messenger’s 24 hours, telling the buyer is still on: it says the message goes when they next write',
+      !(await page.isDisabled(`${dialog('order')} [data-qa=order-notify]`)) && (await page.getAttribute(`${dialog('order')} [data-qa=order-notify]`, 'aria-checked')) === 'true' && closed.includes('هەر کاتێک کڕیار نامە بۆ پەیجەکە بنووسێت'),
+    )
+    await page.click(`${dialog('order')} [data-qa=order-set-status][data-status=delivered]`)
+    // The approval's toast may still be showing: this change's own.
+    const queuedToast = page.locator('[data-qa=toast]', { hasText: 'دۆخ گۆڕا' })
+    await queuedToast.first().waitFor({ timeout: 4000 }).catch(() => {})
+    const queued = (await queuedToast.count()) ? (await queuedToast.first().innerText()).trim() : await toastText(page)
+    await page.locator(`${dialog('order')} [data-qa=order-waiting]`).waitFor({ timeout: 3000 }).catch(() => {})
+    check('…changed: it says the buyer is told when they write, and the order shows a message waiting', queued === 'دۆخ گۆڕا؛ کاتێک کڕیار نامە بنووسێت ئاگادار دەکرێتەوە' && (await count(page, `${dialog('order')} [data-qa=order-waiting]`)) === 1, queued)
+    const bad = unexpected(log)
+    check('Codes and receipts: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+
+    // In English and in the dark: the PDF in the owner's language, the picture in the buyer's (Kurdish); paper is
+    // light in either theme.
+    const dark = await openPage({ width: 1280, lang: 'en', theme: 'dark', colorScheme: 'dark', route: '/orders', session: true, waitFor: '[data-qa=orders-list]' })
+    await dark.page.click('[data-qa=order-row][data-order=so_d1]')
+    await waitOpen(dark.page, 'order')
+    const [enPdf] = await Promise.all([dark.page.waitForEvent('download'), dark.page.click(`${dialog('order')} [data-qa=order-receipt][data-kind=pdf]`)])
+    const [enPng] = await Promise.all([dark.page.waitForEvent('download'), dark.page.click(`${dialog('order')} [data-qa=order-receipt][data-kind=image]`)])
+    const enPicture = await pixelsOf(dark.page, readFileSync(await enPng.path()), 'image/png', [[5, 5], [540, 303]])
+    const enPage = await pixelsOf(dark.page, jpegOf(readFileSync(await enPdf.path())), 'image/jpeg', [[30, 30], [30, 300]])
+    check(
+      'The dark theme does not darken them (paper stays light), on a desktop they download as K7Q29P’s files',
+      enPdf.suggestedFilename() === 'welambot-K7Q29P.pdf' && nearColour(enPicture[0], [245, 248, 252], 1) && nearColour(enPicture[1], [255, 255, 255], 1) && nearColour(enPage[0], [0, 90, 238], 8) && nearColour(enPage[1], [255, 255, 255], 6),
+      JSON.stringify({ enPicture, enPage }),
+    )
+    await dark.context.close()
+  })
+
+  await step('The order form for each kind of shop: its own questions and ready answers, any other on request', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/templates/t2', session: true, waitFor: '[data-qa=template-form]' })
+    await page.locator('[data-qa=order-section]').waitFor()
+    const pick = async (category) => {
+      await page.click('[data-qa=order-category-change]')
+      await page.click(`[data-qa=order-category][data-category=${category}]`)
+      return page.evaluate(() => ({
+        fields: [...document.querySelectorAll('[data-qa=order-field]')].map((e) => `${e.dataset.field}${e.getAttribute('aria-checked') === 'true' ? '' : '-'}`).join(','),
+        lists: Object.fromEntries([...document.querySelectorAll('[data-qa^=order-][data-qa$=s]')].filter((e) => e.querySelector('[data-qa=word]')).map((e) => [e.dataset.qa, [...e.querySelectorAll('[data-qa=word]')].map((w) => w.innerText.trim())])),
+      }))
+    }
+    const cake = await pick('sweets')
+    check(
+      'A cake shop asks the flavour, the weight, when to deliver, what to write, a note; with ready answers for each',
+      cake.fields === 'flavor,weight,date,message,notes' && cake.lists['order-flavors']?.length >= 3 && cake.lists['order-weights']?.length >= 3 && cake.lists['order-dates']?.length >= 2,
+      JSON.stringify(cake).slice(0, 240),
+    )
+    await page.click('[data-qa=order-more-fields]')
+    const all = await page.$$eval('[data-qa=order-field]', (els) => els.map((e) => `${e.dataset.field}${e.getAttribute('aria-checked') === 'true' ? '' : '-'}`).join(','))
+    check('“More questions” offers every other question, off', all === 'model-,size-,age-,color-,flavor,weight,quantity-,date,message,notes', all)
+    const phones = await pick('phones')
+    check('A phone shop asks the model first, then the colour and how many', phones.fields.startsWith('model,color,quantity,notes'), phones.fields)
+    const kids = await pick('kids')
+    check('Children’s things ask the child’s age, with ready ages', kids.fields.startsWith('age,color,quantity,notes') && kids.lists['order-ages']?.length >= 3, JSON.stringify(kids).slice(0, 200))
+    await page.fill('[data-qa=order-product]', 'جلی منداڵان')
+    await page.click('[data-qa=template-save]')
+    await page.locator('[data-qa=templates-screen]').waitFor()
+    await page.waitForTimeout(300)
+    const saved = (await stored(page))?.templates?.find((t) => t.id === 't2')?.order
+    check('Saved with its kind, questions and ready ages', saved?.category === 'kids' && saved.fields.join() === 'age,color,quantity,notes' && saved.ages.length >= 3, JSON.stringify(saved && { category: saved.category, fields: saved.fields, ages: saved.ages }))
+    const bad = unexpected(log)
+    check('Kinds of shop: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
+
+  await step('The order form and an order’s details follow the design rules (languages, widths, themes)', async () => {
+    const fails = []
+    const combos = []
+    for (const width of [320, 390, 768, 1440]) for (const lang of LANGS) combos.push({ width, lang, theme: 'light' })
+    for (const lang of LANGS) combos.push({ width: 390, lang, theme: 'dark' })
+    for (const { width, lang, theme } of combos) {
+      const { context, page } = await openPage({ width, lang, theme, colorScheme: theme, route: '/templates/t2', session: true, waitFor: '[data-qa=template-form]' })
+      const label = `${width}px ${lang} ${theme}`
+      await page.locator('[data-qa=order-section]').waitFor()
+      await page.click('[data-qa=order-category-change]')
+      await page.locator('[data-qa=order-categories]').scrollIntoViewIfNeeded()
+      await settle(page)
+      for (const problem of await designProblems(page, width, theme)) fails.push(`editor ${label}: ${problem}`)
+      await go(page, '/orders', '[data-qa=orders-list]')
+      await page.click('[data-qa=order-row][data-order=so_d2]')
+      await waitOpen(page, 'order')
+      await settle(page)
+      for (const problem of await designProblems(page, width, theme)) fails.push(`order ${label}: ${problem}`)
+      if (width === 390 && theme === 'light') await shot(page, `order-details-${lang}`, false)
+      await context.close()
+    }
+    check(`Kinds of shop and an order’s details right in ${combos.length} combinations: sizes, colours, corners, icons, touch targets`, fails.length === 0, fails.slice(0, 3).join(' ‖ '))
   })
 
   await step('Orders for an Instagram account, and for a page with no paid plan', async () => {
@@ -2022,9 +2205,15 @@ async function notificationFlows() {
     await step(`Notifications ${width}px`, async () => {
       const { context, page } = await openPage({ width, route: '/home', session: true })
       const label = await page.getAttribute('[data-qa=bell]', 'aria-label')
-      check(`${width}px: the bell shows 3 unread (badge and spoken label)`, (await text(page, '[data-qa=badge]')) === '3' && label.includes('3'), label)
+      check(`${width}px: the bell shows 4 unread (badge and spoken label)`, (await text(page, '[data-qa=bell] [data-qa=badge]')) === '4' && label.includes('4'), label)
       await page.click('[data-qa=bell]')
       await waitOpen(page, 'notifications')
+      const order = (await text(page, `${dialog('notifications')} [data-qa=notification] >> nth=1`)).replace(/\s+/g, ' ')
+      check(
+        `${width}px: a buyer’s new order is a notice: who, to which page, what, and its code`,
+        ['داواکارییەکی نوێ', 'سارا', 'دوکانی ئاراس', 'جانتای چەرمی دەستکرد', 'K7Q29P'].every((part) => order.includes(part)),
+        order.slice(0, 160),
+      )
       if (width >= 1024) {
         const pos = await page.evaluate(() => {
           const b = document.querySelector('[data-qa=bell]').getBoundingClientRect()
@@ -2034,7 +2223,7 @@ async function notificationFlows() {
         check('Desktop: opens under the bell, lined up with it', near(pos.gap, 6, 2) && near(pos.left, 0, 2), JSON.stringify(pos))
       }
       await page.click('[data-qa=mark-all-read]')
-      check(`${width}px: “mark all read” clears the badge`, (await count(page, '[data-qa=badge]')) === 0 && (await count(page, '[data-qa=mark-all-read]')) === 0)
+      check(`${width}px: “mark all read” clears the badge`, (await count(page, '[data-qa=bell] [data-qa=badge]')) === 0 && (await count(page, '[data-qa=mark-all-read]')) === 0)
       await page.click('[data-qa=notification] >> nth=0')
       await page.waitForURL('**/plans')
       await waitClosed(page, 'notifications')
@@ -2046,6 +2235,22 @@ async function notificationFlows() {
       await context.close()
     })
   }
+
+  await step('A new order’s notice opens that page’s orders', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/home', session: true, pageId: 'p2' })
+    await page.click('[data-qa=bell]')
+    await waitOpen(page, 'notifications')
+    await page.click(`${dialog('notifications')} [data-qa=notification] >> nth=1`)
+    await page.locator('[data-qa=orders-list]').waitFor()
+    await waitClosed(page, 'notifications')
+    const where = await page.evaluate(() => ({ path: location.pathname, page: document.querySelector('[data-qa=orders-screen]')?.innerText.includes('K7Q29P') }))
+    check('From another page: it switches to the order’s page and opens Orders, the order in the list', where.path === '/orders' && where.page && clean(await overlayState(page)), JSON.stringify(where))
+    const bell = await page.getAttribute('[data-qa=bell]', 'aria-label')
+    check('…and that notice is read (the bell counts one less)', bell.includes('3'), bell)
+    const bad = unexpected(log)
+    check('New-order notice: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
 }
 
 // ---------------------------------------------------------------- menu and sidebar
@@ -2094,6 +2299,76 @@ async function menuAndSidebar() {
       await page.goBack()
       await page.locator('[data-qa=home]').waitFor()
       check(`${lang}: back returns home with no panel open`, clean(await overlayState(page)))
+      await context.close()
+    })
+  }
+
+  await step('Phones: the page’s new orders are counted on the menu button', async () => {
+    const shop = await openPage({ width: 390, route: '/home', session: true })
+    const button = await shop.page.evaluate(() => {
+      const b = document.querySelector('[data-qa=menu-button]')
+      return { badge: b.querySelector('[data-qa=badge]')?.textContent, label: b.getAttribute('aria-label') }
+    })
+    check('Two new orders: “2” on the menu button, and its name says so', button.badge === '2' && button.label === 'کردنەوەی مینیو، 2 داواکاریی نوێ', JSON.stringify(button))
+    await shop.context.close()
+    const cafe = await openPage({ width: 390, route: '/home', session: true, pageId: 'p2' })
+    const none = await cafe.page.evaluate(() => ({ badge: document.querySelectorAll('[data-qa=menu-button] [data-qa=badge]').length, label: document.querySelector('[data-qa=menu-button]').getAttribute('aria-label') }))
+    check('A page with none: no count, the button’s usual name', none.badge === 0 && none.label === 'کردنەوەی مینیو', JSON.stringify(none))
+    await cafe.context.close()
+  })
+
+  for (const [where, width] of [
+    ['sidebar', 1280],
+    ['menu', 390],
+  ]) {
+    await step(`A short screen: the ${where}’s middle scrolls, the logo and the account stay`, async () => {
+      const { context, page } = await openPage({ width, height: 560, route: '/home', session: true })
+      const open = async () => {
+        if (where !== 'menu') return
+        await page.click('[data-qa=menu-button]')
+        await waitOpen(page, 'menu')
+        await page.waitForTimeout(350)
+      }
+      await open()
+      const root = where === 'menu' ? dialog('menu') : '[data-qa=sidebar]'
+      const measure = () =>
+        page.evaluate((root) => {
+          const panel = document.querySelector(root)
+          const area = panel.querySelector('[data-qa=sidebar-scroll]')
+          const box = area.getBoundingClientRect()
+          const logo = panel.querySelector('svg.text-logo').getBoundingClientRect()
+          const account = panel.querySelector('[data-qa=account]').getBoundingClientRect()
+          const support = panel.querySelector('[data-qa=support]').getBoundingClientRect()
+          const shown = (r) => r.top >= 0 && r.bottom <= innerHeight + 0.5
+          return {
+            scrolls: area.scrollHeight > area.clientHeight + 1,
+            panelStill: panel.scrollHeight <= panel.clientHeight + 1,
+            logo: shown(logo),
+            account: shown(account),
+            support: support.top >= box.top && support.bottom <= box.bottom + 0.5,
+            lineTop: getComputedStyle(area.previousElementSibling).borderBottomColor,
+            lineBottom: getComputedStyle(area.nextElementSibling).borderTopColor,
+            bar: getComputedStyle(area).scrollbarWidth,
+          }
+        }, root)
+      const clear = 'rgba(0, 0, 0, 0)'
+      const before = await measure()
+      check(
+        `${where}: the middle scrolls (a thin bar), the logo and the account stay in view, a line over the account`,
+        before.scrolls && before.panelStill && before.logo && before.account && !before.support && before.lineTop === clear && before.lineBottom !== clear && before.bar === 'thin',
+        JSON.stringify(before),
+      )
+      await page.evaluate((root) => {
+        const area = document.querySelector(root).querySelector('[data-qa=sidebar-scroll]')
+        area.scrollTop = area.scrollHeight
+      }, root)
+      await page.waitForTimeout(300)
+      const after = await measure()
+      check(`${where}: scrolled to its end, support is in view, a line under the logo, none over the account`, after.support && after.logo && after.account && after.lineTop !== clear && after.lineBottom === clear, JSON.stringify(after))
+      await page.setViewportSize({ width, height: 1000 })
+      await page.waitForTimeout(350)
+      const tall = await measure()
+      check(`${where}: a tall screen has everything in view, nothing to scroll, no lines`, !tall.scrolls && tall.support && tall.account && tall.lineTop === clear && tall.lineBottom === clear, JSON.stringify(tall))
       await context.close()
     })
   }

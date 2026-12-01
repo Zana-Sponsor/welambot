@@ -50,6 +50,7 @@ export const ckb: Messages = {
   },
   menu: {
     open: 'کردنەوەی مینیو',
+    openNew: (orders) => `کردنەوەی مینیو، ${orders} داواکاریی نوێ`,
     close: 'داخستنی مینیو',
     title: 'مینیو',
     switchPage: 'گۆڕینی پەیج',
@@ -81,6 +82,8 @@ export const ckb: Messages = {
     orderCancelledBody: (pkg, page) => `داواکاریی پلانی ${pkg} بۆ ${page} ڕەتکرایەوە؛ بۆ زانیاری زیاتر پەیوەندیمان پێوە بکە.`,
     specialOffer: 'ئۆفەرێکی تایبەت بۆ تۆ',
     specialOfferBody: (pkg, page, price, date) => `${pkg} بۆ ${page} بە ${price}، تا ${date}.`,
+    newOrder: 'داواکارییەکی نوێ',
+    newOrderBody: (buyer, product, page, code) => `${buyer || 'کڕیارێک'} داواکارییەکی${page ? ` بۆ ${page}` : ''} ناردووە: ${product}\nکۆدی داواکاری: ${code}`,
     planEnded: 'پلانەکەت کۆتایی هات',
     planEndedBody: (page, posts) =>
       posts > 0

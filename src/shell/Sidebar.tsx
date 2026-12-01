@@ -1,4 +1,4 @@
-import type { Ref } from 'react'
+import { useEffect, useRef, useState, type Ref, type RefObject } from 'react'
 import { Link, useRoute, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ChevronsUpDown, ExternalLink, Send, X } from '../components/icons'
@@ -16,9 +16,34 @@ interface SidebarContentProps {
   switcherRef?: Ref<HTMLButtonElement>
 }
 
+/** Whether a scrolling area has more above and below what shows (a line marks each edge then). */
+function useEdges(ref: RefObject<HTMLElement | null>) {
+  const [edges, setEdges] = useState({ above: false, below: false })
+  useEffect(() => {
+    const area = ref.current
+    if (!area) return
+    const measure = () => {
+      const above = area.scrollTop > 0
+      const below = area.scrollTop + area.clientHeight < area.scrollHeight - 1
+      setEdges((was) => (was.above === above && was.below === below ? was : { above, below }))
+    }
+    measure()
+    area.addEventListener('scroll', measure, { passive: true })
+    const observer = new ResizeObserver(measure)
+    observer.observe(area)
+    if (area.firstElementChild) observer.observe(area.firstElementChild)
+    return () => {
+      area.removeEventListener('scroll', measure)
+      observer.disconnect()
+    }
+  }, [ref])
+  return edges
+}
+
 /**
  * Logo, the page being managed (switch in one click, or open it on Facebook), the sections,
  * and the Facebook account at the bottom. Shared by the desktop sidebar and the phone drawer.
+ * The logo and the account stay; on a short screen what is between them scrolls.
  */
 export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
   const { t } = useSettings()
@@ -27,10 +52,12 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
   const { route } = useRoute()
   const { openOverlay } = useRouterActions()
   const active = activeNavKey(route)
+  const scroller = useRef<HTMLDivElement>(null)
+  const edges = useEdges(scroller)
 
   return (
-    <div className="flex min-h-full flex-col">
-      <div className="flex h-16 shrink-0 items-center justify-between pe-1.5 ps-5">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className={cx('flex h-16 shrink-0 items-center justify-between border-b pe-1.5 ps-5 transition-[border-color] duration-150', edges.above ? 'border-line' : 'border-transparent')}>
         <Link to="/home" aria-label={`Welambot, ${t.nav.home}`} className="flex h-11 items-center">
           <Logo height={26} decorative />
         </Link>
@@ -41,6 +68,8 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
         )}
       </div>
 
+      <div ref={scroller} data-qa="sidebar-scroll" className="thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div className="flex min-h-full flex-col pb-3">
       {page && (
         <div className="mx-3 overflow-hidden rounded-card border border-line bg-surface shadow-card">
           <button
@@ -119,9 +148,12 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
           <span className="text-caption text-fg-3">{t.menu.supportHint}</span>
         </a>
       </div>
+      </div>
+      </div>
 
       {app.session && (
-        <Link to="/profile" data-qa="account" className="m-3 mt-6 flex items-center gap-3 rounded-control border border-line px-3 py-2.5 transition-colors duration-100 hover:bg-subtle">
+        <div className={cx('shrink-0 border-t pt-3 transition-[border-color] duration-150', edges.below ? 'border-line' : 'border-transparent')}>
+        <Link to="/profile" data-qa="account" className="mx-3 mb-3 flex items-center gap-3 rounded-control border border-line px-3 py-2.5 transition-colors duration-100 hover:bg-subtle">
           <Avatar name={app.session.fullName} src={app.session.picture} size={36} tone={1} />
           <span className="min-w-0">
             <span className="block truncate text-label text-fg">
@@ -130,6 +162,7 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
             <span className="block text-caption text-fg-3">{t.menu.facebookAccount}</span>
           </span>
         </Link>
+        </div>
       )}
     </div>
   )

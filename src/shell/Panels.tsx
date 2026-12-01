@@ -138,14 +138,19 @@ function describe(notice: Notice, t: Messages, pageName: string, planEnds: strin
       const body = t.notifications.specialOfferBody(pkg, pageName, price, notice.endsAt ? t.formatDate(parseDate(notice.endsAt.slice(0, 10))) : '')
       return { title: t.notifications.specialOffer, body: notice.note ? `${body}\n${notice.note}` : body }
     }
+    case 'newOrder':
+      // People's words kept apart from the sentence around them (a Kurdish product in an English sentence).
+      return { title: t.notifications.newOrder, body: t.notifications.newOrderBody(notice.buyer ? `\u2068${notice.buyer}\u2069` : '', `\u2068${notice.product ?? ''}\u2069`, pageName, notice.code ?? '') }
     default:
       return { title: t.notifications.newDevice }
   }
 }
 
-/** Where a notice leads: its page's plan, its posts, or Profile (devices); an admin's message stays here. */
+/** Where a notice leads: its page's plan, its posts, its orders, or Profile (devices); an admin's message stays here. */
 function targetOf(notice: Notice): string | null {
   switch (notice.kind) {
+    case 'newOrder':
+      return '/orders'
     case 'planEnding':
     case 'orderCancelled':
     case 'planEnded':

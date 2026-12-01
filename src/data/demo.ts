@@ -83,8 +83,37 @@ export interface TemplateTopic {
   images: TemplateImage[]
 }
 
-export type OrderCategory = 'clothing' | 'shoes' | 'beauty' | 'cleaning' | 'food' | 'electronics' | 'other'
-export type OrderField = 'size' | 'color' | 'quantity' | 'notes'
+/** What a shop sells (src/data/orderForm.ts: each kind's questions; server/src/types.ts: the same list). */
+export type OrderCategory =
+  | 'clothing'
+  | 'shoes'
+  | 'kids'
+  | 'bags'
+  | 'accessories'
+  | 'jewelry'
+  | 'perfume'
+  | 'beauty'
+  | 'cleaning'
+  | 'food'
+  | 'sweets'
+  | 'meals'
+  | 'electronics'
+  | 'phones'
+  | 'home'
+  | 'furniture'
+  | 'books'
+  | 'health'
+  | 'sports'
+  | 'car'
+  | 'flowers'
+  | 'pets'
+  | 'other'
+/** A question the form may ask after the phone, the city and the address. */
+export type OrderField = 'model' | 'size' | 'age' | 'color' | 'flavor' | 'weight' | 'quantity' | 'date' | 'message' | 'notes'
+/** The questions answered by a choice: the owner's buttons, or the buyer's own words. */
+export type ChoiceField = 'model' | 'size' | 'age' | 'color' | 'flavor' | 'weight' | 'date'
+/** Each choice question's list of answers in the form. */
+export type ChoiceList = 'models' | 'sizes' | 'ages' | 'colors' | 'flavors' | 'weights' | 'dates'
 
 /**
  * The order form (Facebook pages on a paid plan): a comment with one of its words gets its button in the private
@@ -99,8 +128,13 @@ export interface OrderForm {
   /** Asked after the phone, the city and the address (always asked). */
   fields: OrderField[]
   /** The answers offered as buttons (the buyer may type another). */
+  models: string[]
   sizes: string[]
+  ages: string[]
   colors: string[]
+  flavors: string[]
+  weights: string[]
+  dates: string[]
   cities: string[]
 }
 
@@ -167,7 +201,7 @@ export interface SpecialOffer {
  * orderCancelled, planEnded: the server's notices about a page's plan; specialOffer: a special offer an admin
  * sent the page. These are worded here in the app's language.
  */
-export type NoticeKind = 'planEnding' | 'replies' | 'device' | 'message' | 'planActive' | 'orderCancelled' | 'planEnded' | 'specialOffer'
+export type NoticeKind = 'planEnding' | 'replies' | 'device' | 'message' | 'planActive' | 'orderCancelled' | 'planEnded' | 'specialOffer' | 'newOrder'
 
 export interface Notice {
   id: string
@@ -190,6 +224,10 @@ export interface Notice {
   note?: string
   /** The page's name when the notice was made, for a page no longer in the list. */
   pageName?: string
+  /** A buyer's new order (newOrder): its code, what, and the buyer's first name. */
+  code?: string
+  product?: string
+  buyer?: string
 }
 
 export function isoInDays(days: number): string {
@@ -345,13 +383,18 @@ export function seedTemplates(): Template[] {
       ],
       order: {
         on: true,
-        category: 'clothing',
+        category: 'bags',
         words: ['دەمەوێت', 'داواکردن', 'ئۆردەر', 'اريد', 'اطلب', 'order'],
         product: 'جانتای چەرمی دەستکرد',
         price: '35,000 دینار',
         fields: ['color', 'quantity', 'notes'],
+        models: [],
         sizes: [],
+        ages: [],
         colors: ['قاوەیی', 'ڕەش'],
+        flavors: [],
+        weights: [],
+        dates: [],
         cities: ['هەولێر', 'سلێمانی', 'دهۆک', 'کەرکووک'],
       },
     },
@@ -373,6 +416,7 @@ export function seedOffers(): SpecialOffer[] {
 export function seedNotices(): Notice[] {
   return [
     { id: 'n1', kind: 'planEnding', pageId: 'p2', minutesAgo: 12, read: false },
+    { id: 'n5', kind: 'newOrder', pageId: 'p1', code: 'K7Q29P', product: 'جانتای چەرمی دەستکرد', buyer: 'سارا', minutesAgo: 25, read: false },
     { id: 'n2', kind: 'replies', pageId: 'p1', count: 12, minutesAgo: 47, read: false },
     { id: 'n3', kind: 'device', minutesAgo: 180, read: false },
     { id: 'n4', kind: 'planActive', pageId: 'p1', packageId: 'basic', endsAt: isoInDays(23), minutesAgo: 7 * 24 * 60, read: true },

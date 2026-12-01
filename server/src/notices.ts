@@ -10,7 +10,7 @@ import type { Notice, NoticeData, NoticeKind, Page } from './types.ts'
  * the Kurdish title and body are only for an app too old to know the kind.
  */
 
-export type PlanNoticeKind = Exclude<NoticeKind, 'message' | 'special_offer'>
+export type PlanNoticeKind = Exclude<NoticeKind, 'message' | 'special_offer' | 'shop_order'>
 
 const FALLBACK: Record<PlanNoticeKind, { title: string; body: (page: string) => string }> = {
   plan_active: { title: 'پلانەکەت چالاک کرا', body: (page) => `پلانی ${page} چالاک کرا.` },
@@ -42,4 +42,13 @@ export async function sendNotice(store: Store, log: Logger, notice: Notice): Pro
   } catch (error) {
     log.error('notice.failed', { kind: notice.kind, error })
   }
+}
+
+/**
+ * A customer's notices as the app lists them: the newest 50, and beside them the newest 20 about buyers' new
+ * orders (so a busy shop's orders never push out its plan's notices or an admin's message).
+ */
+export async function customerNotices(store: Store, userId: string): Promise<Notice[]> {
+  const [others, orders] = await Promise.all([store.listNotices({ limit: 50, userId, notKind: 'shop_order' }), store.listNotices({ limit: 20, userId, kind: 'shop_order' })])
+  return [...others, ...orders].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
 }

@@ -1,15 +1,34 @@
 import type { FacebookConfig } from './config.ts'
 import { openToken } from './fbkit.ts'
 import { type ChatMessage, GraphError, type Graph } from './graph.ts'
-import { HttpError, RateLimiter, readJson } from './http.ts'
-import { asObject, choiceParam, dateParam, iso, KeyedLock, type Kit, MINUTE, onlyFields, signedIn, wholeParam } from './kit.ts'
+import { randomBytes } from 'node:crypto'
+import { HttpError, RateLimiter, readJson, readRaw } from './http.ts'
+import { asObject, choiceParam, dateParam, header, iso, KeyedLock, type Kit, MINUTE, onlyFields, signedIn, wholeParam } from './kit.ts'
 import type { Logger } from './log.ts'
-import { ANSWER_PAYLOAD_PREFIX, ORDER_PAYLOAD_PREFIX } from './meta.ts'
+import { ANSWER_PAYLOAD_PREFIX, imageInfo, ORDER_PAYLOAD_PREFIX } from './meta.ts'
+import { sendNotice } from './notices.ts'
 import { paidPlan } from './replies.ts'
-import { newId } from './security.ts'
-import type { ShopOrderPatch, Store } from './store.ts'
+import { newId, newOrderCode } from './security.ts'
+import { ConflictError, type ShopOrderPatch, type Store } from './store.ts'
 import { erbilDay } from './time.ts'
-import { ORDER_STEPS, SHOP_ORDER_STATUSES, type OrderStep, type Page, type PageLink, type ShopOrder, type ShopOrderStatus, type TemplateOrderForm } from './types.ts'
+import {
+  CHOICE_FIELDS,
+  CHOICE_LISTS,
+  ORDER_FIELDS,
+  ORDER_STEPS,
+  SHOP_ORDER_STATUSES,
+  type ChoiceField,
+  type Notice,
+  type OrderField,
+  type OrderStep,
+  type Page,
+  type PageLink,
+  type PendingNotice,
+  type ShopOrder,
+  type ShopOrderStatus,
+  type ShopReceipt,
+  type TemplateOrderForm,
+} from './types.ts'
 import { nextCursor, pagesFor, peopleFor } from './views.ts'
 import { answerIs, CANCEL_WORDS, fold, iraqiMobile, NONE_WORDS, phoneShown, quantityOf, type ReplyLang, YES_WORDS } from './words.ts'
 import { XLSX_TYPE, xlsx } from './xlsx.ts'
@@ -19,9 +38,11 @@ import { XLSX_TYPE, xlsx } from './xlsx.ts'
  * (replies.ts); the buyer's tap opens the conversation (Messenger lets the page answer for 24 hours after the
  * buyer's last message), and the form asks, one by one, their mobile number (an Iraqi one: 07X XXXX XXXX,
  * however it is typed; a wrong one is asked again, saying why), the city, the address, then what the form
- * asks for the kind of shop (size, colour, how many, a note), and shows a summary to confirm. Confirmed, the
- * order is the page's: its owner sees it in the app, changes its status (the buyer is told, while Messenger
- * allows), and downloads the orders as an Excel sheet for the delivery company.
+ * asks for the kind of shop (model, size, age, colour, flavour, weight, how many, when, words to write on it,
+ * a note), and shows a summary to confirm. Confirmed, the order is the page's, with a short code both sides
+ * use: its owner is notified, sees it in the app, changes its status (the buyer is told, with the code and,
+ * once approved, the receipt's picture; outside Messenger's 24 hours it waits until the buyer writes again),
+ * and downloads the orders as an Excel sheet for the delivery company.
  *
  * Only messages of a conversation the form started are answered; anything else a buyer writes to the page is
  * left for the page's people. Facebook pages on a paid plan only (not Instagram, not the free plan).
@@ -89,18 +110,18 @@ interface FormWords {
   cityWrong: string
   address: string
   addressWrong: string
-  size: string
-  color: string
+  /** Each question the form may ask after the address. */
+  questions: Record<OrderField, string>
+  /** The model question for car accessories: the car's model and year. */
+  carModel: string
   choiceWrong: string
-  quantity: string
   quantityWrong: string
-  notes: string
   summary: string
   confirm: string
-  placed: string
+  placed: (code: string) => string
   cancelled: string
   unavailable: string
-  labels: Record<'product' | 'phone' | 'city' | 'address' | 'size' | 'color' | 'quantity' | 'notes', string>
+  labels: Record<'product' | 'phone' | 'city' | 'address' | 'code' | OrderField, string>
   buttons: Record<'cancel' | 'skip' | 'yes' | 'edit', string>
   told: Partial<Record<ShopOrderStatus, string>>
 }
@@ -114,18 +135,43 @@ export const FORM_WORDS: Readonly<Record<ReplyLang, FormWords>> = {
     cityWrong: '⚠️ تکایە ناوی شارەکە بنووسە.',
     address: '📍 ناونیشانەکەت بە وردی بنووسە (گەڕەک، شەقام، نزیک چ شوێنێک).',
     addressWrong: '⚠️ تکایە ناونیشانەکە کەمێک وردتر بنووسە.',
-    size: '📏 کام قەبارە؟',
-    color: '🎨 کام ڕەنگ؟',
+    questions: {
+      model: '📋 کام مۆدێل؟',
+      size: '📏 کام قەبارە؟',
+      age: '👶 بۆ تەمەنی چەند؟',
+      color: '🎨 کام ڕەنگ؟',
+      flavor: '😋 کام تام؟',
+      weight: '⚖️ چەند کیلۆ؟',
+      quantity: '🔢 چەند دانە؟',
+      date: '📅 کەی پێویستتە؟ ڕۆژ و کاتەکەی بنووسە، یان یەکێک هەڵبژێرە.',
+      message: '✍️ دەتەوێت چی لەسەری بنووسرێت (بۆ نموونە سەر کێک یان کارت)؟ بینووسە، یان «نییە» دابگرە.',
+      notes: '📝 تێبینیت هەیە؟ بینووسە، یان «نییە» دابگرە.',
+    },
+    carModel: '🚗 مۆدێل و ساڵی ئۆتۆمبێلەکەت چییە؟',
     choiceWrong: '⚠️ تکایە یەکێک هەڵبژێرە یان بینووسە.',
-    quantity: '🔢 چەند دانە؟',
     quantityWrong: '⚠️ تکایە ژمارەیەک لە 1 تا 99 بنووسە.',
-    notes: '📝 تێبینیت هەیە؟ بینووسە، یان «نییە» دابگرە.',
     summary: '🧾 پوختەی داواکارییەکەت:',
     confirm: 'هەموو شتێک دروستە؟',
-    placed: '✅ سوپاس! داواکارییەکەت گەیشت، بەم زووانە پەیوەندیت پێوە دەکەین.',
+    placed: (code) => `✅ سوپاس! داواکارییەکەت گەیشت، بەم زووانە پەیوەندیت پێوە دەکەین.\n🧾 کۆدی داواکاری: ${code}`,
     cancelled: 'داواکارییەکەت هەڵوەشێنرایەوە. هەر کاتێک ویستت دووبارە داوای بکەرەوە 🌷',
     unavailable: 'ببورە، ئێستا داواکردن لێرە بەردەست نییە.',
-    labels: { product: '🛍️ بەرهەم', phone: '📱 مۆبایل', city: '🏙️ شار', address: '📍 ناونیشان', size: '📏 قەبارە', color: '🎨 ڕەنگ', quantity: '🔢 دانە', notes: '📝 تێبینی' },
+    labels: {
+      product: '🛍️ بەرهەم',
+      phone: '📱 مۆبایل',
+      city: '🏙️ شار',
+      address: '📍 ناونیشان',
+      code: '🧾 کۆدی داواکاری',
+      model: '📋 مۆدێل',
+      size: '📏 قەبارە',
+      age: '👶 تەمەن',
+      color: '🎨 ڕەنگ',
+      flavor: '😋 تام',
+      weight: '⚖️ کێش',
+      quantity: '🔢 دانە',
+      date: '📅 کات',
+      message: '✍️ نووسین',
+      notes: '📝 تێبینی',
+    },
     buttons: { cancel: '❌ هەڵوەشاندنەوە', skip: 'نییە', yes: '✅ بەڵێ، بینێرە', edit: '✏️ گۆڕین' },
     told: {
       approved: '✅ داواکارییەکەت پەسەند کرا و ئامادە دەکرێت.',
@@ -143,18 +189,43 @@ export const FORM_WORDS: Readonly<Record<ReplyLang, FormWords>> = {
     cityWrong: '⚠️ اكتب اسم المدينة من فضلك.',
     address: '📍 اكتب عنوانك بالتفصيل (المنطقة، الشارع، أقرب نقطة دالة).',
     addressWrong: '⚠️ اكتب العنوان بتفصيل أكثر من فضلك.',
-    size: '📏 أي قياس؟',
-    color: '🎨 أي لون؟',
+    questions: {
+      model: '📋 أي موديل؟',
+      size: '📏 أي قياس؟',
+      age: '👶 لأي عمر؟',
+      color: '🎨 أي لون؟',
+      flavor: '😋 أي نكهة؟',
+      weight: '⚖️ كم كيلو؟',
+      quantity: '🔢 كم قطعة؟',
+      date: '📅 متى تحتاجه؟ اكتب اليوم والوقت، أو اختر واحداً.',
+      message: '✍️ ماذا تريد أن نكتب عليه (مثلاً على الكيك أو البطاقة)؟ اكتبه، أو اضغط «لا يوجد».',
+      notes: '📝 هل لديك ملاحظة؟ اكتبها، أو اضغط «لا يوجد».',
+    },
+    carModel: '🚗 ما موديل سيارتك وسنة صنعها؟',
     choiceWrong: '⚠️ اختر واحداً أو اكتبه من فضلك.',
-    quantity: '🔢 كم قطعة؟',
     quantityWrong: '⚠️ اكتب رقماً من 1 إلى 99 من فضلك.',
-    notes: '📝 هل لديك ملاحظة؟ اكتبها، أو اضغط «لا يوجد».',
     summary: '🧾 ملخص طلبك:',
     confirm: 'هل كل شيء صحيح؟',
-    placed: '✅ شكراً! وصلنا طلبك وسنتواصل معك قريباً.',
+    placed: (code) => `✅ شكراً! وصلنا طلبك وسنتواصل معك قريباً.\n🧾 رمز الطلب: ${code}`,
     cancelled: 'تم إلغاء طلبك. يمكنك الطلب مجدداً في أي وقت 🌷',
     unavailable: 'عذراً، الطلب غير متاح هنا حالياً.',
-    labels: { product: '🛍️ المنتج', phone: '📱 الموبايل', city: '🏙️ المدينة', address: '📍 العنوان', size: '📏 القياس', color: '🎨 اللون', quantity: '🔢 العدد', notes: '📝 ملاحظة' },
+    labels: {
+      product: '🛍️ المنتج',
+      phone: '📱 الموبايل',
+      city: '🏙️ المدينة',
+      address: '📍 العنوان',
+      code: '🧾 رمز الطلب',
+      model: '📋 الموديل',
+      size: '📏 القياس',
+      age: '👶 العمر',
+      color: '🎨 اللون',
+      flavor: '😋 النكهة',
+      weight: '⚖️ الوزن',
+      quantity: '🔢 العدد',
+      date: '📅 الموعد',
+      message: '✍️ النص',
+      notes: '📝 ملاحظة',
+    },
     buttons: { cancel: '❌ إلغاء', skip: 'لا يوجد', yes: '✅ نعم، أرسل', edit: '✏️ تعديل' },
     told: {
       approved: '✅ تم قبول طلبك وجارٍ تجهيزه.',
@@ -170,55 +241,70 @@ export const FORM_WORDS: Readonly<Record<ReplyLang, FormWords>> = {
 const WINDOW_MS = 24 * 60 * 60 * 1000
 const CITY_MAX = 40
 const CHOICE_MAX = 40
+/** When the buyer wants it, in their words ("Thursday evening, after 6"). */
+const DATE_MAX = 80
 const ADDRESS_MIN = 5
 const ADDRESS_MAX = 300
+const MESSAGE_MAX = 200
 const NOTES_MAX = 500
 /** A message is read as "cancel" only when it is this short (an address may well contain the word). */
 const CANCEL_WORDS_MAX = 3
 
 /** The questions a form asks, in order: always the phone, the city and the address; then its own; then the summary. */
-export const stepsOf = (form: Pick<TemplateOrderForm, 'fields'>): OrderStep[] => ORDER_STEPS.filter((step) => step === 'phone' || step === 'city' || step === 'address' || step === 'confirm' || form.fields.includes(step))
+export const stepsOf = (form: Pick<TemplateOrderForm, 'fields'>): OrderStep[] =>
+  ORDER_STEPS.filter((step) => step === 'phone' || step === 'city' || step === 'address' || step === 'confirm' || (form.fields as readonly string[]).includes(step))
 
 const answer = (value: string) => ({ payload: `${ANSWER_PAYLOAD_PREFIX}${value}` })
 const button = (title: string, value: string) => ({ title, ...answer(value) })
 const chars = (text: string) => [...text].length
+const isChoice = (step: OrderStep): step is ChoiceField => (CHOICE_FIELDS as readonly string[]).includes(step)
+
+/** What the form's questions read from an order. */
+export type FormOrder = Pick<ShopOrder, 'lang' | 'category' | 'product' | 'price' | 'phone' | 'city' | 'address' | 'steps' | OrderField>
+
+/** An order's answer to a question, as people read it (null: none). */
+export function answerOf(order: Pick<ShopOrder, OrderField>, field: OrderField): string | null {
+  const value = order[field]
+  return value === null || value === undefined || value === '' ? null : String(value)
+}
+
+/** A question's words for the kind of shop (car accessories ask the car's model and year). */
+const questionWords = (words: FormWords, category: ShopOrder['category'], field: OrderField) => (field === 'model' && category === 'car' ? words.carModel : words.questions[field])
 
 /** A question as it is sent: its words and its buttons (the form's choices, "none", always "cancel"). */
-export function questionOf(order: Pick<ShopOrder, 'lang' | 'product' | 'price' | 'phone' | 'city' | 'address' | 'size' | 'color' | 'quantity' | 'notes' | 'steps'>, step: OrderStep, form: TemplateOrderForm | null): ChatMessage {
+export function questionOf(order: FormOrder, step: OrderStep, form: TemplateOrderForm | null): ChatMessage {
   const words = FORM_WORDS[order.lang]
   const cancel = button(words.buttons.cancel, 'cancel')
-  const choices = (list: readonly string[]) => list.slice(0, 12).map((choice) => button(choice, `v:${choice}`))
+  const choices = (list: readonly string[] | undefined) => (list ?? []).slice(0, 12).map((choice) => button(choice, `v:${choice}`))
+  if (isChoice(step)) return { text: questionWords(words, order.category, step), buttons: [...choices(form?.[CHOICE_LISTS[step]]), cancel] }
   switch (step) {
     case 'phone':
       return { text: words.phone, askPhone: true, buttons: [cancel] }
     case 'city':
-      return { text: words.city, buttons: [...choices(form?.cities ?? []), cancel] }
+      return { text: words.city, buttons: [...choices(form?.cities), cancel] }
     case 'address':
       return { text: words.address, buttons: [cancel] }
-    case 'size':
-      return { text: words.size, buttons: [...choices(form?.sizes ?? []), cancel] }
-    case 'color':
-      return { text: words.color, buttons: [...choices(form?.colors ?? []), cancel] }
     case 'quantity':
-      return { text: words.quantity, buttons: [...['1', '2', '3', '4', '5'].map((value) => button(value, `v:${value}`)), cancel] }
+      return { text: words.questions.quantity, buttons: [...['1', '2', '3', '4', '5'].map((value) => button(value, `v:${value}`)), cancel] }
+    case 'message':
     case 'notes':
-      return { text: words.notes, buttons: [button(words.buttons.skip, 'skip'), cancel] }
-    case 'confirm':
+      return { text: words.questions[step], buttons: [button(words.buttons.skip, 'skip'), cancel] }
+    default:
       return { text: summaryOf(order), buttons: [button(words.buttons.yes, 'yes'), button(words.buttons.edit, 'edit'), cancel] }
   }
 }
 
 /** The order as the buyer confirms it: only what was asked. */
-export function summaryOf(order: Pick<ShopOrder, 'lang' | 'product' | 'price' | 'phone' | 'city' | 'address' | 'size' | 'color' | 'quantity' | 'notes' | 'steps'>): string {
+export function summaryOf(order: FormOrder): string {
   const words = FORM_WORDS[order.lang]
   const lines = [words.summary, `${words.labels.product}: ${order.product}${order.price ? ` — ${order.price}` : ''}`]
   if (order.phone) lines.push(`${words.labels.phone}: ${phoneShown(order.phone)}`)
   if (order.city) lines.push(`${words.labels.city}: ${order.city}`)
   if (order.address) lines.push(`${words.labels.address}: ${order.address}`)
-  if (order.steps.includes('size') && order.size) lines.push(`${words.labels.size}: ${order.size}`)
-  if (order.steps.includes('color') && order.color) lines.push(`${words.labels.color}: ${order.color}`)
-  if (order.steps.includes('quantity') && order.quantity) lines.push(`${words.labels.quantity}: ${order.quantity}`)
-  if (order.steps.includes('notes') && order.notes) lines.push(`${words.labels.notes}: ${order.notes}`)
+  for (const field of ORDER_FIELDS) {
+    const value = order.steps.includes(field) ? answerOf(order, field) : null
+    if (value) lines.push(`${words.labels[field]}: ${value}`)
+  }
   return `${lines.join('\n')}\n\n${words.confirm}`
 }
 
@@ -245,7 +331,12 @@ export function readAnswer(order: Pick<ShopOrder, 'lang' | 'step'>, input: { but
   if (text && fold(text).split(' ').length <= CANCEL_WORDS_MAX && answerIs(text, CANCEL_WORDS)) return { kind: 'cancelled' }
   const chosen = tapped?.startsWith('v:') ? tapped.slice(2).trim() : null
   const value = chosen ?? text
-  switch (order.step) {
+  const step = order.step
+  if (step && isChoice(step)) {
+    const max = step === 'date' ? DATE_MAX : CHOICE_MAX
+    return value && chars(value) <= max ? { kind: 'next', patch: { [step]: value } } : { kind: 'again', warning: value ? words.choiceWrong : null }
+  }
+  switch (step) {
     case 'phone': {
       const phone = iraqiMobile(value ?? '')
       return phone ? { kind: 'next', patch: { phone } } : { kind: 'again', warning: value ? words.phoneWrong : null }
@@ -256,20 +347,17 @@ export function readAnswer(order: Pick<ShopOrder, 'lang' | 'step'>, input: { but
       return value && chars(value) >= ADDRESS_MIN && chars(value) <= ADDRESS_MAX
         ? { kind: 'next', patch: { address: value } }
         : { kind: 'again', warning: value ? words.addressWrong : null }
-    case 'size':
-      return value && chars(value) <= CHOICE_MAX ? { kind: 'next', patch: { size: value } } : { kind: 'again', warning: value ? words.choiceWrong : null }
-    case 'color':
-      return value && chars(value) <= CHOICE_MAX ? { kind: 'next', patch: { color: value } } : { kind: 'again', warning: value ? words.choiceWrong : null }
     case 'quantity': {
       const quantity = value ? quantityOf(value) : null
       return quantity ? { kind: 'next', patch: { quantity } } : { kind: 'again', warning: value ? words.quantityWrong : null }
     }
+    case 'message':
     case 'notes': {
-      if (tapped === 'skip') return { kind: 'next', patch: { notes: null } }
+      if (tapped === 'skip') return { kind: 'next', patch: { [step]: null } }
       if (!text) return { kind: 'again', warning: null }
       // "No" only when that is all it says ("no, but in black" is a note).
       const none = NONE_WORDS.some((word) => fold(word) === fold(text))
-      return { kind: 'next', patch: { notes: none ? null : [...text].slice(0, NOTES_MAX).join('') } }
+      return { kind: 'next', patch: { [step]: none ? null : [...text].slice(0, step === 'notes' ? NOTES_MAX : MESSAGE_MAX).join('') } }
     }
     case 'confirm':
       if (tapped === 'yes' || (text && answerIs(text, YES_WORDS))) return { kind: 'placed' }
@@ -292,8 +380,44 @@ export interface DeskOptions {
   record?: (action: string, userId: string | null, details: Record<string, unknown>) => void
 }
 
-/** What became of telling the buyer about a change: sent, outside Messenger's 24 hours, refused, or nothing to say. */
-export type Told = 'sent' | 'window' | 'failed' | 'off'
+/**
+ * What became of telling the buyer about a change: sent; waiting for Messenger's 24 hours to open again (it goes
+ * when the buyer next writes to the page); refused; or nothing to say.
+ */
+export type Told = 'sent' | 'queued' | 'failed' | 'off'
+
+/** Messages waiting for one order, at most (the oldest go first when there are more). */
+const PENDING_MAX = 5
+const HOUR_MS = 60 * 60 * 1000
+/** A receipt's picture waits a week for the buyer to write again; once Messenger has it, it goes within the hour. */
+export const RECEIPT_WAIT_MS = 7 * 24 * HOUR_MS
+/** A receipt's public address, for Meta to fetch it. */
+export const receiptUrl = (apiUrl: string, id: string) => `${apiUrl.replace(/\/+$/, '')}/v1/receipts/${id}`
+
+/** What the buyer is told about a new status: the status, the order's code and what was ordered (null: nothing). */
+export function toldText(order: Pick<ShopOrder, 'lang' | 'code' | 'product'>, status: ShopOrderStatus): string | null {
+  const words = FORM_WORDS[order.lang]
+  const line = words.told[status]
+  if (!line) return null
+  return [line, order.code ? `${words.labels.code}: ${order.code}` : null, order.product ? `${words.labels.product}: ${order.product}` : null].filter(Boolean).join('\n')
+}
+
+/** The owner's notice of a buyer's new order: who (first name), what and its code, on which page. */
+export function orderNotice(page: Pick<Page, 'id' | 'ownerId' | 'name'>, order: Pick<ShopOrder, 'id' | 'code' | 'product' | 'buyerName'>, now: Date): Notice {
+  const buyer = firstName(order.buyerName)
+  return {
+    id: newId('ntc'),
+    audience: 'user',
+    userId: page.ownerId,
+    kind: 'shop_order',
+    pageId: page.id,
+    data: { pageName: page.name, orderId: order.id, code: order.code, product: order.product, ...(buyer ? { buyer } : {}) },
+    title: 'داواکارییەکی نوێ',
+    body: [buyer, order.product, order.code].filter(Boolean).join(' · '),
+    createdAt: now,
+    createdBy: 'system',
+  }
+}
 
 export class OrderDesk {
   private readonly options: DeskOptions
@@ -324,8 +448,71 @@ export class OrderDesk {
   private async handle(message: ChatIn): Promise<void> {
     const page = await this.options.store.findPageByExternalId('facebook', message.pageExternalId)
     if (!page) return
+    // The buyer wrote: Messenger lets the page answer for 24 hours again, and what waited for that goes first.
+    await this.reopened(page, message.senderId)
     if (message.payload?.startsWith(ORDER_PAYLOAD_PREFIX)) return this.start(page, message, message.payload.slice(ORDER_PAYLOAD_PREFIX.length))
     return this.answer(page, message)
+  }
+
+  /** Each buyer's work, one at a time: their messages, and the owner's news for them. */
+  private serial<T>(page: Pick<Page, 'externalId'>, buyerId: string, work: () => Promise<T>): Promise<T> {
+    return this.lock.run(`${page.externalId ?? ''}:${buyerId}`, work)
+  }
+
+  /** Messenger lets the page write to the buyer: 24 hours after their last message. */
+  private open(order: Pick<ShopOrder, 'lastBuyerAt'>): boolean {
+    return this.options.now().getTime() - order.lastBuyerAt.getTime() < WINDOW_MS
+  }
+
+  /** The buyer wrote to the page: their orders note it, and the messages waiting for them go now. */
+  private async reopened(page: Page, buyerId: string): Promise<void> {
+    const { store, now } = this.options
+    const at = now()
+    const waiting = await store.touchShopBuyer(page.id, buyerId, at)
+    if (!waiting.length || page.status !== 'active') return
+    const sending = await this.tokenOf(page)
+    if (!sending) return
+    for (const order of waiting) {
+      const left: PendingNotice[] = []
+      for (const notice of order.pending) {
+        // News older than a week is not sent any more (its picture has gone too).
+        if (at.getTime() - notice.at.getTime() > RECEIPT_WAIT_MS) continue
+        // In their order: once one cannot go, it and the ones after it wait for the next time.
+        if (left.length || !(await this.deliver(page, sending, order, notice))) left.push(notice)
+      }
+      await store.updateShopOrder(order.id, { pending: left }, at)
+      this.options.record?.('shop.pending_sent', page.ownerId, { pageId: page.id, orderId: order.id, sent: order.pending.length - left.length, left: left.length })
+    }
+  }
+
+  /** One waiting message: the status's words with the code, then the receipt's picture if there is one. */
+  private async deliver(page: Page, sending: { link: PageLink; token: string }, order: ShopOrder, notice: PendingNotice): Promise<boolean> {
+    const text = toldText(order, notice.status)
+    if (text && !(await this.send(page, sending.link, sending.token, order.buyerId, [{ text }]))) return false
+    return notice.receiptId ? this.sendPicture(page, sending, order.buyerId, notice.receiptId) : true
+  }
+
+  /** A receipt's picture to the buyer (Meta fetches it from its address); kept an hour more, then it goes. */
+  private async sendPicture(page: Page, sending: { link: PageLink; token: string }, buyerId: string, receiptId: string): Promise<boolean> {
+    const { graph, store, facebook, log, now } = this.options
+    const receipt = await store.findShopReceipt(receiptId)
+    if (!receipt) return true
+    try {
+      await (graph as Graph).sendImages('facebook', page.externalId as string, sending.token, buyerId, [receiptUrl(facebook.apiUrl, receipt.id)])
+      await store.expireShopReceipt(receipt.id, new Date(now().getTime() + HOUR_MS))
+      return true
+    } catch (error) {
+      if (!(error instanceof GraphError)) throw error
+      if (error.tokenGone) await store.savePageLink({ ...sending.link, token: null, problem: 'token_gone', updatedAt: now() })
+      log.warn('shop.receipt_failed', { page: page.id, code: error.code, subcode: error.subcode })
+      return false
+    }
+  }
+
+  /** Keeps a message for the buyer until they write again (the newest few). */
+  private async queue(order: ShopOrder, notice: PendingNotice): Promise<void> {
+    const pending = [...order.pending, notice].slice(-PENDING_MAX)
+    await this.options.store.updateShopOrder(order.id, { pending }, this.options.now())
   }
 
   /** The page's token, when it can still send (null: not connected, or Facebook is off). */
@@ -381,8 +568,9 @@ export class OrderDesk {
     }
     if (!(await store.startOrderOffer(offer.id))) return this.resume(page, message)
     const steps = stepsOf(form)
-    const order: ShopOrder = {
+    let order: ShopOrder = {
       id: newId('so'),
+      code: newOrderCode(),
       ownerId: page.ownerId,
       pageId: page.id,
       postId: offer.postId,
@@ -396,11 +584,18 @@ export class OrderDesk {
       phone: null,
       city: null,
       address: null,
+      model: null,
       size: null,
+      age: null,
       color: null,
+      flavor: null,
+      weight: null,
       quantity: null,
+      date: null,
+      message: null,
       notes: null,
       status: 'incomplete',
+      pending: [],
       steps,
       step: steps[0] as OrderStep,
       lastMessageId: message.messageId,
@@ -409,7 +604,16 @@ export class OrderDesk {
       createdAt: at,
       updatedAt: at,
     }
-    await store.addShopOrder(order)
+    // A code another order has (one in a billion): another.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await store.addShopOrder(order)
+        break
+      } catch (error) {
+        if (!(error instanceof ConflictError) || attempt >= 4) throw error
+        order = { ...order, code: newOrderCode() }
+      }
+    }
     const first = questionOf(order, order.step as OrderStep, form)
     await this.send(page, sending.link, sending.token, message.senderId, [{ ...first, text: `${FORM_WORDS[order.lang].start(firstName(order.buyerName))}\n\n${first.text}` }])
     record?.('shop.order_started', page.ownerId, { pageId: page.id, orderId: order.id })
@@ -455,13 +659,15 @@ export class OrderDesk {
       }
       case 'placed': {
         await store.updateShopOrder(order.id, { ...seen, status: 'received', step: null, placedAt: at }, at)
-        await this.send(page, link, token, message.senderId, [{ text: words.placed }])
+        await this.send(page, link, token, message.senderId, [{ text: words.placed(order.code) }])
+        // The owner hears of it in the app (its notices), with the buyer's first name, what and the code.
+        await sendNotice(store, this.options.log, orderNotice(page, order, at))
         record?.('shop.order_placed', page.ownerId, { pageId: page.id, orderId: order.id })
         return
       }
       case 'restart': {
         const first = order.steps[0] as OrderStep
-        const cleared: ShopOrderPatch = { phone: null, city: null, address: null, size: null, color: null, quantity: null, notes: null }
+        const cleared: ShopOrderPatch = { phone: null, city: null, address: null, ...Object.fromEntries(ORDER_FIELDS.map((field) => [field, null])) }
         if (await this.send(page, link, token, message.senderId, [questionOf({ ...order, ...cleared }, first, form)])) {
           await store.updateShopOrder(order.id, { ...seen, ...cleared, step: first }, at)
         }
@@ -484,17 +690,51 @@ export class OrderDesk {
     }
   }
 
-  /** Tells the buyer their order's new status, while Messenger allows (24 hours after their last message). */
+  /**
+   * Tells the buyer their order's new status, with its code: now, while Messenger allows (24 hours after their
+   * last message), or else when they next write to the page.
+   */
   async tellBuyer(order: ShopOrder, status: ShopOrderStatus): Promise<Told> {
-    const words = FORM_WORDS[order.lang].told[status]
-    if (!words) return 'off'
-    if (this.options.now().getTime() - order.lastBuyerAt.getTime() >= WINDOW_MS) return 'window'
-    const page = await this.options.store.findPage(order.pageId)
+    const { store, now } = this.options
+    const page = await store.findPage(order.pageId)
     if (!page || page.status !== 'active') return 'failed'
-    const sending = await this.tokenOf(page)
-    if (!sending) return 'failed'
-    const product = order.product ? `\n🛍️ ${order.product}` : ''
-    return (await this.send(page, sending.link, sending.token, order.buyerId, [{ text: `${words}${product}` }])) ? 'sent' : 'failed'
+    return this.serial(page, order.buyerId, async () => {
+      const fresh = await store.findShopOrder(order.id)
+      if (!fresh) return 'failed'
+      const text = toldText(fresh, status)
+      if (!text) return 'off'
+      if (!this.open(fresh)) {
+        await this.queue(fresh, { status, receiptId: null, at: now() })
+        return 'queued'
+      }
+      const sending = await this.tokenOf(page)
+      if (!sending) return 'failed'
+      return (await this.send(page, sending.link, sending.token, fresh.buyerId, [{ text }])) ? 'sent' : 'failed'
+    })
+  }
+
+  /**
+   * Sends the receipt's picture the owner's app made: now, while Messenger allows; or with the status's message
+   * waiting for the buyer to write again.
+   */
+  async sendReceipt(order: ShopOrder, receipt: ShopReceipt): Promise<Told> {
+    const { store, now } = this.options
+    const page = await store.findPage(order.pageId)
+    if (!page || page.status !== 'active') return 'failed'
+    return this.serial(page, order.buyerId, async () => {
+      const fresh = await store.findShopOrder(order.id)
+      if (!fresh) return 'failed'
+      if (!this.open(fresh)) {
+        const last = fresh.pending.at(-1)
+        // It goes with the status's message already waiting (the approval), else with the order's status.
+        const pending = last && last.status === fresh.status && !last.receiptId ? [...fresh.pending.slice(0, -1), { ...last, receiptId: receipt.id }] : [...fresh.pending, { status: fresh.status, receiptId: receipt.id, at: now() }].slice(-PENDING_MAX)
+        await store.updateShopOrder(fresh.id, { pending }, now())
+        return 'queued'
+      }
+      const sending = await this.tokenOf(page)
+      if (!sending) return 'failed'
+      return (await this.sendPicture(page, sending, fresh.buyerId, receipt.id)) ? 'sent' : 'failed'
+    })
   }
 }
 
@@ -507,11 +747,14 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0]?.slice(0, 40) ??
 const OWNER_STATUSES = SHOP_ORDER_STATUSES.filter((status) => status !== 'incomplete')
 const LIST_STATUSES = [...SHOP_ORDER_STATUSES, 'placed'] as const
 const EXPORT_MAX = 5000
+/** A receipt's picture, as an app draws it (about 1080 pixels wide, a few hundred kilobytes). */
+const RECEIPT_BYTES_MAX = 3 * 1024 * 1024
 
 /** An order as the app and the console show it (never the buyer's Messenger id). */
 export function shopOrderJson(order: ShopOrder, now: Date) {
   return {
     id: order.id,
+    code: order.code,
     pageId: order.pageId,
     postId: order.postId,
     buyerName: order.buyerName,
@@ -522,9 +765,15 @@ export function shopOrderJson(order: ShopOrder, now: Date) {
     phone: order.phone,
     city: order.city,
     address: order.address,
+    model: order.model,
     size: order.size,
+    age: order.age,
     color: order.color,
+    flavor: order.flavor,
+    weight: order.weight,
     quantity: order.quantity,
+    date: order.date,
+    message: order.message,
     notes: order.notes,
     status: order.status,
     // What it waits for, while the buyer fills it.
@@ -535,28 +784,96 @@ export function shopOrderJson(order: ShopOrder, now: Date) {
     updatedAt: iso(order.updatedAt),
     // Whether Messenger still lets the page tell the buyer about a change (24 hours after their last message).
     canTell: now.getTime() - order.lastBuyerAt.getTime() < WINDOW_MS,
+    // Messages for the buyer waiting for them to write again.
+    waiting: order.pending.length,
   }
 }
+
+type ExportColumn = '#' | 'code' | 'date' | 'buyer' | 'phone' | 'city' | 'address' | 'product' | 'price' | OrderField | 'status'
 
 const EXPORT_WORDS = {
   ckb: {
     sheet: 'داواکارییەکان',
-    columns: ['#', 'بەروار', 'ناوی کڕیار', 'مۆبایل', 'شار', 'ناونیشان', 'بەرهەم', 'نرخ', 'قەبارە', 'ڕەنگ', 'دانە', 'تێبینی', 'دۆخ'],
+    columns: {
+      '#': '#',
+      code: 'کۆد',
+      date: 'بەروار',
+      buyer: 'ناوی کڕیار',
+      phone: 'مۆبایل',
+      city: 'شار',
+      address: 'ناونیشان',
+      product: 'بەرهەم',
+      price: 'نرخ',
+      model: 'مۆدێل',
+      size: 'قەبارە',
+      age: 'تەمەن',
+      color: 'ڕەنگ',
+      flavor: 'تام',
+      weight: 'کێش',
+      quantity: 'دانە',
+      date_: 'کاتی گەیاندن',
+      message: 'نووسین',
+      notes: 'تێبینی',
+      status: 'دۆخ',
+    },
     status: { incomplete: 'ناتەواو', received: 'وەرگیراوە', approved: 'پەسەندکرا', rejected: 'ڕەتکرایەوە', shipped: 'نێردرا', delivered: 'گەیەندرا', cancelled: 'هەڵوەشێنرایەوە' },
   },
   ar: {
     sheet: 'الطلبات',
-    columns: ['#', 'التاريخ', 'اسم الزبون', 'الموبايل', 'المدينة', 'العنوان', 'المنتج', 'السعر', 'القياس', 'اللون', 'العدد', 'ملاحظة', 'الحالة'],
+    columns: {
+      '#': '#',
+      code: 'الرمز',
+      date: 'التاريخ',
+      buyer: 'اسم الزبون',
+      phone: 'الموبايل',
+      city: 'المدينة',
+      address: 'العنوان',
+      product: 'المنتج',
+      price: 'السعر',
+      model: 'الموديل',
+      size: 'القياس',
+      age: 'العمر',
+      color: 'اللون',
+      flavor: 'النكهة',
+      weight: 'الوزن',
+      quantity: 'العدد',
+      date_: 'موعد التوصيل',
+      message: 'النص',
+      notes: 'ملاحظة',
+      status: 'الحالة',
+    },
     status: { incomplete: 'غير مكتمل', received: 'مستلم', approved: 'مقبول', rejected: 'مرفوض', shipped: 'تم الشحن', delivered: 'تم التوصيل', cancelled: 'ملغى' },
   },
   en: {
     sheet: 'Orders',
-    columns: ['#', 'Date', 'Buyer', 'Mobile', 'City', 'Address', 'Product', 'Price', 'Size', 'Colour', 'Quantity', 'Note', 'Status'],
+    columns: {
+      '#': '#',
+      code: 'Code',
+      date: 'Date',
+      buyer: 'Buyer',
+      phone: 'Mobile',
+      city: 'City',
+      address: 'Address',
+      product: 'Product',
+      price: 'Price',
+      model: 'Model',
+      size: 'Size',
+      age: 'Age',
+      color: 'Colour',
+      flavor: 'Flavour',
+      weight: 'Weight',
+      quantity: 'Quantity',
+      date_: 'Delivery date',
+      message: 'Message',
+      notes: 'Note',
+      status: 'Status',
+    },
     status: { incomplete: 'Incomplete', received: 'Received', approved: 'Approved', rejected: 'Rejected', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled' },
   },
-} as const satisfies Record<string, { sheet: string; columns: readonly string[]; status: Record<ShopOrderStatus, string> }>
+} as const satisfies Record<string, { sheet: string; columns: Record<ExportColumn | 'date_', string>; status: Record<ShopOrderStatus, string> }>
 
-const WIDTHS = [5, 17, 22, 15, 14, 40, 26, 14, 9, 11, 8, 30, 14]
+/** Each column's width in characters. */
+const WIDTHS: Record<string, number> = { '#': 5, code: 10, date: 17, buyer: 22, phone: 15, city: 14, address: 40, product: 26, price: 14, quantity: 8, notes: 30, message: 26, date_: 18, status: 14 }
 
 /** "2026-12-01 14:05", Erbil time. */
 function erbilTime(date: Date): string {
@@ -564,13 +881,33 @@ function erbilTime(date: Date): string {
   return `${erbilDay(date)} ${String(shifted.getUTCHours()).padStart(2, '0')}:${String(shifted.getUTCMinutes()).padStart(2, '0')}`
 }
 
-/** The orders as an Excel sheet, oldest first (the order a delivery company works through them). */
+/**
+ * The orders as an Excel sheet, oldest first (the order a delivery company works through them): the code, who,
+ * where and what, then a column for each question any of them was asked (no empty columns), then the status.
+ */
 export function ordersSheet(orders: readonly ShopOrder[], lang: keyof typeof EXPORT_WORDS): Buffer {
   const words = EXPORT_WORDS[lang]
+  const asked = ORDER_FIELDS.filter((field) => orders.some((order) => order.steps.includes(field)))
+  // The delivery date's column is named `date_` in the words (`date` is the order's own date).
+  const title = (column: ExportColumn | 'date_') => words.columns[column]
+  const columns = [
+    { title: title('#'), width: WIDTHS['#'] ?? 5 },
+    { title: title('code'), width: WIDTHS.code ?? 10 },
+    { title: title('date'), width: WIDTHS.date ?? 17 },
+    { title: title('buyer'), width: WIDTHS.buyer ?? 22 },
+    { title: title('phone'), width: WIDTHS.phone ?? 15 },
+    { title: title('city'), width: WIDTHS.city ?? 14 },
+    { title: title('address'), width: WIDTHS.address ?? 40 },
+    { title: title('product'), width: WIDTHS.product ?? 26 },
+    { title: title('price'), width: WIDTHS.price ?? 14 },
+    ...asked.map((field) => ({ title: title(field === 'date' ? 'date_' : field), width: WIDTHS[field === 'date' ? 'date_' : field] ?? 12 })),
+    { title: title('status'), width: WIDTHS.status ?? 14 },
+  ]
   const rows = [...orders]
     .sort((a, b) => (a.placedAt ?? a.createdAt).getTime() - (b.placedAt ?? b.createdAt).getTime())
     .map((order, index) => [
       index + 1,
+      order.code || null,
       erbilTime(order.placedAt ?? order.createdAt),
       order.buyerName || null,
       order.phone,
@@ -578,19 +915,17 @@ export function ordersSheet(orders: readonly ShopOrder[], lang: keyof typeof EXP
       order.address,
       order.product,
       order.price || null,
-      order.size,
-      order.color,
-      order.quantity,
-      order.notes,
+      ...asked.map((field) => (field === 'quantity' ? order.quantity : answerOf(order, field))),
       words.status[order.status],
     ])
-  return xlsx({ name: words.sheet, rtl: lang !== 'en', columns: words.columns.map((title, index) => ({ title, width: WIDTHS[index] ?? 12 })), rows })
+  return xlsx({ name: words.sheet, rtl: lang !== 'en', columns, rows })
 }
 
 export function shopRoutes(kit: Kit, desk: OrderDesk): void {
   const { store, route, event } = kit
   const writes = new RateLimiter(300, MINUTE)
   const exports = new RateLimiter(30, MINUTE)
+  const receipts = new RateLimiter(60, MINUTE)
 
   const limit = (limiter: RateLimiter, key: string) => {
     const hit = limiter.hit(key)
@@ -639,10 +974,51 @@ export function shopRoutes(kit: Kit, desk: OrderDesk): void {
     if (order.status === status) return { status: 200, body: { order: shopOrderJson(order, context.now), told: 'off' } }
     // Taken on by the owner: the buyer's conversation (if still going) ends.
     await store.updateShopOrder(order.id, { status, step: null }, context.now)
-    const told: Told = body.notify === false ? 'off' : await desk.tellBuyer(order, status)
+    const told: Told = body.notify === false ? 'off' : await desk.tellBuyer({ ...order, status, step: null }, status)
     event(context, 'activity', 'shop.order_status', { details: { orderId: order.id, pageId: order.pageId, from: order.status, to: status, told } })
     const saved = (await store.findShopOrder(order.id)) as ShopOrder
     return { status: 200, body: { order: shopOrderJson(saved, context.now), told } }
+  })
+
+  /**
+   * The receipt's picture the owner's app made (its design, its fonts), for the buyer: sent in Messenger now, or
+   * with the message waiting for them to write again. A PNG, as an app draws it.
+   */
+  route('PUT', '/v1/my/shop-orders/:id/receipt', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    limit(receipts, user.id)
+    const order = await ownOrder(user.id, context.params.id)
+    if (order.status === 'incomplete') throw new HttpError(409, 'order_incomplete')
+    const type = (header(context.request, 'content-type') ?? '').split(';')[0]?.trim().toLowerCase()
+    if (type !== 'image/png') throw new HttpError(415, 'image_required')
+    const bytes = await readRaw(context.request, RECEIPT_BYTES_MAX)
+    const info = imageInfo(bytes)
+    if (!info || info.type !== 'image/png' || info.width < 600 || info.width > 2400 || info.height < 600 || info.height > 6000) throw new HttpError(400, 'invalid_image')
+    const receipt: ShopReceipt = {
+      id: `${randomBytes(16).toString('base64url')}.png`,
+      orderId: order.id,
+      ownerId: user.id,
+      data: bytes,
+      size: bytes.length,
+      createdAt: context.now,
+      expiresAt: new Date(context.now.getTime() + RECEIPT_WAIT_MS),
+    }
+    await store.addShopReceipt(receipt)
+    const told = await desk.sendReceipt(order, receipt)
+    // Not sent and not waiting: nothing will fetch it.
+    if (told === 'failed') await store.deleteShopReceipt(receipt.id)
+    event(context, 'activity', 'shop.receipt', { details: { orderId: order.id, pageId: order.pageId, size: bytes.length, told } })
+    const saved = (await store.findShopOrder(order.id)) as ShopOrder
+    return { status: 200, body: { order: shopOrderJson(saved, context.now), told } }
+  })
+
+  // A receipt's picture, for Meta to fetch while it delivers the message (an address only Meta is given).
+  route('GET', '/v1/receipts/:file', 'public', async (context) => {
+    const file = context.params.file ?? ''
+    if (!/^[A-Za-z0-9_-]{22}\.png$/.test(file)) throw new HttpError(404, 'not_found')
+    const receipt = await store.findShopReceipt(file)
+    if (!receipt || receipt.expiresAt <= context.now) throw new HttpError(404, 'not_found')
+    return { status: 200, bytes: receipt.data, headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' } }
   })
 
   route('DELETE', '/v1/my/shop-orders/:id', 'customer', async (context) => {
@@ -650,6 +1026,8 @@ export function shopRoutes(kit: Kit, desk: OrderDesk): void {
     limit(writes, user.id)
     const order = await ownOrder(user.id, context.params.id)
     await store.deleteShopOrder(order.id)
+    // Its notice (the buyer's name, what) and any receipt waiting go with it.
+    await store.deleteNotices({ userId: user.id, orderId: order.id })
     event(context, 'activity', 'shop.order_deleted', { details: { orderId: order.id, pageId: order.pageId } })
     return { status: 200, body: { ok: true } }
   })

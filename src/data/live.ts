@@ -74,7 +74,7 @@ interface ApiNotice {
   /** 'message': an admin's words; the others are about a page's plan and are worded here. */
   kind?: string
   pageId?: string | null
-  data?: { packageId?: string; endsAt?: string; posts?: number; pageName?: string; price?: number; note?: string }
+  data?: { packageId?: string; endsAt?: string; posts?: number; pageName?: string; price?: number; note?: string; orderId?: string; code?: string; product?: string; buyer?: string }
   title: string
   body: string
   createdAt: string
@@ -165,8 +165,15 @@ const toTemplate = (template: ApiTemplate): Template => {
     images,
     imageButton: template.imageButton ?? '',
     topics: (template.topics ?? []).map((topic) => ({ ...topic, images: pictures(topic.images) })),
-    order: template.order ?? null,
+    order: template.order ? withLists(template.order) : null,
   }
+}
+
+/** An order form's lists of answers; an older server sends fewer (none for the newer questions). */
+const ORDER_LISTS = ['models', 'sizes', 'ages', 'colors', 'flavors', 'weights', 'dates', 'cities'] as const
+function withLists(order: OrderForm): OrderForm {
+  const lists = Object.fromEntries(ORDER_LISTS.map((list) => [list, Array.isArray(order[list]) ? order[list] : []]))
+  return { ...order, ...lists }
 }
 
 function toPurchases(orders: ApiOrder[]): Purchase[] {
@@ -220,13 +227,13 @@ function readIds(): Set<string> {
   }
 }
 
-/** The server's notice kinds about a page's plan, as the app names them. */
-const PLAN_NOTICES: Record<string, Notice['kind']> = { plan_active: 'planActive', order_cancelled: 'orderCancelled', plan_ended: 'planEnded', special_offer: 'specialOffer' }
+/** The server's notice kinds about a page (its plan, a buyer's order), as the app names them. */
+const PAGE_NOTICES: Record<string, Notice['kind']> = { plan_active: 'planActive', order_cancelled: 'orderCancelled', plan_ended: 'planEnded', special_offer: 'specialOffer', shop_order: 'newOrder' }
 
 function toNotices(notices: ApiNotice[], read: Set<string>): Notice[] {
   return notices.map((notice) => {
     const base = { id: notice.id, minutesAgo: Math.max(0, Math.round((Date.now() - Date.parse(notice.createdAt)) / 60_000)), read: read.has(notice.id) }
-    const kind = notice.kind ? PLAN_NOTICES[notice.kind] : undefined
+    const kind = notice.kind ? PAGE_NOTICES[notice.kind] : undefined
     if (!kind) return { ...base, kind: 'message', title: notice.title, body: notice.body }
     const data = notice.data ?? {}
     return {
@@ -239,6 +246,9 @@ function toNotices(notices: ApiNotice[], read: Set<string>): Notice[] {
       ...(data.pageName ? { pageName: data.pageName } : {}),
       ...(typeof data.price === 'number' ? { price: data.price } : {}),
       ...(data.note ? { note: data.note } : {}),
+      ...(data.code ? { code: data.code } : {}),
+      ...(data.product ? { product: data.product } : {}),
+      ...(data.buyer ? { buyer: data.buyer } : {}),
     }
   })
 }
@@ -528,6 +538,34 @@ export function createLive(host: LiveHost) {
     }
   }
 
+  /**
+   * What changed while the app is open (asked once a minute, and on coming back to it): the notices, a buyer's new
+   * order among them, and each page's new orders. The app changes only if they did.
+   */
+  let pulsing = false
+  let pulsedAt = 0
+  async function pulse(): Promise<void> {
+    const state = host.get()
+    if (pulsing || state.status !== 'ready' || !state.session || Date.now() - pulsedAt < 10_000) return
+    pulsing = true
+    pulsedAt = Date.now()
+    try {
+      const data = await apiCall<{ notices: ApiNotice[]; shopOrders?: Record<string, number> }>('/v1/my/pulse', { timeout: 15000 })
+      const notices = toNotices(data.notices, readIds())
+      const newOrders = data.shopOrders ?? {}
+      const now = host.get()
+      const same = (a: readonly Notice[], b: readonly Notice[]) => a.length === b.length && a.every((notice, index) => notice.id === b[index]?.id && notice.read === b[index]?.read)
+      const counts = (record: Record<string, number>) => JSON.stringify(Object.entries(record).filter(([, count]) => count > 0).sort())
+      if (!same(notices, now.notices)) host.set({ notices })
+      if (counts(newOrders) !== counts(now.newOrders)) host.set({ newOrders })
+    } catch (error) {
+      // Signed out meanwhile: the app says so; anything else waits for the next time.
+      if (codeOf(error) === 'signed_out') host.set({ session: null })
+    } finally {
+      pulsing = false
+    }
+  }
+
   function markRead(ids: readonly string[]): void {
     const read = readIds()
     for (const id of ids) read.add(id)
@@ -536,6 +574,7 @@ export function createLive(host: LiveHost) {
 
   return {
     boot,
+    pulse,
     loadPosts,
     savePost,
     saveTemplate,

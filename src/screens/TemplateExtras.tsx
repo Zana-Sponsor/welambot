@@ -6,7 +6,8 @@ import { LoaderMark } from '../components/Loader'
 import { Picture } from '../components/Picture'
 import { PlanLock } from '../components/PlanLock'
 import { buttonClass, Field, inputClass, Segmented, Switch } from '../components/ui'
-import { keepTemplateImage, type OrderCategory, type OrderField, type OrderForm, type ReplySend, type TemplateImage, type TemplateTopic, type TopicKind } from '../data/store'
+import { CATEGORIES, CATEGORY_FIELDS, CHOICE_LISTS, isChoice, LISTS, markOf, ORDER_FIELDS, readyChoices } from '../data/orderForm'
+import { keepTemplateImage, type ChoiceList, type OrderCategory, type OrderField, type OrderForm, type ReplySend, type TemplateImage, type TemplateTopic, type TopicKind } from '../data/store'
 import type { Messages } from '../i18n'
 import { shopText, type ShopMessages } from '../i18n/shop'
 import { cx } from '../lib/cx'
@@ -71,30 +72,6 @@ export const PRESET_WORDS = {
 export const presetWords = (key: keyof typeof PRESET_WORDS): string[] => [...PRESET_WORDS[key].ckb, ...PRESET_WORDS[key].ar, ...PRESET_WORDS[key].en]
 
 export const TOPIC_KINDS: readonly TopicKind[] = ['price', 'address', 'delivery', 'phone', 'hours', 'size', 'custom']
-const CATEGORIES: readonly { value: OrderCategory; mark: string }[] = [
-  { value: 'clothing', mark: '👗' },
-  { value: 'shoes', mark: '👟' },
-  { value: 'beauty', mark: '💄' },
-  { value: 'cleaning', mark: '🧴' },
-  { value: 'food', mark: '🍰' },
-  { value: 'electronics', mark: '📱' },
-  { value: 'other', mark: '📦' },
-]
-const ORDER_FIELDS: readonly OrderField[] = ['size', 'color', 'quantity', 'notes']
-/** Each kind of shop's questions and sizes, before the owner changes them (the server's are the same). */
-const CATEGORY_FIELDS: Record<OrderCategory, readonly OrderField[]> = {
-  clothing: ['size', 'color', 'quantity', 'notes'],
-  shoes: ['size', 'color', 'quantity', 'notes'],
-  beauty: ['quantity', 'notes'],
-  cleaning: ['quantity', 'notes'],
-  food: ['quantity', 'notes'],
-  electronics: ['color', 'quantity', 'notes'],
-  other: ['quantity', 'notes'],
-}
-const CATEGORY_SIZES: Partial<Record<OrderCategory, string[]>> = {
-  clothing: ['S', 'M', 'L', 'XL', 'XXL'],
-  shoes: ['37', '38', '39', '40', '41', '42', '43', '44'],
-}
 
 /** `t_` + 8 hex: a question's id, made here so its statistics follow it from one save to the next. */
 export function newTopicId(): string {
@@ -132,9 +109,9 @@ export function newTopic(kind: TopicKind, w: ShopMessages): FormTopic {
   }
 }
 
-/** A new order form for a kind of shop. */
+/** A new order form for a kind of shop: its questions and their ready answers. */
 export function newOrderForm(category: OrderCategory, w: ShopMessages): OrderForm {
-  return { on: true, category, words: presetWords('order'), product: '', price: '', fields: [...CATEGORY_FIELDS[category]], sizes: CATEGORY_SIZES[category] ?? [], colors: [], cities: w.defaultCities }
+  return { on: true, category, words: presetWords('order'), product: '', price: '', fields: [...CATEGORY_FIELDS[category]], ...readyChoices(category, w.defaultChoices), cities: [...w.defaultCities] }
 }
 
 /** A question's name as the owner sees it. */
@@ -190,7 +167,8 @@ export function cleanTopics(topics: readonly FormTopic[], arabic: boolean): Temp
 export function cleanOrder(order: OrderForm | null): OrderForm | null {
   if (!order) return null
   const list = (values: readonly string[]) => values.map((value) => value.trim()).filter(Boolean)
-  return { ...order, product: order.product.trim(), price: order.price.trim(), words: list(order.words), sizes: list(order.sizes), colors: list(order.colors), cities: list(order.cities) }
+  const lists = Object.fromEntries(LISTS.map((name) => [name, list(order[name])])) as Pick<OrderForm, ChoiceList>
+  return { ...order, product: order.product.trim(), price: order.price.trim(), words: list(order.words), ...lists, cities: list(order.cities) }
 }
 
 // ------------------------------------------------------------------ pieces
@@ -638,20 +616,32 @@ export function TopicsSection({
   )
 }
 
-/** The order form: on or off; when on, what is sold, the questions and the choices offered as buttons. */
+/** The order form: on or off; when on, what is sold, the kind of shop, the questions and the choices offered as buttons. */
 export function OrderSection({ order, setOrder, errors }: { order: OrderForm | null; setOrder: (order: OrderForm | null) => void; errors: ExtraErrors['order'] }) {
   const { lang } = useSettings()
   const w = shopText[lang]
   const [showWords, setShowWords] = useState(false)
+  // The kinds of shop open when the form is first turned on (its kind comes first), and on "change".
+  const [picking, setPicking] = useState(false)
+  const [moreQuestions, setMoreQuestions] = useState(false)
+  const pickerId = useId()
   const on = Boolean(order?.on)
   const set = (patch: Partial<OrderForm>) => order && setOrder({ ...order, ...patch })
-  const toggleField = (field: OrderField) => order && set({ fields: order.fields.includes(field) ? order.fields.filter((entry) => entry !== field) : ORDER_FIELDS.filter((entry) => entry === field || order.fields.includes(entry)) })
+  const toggleField = (field: OrderField) =>
+    order && set({ fields: order.fields.includes(field) ? order.fields.filter((entry) => entry !== field) : ORDER_FIELDS.filter((entry) => entry === field || order.fields.includes(entry)) })
   const pickCategory = (category: OrderCategory) => {
     if (!order) return
-    // The kind's questions; its sizes too, unless the owner wrote their own.
-    const ownSizes = order.sizes.length > 0 && order.sizes.join('|') !== (CATEGORY_SIZES[order.category] ?? []).join('|')
-    set({ category, fields: [...CATEGORY_FIELDS[category]], sizes: ownSizes ? order.sizes : (CATEGORY_SIZES[category] ?? []) })
+    // The kind's questions and ready answers; a list the owner wrote themselves stays.
+    const before = readyChoices(order.category, w.defaultChoices)
+    const after = readyChoices(category, w.defaultChoices)
+    const lists = Object.fromEntries(LISTS.map((list) => [list, order[list].length > 0 && order[list].join('|') !== before[list].join('|') ? order[list] : after[list]])) as Pick<OrderForm, ChoiceList>
+    set({ category, fields: [...CATEGORY_FIELDS[category]], ...lists })
+    setPicking(false)
+    setMoreQuestions(false)
   }
+  // The kind's questions and the ones turned on; the others wait behind "more questions".
+  const shown = order ? ORDER_FIELDS.filter((field) => moreQuestions || CATEGORY_FIELDS[order.category].includes(field) || order.fields.includes(field)) : []
+  const hidden = order ? ORDER_FIELDS.filter((field) => !shown.includes(field)) : []
   return (
     <ExtraSection title={w.orderTitle} hint={w.orderHint} icon={ClipboardList} qa="order-section">
       <div className="flex items-center gap-3 rounded-card border border-line bg-surface p-3.5">
@@ -659,7 +649,18 @@ export function OrderSection({ order, setOrder, errors }: { order: OrderForm | n
           <p className="text-body text-fg">{w.orderOn}</p>
           <p className="text-caption text-fg-3">{w.orderOnHint}</p>
         </div>
-        <Switch checked={on} onChange={() => setOrder(order ? { ...order, on: !order.on } : newOrderForm('clothing', w))} label={w.orderOn} qa="order-switch" />
+        <Switch
+          checked={on}
+          onChange={() => {
+            if (order) setOrder({ ...order, on: !order.on })
+            else {
+              setOrder(newOrderForm('clothing', w))
+              setPicking(true)
+            }
+          }}
+          label={w.orderOn}
+          qa="order-switch"
+        />
       </div>
       {on && order && (
         <div className="mt-5 flex flex-col gap-5">
@@ -671,28 +672,57 @@ export function OrderSection({ order, setOrder, errors }: { order: OrderForm | n
               </li>
             ))}
           </ol>
-          <fieldset>
-            <legend className="mb-2 text-label text-fg">{w.category}</legend>
-            <div className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 sm:grid-cols-4">
-              {CATEGORIES.map(({ value, mark }) => (
-                <label key={value} className="relative block">
-                  <input type="radio" name="order-category" value={value} checked={order.category === value} onChange={() => pickCategory(value)} className="peer sr-only" />
-                  <span
-                    data-qa="order-category"
-                    className={cx(
-                      'flex h-12 cursor-pointer items-center gap-2 rounded-control border border-line-strong px-3 text-label text-fg transition-colors duration-100 hover:bg-subtle',
-                      'peer-checked:border-accent peer-checked:bg-tint peer-checked:text-accent-text peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent',
-                    )}
-                  >
-                    <span aria-hidden="true" className="text-[18px] leading-none">
-                      {mark}
-                    </span>
-                    <span className="truncate">{w.categories[value]}</span>
-                  </span>
-                </label>
-              ))}
+          <div data-qa="order-category-field">
+            <p id={`${pickerId}-label`} className="mb-2 text-label text-fg">
+              {w.category}
+            </p>
+            <div className="flex items-center gap-3 rounded-card border border-line bg-surface p-3">
+              <span aria-hidden="true" className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-tint text-[22px] leading-none">
+                {markOf(order.category)}
+              </span>
+              <span data-qa="order-category-current" data-category={order.category} className="min-w-0 flex-1 text-body text-fg">
+                {w.categories[order.category]}
+              </span>
+              <button
+                type="button"
+                aria-expanded={picking}
+                aria-controls={pickerId}
+                onClick={() => setPicking((value) => !value)}
+                data-qa="order-category-change"
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-control px-3 text-label text-accent-text hover:bg-tint"
+              >
+                {w.changeCategory}
+                <ChevronDown size={18} className={cx('text-icon transition-transform duration-150', picking && 'rotate-180')} />
+              </button>
             </div>
-          </fieldset>
+            {picking && (
+              <div id={pickerId} role="radiogroup" aria-labelledby={`${pickerId}-label`} data-qa="order-categories" className="mt-3 flex flex-wrap gap-2">
+                {CATEGORIES.map(({ value, mark }) => {
+                  const chosen = order.category === value
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={chosen}
+                      onClick={() => pickCategory(value)}
+                      data-qa="order-category"
+                      data-category={value}
+                      className={cx(
+                        'inline-flex h-11 items-center gap-2 rounded-pill border px-4 text-label transition-colors duration-100',
+                        chosen ? 'border-accent bg-tint text-accent-text' : 'border-line-strong text-fg hover:bg-subtle',
+                      )}
+                    >
+                      <span aria-hidden="true" className="text-[18px] leading-none">
+                        {mark}
+                      </span>
+                      {w.categories[value]}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
           <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_200px]">
             <Field label={w.product} error={errors.product}>
               {({ id, describedBy, invalid }) => (
@@ -736,7 +766,7 @@ export function OrderSection({ order, setOrder, errors }: { order: OrderForm | n
                   {w.fields[field]}
                 </span>
               ))}
-              {ORDER_FIELDS.map((field) => {
+              {shown.map((field) => {
                 const chosen = order.fields.includes(field)
                 return (
                   <button
@@ -756,14 +786,34 @@ export function OrderSection({ order, setOrder, errors }: { order: OrderForm | n
                   </button>
                 )
               })}
+              {hidden.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setMoreQuestions(true)}
+                  data-qa="order-more-fields"
+                  className="inline-flex h-11 items-center gap-1.5 rounded-pill px-3 text-label text-accent-text hover:bg-tint"
+                >
+                  <Plus size={18} className="text-icon" />
+                  {w.moreQuestions}
+                </button>
+              )}
             </div>
           </fieldset>
-          {order.fields.includes('size') && (
-            <WordsInput label={w.sizes} hint={w.choicesHint} value={order.sizes} onChange={(sizes) => set({ sizes })} max={CHOICES_MAX} maxLength={BUTTON_MAX} qa="order-sizes" />
-          )}
-          {order.fields.includes('color') && (
-            <WordsInput label={w.colors} hint={w.choicesHint} value={order.colors} onChange={(colors) => set({ colors })} max={CHOICES_MAX} maxLength={BUTTON_MAX} qa="order-colors" />
-          )}
+          {ORDER_FIELDS.filter((field) => isChoice(field) && order.fields.includes(field)).map((field) => {
+            const list = CHOICE_LISTS[field as keyof typeof CHOICE_LISTS]
+            return (
+              <WordsInput
+                key={list}
+                label={w.lists[list]}
+                hint={w.choicesHint}
+                value={order[list]}
+                onChange={(values) => set({ [list]: values })}
+                max={CHOICES_MAX}
+                maxLength={BUTTON_MAX}
+                qa={`order-${list}`}
+              />
+            )
+          })}
           <WordsInput label={w.cities} hint={w.choicesHint} value={order.cities} onChange={(cities) => set({ cities })} max={CHOICES_MAX} maxLength={BUTTON_MAX} qa="order-cities" />
           <div>
             <button type="button" aria-expanded={showWords || Boolean(errors.words)} onClick={() => setShowWords((value) => !value)} data-qa="order-words-toggle" className="-ms-2 inline-flex h-11 items-center gap-2 rounded-control px-2 text-label text-accent-text hover:bg-tint">

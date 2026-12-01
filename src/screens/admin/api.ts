@@ -180,6 +180,8 @@ export type ShopStatus = 'incomplete' | 'received' | 'approved' | 'rejected' | '
 /** A buyer's order from a page's order form in Messenger (read only here). */
 export interface ShopOrder {
   id: string
+  /** The order's short code, as the buyer and the owner know it. */
+  code: string
   pageId: string
   buyerName: string
   lang: 'ckb' | 'ar'
@@ -188,9 +190,15 @@ export interface ShopOrder {
   phone: string | null
   city: string | null
   address: string | null
+  model: string | null
   size: string | null
+  age: string | null
   color: string | null
+  flavor: string | null
+  weight: string | null
   quantity: number | null
+  date: string | null
+  message: string | null
   notes: string | null
   status: ShopStatus
   step: string | null

@@ -27,6 +27,7 @@ import type {
   Session,
   ShopOrder,
   ShopOrderStatus,
+  ShopReceipt,
   SpecialOffer,
   SpecialOfferStatus,
   Template,
@@ -88,7 +89,28 @@ export type ReplyJobPatch = Partial<Pick<ReplyJob, 'status' | 'attempts' | 'repl
 export type ImageOfferPatch = Partial<Pick<ImageOffer, 'status' | 'attempts' | 'error' | 'sentAt'>>
 
 export type ShopOrderPatch = Partial<
-  Pick<ShopOrder, 'phone' | 'city' | 'address' | 'size' | 'color' | 'quantity' | 'notes' | 'status' | 'step' | 'lastMessageId' | 'lastBuyerAt' | 'placedAt'>
+  Pick<
+    ShopOrder,
+    | 'phone'
+    | 'city'
+    | 'address'
+    | 'model'
+    | 'size'
+    | 'age'
+    | 'color'
+    | 'flavor'
+    | 'weight'
+    | 'quantity'
+    | 'date'
+    | 'message'
+    | 'notes'
+    | 'status'
+    | 'pending'
+    | 'step'
+    | 'lastMessageId'
+    | 'lastBuyerAt'
+    | 'placedAt'
+  >
 >
 
 export interface ShopOrderQuery {
@@ -192,7 +214,10 @@ export interface Store {
 
   createNotice(notice: Notice): Promise<void>
   /** Newest first. With `userId`: the notices that customer sees (to everyone, and to them). */
-  listNotices(query: { limit: number; before?: Date; userId?: string; kind?: NoticeKind }): Promise<Notice[]>
+  /** Newest first; `notKind`: all but that kind (a customer's list keeps new orders apart from the rest). */
+  listNotices(query: { limit: number; before?: Date; userId?: string; kind?: NoticeKind; notKind?: NoticeKind }): Promise<Notice[]>
+  /** A customer's own notices: those about one of their buyers' orders, or all of one kind. */
+  deleteNotices(query: { userId: string; orderId?: string; kind?: NoticeKind }): Promise<number>
   /** Whether there was such a notice. */
   deleteNotice(id: string): Promise<boolean>
 
@@ -278,6 +303,7 @@ export interface Store {
   findOrderOffer(id: string): Promise<OrderOffer | null>
   /** Takes a waiting offer for its order (pending → started), once: null if it is not waiting. */
   startOrderOffer(id: string): Promise<OrderOffer | null>
+  /** Throws ConflictError when its code is another order's. */
   addShopOrder(order: ShopOrder): Promise<void>
   findShopOrder(id: string): Promise<ShopOrder | null>
   /** The buyer's newest order still being filled on the page, if they last wrote at or after `since`. */
@@ -289,8 +315,21 @@ export interface Store {
   countShopOrders(query: { ownerId?: string; pageId?: string }): Promise<Partial<Record<ShopOrderStatus, number>>>
   /** New orders (received, not looked at yet) per page, for an owner's pages. */
   newShopOrders(ownerId: string): Promise<Record<string, number>>
+  /** With its receipts' pictures. */
   deleteShopOrder(id: string): Promise<boolean>
+  /** With their receipts' pictures. */
   deleteShopOrdersOf(ownerId: string): Promise<number>
+  /**
+   * The buyer wrote to the page: their sent orders there (of the last 90 days) note when (Messenger's 24 hours
+   * open again). Returns those with messages waiting for them, oldest first.
+   */
+  touchShopBuyer(pageId: string, buyerId: string, at: Date): Promise<ShopOrder[]>
+  addShopReceipt(receipt: ShopReceipt): Promise<void>
+  /** A receipt's picture still kept (null once it went). */
+  findShopReceipt(id: string): Promise<ShopReceipt | null>
+  /** Shortens how long a receipt's picture is kept (Messenger has it). */
+  expireShopReceipt(id: string, at: Date): Promise<void>
+  deleteShopReceipt(id: string): Promise<void>
 }
 
 export class ConflictError extends Error {}
@@ -343,7 +382,7 @@ export class MemoryStore implements Store {
   private readonly packages = new Map<PackageId, Package>()
   private readonly pages = new Map<string, Page>()
   private readonly orders = new Map<string, Order>()
-  private readonly notices: Notice[] = []
+  private notices: Notice[] = []
   private readonly specialOffers = new Map<string, SpecialOffer>()
   private readonly events: LogEvent[] = []
   private readonly audit: AuditEntry[] = []
@@ -606,9 +645,17 @@ export class MemoryStore implements Store {
     this.notices.push(copy(notice))
   }
 
-  async listNotices({ limit, before, userId, kind }: { limit: number; before?: Date; userId?: string; kind?: NoticeKind }): Promise<Notice[]> {
-    const matching = this.notices.filter((notice) => (!userId || notice.audience === 'all' || notice.userId === userId) && (!kind || notice.kind === kind))
+  async listNotices({ limit, before, userId, kind, notKind }: { limit: number; before?: Date; userId?: string; kind?: NoticeKind; notKind?: NoticeKind }): Promise<Notice[]> {
+    const matching = this.notices.filter(
+      (notice) => (!userId || notice.audience === 'all' || notice.userId === userId) && (!kind || notice.kind === kind) && (!notKind || notice.kind !== notKind),
+    )
     return newest(matching, (notice) => notice.createdAt, limit, before)
+  }
+
+  async deleteNotices({ userId, orderId, kind }: { userId: string; orderId?: string; kind?: NoticeKind }): Promise<number> {
+    const before = this.notices.length
+    this.notices = this.notices.filter((notice) => !(notice.userId === userId && (!orderId || notice.data.orderId === orderId) && (!kind || notice.kind === kind)))
+    return before - this.notices.length
   }
 
   async deleteNotice(id: string): Promise<boolean> {
@@ -924,6 +971,7 @@ export class MemoryStore implements Store {
 
   async addShopOrder(order: ShopOrder): Promise<void> {
     if (this.shopOrders.has(order.id)) throw new ConflictError('id')
+    if ([...this.shopOrders.values()].some((kept) => kept.code === order.code)) throw new ConflictError('code')
     this.shopOrders.set(order.id, copy(order))
   }
 
@@ -968,6 +1016,7 @@ export class MemoryStore implements Store {
   }
 
   async deleteShopOrder(id: string): Promise<boolean> {
+    for (const [key, receipt] of this.receipts) if (receipt.orderId === id) this.receipts.delete(key)
     return this.shopOrders.delete(id)
   }
 
@@ -978,7 +1027,47 @@ export class MemoryStore implements Store {
       this.shopOrders.delete(id)
       removed += 1
     }
+    for (const [key, receipt] of this.receipts) if (receipt.ownerId === ownerId) this.receipts.delete(key)
     return removed
+  }
+
+  async touchShopBuyer(pageId: string, buyerId: string, at: Date): Promise<ShopOrder[]> {
+    const since = at.getTime() - 90 * 24 * 60 * 60 * 1000
+    // Sent ones only: one still being filled keeps its own time (a conversation left a day is not taken up again).
+    const theirs = [...this.shopOrders.values()].filter((order) => order.pageId === pageId && order.buyerId === buyerId && order.status !== 'incomplete' && order.createdAt.getTime() >= since)
+    for (const order of theirs) order.lastBuyerAt = new Date(at)
+    return theirs
+      .filter((order) => order.pending.length > 0)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .map(copy)
+  }
+
+  // Receipts' pictures: bytes copied as Buffers (structuredClone would make plain Uint8Arrays).
+  private readonly receipts = new Map<string, ShopReceipt>()
+  private readonly receiptCopy = (receipt: ShopReceipt): ShopReceipt => ({ ...receipt, data: Buffer.from(receipt.data), createdAt: new Date(receipt.createdAt), expiresAt: new Date(receipt.expiresAt) })
+
+  async addShopReceipt(receipt: ShopReceipt): Promise<void> {
+    if (this.receipts.has(receipt.id)) throw new ConflictError('id')
+    this.receipts.set(receipt.id, this.receiptCopy(receipt))
+  }
+
+  async findShopReceipt(id: string): Promise<ShopReceipt | null> {
+    const receipt = this.receipts.get(id)
+    return receipt ? this.receiptCopy(receipt) : null
+  }
+
+  async expireShopReceipt(id: string, at: Date): Promise<void> {
+    const receipt = this.receipts.get(id)
+    if (receipt && at < receipt.expiresAt) receipt.expiresAt = new Date(at)
+  }
+
+  async deleteShopReceipt(id: string): Promise<void> {
+    this.receipts.delete(id)
+  }
+
+  /** For tests: every receipt's picture kept. */
+  receiptList(): ShopReceipt[] {
+    return [...this.receipts.values()].map(this.receiptCopy)
   }
 
   /** For tests: every order form offer and every shop order. */

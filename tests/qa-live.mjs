@@ -472,11 +472,19 @@ async function main() {
       turn = await say({ text: 'نییە', quick_reply: { payload: 'WB_ANS:skip' } })
       check('The summary to confirm: the coat, the phone as people read it, the city, size, colour and how many', ['قاپووتی زستانە', '0750 123 4567', 'هەولێر', 'L', 'ڕەش', '2'].every((part) => turn.sent[0]?.text.includes(part)), turn.sent[0]?.text?.replace(/\n/g, ' ').slice(0, 200))
       turn = await say({ text: '✅ بەڵێ، بینێرە', quick_reply: { payload: 'WB_ANS:yes' } })
-      check('Confirmed: the buyer is thanked', turn.sent[0]?.text.includes('سوپاس'))
+      const placed = (await api.store.listShopOrders({ limit: 5, pageId }))[0]
+      check('Confirmed: the buyer is thanked, with the order’s own short code', turn.sent[0]?.text.includes('سوپاس') && /^[2-9A-HJ-NP-Z]{6}$/.test(placed?.code ?? '') && turn.sent[0]?.text.includes(placed.code), `${placed?.code} ${turn.sent[0]?.text?.replace(/\n/g, ' ').slice(0, 120)}`)
 
       await page.waitForLoadState('networkidle')
       await page.goto(`${ctx.BASE}/home`)
       await page.locator('[data-qa=home]').waitFor()
+      check('The menu button counts the new order', (await page.innerText('[data-qa=menu-button] [data-qa=badge]')).trim() === '1')
+      await page.click('[data-qa=bell]')
+      await waitOpen(page, 'notifications')
+      const notice = (await page.innerText(`${dialog('notifications')} [data-qa=notification] >> nth=0`)).replace(/\s+/g, ' ')
+      check('A notice of the new order, from the server: who, the page, what, its code', ['داواکارییەکی نوێ', 'Sara', 'شیلان شۆپ', 'قاپووتی زستانە', placed?.code ?? '—'].every((part) => notice.includes(part)), notice.slice(0, 160))
+      await page.keyboard.press('Escape')
+      await waitClosed(page, 'notifications')
       await page.click('[data-qa=menu-button]')
       await waitOpen(page, 'menu')
       check('The menu says there is one new order', (await page.innerText(`${dialog('menu')} [data-qa=nav-item][href="/orders"] [data-qa=nav-count]`)).trim() === '1')
@@ -492,7 +500,21 @@ async function main() {
       await page.waitForFunction(() => document.querySelector('[role=dialog][data-qa=order] [data-qa=order-status]')?.dataset.status === 'approved', null, { timeout: 8000 })
       const toldBuyer = graph.calls.filter(([name]) => name === 'sendMessage').slice(before)
       const stored = (await api.store.listShopOrders({ limit: 5, pageId }))[0]
-      check('Approved in the app: the server has it, and the buyer is told in Messenger', stored?.status === 'approved' && toldBuyer[0]?.[3]?.text.includes('پەسەند کرا'), JSON.stringify(toldBuyer[0]?.[3]))
+      check('Approved in the app: the server has it, and the buyer is told in Messenger, with the code', stored?.status === 'approved' && toldBuyer[0]?.[3]?.text.includes('پەسەند کرا') && toldBuyer[0]?.[3]?.text.includes(stored.code), JSON.stringify(toldBuyer[0]?.[3]))
+      // The receipt's picture, drawn by the app, goes after it (through the server, by its address).
+      let picture = null
+      for (let i = 0; i < 80 && !picture; i++) {
+        picture = graph.calls.find((call) => call[0] === 'sendImages' && /\/v1\/receipts\//.test(call[4]?.[0] ?? ''))
+        if (!picture) await page.waitForTimeout(100)
+      }
+      const receiptUrl = picture?.[4]?.[0] ?? ''
+      const fetched = receiptUrl ? await fetch(api.base + new URL(receiptUrl).pathname) : null
+      const png = fetched?.ok ? Buffer.from(await fetched.arrayBuffer()) : Buffer.alloc(0)
+      check(
+        '…and the receipt’s picture: the app draws it, the server keeps it and Messenger is sent its address (a 1080 px PNG)',
+        /^https:\/\/api\.welambot\.com\/v1\/receipts\/[A-Za-z0-9_-]{22}\.png$/.test(receiptUrl) && picture?.[3] === 'psid_42' && fetched?.headers.get('content-type') === 'image/png' && png.readUInt32BE(0) === 0x89504e47 && png.readUInt32BE(16) === 1080,
+        `${receiptUrl} ${fetched?.status} ${fetched?.headers.get('content-type')} ${png.length} bytes`,
+      )
       await shot(page, 'order-details')
       await page.goBack()
       await waitClosed(page, 'order')
@@ -501,6 +523,20 @@ async function main() {
       const { readFileSync } = await import('node:fs')
       const bytes = file ? readFileSync(file) : Buffer.alloc(0)
       check('Excel for the delivery company: an .xlsx from the server (a zip of the workbook)', /^welambot-orders-\d{4}-\d{2}-\d{2}\.xlsx$/.test(download.suggestedFilename()) && bytes.readUInt32LE(0) === 0x04034b50 && bytes.includes(Buffer.from('xl/worksheets/sheet1.xml')), `${download.suggestedFilename()} ${bytes.length} bytes`)
+
+      // Another buyer orders while the list is open: the app's minute check brings it in, without reloading.
+      const second = { ...stored, id: 'so_qa_second', code: 'QA7K2M', buyerId: 'psid_43', buyerName: 'Lana', status: 'received', placedAt: new Date(), createdAt: new Date(), updatedAt: new Date(), pending: [] }
+      await api.store.addShopOrder(second)
+      await api.store.createNotice({ id: 'ntc_qa_second', audience: 'user', userId: owner, kind: 'shop_order', pageId, data: { pageName: 'شیلان شۆپ', orderId: second.id, code: second.code, product: second.product, buyer: 'Lana' }, title: 'داواکارییەکی نوێ', body: '', createdAt: new Date(), createdBy: 'system' })
+      let rows = 0
+      for (let i = 0; i < 40 && rows < 2; i++) {
+        // Coming back to the app checks at once (a check within the last 10 seconds waits for the next).
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+        await page.waitForTimeout(500)
+        rows = await page.locator('[data-qa=order-row]').count()
+      }
+      const live = await page.evaluate(() => ({ rows: [...document.querySelectorAll('[data-qa=order-row]')].map((row) => row.dataset.order), bell: document.querySelector('[data-qa=bell] [data-qa=badge]')?.textContent, loader: Boolean(document.querySelector('[data-qa=screen-loader]')) }))
+      check('A new order arrives in the open list (no reload), the bell counts its notice', live.rows.includes('so_qa_second') && live.rows.length === 2 && Number(live.bell) >= 1, JSON.stringify(live))
       const bad = unexpected(log)
       check('Orders, live: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
       await context.close()
@@ -511,9 +547,10 @@ async function main() {
       await consoleTab.page.fill('[data-qa=admin-sign-in] input[type=email]', QA_ADMIN.email)
       await consoleTab.page.fill('[data-qa=admin-sign-in] input[type=password]', QA_ADMIN.password)
       await consoleTab.page.click('[data-qa=admin-sign-in-button]')
-      await consoleTab.page.locator('[data-qa=admin-shop-row]').first().waitFor({ timeout: 10000 })
-      const listed = await consoleTab.page.innerText('[data-qa=admin-shop-row]')
-      check('The console lists the page’s order, with its page and status', listed.includes('Sara') && listed.includes('شیلان شۆپ') && listed.includes('پەسەندکرا'), listed.replace(/\s+/g, ' '))
+      const sara = consoleTab.page.locator('[data-qa=admin-shop-row]', { hasText: 'Sara' })
+      await sara.first().waitFor({ timeout: 10000 })
+      const listed = await sara.first().innerText()
+      check('The console lists the page’s order, with its code, page and status', listed.includes(`#${stored?.code}`) && listed.includes('شیلان شۆپ') && listed.includes('پەسەندکرا'), listed.replace(/\s+/g, ' '))
       await consoleTab.context.close()
     })
 

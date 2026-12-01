@@ -29,9 +29,16 @@ const WORDS: Record<
     address: string
     product: string
     price: string
+    code: string
+    model: string
     size: string
+    age: string
     color: string
+    flavor: string
+    weight: string
     quantity: string
+    date: string
+    message: string
     notes: string
     language: string
     lang: Record<'ckb' | 'ar', string>
@@ -50,9 +57,16 @@ const WORDS: Record<
     address: 'ناونیشان',
     product: 'بەرهەم',
     price: 'نرخ',
+    code: 'کۆدی داواکاری',
+    model: 'مۆدێل',
     size: 'قەبارە',
+    age: 'تەمەن',
     color: 'ڕەنگ',
+    flavor: 'تام',
+    weight: 'کێش',
     quantity: 'دانە',
+    date: 'کاتی گەیاندن',
+    message: 'نووسین',
     notes: 'تێبینی',
     language: 'زمانی کڕیار',
     lang: { ckb: 'کوردی', ar: 'عەرەبی' },
@@ -70,9 +84,16 @@ const WORDS: Record<
     address: 'العنوان',
     product: 'المنتج',
     price: 'السعر',
+    code: 'رمز الطلب',
+    model: 'الموديل',
     size: 'القياس',
+    age: 'العمر',
     color: 'اللون',
+    flavor: 'النكهة',
+    weight: 'الوزن',
     quantity: 'العدد',
+    date: 'موعد التوصيل',
+    message: 'النص',
     notes: 'ملاحظة',
     language: 'لغة الزبون',
     lang: { ckb: 'الكردية', ar: 'العربية' },
@@ -90,9 +111,16 @@ const WORDS: Record<
     address: 'Address',
     product: 'Product',
     price: 'Price',
+    code: 'Order code',
+    model: 'Model',
     size: 'Size',
+    age: 'Age',
     color: 'Colour',
+    flavor: 'Flavour',
+    weight: 'Weight',
     quantity: 'Quantity',
+    date: 'Delivery time',
+    message: 'Message',
     notes: 'Note',
     language: 'Buyer’s language',
     lang: { ckb: 'Kurdish', ar: 'Arabic' },
@@ -141,7 +169,12 @@ export function ShopSection() {
                           <bdi>{order.product}</bdi>
                         </span>
                         <span className="mt-0.5 flex flex-wrap gap-x-2 text-caption text-fg-3">
-                          <bdi>{page?.name ?? order.pageId}</bdi>
+                          <span dir="ltr" data-qa="admin-shop-code" className="tabular-nums">
+                            #{order.code}
+                          </span>
+                          <span>
+                            · <bdi>{page?.name ?? order.pageId}</bdi>
+                          </span>
                           {order.city && (
                             <span>
                               · <bdi>{order.city}</bdi>
@@ -156,15 +189,22 @@ export function ShopSection() {
                     </summary>
                     <dl className="grid gap-x-6 gap-y-2 border-t border-line bg-subtle px-4 py-3 text-label sm:grid-cols-2">
                       {[
+                        [w.code, order.code],
                         [w.page, page?.name ?? order.pageId],
                         [w.owner, page ? personName(list.people, page.ownerId, a) : null],
                         [w.phone, order.phone ? phoneShown(order.phone) : null],
                         [w.city, order.city],
                         [w.address, order.address],
                         [w.price, order.price || null],
+                        [w.model, order.model],
                         [w.size, order.size],
+                        [w.age, order.age],
                         [w.color, order.color],
+                        [w.flavor, order.flavor],
+                        [w.weight, order.weight],
                         [w.quantity, order.quantity ? String(order.quantity) : null],
+                        [w.date, order.date],
+                        [w.message, order.message],
                         [w.notes, order.notes],
                         [w.language, w.lang[order.lang]],
                         [w.step, order.step],

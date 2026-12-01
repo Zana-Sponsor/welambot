@@ -500,6 +500,7 @@ export function facebookRoutes(kit: Kit): FacebookApi {
       // The pictures uploaded for private messages go with the templates; buyers' orders from Messenger go too.
       await store.deleteMediaOf(user.id)
       await store.deleteShopOrdersOf(user.id)
+      await store.deleteNotices({ userId: user.id, kind: 'shop_order' })
       await store.updateUser(user.id, { name: '' }, context.now)
       await store.deleteUserSessions(user.id)
       await audit(context, null, 'facebook.data_deleted', user.id, { code, pages: pages.length })

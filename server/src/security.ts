@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto'
 
 /*
  * Passwords, session tokens and ids.
@@ -146,6 +146,15 @@ export function tokenId(token: string): string {
 /** A random id with a readable prefix, e.g. `usr_3f9c…`. */
 export function newId(prefix: string): string {
   return `${prefix}_${randomBytes(12).toString('hex')}`
+}
+
+/** A buyer's order's code: 6 letters and digits that cannot be taken for one another (no 0/O, no 1/I). */
+const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+export const ORDER_CODE = /^[2-9A-HJ-NP-Z]{6}$/
+export function newOrderCode(): string {
+  let code = ''
+  for (let index = 0; index < 6; index++) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]
+  return code
 }
 
 /** Compares two strings in constant time (for secrets). */

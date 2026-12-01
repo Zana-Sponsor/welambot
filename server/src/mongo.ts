@@ -2,6 +2,7 @@ import { MongoClient, MongoServerError, type Collection, type Db, type Filter, t
 import type { Logger } from './log.ts'
 import { withParts } from './answers.ts'
 import { DEFAULT_PACKAGES, freeDaysOf, UNLIMITED_PLANS_UPDATE, UNLIMITED_POSTS } from './packages.ts'
+import { newOrderCode } from './security.ts'
 import {
   ConflictError,
   defined,
@@ -47,6 +48,7 @@ import type {
   Session,
   ShopOrder,
   ShopOrderStatus,
+  ShopReceipt,
   SpecialOffer,
   SpecialOfferStatus,
   Template,
@@ -78,6 +80,26 @@ type OfferDoc = Doc<ImageOffer>
 type SpecialOfferDoc = Doc<SpecialOffer>
 type OrderOfferDoc = Doc<OrderOffer>
 type ShopOrderDoc = Doc<ShopOrder>
+type ShopReceiptDoc = Doc<ShopReceipt>
+
+/** Orders kept before codes, more questions and waiting messages: none of them (codes come in migrate()). */
+const toShopOrder = (doc: ShopOrderDoc): ShopOrder => {
+  const order = fromDoc<ShopOrder>(doc)
+  return {
+    ...order,
+    code: order.code ?? '',
+    model: order.model ?? null,
+    age: order.age ?? null,
+    flavor: order.flavor ?? null,
+    weight: order.weight ?? null,
+    date: order.date ?? null,
+    message: order.message ?? null,
+    pending: Array.isArray(order.pending) ? order.pending : [],
+  }
+}
+
+/** Receipts' bytes come back from the driver as its Binary: a Buffer again (bytesOf, below). */
+const toReceipt = (doc: ShopReceiptDoc): ShopReceipt => ({ ...fromDoc<ShopReceipt>(doc), data: bytesOf((doc as { data?: unknown }).data) })
 interface SettingsDoc extends AppSettings {
   _id: 'app'
 }
@@ -188,6 +210,7 @@ export class MongoStore implements Store {
   private readonly specialOffers: Collection<SpecialOfferDoc>
   private readonly orderOffers: Collection<OrderOfferDoc>
   private readonly shopOrders: Collection<ShopOrderDoc>
+  private readonly shopReceipts: Collection<ShopReceiptDoc>
 
   constructor(client: MongoClient) {
     this.client = client
@@ -210,6 +233,7 @@ export class MongoStore implements Store {
     this.specialOffers = this.db.collection<SpecialOfferDoc>('special_offers')
     this.orderOffers = this.db.collection<OrderOfferDoc>('order_offers')
     this.shopOrders = this.db.collection<ShopOrderDoc>('shop_orders')
+    this.shopReceipts = this.db.collection<ShopReceiptDoc>('shop_receipts')
   }
 
   /** Indexes (unique e-mails, records that remove themselves after a while) and the starting packages. */
@@ -258,6 +282,11 @@ export class MongoStore implements Store {
     await this.shopOrders.createIndex({ status: 1, createdAt: -1 })
     await this.shopOrders.createIndex({ pageId: 1, buyerId: 1, status: 1, lastBuyerAt: -1 })
     await this.shopOrders.createIndex({ updatedAt: 1 }, { expireAfterSeconds: UNSENT_ORDERS_KEEP_SECONDS, partialFilterExpression: { status: 'incomplete' } })
+    // An order's code is its own (orders kept before codes get theirs in migrate()).
+    await this.shopOrders.createIndex({ code: 1 }, { unique: true, partialFilterExpression: { code: { $type: 'string' } } })
+    await this.shopReceipts.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+    await this.shopReceipts.createIndex({ orderId: 1 })
+    await this.shopReceipts.createIndex({ ownerId: 1 })
     // The 2-month package arrives with the unlimited plans: when it is not there yet, the packages saved
     // before become those plans (once).
     const unlimitedBefore = Boolean(await this.packages.findOne({ _id: 'pro2' }))
@@ -307,6 +336,19 @@ export class MongoStore implements Store {
     // for the messages too).
     await this.links.updateMany(where<LinkDoc>({ fields: { $exists: false }, subscribed: true }), { $set: { fields: ['feed'] } })
     await this.links.updateMany(where<LinkDoc>({ fields: { $exists: false } }), { $set: { fields: [] } })
+    // Orders from before codes: one each (another if it is taken), and no waiting messages.
+    const uncoded = await this.shopOrders.find(where<ShopOrderDoc>({ code: { $not: { $type: 'string' } } }), { projection: { _id: 1 } }).toArray()
+    for (const doc of uncoded) {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await this.shopOrders.updateOne(where<ShopOrderDoc>({ _id: doc._id, code: { $not: { $type: 'string' } } }), { $set: { code: newOrderCode() } })
+          break
+        } catch (error) {
+          if (!(error instanceof MongoServerError && error.code === 11000) || attempt >= 4) throw error
+        }
+      }
+    }
+    await this.shopOrders.updateMany(where<ShopOrderDoc>({ pending: { $not: { $type: 'array' } } }), { $set: { pending: [] } })
   }
 
   /** For the database tests only: removes the throwaway database they made. */
@@ -553,12 +595,21 @@ export class MongoStore implements Store {
     await this.notices.insertOne(toDoc(notice))
   }
 
-  async listNotices({ limit, before, userId, kind }: { limit: number; before?: Date; userId?: string; kind?: NoticeKind }): Promise<Notice[]> {
+  async listNotices({ limit, before, userId, kind, notKind }: { limit: number; before?: Date; userId?: string; kind?: NoticeKind; notKind?: NoticeKind }): Promise<Notice[]> {
     const filter: Record<string, unknown> = userId ? { $or: [{ audience: 'all' }, { userId }] } : {}
     if (before) filter.createdAt = { $lt: before }
     if (kind) filter.kind = kind
+    else if (notKind) filter.kind = { $ne: notKind }
     const docs = await this.notices.find(where<NoticeDoc>(filter)).sort({ createdAt: -1 }).limit(limit).toArray()
     return docs.map((doc) => toNotice(doc))
+  }
+
+  async deleteNotices({ userId, orderId, kind }: { userId: string; orderId?: string; kind?: NoticeKind }): Promise<number> {
+    const filter: Record<string, unknown> = { userId }
+    if (orderId) filter['data.orderId'] = orderId
+    if (kind) filter.kind = kind
+    const result = await this.notices.deleteMany(where<NoticeDoc>(filter))
+    return result.deletedCount
   }
 
   async deleteNotice(id: string): Promise<boolean> {
@@ -872,17 +923,22 @@ export class MongoStore implements Store {
   }
 
   async addShopOrder(order: ShopOrder): Promise<void> {
-    await this.shopOrders.insertOne(toDoc(order))
+    try {
+      await this.shopOrders.insertOne(toDoc(order))
+    } catch (error) {
+      if (error instanceof MongoServerError && error.code === 11000) throw new ConflictError('duplicate')
+      throw error
+    }
   }
 
   async findShopOrder(id: string): Promise<ShopOrder | null> {
     const doc = await this.shopOrders.findOne({ _id: id })
-    return doc ? fromDoc<ShopOrder>(doc) : null
+    return doc ? toShopOrder(doc) : null
   }
 
   async openShopOrder(pageId: string, buyerId: string, since: Date): Promise<ShopOrder | null> {
     const [doc] = await this.shopOrders.find(where<ShopOrderDoc>({ pageId, buyerId, status: 'incomplete', lastBuyerAt: { $gte: since } })).sort({ createdAt: -1, _id: -1 }).limit(1).toArray()
-    return doc ? fromDoc<ShopOrder>(doc) : null
+    return doc ? toShopOrder(doc) : null
   }
 
   async updateShopOrder(id: string, patch: ShopOrderPatch, now: Date): Promise<void> {
@@ -896,7 +952,7 @@ export class MongoStore implements Store {
     if (query.status) filter.status = query.status === 'placed' ? { $ne: 'incomplete' } : query.status
     if (query.before) filter.createdAt = { $lt: query.before }
     const docs = await this.shopOrders.find(where<ShopOrderDoc>(filter)).sort({ createdAt: -1, _id: -1 }).limit(query.limit).toArray()
-    return docs.map((doc) => fromDoc<ShopOrder>(doc))
+    return docs.map(toShopOrder)
   }
 
   async countShopOrders(query: { ownerId?: string; pageId?: string }): Promise<Partial<Record<ShopOrderStatus, number>>> {
@@ -913,13 +969,41 @@ export class MongoStore implements Store {
   }
 
   async deleteShopOrder(id: string): Promise<boolean> {
+    await this.shopReceipts.deleteMany(where<ShopReceiptDoc>({ orderId: id }))
     const result = await this.shopOrders.deleteOne({ _id: id })
     return result.deletedCount > 0
   }
 
   async deleteShopOrdersOf(ownerId: string): Promise<number> {
+    await this.shopReceipts.deleteMany(where<ShopReceiptDoc>({ ownerId }))
     const result = await this.shopOrders.deleteMany({ ownerId })
     return result.deletedCount
+  }
+
+  async touchShopBuyer(pageId: string, buyerId: string, at: Date): Promise<ShopOrder[]> {
+    const since = new Date(at.getTime() - 90 * 24 * 60 * 60 * 1000)
+    // Sent ones only: one still being filled keeps its own time (a conversation left a day is not taken up again).
+    const theirs = { pageId, buyerId, status: { $ne: 'incomplete' }, createdAt: { $gte: since } }
+    await this.shopOrders.updateMany(where<ShopOrderDoc>(theirs), { $set: { lastBuyerAt: at } })
+    const docs = await this.shopOrders.find(where<ShopOrderDoc>({ ...theirs, 'pending.0': { $exists: true } })).sort({ createdAt: 1, _id: 1 }).limit(20).toArray()
+    return docs.map(toShopOrder)
+  }
+
+  async addShopReceipt(receipt: ShopReceipt): Promise<void> {
+    await this.shopReceipts.insertOne(toDoc(receipt))
+  }
+
+  async findShopReceipt(id: string): Promise<ShopReceipt | null> {
+    const doc = await this.shopReceipts.findOne({ _id: id })
+    return doc ? toReceipt(doc) : null
+  }
+
+  async expireShopReceipt(id: string, at: Date): Promise<void> {
+    await this.shopReceipts.updateOne(where<ShopReceiptDoc>({ _id: id, expiresAt: { $gt: at } }), { $set: { expiresAt: at } })
+  }
+
+  async deleteShopReceipt(id: string): Promise<void> {
+    await this.shopReceipts.deleteOne({ _id: id })
   }
 }
 

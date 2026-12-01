@@ -1,8 +1,9 @@
 import type { OrderFilter } from '../app/router'
 import type { Lang } from '../i18n'
 import type { ShopStatus } from '../i18n/shop'
-import { API_URL, apiCall, ApiError } from './api'
+import { API_URL, apiCall, ApiError, apiUpload } from './api'
 import type { OrderCategory } from './demo'
+import { ORDER_FIELDS } from './orderForm'
 
 /*
  * The Orders screen's data: buyers' orders from a page's order form in Messenger. Live, Welambot's server keeps
@@ -12,6 +13,8 @@ import type { OrderCategory } from './demo'
 
 export interface ShopOrder {
   id: string
+  /** The order's short code (6 letters and digits): the buyer has it too. */
+  code: string
   pageId: string
   buyerName: string
   /** The language the buyer was asked in. */
@@ -22,9 +25,15 @@ export interface ShopOrder {
   phone: string | null
   city: string | null
   address: string | null
+  model: string | null
   size: string | null
+  age: string | null
   color: string | null
+  flavor: string | null
+  weight: string | null
   quantity: number | null
+  date: string | null
+  message: string | null
   notes: string | null
   status: ShopStatus
   /** While the buyer fills it: the question waiting for an answer. */
@@ -34,6 +43,8 @@ export interface ShopOrder {
   createdAt: string
   /** Whether Messenger still lets the page tell the buyer about a change (24 hours after their last message). */
   canTell: boolean
+  /** Messages for the buyer waiting for them to write to the page again. */
+  waiting: number
 }
 
 export type Counts = Partial<Record<ShopStatus, number>>
@@ -44,8 +55,11 @@ export interface OrderPage {
   counts: Counts
 }
 
-/** What became of telling the buyer: sent, outside Messenger's 24 hours, refused, or nothing to tell. */
-export type Told = 'sent' | 'window' | 'failed' | 'off'
+/**
+ * What became of telling the buyer: sent; waiting for them to write again (outside Messenger's 24 hours);
+ * refused; or nothing to tell.
+ */
+export type Told = 'sent' | 'queued' | 'failed' | 'off'
 
 /** The statuses an owner sets. */
 export const OWNER_STATUSES: readonly ShopStatus[] = ['received', 'approved', 'shipped', 'delivered', 'rejected', 'cancelled']
@@ -57,8 +71,14 @@ export const phoneShown = (phone: string) => (/^07\d{9}$/.test(phone) ? `${phone
 /** For calling and WhatsApp: +9647501234567. */
 export const phoneIntl = (phone: string) => `+964${phone.slice(1)}`
 
+/** An order's answer to a question, as people read it (null: none). */
+export function answerOf(order: ShopOrder, field: (typeof ORDER_FIELDS)[number]): string | null {
+  const value = order[field]
+  return value === null || value === undefined || value === '' ? null : String(value)
+}
+
 /** Saves a file the browser has made. */
-function saveFile(blob: Blob, name: string) {
+export function saveFile(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -81,14 +101,30 @@ const DEMO_KEY = 'welambot.demo.orders.v1'
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
 
 function seed(): ShopOrder[] {
-  const base = { pageId: 'p1', lang: 'ckb' as const, category: 'clothing' as const, product: 'جانتای چەرمی دەستکرد', price: '35,000 دینار', size: null, steps: ['phone', 'city', 'address', 'color', 'quantity', 'notes', 'confirm'], step: null }
+  const base = {
+    pageId: 'p1',
+    lang: 'ckb' as const,
+    category: 'bags' as const,
+    product: 'جانتای چەرمی دەستکرد',
+    price: '35,000 دینار',
+    model: null,
+    size: null,
+    age: null,
+    flavor: null,
+    weight: null,
+    date: null,
+    message: null,
+    steps: ['phone', 'city', 'address', 'color', 'quantity', 'notes', 'confirm'],
+    step: null,
+    waiting: 0,
+  }
   return [
-    { ...base, id: 'so_d1', buyerName: 'سارا ئەحمەد', phone: '07501234567', city: 'هەولێر', address: 'گەڕەکی ئازادی، نزیک مزگەوتی گەورە', color: 'قاوەیی', quantity: 1, notes: null, status: 'received', placedAt: ago(25), createdAt: ago(29), canTell: true },
-    { ...base, id: 'so_d2', buyerName: 'علی حەسەن', phone: '07701234567', city: 'سلێمانی', address: 'شەقامی سالم، نزیک پارکی ئازادی', color: 'ڕەش', quantity: 2, notes: 'تکایە ئێوارە بیگەیەنن', status: 'received', placedAt: ago(130), createdAt: ago(136), canTell: true },
-    { ...base, id: 'so_d3', buyerName: 'ڕێژنە کەریم', phone: '07511234567', city: 'دهۆک', address: 'مالتا، شەقامی نەورۆز', color: 'قاوەیی', quantity: 1, notes: null, status: 'approved', placedAt: ago(26 * 60), createdAt: ago(26 * 60 + 5), canTell: false },
-    { ...base, id: 'so_d4', lang: 'ar', buyerName: 'محمد عبدالله', phone: '07801234567', city: 'کەرکووک', address: 'حي العروبة، قرب جامع النور', color: 'ڕەش', quantity: 1, notes: null, status: 'shipped', placedAt: ago(2 * 24 * 60), createdAt: ago(2 * 24 * 60 + 7), canTell: false },
-    { ...base, id: 'so_d5', buyerName: 'شیلان عومەر', phone: '07501112233', city: 'هەولێر', address: 'ئەنکاوە، نزیک قوتابخانەی ئاشتی', color: 'قاوەیی', quantity: 3, notes: null, status: 'delivered', placedAt: ago(4 * 24 * 60), createdAt: ago(4 * 24 * 60 + 6), canTell: false },
-    { ...base, id: 'so_d6', buyerName: 'هێمن', phone: '07504567890', city: null, address: null, color: null, quantity: null, notes: null, status: 'incomplete', step: 'city', placedAt: null, createdAt: ago(180), canTell: true },
+    { ...base, id: 'so_d1', code: 'K7Q29P', buyerName: 'سارا ئەحمەد', phone: '07501234567', city: 'هەولێر', address: 'گەڕەکی ئازادی، نزیک مزگەوتی گەورە', color: 'قاوەیی', quantity: 1, notes: null, status: 'received', placedAt: ago(25), createdAt: ago(29), canTell: true },
+    { ...base, id: 'so_d2', code: 'M4XH82', buyerName: 'علی حەسەن', phone: '07701234567', city: 'سلێمانی', address: 'شەقامی سالم، نزیک پارکی ئازادی', color: 'ڕەش', quantity: 2, notes: 'تکایە ئێوارە بیگەیەنن', status: 'received', placedAt: ago(130), createdAt: ago(136), canTell: true },
+    { ...base, id: 'so_d3', code: 'B9TW3N', buyerName: 'ڕێژنە کەریم', phone: '07511234567', city: 'دهۆک', address: 'مالتا، شەقامی نەورۆز', color: 'قاوەیی', quantity: 1, notes: null, status: 'approved', placedAt: ago(26 * 60), createdAt: ago(26 * 60 + 5), canTell: false },
+    { ...base, id: 'so_d4', code: 'R2D7KF', lang: 'ar', buyerName: 'محمد عبدالله', phone: '07801234567', city: 'کەرکووک', address: 'حي العروبة، قرب جامع النور', color: 'ڕەش', quantity: 1, notes: null, status: 'shipped', placedAt: ago(2 * 24 * 60), createdAt: ago(2 * 24 * 60 + 7), canTell: false },
+    { ...base, id: 'so_d5', code: 'H6PA5E', buyerName: 'شیلان عومەر', phone: '07501112233', city: 'هەولێر', address: 'ئەنکاوە، نزیک قوتابخانەی ئاشتی', color: 'قاوەیی', quantity: 3, notes: null, status: 'delivered', placedAt: ago(4 * 24 * 60), createdAt: ago(4 * 24 * 60 + 6), canTell: false },
+    { ...base, id: 'so_d6', code: 'X3JC9V', buyerName: 'هێمن', phone: '07504567890', city: null, address: null, color: null, quantity: null, notes: null, status: 'incomplete', step: 'city', placedAt: null, createdAt: ago(180), canTell: true },
   ]
 }
 
@@ -96,7 +132,14 @@ function demoOrders(): ShopOrder[] {
   try {
     const raw = window.localStorage.getItem(DEMO_KEY)
     const list = raw ? (JSON.parse(raw) as unknown) : null
-    if (Array.isArray(list)) return list as ShopOrder[]
+    // Kept by an older demo: no codes and fewer answers (a code each, the rest none).
+    if (Array.isArray(list))
+      return (list as ShopOrder[]).map((order, index) => ({
+        ...Object.fromEntries(ORDER_FIELDS.map((field) => [field, null])),
+        ...order,
+        waiting: order.waiting ?? 0,
+        code: order.code || `DEMO${String(index + 10).slice(-2)}`,
+      })) as ShopOrder[]
   } catch {
     // Unreadable: the seed again.
   }
@@ -142,10 +185,19 @@ export async function setOrderStatus(id: string, status: ShopStatus, notify: boo
   const orders = demoOrders()
   const order = orders.find((entry) => entry.id === id)
   if (!order) throw new ApiError(404, 'not_found')
-  const told: Told = !notify || status === 'received' ? 'off' : order.canTell ? 'sent' : 'window'
-  const changed = { ...order, status, step: null }
+  const told: Told = !notify || status === 'received' ? 'off' : order.canTell ? 'sent' : 'queued'
+  const changed = { ...order, status, step: null, waiting: told === 'queued' ? order.waiting + 1 : order.waiting }
   keepDemo(orders.map((entry) => (entry.id === id ? changed : entry)))
   return { order: changed, told }
+}
+
+/** The receipt's picture for the buyer (the owner's app draws it): sent in Messenger, or waiting with the news. */
+export async function sendReceipt(id: string, picture: Blob): Promise<{ order: ShopOrder; told: Told }> {
+  if (__LIVE__) return apiUpload(`/v1/my/shop-orders/${encodeURIComponent(id)}/receipt`, picture, 30000, 'PUT')
+  await pause()
+  const order = demoOrders().find((entry) => entry.id === id)
+  if (!order) throw new ApiError(404, 'not_found')
+  return { order, told: order.canTell ? 'sent' : 'queued' }
 }
 
 export async function deleteOrder(id: string): Promise<void> {
@@ -178,9 +230,10 @@ export async function exportOrders(pageId: string, filter: OrderFilter, lang: La
     .filter((order) => order.pageId === pageId && (filter === 'all' ? order.status !== 'incomplete' : order.status === filter))
     .sort((a, b) => (a.placedAt ?? a.createdAt).localeCompare(b.placedAt ?? b.createdAt))
   const cell = (value: string | number | null) => `"${String(value ?? '').replace(/"/g, '""')}"`
+  const asked = ORDER_FIELDS.filter((field) => rows.some((order) => order.steps.includes(field)))
   const lines = [
-    ['#', 'Date', 'Buyer', 'Mobile', 'City', 'Address', 'Product', 'Price', 'Size', 'Colour', 'Quantity', 'Note', 'Status'],
-    ...rows.map((order, index) => [index + 1, order.placedAt ?? order.createdAt, order.buyerName, order.phone, order.city, order.address, order.product, order.price, order.size, order.color, order.quantity, order.notes, order.status]),
+    ['#', 'Code', 'Date', 'Buyer', 'Mobile', 'City', 'Address', 'Product', 'Price', ...asked, 'Status'],
+    ...rows.map((order, index) => [index + 1, order.code, order.placedAt ?? order.createdAt, order.buyerName, order.phone, order.city, order.address, order.product, order.price, ...asked.map((field) => answerOf(order, field)), order.status]),
   ].map((row) => row.map(cell).join(','))
   saveFile(new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' }), `welambot-orders-${today()}.csv`)
 }

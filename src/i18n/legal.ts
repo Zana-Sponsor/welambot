@@ -38,7 +38,8 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
         { id: "use", title: "چۆن بەکاری دەهێنین", body: "تەنها بۆ پێشکەشکردنی خزمەتگوزارییەکە بە تۆ: وەڵامدانەوە و لایککردنی کۆمێنت، ناردنی ئەو نامە و وێنە تایبەتانەی دیاریت کردوون، پیشاندانی داشبۆردەکەت، پارەدان و پشتگیری، و ناردنی ئەو ئاگادارکردنەوانەی خۆت چالاکیان دەکەیت. داتاکانت بۆ ڕیکلام بەکارناهێنین و هەرگیز نایانفرۆشین." },
         { id: "orders", title: "داواکاری لە ماسنجەر", body: "کاتێک کەسێک بە فۆڕمی داواکاری لە ماسنجەرەوە داوای بەرهەمێک لە پەیجێک دەکات، ئەم زانیارییانە لە جیاتی خاوەنی پەیجەکە وەردەگرین و هەڵیاندەگرین:", points: [
           "ناوی کڕیار وەک لە فەیسبووک دەردەکەوێت، ژمارەی مۆبایل، شار و ناونیشان، و ناسنامەی ماسنجەرەکەی بۆ ئەوەی نامەی بۆ بنێرین.",
-          "وردەکاری داواکارییەکە: بەرهەم، قەبارە، ڕەنگ، ژمارەی دانە و تێبینی.",
+          "وردەکاری داواکارییەکە: بەرهەم و نرخ، وەڵامی پرسیارەکانی فۆڕمەکە (وەک قەبارە، ڕەنگ، مۆدێل، تەمەن، تام، کێش، ژمارەی دانە، کاتی گەیاندن، ئەو نووسینەی داوای دەکات و تێبینی)، و کۆدێکی کورت کە داواکارییەکەی پێ دەناسرێتەوە.",
+          "کاتێک خاوەنی پەیج داواکارییەکە پەسەند دەکات، وێنەی پسووڵەیەک بە وردەکاری داواکارییەکە دروست دەکرێت و لە ماسنجەر بۆ کڕیار دەنێردرێت. ئەو وێنەیە تەنها هەتا دەنێردرێت لەسەر سێرڤەرەکەمان دەمێنێتەوە (زۆرترین 7 ڕۆژ) و کاتژمێرێک دوای ناردنی دەسڕدرێتەوە.",
           "تەنها بۆ گەیاندنی داواکارییەکە بە خاوەنی پەیج و ناردنی نامە دەربارەی داواکارییەکە بۆ کڕیار بەکاریان دەهێنین. بۆ ڕیکلام بەکاریان ناهێنین و هەرگیز نایانفرۆشین.",
           "تەنها خاوەنی پەیجەکە دەیانبینێت، لەگەڵ ئەو ستافەی بۆ پشتگیری پێویستیان پێیەتی. خاوەنی پەیج دەتوانێت داواکارییەکان بە فایلی Excel دابگرێت، بۆ نموونە بۆ کۆمپانیای گەیاندن، و لەو کاتەوە بەرپرسیاری ئەو فایلەیە.",
           "داواکارییەکی ناتەواو دوای 30 ڕۆژ بە شێوەی خۆکار دەسڕدرێتەوە. داواکارییەکانی تر دەمێننەوە هەتا خاوەنی پەیج دەیانسڕێتەوە یان داوای سڕینەوەی داتاکانی دەکات.",
@@ -110,7 +111,8 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
         { id: "use", title: "كيف نستخدمه", body: "فقط لتقديم الخدمة لك: الرد على التعليقات والإعجاب بها، وإرسال الرسائل والصور الخاصة التي تحددها، وعرض لوحة التحكم، والدفع والدعم، وإرسال الإشعارات التي تفعّلها. لا نستخدم بياناتك للإعلانات ولا نبيعها أبدًا." },
         { id: "orders", title: "الطلبات عبر ماسنجر", body: "عندما يطلب شخص منتجًا من صفحة عبر استمارة الطلب في ماسنجر، نجمع المعلومات التالية ونحفظها نيابةً عن صاحب الصفحة:", points: [
           "اسم المشتري كما يظهر في فيسبوك، ورقم الموبايل، والمدينة، والعنوان، ومعرّفه في ماسنجر لنتمكن من مراسلته.",
-          "تفاصيل الطلب: المنتج والقياس واللون والكمية والملاحظات.",
+          "تفاصيل الطلب: المنتج والسعر، وإجابات أسئلة الاستمارة (مثل القياس واللون والموديل والعمر والنكهة والوزن والكمية وموعد التوصيل والنص المطلوب والملاحظات)، ورمز قصير يُعرف به الطلب.",
+          "عندما يقبل صاحب الصفحة الطلب، تُنشأ صورة إيصال بتفاصيل الطلب وتُرسل إلى المشتري في ماسنجر. تبقى الصورة على خادمنا حتى إرسالها فقط (7 أيام كحد أقصى) وتُحذف بعد ساعة من إرسالها.",
           "نستخدمها فقط لإيصال الطلب إلى صاحب الصفحة ولمراسلة المشتري بشأن طلبه. لا نستخدمها للإعلانات ولا نبيعها أبدًا.",
           "لا يراها إلا صاحب الصفحة، والموظفون الذين يحتاجونها للدعم. يمكن لصاحب الصفحة تنزيل الطلبات بملف Excel، مثلًا لشركة التوصيل، ويصبح عندها مسؤولًا عن ذلك الملف.",
           "يُحذف الطلب غير المكتمل تلقائيًا بعد 30 يومًا، وتبقى الطلبات الأخرى حتى يحذفها صاحب الصفحة أو يطلب حذف بياناته.",
@@ -182,7 +184,8 @@ export const LEGAL: Record<Lang, { privacy: LegalDoc; terms: LegalDoc }> = {
         { id: "use", title: "How we use it", body: "Only to run the service for you: replying to and liking comments, sending the private messages and images you set, showing your dashboard, handling payments and support, and sending the notices you turn on. We do not use your data for advertising and we never sell it." },
         { id: "orders", title: "Orders through Messenger", body: "When someone orders from a page through the order form in Messenger, we collect and keep the following on behalf of the page owner:", points: [
           "The buyer's name as shown on Facebook, mobile number, city and address, and their Messenger ID so we can message them.",
-          "The order's details: product, size, colour, quantity and notes.",
+          "The order's details: the product and price, the answers to the form's questions (such as size, colour, model, age, flavour, weight, quantity, delivery time, the text to write and notes), and a short code the order is known by.",
+          "When the page owner approves an order, a receipt picture with its details is made and sent to the buyer in Messenger. The picture stays on our server only until it is sent (7 days at most) and is deleted an hour after it is sent.",
           "We use them only to pass the order to the page owner and to message the buyer about their order. We do not use them for advertising and we never sell them.",
           "Only the page owner sees them, and the staff who need them for support. The page owner can download orders as an Excel file, for example for a delivery company, and is then responsible for that file.",
           "An unfinished order is deleted automatically after 30 days. Other orders stay until the page owner deletes them or asks us to delete their data.",

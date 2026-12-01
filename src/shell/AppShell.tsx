@@ -237,6 +237,9 @@ function AppBar({ isDesktop, bellRef }: { isDesktop: boolean; bellRef: RefObject
   const { openOverlay } = useRouterActions()
   const scrolled = useScrolled()
   const unread = app.notices.filter((n) => !n.read).length
+  // Phones: the page's new orders are counted on the menu button too (the menu lists them under Orders).
+  const page = selectedPage(app)
+  const newOrders = page ? (app.newOrders[page.id] ?? 0) : 0
 
   return (
     <header
@@ -248,8 +251,9 @@ function AppBar({ isDesktop, bellRef }: { isDesktop: boolean; bellRef: RefObject
         <span />
       ) : (
         <IconButton
-          label={t.menu.open}
+          label={newOrders > 0 ? t.menu.openNew(newOrders) : t.menu.open}
           icon={Menu}
+          badge={newOrders}
           onClick={() => openOverlay('menu')}
           aria-haspopup="dialog"
           aria-expanded={overlay?.name === 'menu'}
@@ -350,7 +354,7 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
     <div className="min-h-dvh bg-canvas lg:ps-[280px]">
       <SkipLink />
       {isDesktop && (
-        <aside data-qa="sidebar" className="fixed inset-y-0 start-0 z-30 w-[280px] overflow-y-auto overscroll-contain border-e border-line bg-surface">
+        <aside data-qa="sidebar" className="fixed inset-y-0 start-0 z-30 flex w-[280px] flex-col overflow-y-auto overscroll-contain border-e border-line bg-surface">
           <SidebarContent switcherRef={switcherRef} />
         </aside>
       )}
