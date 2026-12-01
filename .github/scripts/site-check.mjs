@@ -141,6 +141,26 @@ for (const [device, viewport] of [['desktop', { width: 1280, height: 900 }], ['p
     // Playwright's call log says what stood in the way (hidden, moving, another element over it).
     const lines = String(error.message ?? error).split('\n').map((line) => line.trim()).filter(Boolean)
     fail(`Site · ${device}`, lines.slice(0, 10).join(' | ').slice(0, 900))
+    // Where the console's menu button is and what lies over it (the page's structure only, no one's data).
+    const where = await page
+      .evaluate(() => {
+        const button = document.querySelector('[data-qa=admin-menu]')
+        const box = button?.getBoundingClientRect()
+        const describe = (el) => `${el.tagName.toLowerCase()}${el.dataset?.qa ? `[${el.dataset.qa}]` : ''}${el.getAttribute('role') ? `(${el.getAttribute('role')})` : ''}`
+        return {
+          section: document.querySelector('[data-qa=admin]')?.dataset.section,
+          scrollY: Math.round(scrollY),
+          box: box && [box.x, box.y, box.width, box.height].map(Math.round),
+          pointer: button ? getComputedStyle(button).pointerEvents : null,
+          inert: Boolean(button?.closest('[inert]')),
+          dialogs: [...document.querySelectorAll('[role=dialog],dialog')].map((d) => `${d.dataset.qa ?? d.tagName}:${d.dataset.state ?? (d.open ? 'open' : '')}`),
+          stack: box ? document.elementsFromPoint(box.x + box.width / 2, box.y + box.height / 2).slice(0, 8).map(describe) : [],
+          html: document.documentElement.getAttribute('style') ?? '',
+          body: document.body.getAttribute('style') ?? '',
+        }
+      })
+      .catch((reason) => ({ unreadable: String(reason).slice(0, 120) }))
+    fail(`Site · ${device} · where`, JSON.stringify(where).slice(0, 900))
   }
   if (errors.length) fail(`Site · ${device} · browser console`, [...new Set(errors)].slice(0, 5).join(' | '))
   if (refused.length) fail(`Site · ${device} · refused requests`, [...new Set(refused)].slice(0, 8).join(', '))
