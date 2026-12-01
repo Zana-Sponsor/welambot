@@ -2,8 +2,8 @@
 # Checks the live API from outside, the way the site and an attacker would see it: HTTPS and its
 # certificate, health, packages, security headers, CORS for welambot.com only, roles (no sign-in, another
 # site, a customer-free check of admin routes), body rules, and, with ADMIN_EMAIL and ADMIN_PASSWORD set,
-# a real super admin sign-in, admin calls, Instagram's connection up to Meta's dialog, a picture for private
-# messages kept and fetched, and a sign-out. Each failure is an annotation on the run.
+# a real super admin sign-in, admin calls, Instagram's connection up to Meta's dialog, a picture and a voice
+# recording for private messages kept and fetched, and a sign-out. Each failure is an annotation on the run.
 set -uo pipefail
 
 API=${API_URL:-https://api.welambot.com}
@@ -211,6 +211,22 @@ if [[ -n ${ADMIN_EMAIL:-} && -n ${ADMIN_PASSWORD:-} ]]; then
   expect "a picture over 1 MB: 413" "${status:0:3}" 413
   expect "a picture from someone signed out: 401" "$(req POST /v1/my/media -H "Origin: $SITE" -H 'Content-Type: image/jpeg' --data-binary "@$picture")" 401
   rm -f "$picture" "$big"
+
+  # A voice recording as the app's encoder writes it (WAV, 16-bit, mono, 22,050 Hz), 30 seconds of silence:
+  # 1.3 MB, above the 1 MB every other route keeps, so it also shows that Caddy lets a recording through to
+  # the API (up to 8 MB on this route). Meta fetches it as audio/wav. Unused, it goes with the daily sweep.
+  voice=$(mktemp)
+  { printf '%s' 'UklGRhwwFABXQVZFZm10IBAAAAABAAEAIlYAAESsAAACABAAZGF0YfgvFAA=' | base64 -d; head -c 1323000 /dev/zero; } >"$voice"
+  status=$(req POST /v1/my/media -H "Origin: $SITE" -H 'Content-Type: audio/wav' -H 'Expect:' -b "$JAR" --data-binary "@$voice")
+  expect "a voice recording of 1.3 MB is kept: 201" "$status" 201
+  url=$(body | jq -r '.voice.url // empty' 2>/dev/null)
+  expect "…30 seconds long" "$(body | jq -r '.voice.seconds // empty' 2>/dev/null)" 30
+  if [[ $url == "$API/v1/media/"* && ${url#"$API/v1/media/"} =~ ^[A-Za-z0-9_-]{22}\.wav$ ]]; then pass "…at an unguessable address"; else fail "…at an unguessable address (got: ${url:0:80})"; fi
+  status=$(curl -sS --max-time 20 -D /tmp/h -o /tmp/b -w '%{http_code}' "${url:-$API/v1/media/none}" 2>/dev/null)
+  expect "…which anyone (Meta) can fetch: 200" "${status:0:3}" 200
+  expect "…as audio/wav" "$(header content-type)" audio/wav
+  expect "…the same bytes that went in" "$(cmp -s /tmp/b "$voice" && echo same)" same
+  rm -f "$voice"
 
   expect "a price that is an operator: 400" "$(req PATCH /v1/admin/packages/basic -H "Origin: $SITE" -H 'Content-Type: application/json' -b "$JAR" --data '{"price":{"$gt":0}}')" 400
   expect "a search that is a pattern finds nothing it should not" "$(req GET '/v1/admin/users?q=.%2A' -H "Origin: $SITE" -b "$JAR")" 200
