@@ -5,6 +5,7 @@ import { SettingsProvider, useSettings } from './app/settings'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { buttonClass, EmptyState } from './components/ui'
 import { bootDone } from './lib/boot'
+import { MotionProvider } from './lib/motion'
 import { AppShell } from './shell/AppShell'
 
 /** Last line of defence: something failed outside any screen. */
@@ -40,11 +41,13 @@ export function App() {
   return (
     <SettingsProvider>
       <Directed>
-        <ErrorBoundary fallback={() => <AppCrash />}>
-          <RouterProvider>
-            <AppShell />
-          </RouterProvider>
-        </ErrorBoundary>
+        <MotionProvider>
+          <ErrorBoundary fallback={() => <AppCrash />}>
+            <RouterProvider>
+              <AppShell />
+            </RouterProvider>
+          </ErrorBoundary>
+        </MotionProvider>
       </Directed>
     </SettingsProvider>
   )

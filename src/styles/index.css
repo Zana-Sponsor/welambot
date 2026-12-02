@@ -103,7 +103,6 @@
 
   --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-screen-in: screen-in 160ms var(--ease-soft) both;
-  --animate-toast-in: toast-in 200ms var(--ease-soft) both;
   /* A short pop when something turns on (a like, replies). */
   --animate-pop: pop 320ms var(--ease-soft) both;
   /* A bar that fills from the start edge when it first shows (time left, posts in use). */
@@ -161,23 +160,7 @@
     }
   }
 
-  @keyframes toast-in {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
 
-  @keyframes toast-out {
-    to {
-      opacity: 0;
-      transform: translateY(4px);
-    }
-  }
 }
 
 /*
@@ -532,20 +515,6 @@
 
   .wb-orbit-o2 {
     stop-opacity: 1;
-  }
-
-  /*
-   * A toast (components/ui.tsx) rises in, and fades down in the last 160 ms of its time (3.2 s; 6 s with an
-   * action such as Undo), so it never just disappears.
-   */
-  .wb-toast {
-    animation:
-      toast-in 200ms var(--ease-soft) both,
-      toast-out 160ms ease-in 3040ms forwards;
-  }
-
-  .wb-toast-long {
-    animation-delay: 0ms, 5840ms;
   }
 
   /*
