@@ -33,6 +33,9 @@ export interface AdminText {
     all: string
     optional: string
     noResults: string
+    /** Under it, and under a list that did not load. */
+    noResultsBody: string
+    failedBody: string
     by: (name: string) => string
     system: string
     unknown: string
@@ -311,6 +314,7 @@ export interface AdminText {
     deleteBody: string
     deleted: string
     empty: string
+    emptyBody: string
     pickCustomer: string
   }
   app: {
@@ -362,6 +366,7 @@ export interface AdminText {
     who: string
     where: string
     empty: Record<LogTab, string>
+    emptyBody: string
     request: string
     path: string
     code: string
@@ -473,6 +478,8 @@ const ckb: AdminText = {
     all: 'هەموو',
     optional: 'ئارەزوومەندانە',
     noResults: 'هیچ شتێک نەدۆزرایەوە.',
+    noResultsBody: 'گەڕانێکی تر یان پاڵاوتنێکی تر تاقی بکەرەوە.',
+    failedBody: 'ئەگەر دووبارە بووەوە، پەیوەندی ئینتەرنێتەکەت بپشکنە.',
     by: (name) => `لەلایەن ${name}`,
     system: 'سیستەم',
     unknown: 'نەناسراو',
@@ -750,6 +757,7 @@ const ckb: AdminText = {
     deleteBody: 'لای کڕیاران نامێنێت.',
     deleted: 'ئاگادارییەکە سڕایەوە.',
     empty: 'هێشتا هیچ ئاگادارییەک نەنێردراوە.',
+    emptyBody: 'ئەو ئاگادارییانەی دەینێریت لێرە ڕیز دەکرێن.',
     pickCustomer: 'کڕیارێک هەڵبژێرە',
   },
   app: {
@@ -808,6 +816,7 @@ const ckb: AdminText = {
       activity: 'هێشتا هیچ جووڵەیەک نییە.',
       admin: 'هێشتا هیچ کارێک نییە.',
     },
+    emptyBody: 'تۆمارە نوێیەکان هەر کە ڕوویاندا لێرە دەردەکەون.',
     request: 'ژمارەی داواکاری',
     path: 'ڕێڕەو',
     code: 'کۆد',
@@ -1079,6 +1088,8 @@ const ar: AdminText = {
     all: 'الكل',
     optional: 'اختياري',
     noResults: 'لا توجد نتائج.',
+    noResultsBody: 'جرّب بحثًا أو تصفية أخرى.',
+    failedBody: 'إذا تكرّر ذلك، فتحقّق من اتصالك بالإنترنت.',
     by: (name) => `بواسطة ${name}`,
     system: 'النظام',
     unknown: 'غير معروف',
@@ -1356,6 +1367,7 @@ const ar: AdminText = {
     deleteBody: 'لن يبقى لدى العملاء.',
     deleted: 'تم حذف الإشعار.',
     empty: 'لم يُرسل أي إشعار بعد.',
+    emptyBody: 'ستُدرج هنا الإشعارات التي ترسلها.',
     pickCustomer: 'اختر عميلًا',
   },
   app: {
@@ -1409,6 +1421,7 @@ const ar: AdminText = {
     who: 'من',
     where: 'عنوان IP',
     empty: { error: 'لا أخطاء.', security: 'لا أحداث أمان.', activity: 'لا نشاط بعد.', admin: 'لا أعمال بعد.' },
+    emptyBody: 'تظهر السجلات الجديدة هنا فور حدوثها.',
     request: 'رقم الطلب',
     path: 'المسار',
     code: 'الرمز',
@@ -1671,6 +1684,8 @@ const en: AdminText = {
     all: 'All',
     optional: 'optional',
     noResults: 'Nothing found.',
+    noResultsBody: 'Try another search or filter.',
+    failedBody: 'If this keeps happening, check your internet connection.',
     by: (name) => `by ${name}`,
     system: 'System',
     unknown: 'Unknown',
@@ -1948,6 +1963,7 @@ const en: AdminText = {
     deleteBody: 'Customers will not see it any more.',
     deleted: 'Notice deleted.',
     empty: 'No notices sent yet.',
+    emptyBody: 'Notices you send will be listed here.',
     pickCustomer: 'Choose a customer',
   },
   app: {
@@ -2001,6 +2017,7 @@ const en: AdminText = {
     who: 'Who',
     where: 'IP address',
     empty: { error: 'No errors.', security: 'No security events.', activity: 'No activity yet.', admin: 'No actions yet.' },
+    emptyBody: 'New entries appear here as soon as they happen.',
     request: 'Request id',
     path: 'Path',
     code: 'Code',

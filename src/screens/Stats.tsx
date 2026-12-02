@@ -1,10 +1,10 @@
-import { Link, useRouterActions } from '../app/router'
+import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { DayChart } from '../components/DayChart'
-import { ChartColumn, Info, MessageCircle, MessagesSquare, Send, ThumbsUp, type IconComponent } from '../components/icons'
+import { Info, MessageCircle, MessagesSquare, Send, ThumbsUp, type IconComponent } from '../components/icons'
 import { ScreenLoader } from '../components/Loader'
 import { MediaArt } from '../components/MediaArt'
-import { buttonClass, EmptyState, ScreenHeader, Tabs } from '../components/ui'
+import { EmptyState, ScreenHeader, Tabs } from '../components/ui'
 import { selectedPage, useApp, type Post, type Template } from '../data/store'
 import { topicKey, useStats, type PageStats, type StatCounts, type StatsPeriod } from '../data/stats'
 import { formatNumber } from '../i18n'
@@ -199,29 +199,13 @@ export function StatsScreen({ period }: { period: StatsPeriod }) {
   else if (!stats) {
     body = (
       <div className="mt-5">
-        <EmptyState
-          title={w.failed}
-          action={
-            <button type="button" onClick={retry} data-qa="stats-retry" className={buttonClass('secondary')}>
-              {w.retry}
-            </button>
-          }
-        />
+        <EmptyState art="statsFailed" title={w.failed} body={w.failedBody} action={{ label: w.retry, onClick: retry, qa: 'stats-retry' }} />
       </div>
     )
   } else if (stats.totals.comments === 0) {
     body = (
       <div data-qa="stats-empty" className="mt-5">
-        <EmptyState
-          icon={ChartColumn}
-          title={w.emptyTitle}
-          body={w.emptyBody}
-          action={
-            <Link to="/posts" className={buttonClass('secondary')}>
-              {w.emptyAction}
-            </Link>
-          }
-        />
+        <EmptyState art="stats" title={w.emptyTitle} body={w.emptyBody} action={{ label: w.emptyAction, to: '/posts' }} />
       </div>
     )
   } else body = <StatsBody stats={stats} />

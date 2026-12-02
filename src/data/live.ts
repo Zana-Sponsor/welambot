@@ -551,14 +551,22 @@ export function createLive(host: LiveHost) {
   }
 
   /**
-   * What changed while the app is open (asked once a minute, and on coming back to it): the notices, a buyer's new
-   * order among them, and each page's new orders. The app changes only if they did.
+   * What changed while the app is open (at once when the real-time line says so; otherwise once a minute, and on
+   * coming back to it): the notices, a buyer's new order among them, and each page's new orders. The app changes
+   * only if they did. `now`: the line said something changed (no wait since the last time; one that comes while
+   * a check is under way is asked again after it).
    */
   let pulsing = false
   let pulsedAt = 0
-  async function pulse(): Promise<void> {
+  let again = false
+  async function pulse(now = false): Promise<void> {
     const state = host.get()
-    if (pulsing || state.status !== 'ready' || !state.session || Date.now() - pulsedAt < 10_000) return
+    if (state.status !== 'ready' || !state.session) return
+    if (pulsing) {
+      again ||= now
+      return
+    }
+    if (!now && Date.now() - pulsedAt < 10_000) return
     pulsing = true
     pulsedAt = Date.now()
     try {
@@ -575,6 +583,32 @@ export function createLive(host: LiveHost) {
       if (codeOf(error) === 'signed_out') host.set({ session: null })
     } finally {
       pulsing = false
+      if (again) {
+        again = false
+        void pulse(true)
+      }
+    }
+  }
+
+  /**
+   * A page's plan changed (the real-time line says so): the pages, purchases and offers again, quietly (the
+   * templates and the posts, which may be open for a change, stay as they are).
+   */
+  async function refreshAccount(): Promise<void> {
+    const state = host.get()
+    if (state.status !== 'ready' || !state.session) return
+    try {
+      const data = await apiCall<ApiState>('/v1/my/state', { timeout: 15000 })
+      if (!data.user) return
+      host.set({
+        pages: data.pages.map(toPage),
+        purchases: toPurchases(data.orders),
+        notices: toNotices(data.notices, readIds()),
+        offers: toOffers(data.offers),
+        newOrders: data.shopOrders ?? {},
+      })
+    } catch (error) {
+      if (codeOf(error) === 'signed_out') host.set({ session: null })
     }
   }
 
@@ -587,6 +621,7 @@ export function createLive(host: LiveHost) {
   return {
     boot,
     pulse,
+    refreshAccount,
     loadPosts,
     savePost,
     saveTemplate,

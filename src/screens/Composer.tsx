@@ -414,7 +414,7 @@ export function Composer({ mode, state, onChange, arabic, paid, order, errors, t
       )}
 
       {locked && (
-        <PlanLock qa="composer-lock" inset icon={locked === 'products' ? ShoppingBag : Mic} title={c.lock.title} body={c.lock.body} points={c.lock.points} action={c.lock.action} />
+        <PlanLock qa="composer-lock" inset art={locked === 'products' ? 'productsLocked' : 'voiceLocked'} title={c.lock.title} body={c.lock.body} points={c.lock.points} action={c.lock.action} />
       )}
 
       {mode === 'message' && (headline || hasMore) && (

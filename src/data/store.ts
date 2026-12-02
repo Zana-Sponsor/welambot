@@ -84,6 +84,8 @@ export interface AppState {
   fastpay: boolean
   /** Buyers' orders not looked at yet, per page (the Orders screen's count in the menu). */
   newOrders: Record<string, number>
+  /** Live: grows each time the real-time line says an order changed on another device (the Orders screen reads it again). */
+  ordersChanged?: number
 }
 
 const STORAGE_KEY = 'welambot.demo.v5'
@@ -226,6 +228,39 @@ if (live) {
   }
   window.setInterval(beat, 60_000)
   document.addEventListener('visibilitychange', beat)
+
+  // Real time (data/realtime.ts, a download of its own): while someone is signed in, the server says at once what
+  // changed, and the app asks for it then instead of waiting for the minute.
+  let stopLine: (() => void) | null = null
+  const followLine = () => {
+    const signedIn = state.status === 'ready' && state.session !== null
+    if (signedIn && !stopLine) {
+      let cancelled = false
+      stopLine = () => {
+        cancelled = true
+      }
+      import('./realtime')
+        .then(({ connectLive }) => {
+          if (cancelled) return
+          stopLine = connectLive({
+            notices: () => void live.pulse(true),
+            orders: () => {
+              update({ ordersChanged: (state.ordersChanged ?? 0) + 1 })
+              void live.pulse(true)
+            },
+            account: () => void live.refreshAccount(),
+          })
+        })
+        .catch(() => {
+          // Its code did not come (offline): the minute's check goes on; the next change of sign-in tries again.
+          stopLine = null
+        })
+    } else if (!signedIn && stopLine) {
+      stopLine()
+      stopLine = null
+    }
+  }
+  listeners.add(followLine)
 }
 
 function subscribe(listener: () => void) {

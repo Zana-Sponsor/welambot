@@ -84,7 +84,7 @@ export function PagesSection() {
           options={(['all', 'active', 'expired', 'none', 'blocked'] as const).map((value) => ({ value, label: a.pages.filters[value] }))}
         />
       </div>
-      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.common.noResults} onRetry={list.reload}>
+      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.common.noResults} emptyBody={a.common.noResultsBody} onRetry={list.reload}>
         <DataTable
           label={a.sections.pages}
           qa="admin-pages"

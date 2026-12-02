@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, ORDER_FILTERS, ordersPath, usePanel, useRouterActions, type OrderFilter } from '../app/router'
 import { useSettings } from '../app/settings'
-import { FileText, ImageIcon, MessageCircle, ShoppingBag } from '../components/icons'
+import { FileText, ImageIcon, MessageCircle } from '../components/icons'
 import { Copy, Download, MapPin, Phone } from '../components/shopIcons'
-import { ScreenLoader } from '../components/Loader'
+import { LoaderMark, ScreenLoader } from '../components/Loader'
 import { Modal, PanelHeader } from '../components/Overlay'
 import { PlanLock } from '../components/PlanLock'
 import { Avatar, buttonClass, EmptyState, ScreenHeader, Switch, toast } from '../components/ui'
@@ -412,12 +412,22 @@ export function OrdersScreen({ filter }: { filter: OrderFilter }) {
     void load()
   }, [load])
 
-  // A buyer's order arrived while the list is open (the app checks once a minute): it comes into the list.
+  // A buyer's order arrived while the list is open (the real-time line says so at once; else the minute's
+  // check): it comes into the list.
   const fresh = app.newOrders[pageId] ?? 0
   const shown = counts.received ?? 0
   useEffect(() => {
     if (state === 'ready' && fresh !== shown) void load(true)
   }, [fresh, shown, state, load])
+
+  // An order changed on another device (the real-time line): the list again, quietly.
+  const elsewhere = app.ordersChanged ?? 0
+  const seenElsewhere = useRef(elsewhere)
+  useEffect(() => {
+    if (elsewhere === seenElsewhere.current) return
+    seenElsewhere.current = elsewhere
+    if (state === 'ready') void load(true)
+  }, [elsewhere, state, load])
 
   useEffect(() => {
     openId.current = details.open ? (details.param ?? null) : null
@@ -485,8 +495,8 @@ export function OrdersScreen({ filter }: { filter: OrderFilter }) {
       sub={<span className="text-label text-fg-3">{w.ordersHint}</span>}
       action={
         !instagram && total(counts) > 0 ? (
-          <button type="button" onClick={() => void download()} disabled={exporting} data-qa="orders-export" className={buttonClass('secondary')}>
-            <Download size={18} className="text-icon" />
+          <button type="button" onClick={() => void download()} disabled={exporting} aria-busy={exporting} data-qa="orders-export" className={buttonClass('secondary')}>
+            {exporting ? <LoaderMark size={18} /> : <Download size={18} className="text-icon" />}
             {exporting ? w.exporting : w.exportExcel}
           </button>
         ) : undefined
@@ -498,7 +508,7 @@ export function OrdersScreen({ filter }: { filter: OrderFilter }) {
     return (
       <div data-qa="orders-screen" className="max-w-[880px]">
         {header}
-        <EmptyState icon={ShoppingBag} title={w.instagramTitle} body={w.instagramBody} />
+        <EmptyState art="ordersInstagram" title={w.instagramTitle} body={w.instagramBody} />
       </div>
     )
   }
@@ -507,18 +517,9 @@ export function OrdersScreen({ filter }: { filter: OrderFilter }) {
     <div data-qa="orders-screen" className="max-w-[880px]">
       {header}
       {nothing && !paid ? (
-        <PlanLock qa="orders-lock" icon={ShoppingBag} title={w.freeTitle} body={w.freeBody} points={w.freePoints} action={w.freeAction} className="lg:max-w-[640px]" />
+        <PlanLock qa="orders-lock" art="ordersLocked" title={w.freeTitle} body={w.freeBody} points={w.freePoints} action={w.freeAction} />
       ) : nothing ? (
-        <EmptyState
-          icon={ShoppingBag}
-          title={w.emptyTitle}
-          body={w.emptyBody}
-          action={
-            <Link to="/templates" data-qa="orders-setup" className={buttonClass('secondary')}>
-              {w.emptyAction}
-            </Link>
-          }
-        />
+        <EmptyState art="orders" title={w.emptyTitle} body={w.emptyBody} action={{ label: w.emptyAction, to: '/templates', qa: 'orders-setup' }} />
       ) : (
         <>
           <nav aria-label={t.nav.orders} data-qa="order-filters" className="-mx-4 mb-4 overflow-x-auto px-4 [scrollbar-width:none] lg:mx-0 lg:px-0">
@@ -556,17 +557,9 @@ export function OrdersScreen({ filter }: { filter: OrderFilter }) {
           {state === 'loading' ? (
             <ScreenLoader label={t.common.loading} />
           ) : state === 'error' ? (
-            <EmptyState
-              icon={ShoppingBag}
-              title={w.failed}
-              action={
-                <button type="button" onClick={() => void load()} className={buttonClass('secondary')}>
-                  {w.retry}
-                </button>
-              }
-            />
+            <EmptyState art="ordersFailed" title={w.failed} body={w.failedBody} action={{ label: w.retry, onClick: () => void load(), qa: 'orders-retry' }} />
           ) : orders.length === 0 ? (
-            <EmptyState icon={ShoppingBag} title={w.emptyFilter} />
+            <EmptyState art="ordersFilter" title={w.emptyFilter} body={w.emptyFilterBody} action={{ label: w.showAll, to: '/orders', qa: 'orders-show-all' }} />
           ) : (
             <>
               <ul data-qa="orders-list" className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
@@ -576,7 +569,8 @@ export function OrdersScreen({ filter }: { filter: OrderFilter }) {
               </ul>
               {next && (
                 <div className="mt-4 flex justify-center">
-                  <button type="button" onClick={() => void loadMore()} disabled={more} data-qa="orders-more" className={buttonClass('secondary')}>
+                  <button type="button" onClick={() => void loadMore()} disabled={more} aria-busy={more} data-qa="orders-more" className={buttonClass('secondary', 'min-w-40')}>
+                    {more && <LoaderMark size={20} />}
                     {more ? t.common.loading : w.loadMore}
                   </button>
                 </div>

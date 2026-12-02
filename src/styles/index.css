@@ -103,7 +103,6 @@
 
   --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-screen-in: screen-in 160ms var(--ease-soft) both;
-  --animate-pulse-soft: pulse-soft 1.4s ease-in-out infinite;
   --animate-toast-in: toast-in 200ms var(--ease-soft) both;
   /* A short pop when something turns on (a like, replies). */
   --animate-pop: pop 320ms var(--ease-soft) both;
@@ -152,12 +151,6 @@
     }
   }
 
-  @keyframes pulse-soft {
-    50% {
-      opacity: 0.55;
-    }
-  }
-
   /* The maintenance notice's gears (screens/Paused.tsx), each from its own start angle and at its own speed. */
   @keyframes gear-turn {
     from {
@@ -176,6 +169,13 @@
     to {
       opacity: 1;
       transform: none;
+    }
+  }
+
+  @keyframes toast-out {
+    to {
+      opacity: 0;
+      transform: translateY(4px);
     }
   }
 }
@@ -214,17 +214,22 @@
   --c-switch-off: #8a94a6;
   /* Behind sheets, dialogs and the menu: dark enough that the panel stands clearly apart from the page. */
   --c-scrim: rgb(8 12 20 / 0.6);
-  --c-shadow-overlay: 0 12px 32px rgb(16 24 40 / 0.14), 0 2px 6px rgb(16 24 40 / 0.06);
-  /* Cards rest a little above the page; the recommended package and the plan card lift a little more. */
-  --c-shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 8px 24px -12px rgb(16 24 40 / 0.1);
-  --c-shadow-raised: 0 1px 2px rgb(16 24 40 / 0.05), 0 12px 32px -12px rgb(16 24 40 / 0.18);
   /*
-   * Buttons: a 1px contact shadow that ends 3px below the edge, no coloured glow. Solid buttons add a hairline
-   * light on top and a darker one at the bottom, so they read as raised without blur; pressed ones sink in.
+   * Elevation, in four soft steps, each a tight contact shadow and a wide, faint one pulled in under the
+   * object (a negative spread), so edges stay crisp and nothing glows. Cards rest just above the page; the
+   * recommended package and the plan card lift a little more; sheets, dialogs and menus float above all.
    */
-  --c-shadow-button: 0 1px 2px rgb(16 24 40 / 0.06);
-  --c-shadow-button-solid: inset 0 1px 0 rgb(255 255 255 / 0.14), inset 0 -1px 0 rgb(16 24 40 / 0.18), 0 1px 2px rgb(16 24 40 / 0.14);
-  --c-shadow-pressed: inset 0 1px 2px rgb(16 24 40 / 0.22);
+  --c-shadow-overlay: 0 24px 48px -12px rgb(16 24 40 / 0.2), 0 4px 12px -4px rgb(16 24 40 / 0.08);
+  --c-shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 6px 20px -8px rgb(16 24 40 / 0.08);
+  --c-shadow-raised: 0 1px 2px rgb(16 24 40 / 0.05), 0 14px 32px -12px rgb(16 24 40 / 0.16);
+  /*
+   * Buttons: an outlined one sits on a 1px contact shadow. A solid one has a hairline of light on top and a soft
+   * shadow of its own colour under it (no dark edge); pressed, it sinks in.
+   */
+  --c-shadow-button: 0 1px 2px rgb(16 24 40 / 0.05);
+  --c-shadow-button-solid: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 65 203 / 0.18), 0 4px 10px -4px rgb(0 90 238 / 0.38);
+  --c-shadow-button-danger: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(120 20 12 / 0.18), 0 4px 10px -4px rgb(180 35 24 / 0.34);
+  --c-shadow-pressed: inset 0 1px 2px rgb(16 24 40 / 0.16);
   --c-badge: #d92d20;
   /* The logo: Meta blue on light surfaces, white on dark ones, as in the logo kit. */
   --c-logo: #0866ff;
@@ -255,11 +260,13 @@
   --c-warn-tint: #2a2112;
   --c-switch-off: #7b879a;
   --c-scrim: rgb(0 0 0 / 0.72);
-  --c-shadow-overlay: 0 12px 32px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.3);
-  --c-shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
-  --c-shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -12px rgb(0 0 0 / 0.6);
+  /* On dark the light is gone: deeper, tighter shadows, and surfaces told apart by their own colour and line. */
+  --c-shadow-overlay: 0 24px 48px -12px rgb(0 0 0 / 0.62), 0 4px 12px -4px rgb(0 0 0 / 0.4);
+  --c-shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px -8px rgb(0 0 0 / 0.32);
+  --c-shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4), 0 14px 32px -12px rgb(0 0 0 / 0.6);
   --c-shadow-button: 0 1px 2px rgb(0 0 0 / 0.3);
-  --c-shadow-button-solid: inset 0 1px 0 rgb(255 255 255 / 0.12), inset 0 -1px 0 rgb(0 0 0 / 0.2), 0 1px 2px rgb(0 0 0 / 0.4);
+  --c-shadow-button-solid: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 10px -4px rgb(0 90 238 / 0.42);
+  --c-shadow-button-danger: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1px 2px rgb(0 0 0 / 0.4);
   --c-shadow-pressed: inset 0 1px 2px rgb(0 0 0 / 0.4);
   --c-badge: #d92d20;
   --c-logo: #ffffff;
@@ -295,6 +302,7 @@
   --shadow-raised: var(--c-shadow-raised);
   --shadow-button: var(--c-shadow-button);
   --shadow-button-solid: var(--c-shadow-button-solid);
+  --shadow-button-danger: var(--c-shadow-button-danger);
   --shadow-pressed: var(--c-shadow-pressed);
 }
 
@@ -350,6 +358,20 @@
   /* A paper plane flies the way the text reads. */
   [dir='rtl'] svg[data-icon='send'] {
     transform: scaleX(-1);
+  }
+
+  /*
+   * An empty place's drawing (components/illustrations.tsx) faces the way the text reads; the sign in its badge
+   * (a clock, a lock, a question mark) stays the right way round.
+   */
+  [dir='rtl'] .wb-art {
+    transform: scaleX(-1);
+  }
+
+  [dir='rtl'] .wb-art .wb-art-keep {
+    transform: scaleX(-1);
+    transform-box: fill-box;
+    transform-origin: center;
   }
 
   .no-transitions,
@@ -413,6 +435,30 @@
   }
 }
 
+/*
+ * A button that cannot be used now (components/ui.tsx, buttonClass): quiet, not faded, so its words stay
+ * readable: the subtle fill with grey words (a solid one: the line colour). A busy one (aria-busy) keeps its
+ * own look and shows the loading orbit. Outside the layers, so these win over the variant's own colours.
+ */
+.wb-solid:disabled:not([aria-busy='true']) {
+  background-color: var(--c-line);
+  color: var(--c-fg-3);
+}
+
+.wb-quiet:disabled:not([aria-busy='true']) {
+  border-color: var(--c-line);
+  background-color: var(--c-subtle);
+  color: var(--c-fg-3);
+}
+
+.wb-ghost:disabled:not([aria-busy='true']) {
+  color: var(--c-fg-3);
+}
+
+:is(.wb-solid, .wb-quiet, .wb-ghost):disabled:not([aria-busy='true']) svg[data-icon] {
+  opacity: 0.6;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -424,51 +470,82 @@
   }
 }
 
-/*
- * The loading sign (components/Loader.tsx, and index.html while the app starts): the Welambot bubble
- * with three dots typing. With reduced motion the dots stay in place and only fade.
- */
 @layer components {
-  /* The side menu's middle, when it scrolls: a thin bar in the line colour, not the system's wide one. */
-  .thin-scroll {
-    scrollbar-width: thin;
-    scrollbar-color: var(--c-line-strong) transparent;
+  /*
+   * The side menu's middle, when it scrolls: on a computer a thin bar in the line colour, not the system's wide
+   * one; on a touch screen the phone's own bar, which shows only while the list moves (a set colour made
+   * Android draw a bar that never went away).
+   */
+  @media (hover: hover) and (pointer: fine) {
+    .thin-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: var(--c-line-strong) transparent;
+    }
   }
 
-  .wb-loader-bubble {
-    fill: var(--c-accent);
+  /*
+   * The loading sign (components/Loader.tsx, and index.html while the app starts): the Welambot orbit. A ring
+   * in the brand blue at 14% with a comet going round it once every 0.9 s: its tail fades in from nothing to
+   * a round head in the action blue (the water blue on dark; on a solid button, the button's own text colour).
+   * With reduced motion the ring stays still and the comet only breathes.
+   */
+  .wb-orbit {
+    --orbit-ink: var(--c-accent);
+    --orbit-track: var(--c-accent);
+    --orbit-track-alpha: 0.14;
+    animation: wb-orbit-turn 0.9s linear infinite;
   }
 
-  .wb-loader-dot {
-    fill: var(--c-on-accent);
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: wb-typing 1.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  .dark .wb-orbit {
+    --orbit-ink: var(--c-icon);
+    --orbit-track: var(--c-icon);
+    --orbit-track-alpha: 0.2;
   }
 
-  .wb-loader-dot:nth-of-type(2) {
-    animation-delay: 0.15s;
+  .wb-orbit.wb-orbit-inverse,
+  .dark .wb-orbit.wb-orbit-inverse {
+    --orbit-ink: currentColor;
+    --orbit-track: currentColor;
+    --orbit-track-alpha: 0.32;
   }
 
-  .wb-loader-dot:nth-of-type(3) {
-    animation-delay: 0.3s;
+  .wb-orbit-track {
+    stroke: var(--orbit-track);
+    stroke-opacity: var(--orbit-track-alpha);
   }
 
-  /* The dots type the way the text reads. */
-  [dir='rtl'] .wb-loader-dot:nth-of-type(1) {
-    animation-delay: 0.3s;
+  .wb-orbit-head {
+    fill: var(--orbit-ink);
   }
 
-  [dir='rtl'] .wb-loader-dot:nth-of-type(3) {
-    animation-delay: 0s;
+  .wb-orbit-stop {
+    stop-color: var(--orbit-ink);
   }
 
-  .wb-loader-inverse .wb-loader-bubble {
-    fill: var(--c-on-accent);
+  .wb-orbit-o0 {
+    stop-opacity: 0;
   }
 
-  .wb-loader-inverse .wb-loader-dot {
-    fill: var(--c-accent);
+  .wb-orbit-o1 {
+    stop-opacity: 0.25;
+  }
+
+  .wb-orbit-o2 {
+    stop-opacity: 1;
+  }
+
+  /*
+   * A toast (components/ui.tsx) rises in, and fades down in the last 160 ms of its time (3.2 s; 6 s with an
+   * action such as Undo), so it never just disappears.
+   */
+  .wb-toast {
+    animation:
+      toast-in 200ms var(--ease-soft) both,
+      toast-out 160ms ease-in 3040ms forwards;
+  }
+
+  .wb-toast-long {
+    animation-delay: 0ms, 5840ms;
   }
 
   /* Shown only after a moment, so quick loads never flash it. */
@@ -476,38 +553,43 @@
     animation: wb-appear 200ms ease 150ms both;
   }
 
-  /* index.html: the whole window while the app's code downloads on a slow line. */
+  /*
+   * index.html: the whole window while the app's code downloads on a slow line (shown after 350 ms, so a quick
+   * start never sees it): the Welambot mark in the middle of the orbit. src/lib/boot.ts fades it away.
+   */
   .wb-boot {
     position: fixed;
     inset: 0;
+    z-index: 90;
     display: grid;
     place-items: center;
     background-color: var(--c-bg);
     animation: wb-appear 240ms ease 350ms both;
   }
+
+  .wb-boot-sign {
+    display: grid;
+    place-items: center;
+  }
+
+  .wb-boot-sign > svg {
+    grid-area: 1 / 1;
+  }
+
+  .wb-boot-mark {
+    color: var(--c-logo);
+  }
 }
 
-@keyframes wb-typing {
-  0%,
-  60%,
-  100% {
-    transform: translateY(0) scale(1);
-    opacity: 0.45;
-  }
-  30% {
-    transform: translateY(-65%) scale(1.12);
-    opacity: 1;
+@keyframes wb-orbit-turn {
+  to {
+    transform: rotate(360deg);
   }
 }
 
-@keyframes wb-fade {
-  0%,
-  60%,
-  100% {
-    opacity: 0.45;
-  }
-  30% {
-    opacity: 1;
+@keyframes wb-orbit-breathe {
+  50% {
+    opacity: 0.4;
   }
 }
 
@@ -521,23 +603,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wb-loader-dot {
-    animation: wb-fade 1.6s ease-in-out infinite !important;
+  .wb-orbit {
+    animation: none !important;
   }
 
-  .wb-loader-dot:nth-of-type(2) {
-    animation-delay: 0.2s !important;
-  }
-
-  .wb-loader-dot:nth-of-type(3) {
-    animation-delay: 0.4s !important;
-  }
-
-  [dir='rtl'] .wb-loader-dot:nth-of-type(1) {
-    animation-delay: 0.4s !important;
-  }
-
-  [dir='rtl'] .wb-loader-dot:nth-of-type(3) {
-    animation-delay: 0s !important;
+  .wb-orbit-comet {
+    animation: wb-orbit-breathe 1.8s ease-in-out infinite !important;
   }
 }

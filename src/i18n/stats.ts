@@ -30,6 +30,7 @@ export interface StatsMessages {
   emptyAction: string
   messageNote: string
   failed: string
+  failedBody: string
   retry: string
   /** What the comments asked (the templates' questions), and how many asked to order. */
   askedTitle: string
@@ -64,6 +65,7 @@ const ckb: StatsMessages = {
   emptyAction: 'بینینی پۆستەکان',
   messageNote: 'فەیسبووک نامەی تایبەت تەنها بۆ پرۆفایلی کەسی دەنێرێت، یەک جار بۆ هەر کۆمێنتێک و لە ماوەی 7 ڕۆژدا.',
   failed: 'ئامارەکان بار نەبوون؛ تکایە دووبارە هەوڵ بدەرەوە.',
+  failedBody: 'ئەگەر دووبارە بووەوە، پەیوەندی ئینتەرنێتەکەت بپشکنە.',
   retry: 'دووبارە هەوڵبدەوە',
   askedTitle: 'کۆمێنتەکان لەسەر چی بوون',
   askedHint: 'بەپێی پرسیارەکانی قاڵبەکانت',
@@ -96,6 +98,7 @@ const ar: StatsMessages = {
   emptyAction: 'عرض المنشورات',
   messageNote: 'يرسل فيسبوك الرسالة الخاصة إلى الحسابات الشخصية فقط، مرة واحدة لكل تعليق وخلال 7 أيام.',
   failed: 'تعذّر تحميل الإحصاءات؛ يرجى المحاولة مرة أخرى.',
+  failedBody: 'إذا تكرّر ذلك، فتحقّق من اتصالك بالإنترنت.',
   retry: 'إعادة المحاولة',
   askedTitle: 'عمّ سألت التعليقات',
   askedHint: 'حسب أسئلة قوالبك',
@@ -128,6 +131,7 @@ const en: StatsMessages = {
   emptyAction: 'View posts',
   messageNote: 'Facebook sends private messages only to personal profiles, once per comment and within 7 days.',
   failed: 'The statistics could not be loaded; please try again.',
+  failedBody: 'If this keeps happening, check your internet connection.',
   retry: 'Try again',
   askedTitle: 'What comments asked about',
   askedHint: 'By your templates’ questions',

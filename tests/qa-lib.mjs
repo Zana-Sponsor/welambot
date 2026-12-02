@@ -175,6 +175,8 @@ export function attachLog(page) {
     if (new URL(request.url()).pathname === '/cache-reset.txt') return
     // A video request the browser cancels itself (it paused or left the screen) is not a failure.
     if (/ERR_ABORTED/.test(error) && /\.(mp4|webp)$/.test(new URL(request.url()).pathname)) return
+    // Nor is the real-time line a page closes as it goes (data/realtime.ts).
+    if (/ERR_ABORTED/.test(error) && new URL(request.url()).pathname === '/v1/my/live') return
     log.failed.push(`failed ${new URL(request.url()).pathname}: ${error}`)
   })
   return log

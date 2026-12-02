@@ -127,7 +127,7 @@ export function BackupsSection() {
         action={
           info?.available ? (
             <button type="button" onClick={() => void take('refresh')} disabled={Boolean(sending)} data-qa="backups-refresh" className={buttonClass('secondary')}>
-              <RefreshCw size={18} className={cx('text-icon', sending === 'refresh' && 'animate-spin motion-reduce:animate-none')} />
+              {sending === 'refresh' ? <LoaderMark size={18} /> : <RefreshCw size={18} className="text-icon" />}
               {a.common.refresh}
             </button>
           ) : undefined

@@ -1,10 +1,10 @@
-import { lazy, memo, Suspense, useDeferredValue, useEffect, useLayoutEffect, useRef, type ComponentType, type ReactElement, type RefObject } from 'react'
+import { lazy, memo, Suspense, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactElement, type RefObject } from 'react'
 import { APP_ROUTES, useOverlay, usePanel, useRoute, useRouterActions, type Route } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { Bell, Menu } from '../components/icons'
 import { Drawer, Modal, Popover } from '../components/Overlay'
-import { IconButton, toast, Toaster } from '../components/ui'
+import { IconButton, loadIllustrations, toast, Toaster } from '../components/ui'
 import { pausedScreen, refreshCatalog, usePackages } from '../data/catalog'
 import { clearSyncError, selectedPage, useApp } from '../data/store'
 import type { Messages } from '../i18n'
@@ -17,6 +17,7 @@ import { LandingScreen } from '../screens/Landing'
 import { MediaScreen } from '../screens/MediaScreen'
 import { LoginScreen, NotFoundScreen, SelectPageScreen } from '../screens/Public'
 import { ScreenLoader } from '../components/Loader'
+import { bootActive, bootDone, holdBoot } from '../lib/boot'
 import { PublicHeader } from './PublicHeader'
 import { pausableOf } from './nav'
 import { ReplyPanel } from '../screens/ReplyPanel'
@@ -85,7 +86,15 @@ function useScreensAhead() {
     }
     // Safari has no requestIdleCallback: there it simply goes after the wait.
     const idle = typeof window.requestIdleCallback === 'function' ? (work: () => void) => window.requestIdleCallback(work, { timeout: 2000 }) : (work: () => void) => work()
-    const timer = window.setTimeout(() => idle(() => LAZY.forEach((entry) => void entry.screen.fetch())), 8000)
+    const timer = window.setTimeout(
+      () =>
+        idle(() => {
+          LAZY.forEach((entry) => void entry.screen.fetch())
+          // The empty places' drawings, so the first one shows with its screen.
+          loadIllustrations().catch(() => undefined)
+        }),
+      8000,
+    )
     const options = { passive: true, capture: true }
     for (const type of ['pointerover', 'touchstart', 'focusin']) document.addEventListener(type, intent, options)
     return () => {
@@ -95,9 +104,15 @@ function useScreensAhead() {
   }, [])
 }
 
-/** While a screen's code is still downloading: the page frame and the loading sign. */
+/**
+ * While a screen's code is still downloading: the page frame and the loading sign. The app's first wait keeps
+ * index.html's start-up sign over the window instead (so there is never a second sign), until it is over.
+ */
 function PublicScreenLoader() {
   const { t } = useSettings()
+  const [first] = useState(bootActive)
+  useLayoutEffect(() => (first ? holdBoot() : undefined), [first])
+  if (first) return <div className="min-h-dvh bg-bg" />
   return (
     <div className="flex min-h-dvh flex-col bg-bg">
       <PublicHeader />
@@ -108,9 +123,15 @@ function PublicScreenLoader() {
   )
 }
 
-/** Inside the app, while a screen's code is still downloading: the loading sign where the screen goes. */
+/**
+ * Inside the app, while a screen's code is still downloading: the loading sign where the screen goes (on the
+ * very first load, index.html's start-up sign stays over the window until the screen is there).
+ */
 function AppScreenLoader() {
   const { t } = useSettings()
+  const [first] = useState(bootActive)
+  useLayoutEffect(() => (first ? holdBoot() : undefined), [first])
+  if (first) return null
   return <ScreenLoader label={t.common.loading} />
 }
 
@@ -417,6 +438,9 @@ export function AppShell() {
   useLayoutEffect(() => {
     if (redirect) navigate(redirect, { replace: true })
   }, [redirect, navigate])
+
+  // The app is up: index.html's start-up sign fades away over it (or over the app's own first wait).
+  useEffect(() => bootDone(), [])
 
   const title = screenTitle(route, t)
   useEffect(() => {

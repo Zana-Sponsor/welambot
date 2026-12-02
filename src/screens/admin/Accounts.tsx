@@ -79,7 +79,7 @@ export function AccountsSection() {
           options={(['all', 'customers', 'admins', 'blocked'] as const).map((value) => ({ value, label: a.accounts.filters[value] }))}
         />
       </div>
-      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.common.noResults} onRetry={list.reload}>
+      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.common.noResults} emptyBody={a.common.noResultsBody} onRetry={list.reload} art="people">
         <DataTable
           label={a.sections.accounts}
           qa="admin-accounts"

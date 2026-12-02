@@ -67,6 +67,7 @@ export const ar: Messages = {
     open: (unread) => (unread > 0 ? `الإشعارات، ${unread} جديدة` : 'الإشعارات'),
     markAllRead: 'تحديد الكل كمقروء',
     empty: 'لا توجد لديك إشعارات جديدة',
+    emptyBody: 'ستظهر هنا الطلبات الجديدة والردود وتذكيرات الخطة.',
     planEnding: (page, n) => `تنتهي خطة ${page} خلال ${days(n)}`,
     newReplies: (count, page) =>
       plural(count, {
@@ -185,7 +186,12 @@ export const ar: Messages = {
     searchReels: 'ابحث في الريلز',
     emptyPosts: 'لم يُنشر أي منشور في هذه الصفحة بعد',
     emptyReels: 'لم يُنشر أي ريل في هذه الصفحة بعد',
+    emptyPostsBody: 'ستظهر هنا المنشورات الجديدة لهذه الصفحة.',
+    emptyReelsBody: 'ستظهر هنا الريلز الجديدة لهذه الصفحة.',
     noResults: 'لم يُعثر على أي نتيجة',
+    noResultsBody: 'جرّب كلمة أخرى.',
+    clearSearch: 'مسح البحث',
+    noneInFilter: 'لا يوجد شيء بهذه الحالة حاليًا.',
   },
   reply: {
     title: 'الرد',
@@ -248,6 +254,7 @@ export const ar: Messages = {
       tooManyStored: 'وصلت إلى الحد الأقصى للصور المحفوظة؛ احذف بعض الصور من قوالبك.',
     },
     notFound: 'لم يُعثر على هذا القالب.',
+    notFoundBody: 'ربما حُذف؛ قوالبك الأخرى في القائمة.',
     preview: 'معاينة',
     previewHint: 'هذا ما يراه صاحب التعليق',
     sampleName: 'سارة',

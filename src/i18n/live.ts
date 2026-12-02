@@ -14,6 +14,8 @@ export interface LiveMessages {
   noPagesBody: string
   connectPages: string
   postsFailed: string
+  /** Under it (Facebook or Instagram). */
+  postsFailedBody: string
   retry: string
   notConnected: string
   notConnectedBody: string
@@ -117,6 +119,7 @@ const ckb: LiveMessages = {
   noPagesBody: 'تکایە دووبارە بچۆ ژوورەوە و لە پەنجەرەی فەیسبووکدا پەیجەکانت هەڵبژێرە.',
   connectPages: 'بەستنەوەی پەیجەکان',
   postsFailed: 'پۆستەکان لە فەیسبووکەوە نەخوێندرانەوە.',
+  postsFailedBody: 'زۆرجار کاتییە؛ دوای کەمێک دووبارە هەوڵ بدەرەوە.',
   retry: 'دووبارە هەوڵدانەوە',
   notConnected: 'ئەم پەیجە بە Welambot نەبەستراوەتەوە',
   notConnectedBody: 'بۆ ئەوەی وەڵام بداتەوە، دووبارە بە فەیسبووک بچۆ ژوورەوە و ڕێگە بەم پەیجە بدە.',
@@ -222,6 +225,7 @@ const ar: LiveMessages = {
   noPagesBody: 'سجّل الدخول مرة أخرى واختر صفحاتك في نافذة فيسبوك.',
   connectPages: 'ربط الصفحات',
   postsFailed: 'تعذّر قراءة المنشورات من فيسبوك.',
+  postsFailedBody: 'غالبًا ما يكون ذلك مؤقتًا؛ حاول مجددًا بعد قليل.',
   retry: 'إعادة',
   notConnected: 'هذه الصفحة غير مربوطة بـ Welambot',
   notConnectedBody: 'لكي تردّ، سجّل الدخول بفيسبوك مرة أخرى واسمح بهذه الصفحة.',
@@ -327,6 +331,7 @@ const en: LiveMessages = {
   noPagesBody: "Sign in again and choose your pages in Facebook's window.",
   connectPages: 'Connect pages',
   postsFailed: "Couldn't read the posts from Facebook.",
+  postsFailedBody: 'This is usually brief; try again in a moment.',
   retry: 'Try again',
   notConnected: "This page isn't connected to Welambot",
   notConnectedBody: 'To reply, sign in with Facebook again and allow this page.',

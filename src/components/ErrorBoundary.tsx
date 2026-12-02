@@ -1,7 +1,6 @@
 import { Component, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
-import { RefreshCw } from './icons'
-import { buttonClass } from './ui'
+import { EmptyState } from './ui'
 
 interface Props {
   children: ReactNode
@@ -40,16 +39,12 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 }
 
+/** A part of a screen failed: the app's one empty-place shape, with the broken window and a way to try again. */
 export function SectionError({ onRetry }: { onRetry: () => void }) {
   const { t } = useSettings()
   return (
-    <div role="alert" data-qa="section-error" className="flex flex-col items-center gap-3 rounded-card border border-line bg-surface px-5 py-10 text-center shadow-card">
-      <p className="text-title-sm text-fg">{t.errors.title}</p>
-      <p className="text-label text-fg-2">{t.errors.body}</p>
-      <button type="button" onClick={onRetry} className={buttonClass('secondary')}>
-        <RefreshCw size={16} className="text-icon" />
-        {t.errors.retry}
-      </button>
+    <div role="alert" data-qa="section-error">
+      <EmptyState qa="section-error-state" art="error" title={t.errors.title} body={t.errors.body} action={{ label: t.errors.retry, onClick: onRetry, qa: 'section-retry' }} />
     </div>
   )
 }

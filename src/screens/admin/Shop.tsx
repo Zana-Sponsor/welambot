@@ -21,6 +21,7 @@ const WORDS: Record<
     intro: string
     filters: Record<Filter, string>
     empty: string
+    emptyBody: string
     buyer: string
     page: string
     owner: string
@@ -49,6 +50,7 @@ const WORDS: Record<
     intro: 'داواکارییەکانی کڕیاران لە فۆڕمی داواکاری پەیجەکان لە ماسنجەر. تەنها بۆ بینین و یارمەتیدانی خاوەن پەیج؛ گۆڕینی دۆخ کاری خاوەن پەیجە.',
     filters: { placed: 'هەموو', received: 'وەرگیراوە', approved: 'پەسەندکرا', shipped: 'نێردرا', delivered: 'گەیەندرا', rejected: 'ڕەتکرایەوە', cancelled: 'هەڵوەشێنرایەوە', incomplete: 'ناتەواو' },
     empty: 'هیچ داواکارییەک نییە.',
+    emptyBody: 'داواکارییە نوێیەکان لێرە ڕیز دەکرێن.',
     buyer: 'کڕیار',
     page: 'پەیج',
     owner: 'خاوەن',
@@ -76,6 +78,7 @@ const WORDS: Record<
     intro: 'طلبات الزبائن من استمارات الطلب في ماسنجر لكل الصفحات. للاطلاع ومساعدة صاحب الصفحة فقط؛ تغيير الحالة لصاحب الصفحة.',
     filters: { placed: 'الكل', received: 'مستلم', approved: 'مقبول', shipped: 'تم الشحن', delivered: 'تم التوصيل', rejected: 'مرفوض', cancelled: 'ملغى', incomplete: 'غير مكتمل' },
     empty: 'لا توجد طلبات.',
+    emptyBody: 'ستُدرج الطلبات الجديدة هنا.',
     buyer: 'الزبون',
     page: 'الصفحة',
     owner: 'المالك',
@@ -103,6 +106,7 @@ const WORDS: Record<
     intro: 'Buyers’ orders from every page’s order form in Messenger. To look and help a page’s owner only; changing an order is its owner’s.',
     filters: { placed: 'All', received: 'Received', approved: 'Approved', shipped: 'Shipped', delivered: 'Delivered', rejected: 'Rejected', cancelled: 'Cancelled', incomplete: 'Incomplete' },
     empty: 'No orders.',
+    emptyBody: 'New orders will be listed here.',
     buyer: 'Buyer',
     page: 'Page',
     owner: 'Owner',
@@ -154,7 +158,7 @@ export function ShopSection() {
         <Tabs label={a.sections.shop} value={filter} onChange={setFilter} qa="admin-shop-tabs" options={FILTERS.map((value) => ({ value, label: `${w.filters[value]} (${count(value)})` }))} />
       </div>
       <Panel qa="admin-shop" className="mt-4 overflow-hidden">
-        <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={w.empty} onRetry={list.reload}>
+        <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={w.empty} emptyBody={w.emptyBody} onRetry={list.reload}>
           <ul className="divide-y divide-line">
             {list.items.map((order: ShopOrder) => {
               const page = pages[order.pageId]

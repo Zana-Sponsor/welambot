@@ -1,6 +1,8 @@
-import { useId, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { useEffect, useId, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { Link } from '../app/router'
 import { cx } from '../lib/cx'
 import { ArrowLeft, Check, type IconComponent } from './icons'
+import type { ArtName } from './illustrations'
 import { Picture } from './Picture'
 
 /*
@@ -25,24 +27,26 @@ export const CARD_PRESS = 'transition-[background-color,border-color,box-shadow]
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'destructive'
 
 /*
- * Shadows are crisp (index.css --shadow-button*): a 1px contact shadow, hairline light and shade on solid
- * buttons, an inset when pressed. No coloured glow, so a button's edge stays sharp on every background.
+ * Shadows are soft and crisp (index.css --shadow-button*): a 1px contact shadow under outlined buttons; solid
+ * ones a hairline of light and a soft shadow of their own colour; an inset when pressed. A button that cannot
+ * be used now is drawn quiet, in the subtle fill with grey words (not faded, so it stays readable as itself); one
+ * that is busy keeps its colours, shows the loading orbit, and takes no second tap.
  */
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary: 'bg-accent text-on-accent shadow-button-solid hover:bg-accent-hover active:bg-accent-press active:shadow-pressed',
-  secondary: 'border border-line-strong bg-surface text-fg shadow-button hover:bg-subtle active:bg-tint active:shadow-pressed',
-  ghost: 'text-accent-text hover:bg-tint active:bg-tint',
-  danger: 'border border-line-strong bg-surface text-danger shadow-button hover:bg-danger-tint active:bg-danger-tint active:shadow-pressed',
+  primary: 'wb-solid bg-accent text-on-accent shadow-button-solid hover:bg-accent-hover active:bg-accent-press active:shadow-pressed',
+  secondary: 'wb-quiet border border-line-strong bg-surface text-fg shadow-button hover:bg-subtle active:bg-tint active:shadow-pressed',
+  ghost: 'wb-ghost text-accent-text hover:bg-tint active:bg-tint',
+  danger: 'wb-quiet border border-line-strong bg-surface text-danger shadow-button hover:bg-danger-tint active:bg-danger-tint active:shadow-pressed',
   /* The confirm button of a destructive dialog. */
-  destructive: 'bg-danger text-bg shadow-button-solid hover:opacity-90 active:opacity-90 active:shadow-pressed',
+  destructive: 'wb-solid bg-danger text-bg shadow-button-danger hover:opacity-90 active:opacity-90 active:shadow-pressed',
 }
 
-/** Class names for anything that looks like a button, links included. */
+/** Class names for anything that looks like a button, links included (disabled looks: index.css, .wb-solid). */
 export function buttonClass(variant: ButtonVariant = 'primary', extra?: string): string {
   return cx(
     'inline-flex h-11 shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-control px-4 text-label',
     PRESS,
-    'disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none',
+    'disabled:pointer-events-none disabled:shadow-none aria-busy:pointer-events-none aria-busy:cursor-progress',
     VARIANTS[variant],
     extra,
   )
@@ -372,22 +376,134 @@ export function Tabs<T extends string>({
   )
 }
 
+/* ------------------------------------------------------------------ empty states */
+
+type Illustrations = typeof import('./illustrations')
+let illustrations: Illustrations | null = null
+let illustrationsLoading: Promise<Illustrations> | null = null
+
+/** The illustrations are a download of their own: fetched by the first empty state, or ahead when the app is idle. */
+export function loadIllustrations(): Promise<Illustrations> {
+  illustrationsLoading ??= import('./illustrations').then(
+    (module) => (illustrations = module),
+    (error: unknown) => {
+      illustrationsLoading = null
+      throw error
+    },
+  )
+  return illustrationsLoading
+}
+
 /**
- * Nothing to show yet: an icon in a soft circle, a short title, one line on what fills this place, and at most
- * one quiet (outlined) action. 48px circle, then 16 / 4 / 20px steps; the text column stops at 36 characters.
+ * The illustration's square, kept at its size from the start so nothing moves when the drawing arrives (at
+ * once once it has been fetched; the first time it fades in).
  */
-export function EmptyState({ title, body, action, icon: Icon }: { title: string; body?: string; action?: ReactNode; icon?: IconComponent }) {
+function Art({ name, size }: { name: ArtName; size: number }) {
+  const [ready, setReady] = useState(() => illustrations !== null)
+  const [late] = useState(() => illustrations === null)
+  useEffect(() => {
+    if (ready) return
+    let live = true
+    loadIllustrations().then(
+      () => live && setReady(true),
+      () => undefined,
+    )
+    return () => {
+      live = false
+    }
+  }, [ready])
+  const Drawing = illustrations?.Illustration
   return (
-    <div data-qa="empty-state" className="flex flex-col items-center rounded-card border border-line bg-surface px-6 py-10 text-center shadow-card sm:py-12">
-      {Icon && (
-        <span aria-hidden="true" className="mb-4 flex size-12 items-center justify-center rounded-control bg-tint">
-          <Icon size={24} className="text-icon" />
-        </span>
+    <span aria-hidden="true" style={{ width: size, height: size }} className={cx('block shrink-0', late && ready && 'animate-[wb-appear_200ms_ease-out_both]')}>
+      {ready && Drawing && <Drawing name={name} size={size} />}
+    </span>
+  )
+}
+
+export interface EmptyAction {
+  label: string
+  /** A screen to go to, or what the button does. */
+  to?: string
+  onClick?: () => void
+  qa?: string
+}
+
+/**
+ * Every place with nothing to show (empty, not found, failed to load, or opened by a plan) has the same shape:
+ * Welambot's own illustration for that place, a short heading, one or two lines on what fills it, and at most
+ * one action, always the same quiet (outlined) button. Only the drawing and the words change. 96 px drawing,
+ * then 20 / 6 / 24 px steps; the text column stops at 40 characters. `frame`: a card of its own on a screen;
+ * `inset` inside a form (no shadow, the subtle fill); `none` inside a panel or a card that is already there.
+ * `children`: more under the words (the plans' locks: what a plan adds, as ticked lines). `actions`: where a
+ * place needs more than the one button (a screen that is only this: choosing a page, a page not found), its
+ * buttons in the same row.
+ */
+export function EmptyState({
+  art,
+  title,
+  body,
+  children,
+  action,
+  actions,
+  frame = 'card',
+  compact = false,
+  heading = 'h2',
+  qa = 'empty-state',
+  className,
+}: {
+  art: ArtName
+  title: string
+  body?: ReactNode
+  children?: ReactNode
+  action?: EmptyAction
+  actions?: ReactNode
+  frame?: 'card' | 'inset' | 'none'
+  compact?: boolean
+  heading?: 'h1' | 'h2' | 'h3' | 'p'
+  qa?: string
+  className?: string
+}) {
+  const Heading = heading
+  const uid = useId()
+  // A screen whose whole content this is (not found) has it as its title, which a new screen focuses.
+  const id = heading === 'h1' ? 'screen-title' : uid
+  return (
+    <section
+      data-qa={qa}
+      aria-labelledby={id}
+      className={cx(
+        'flex flex-col items-center text-center',
+        frame === 'card' && 'rounded-card border border-line bg-surface px-6 py-10 shadow-card sm:px-8 sm:py-12',
+        frame === 'inset' && 'rounded-card border border-line bg-subtle px-5 py-8 sm:px-8',
+        frame === 'none' && 'px-4 py-8',
+        className,
       )}
-      <p className="text-body text-fg">{title}</p>
-      {body && <p className="mt-1 max-w-[40ch] text-balance text-label text-fg-2">{body}</p>}
-      {action && <div className="mt-5">{action}</div>}
-    </div>
+    >
+      <Art name={art} size={compact ? 80 : 96} />
+      <Heading id={id} className={cx('mt-5 max-w-[34ch] text-balance text-title-sm text-fg', heading === 'h1' && 'outline-none')} tabIndex={heading === 'h1' ? -1 : undefined}>
+        {title}
+      </Heading>
+      {body && <p className="mt-1.5 max-w-[40ch] text-balance text-label text-fg-2">{body}</p>}
+      {children}
+      {action && <EmptyStateAction action={action} qa={qa} />}
+      {actions && <div className="mt-6 flex w-full flex-col items-stretch justify-center gap-3 sm:w-auto sm:flex-row sm:items-center">{actions}</div>}
+    </section>
+  )
+}
+
+function EmptyStateAction({ action, qa }: { action: EmptyAction; qa: string }) {
+  const className = buttonClass('secondary', 'mt-6 min-w-40')
+  if (action.to) {
+    return (
+      <Link to={action.to} data-qa={action.qa ?? `${qa}-action`} className={className}>
+        {action.label}
+      </Link>
+    )
+  }
+  return (
+    <button type="button" onClick={action.onClick} data-qa={action.qa ?? `${qa}-action`} className={className}>
+      {action.label}
+    </button>
   )
 }
 
@@ -416,8 +532,8 @@ const dismiss = (id: number) => {
 }
 
 /**
- * A short confirmation at the bottom of the screen, read out by screen readers.
- * With an action (such as Undo) it stays a little longer.
+ * A short confirmation at the bottom of the screen, read out by screen readers. It rises in and, just before
+ * it goes, fades down (index.css, .wb-toast). With an action (such as Undo) it stays a little longer.
  */
 export function toast(text: string, action?: ToastAction) {
   const id = ++toastId
@@ -442,7 +558,7 @@ export function Toaster() {
     >
       {items.map((item) =>
         item.action ? (
-          <div key={item.id} data-qa="toast" className="pointer-events-auto flex animate-toast-in items-center gap-2 rounded-control bg-fg py-1 pe-1 ps-4 text-label text-bg shadow-overlay">
+          <div key={item.id} data-qa="toast" className="wb-toast wb-toast-long pointer-events-auto flex items-center gap-2 rounded-control bg-fg py-1 pe-1 ps-4 text-label text-bg shadow-overlay">
             <span className="py-2">{item.text}</span>
             <button
               type="button"
@@ -457,7 +573,7 @@ export function Toaster() {
             </button>
           </div>
         ) : (
-          <p key={item.id} data-qa="toast" className="animate-toast-in rounded-control bg-fg px-4 py-3 text-label text-bg shadow-overlay">
+          <p key={item.id} data-qa="toast" className="wb-toast rounded-control bg-fg px-4 py-3 text-label text-bg shadow-overlay">
             {item.text}
           </p>
         ),

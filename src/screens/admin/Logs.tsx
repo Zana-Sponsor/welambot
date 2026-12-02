@@ -45,7 +45,7 @@ function EventList({ kind }: { kind: 'error' | 'security' | 'activity' }) {
   const Icon = ICONS[kind]
   return (
     <Panel qa="admin-log" className="overflow-hidden">
-      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.logs.empty[kind]} onRetry={list.reload}>
+      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.logs.empty[kind]} emptyBody={a.logs.emptyBody} onRetry={list.reload}>
         <ul className="divide-y divide-line">
           {list.items.map((event) => (
             <LogRow
@@ -78,7 +78,7 @@ function AuditList() {
   }, 'audit')
   return (
     <Panel qa="admin-log" className="overflow-hidden">
-      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.logs.empty.admin} onRetry={list.reload}>
+      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.logs.empty.admin} emptyBody={a.logs.emptyBody} onRetry={list.reload}>
         <ul className="divide-y divide-line">
           {list.items.map((entry) => (
             <LogRow

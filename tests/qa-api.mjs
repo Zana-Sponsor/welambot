@@ -56,6 +56,9 @@ export const redirectPage = (location) => `<!doctype html><meta http-equiv="refr
  * `opsDir`: where the server's backup helper takes requests and reports (tests/qa-admin.mjs runs the real
  * helper there, with Contabo and the server's scripts stood in for); none: backups are off.
  */
+/** How long each real-time stream stays open through the stand-in network (liveWindow). */
+const LIVE_WINDOW_MS = 1500
+
 export async function startRealApi({ facebook = {}, graph = null, opsDir = null, fastpay = null } = {}) {
   const { createApp } = await import('../server/src/app.ts')
   const { MemoryStore } = await import('../server/src/store.ts')
@@ -180,7 +183,10 @@ export async function startRealApi({ facebook = {}, graph = null, opsDir = null,
       const headers = { origin: 'https://welambot.com', 'sec-fetch-site': 'same-site', 'x-forwarded-for': ip, 'user-agent': request.headers()['user-agent'] ?? 'qa' }
       const type = request.headers()['content-type']
       if (type) headers['content-type'] = type
+      const lastEvent = request.headers()['last-event-id']
+      if (lastEvent) headers['last-event-id'] = lastEvent
       if (jar.size) headers.cookie = [...jar].map(([name, value]) => `${name}=${value}`).join('; ')
+      if (url.pathname === '/v1/my/live' && request.method() === 'GET') return liveWindow(route, url, headers, cors)
       let response
       try {
         // Redirects go back to the browser as they are (Facebook sign-in), not followed here.
@@ -209,6 +215,43 @@ export async function startRealApi({ facebook = {}, graph = null, opsDir = null,
       return route.fulfill({ status: response.status, headers: out, body: Buffer.from(await response.arrayBuffer()) })
     })
     return { calls, ip, forget: () => jar.clear() }
+  }
+
+  /**
+   * The app's real-time line (server/src/live.ts) through the stand-in network: Playwright answers a routed
+   * request in one piece, so the stream is cut into short windows here. What the server sends in its first
+   * second and a half goes to the browser, which opens the next stream a second later (as the stream asks)
+   * and is sent what came in between by its last event's id, as with the real 25-second streams.
+   */
+  async function liveWindow(route, url, headers, cors) {
+    const stop = new AbortController()
+    let response
+    try {
+      response = await fetch(base + url.pathname + url.search, { headers, signal: stop.signal })
+    } catch {
+      return route.abort('connectionrefused').catch(() => undefined)
+    }
+    const chunks = []
+    if (response.ok && response.body) {
+      const timer = setTimeout(() => stop.abort(), LIVE_WINDOW_MS)
+      const reader = response.body.getReader()
+      try {
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          chunks.push(Buffer.from(value))
+        }
+      } catch {
+        // The window ended.
+      } finally {
+        clearTimeout(timer)
+      }
+    } else {
+      chunks.push(Buffer.from(await response.arrayBuffer()))
+    }
+    const out = { ...cors, 'content-type': response.headers.get('content-type') ?? 'text/event-stream', 'cache-control': 'no-store' }
+    // The page may have gone meanwhile (a test moved on): nothing to answer then.
+    await route.fulfill({ status: response.status, headers: out, body: Buffer.concat(chunks) }).catch(() => undefined)
   }
 
   return {

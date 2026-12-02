@@ -30,12 +30,10 @@ export function PostsWaiting({ state, pageId, instagram = false }: { state: 'loa
   }
   return (
     <EmptyState
+      art="postsFailed"
       title={instagram ? l.postsFailedInstagram : l.postsFailed}
-      action={
-        <button type="button" onClick={() => reloadPosts(pageId)} className={buttonClass('secondary')}>
-          {l.retry}
-        </button>
-      }
+      body={l.postsFailedBody}
+      action={{ label: l.retry, onClick: () => reloadPosts(pageId), qa: 'posts-retry' }}
     />
   )
 }
@@ -223,7 +221,7 @@ export function FastpayPanel({ order, onPaid, onCancelled }: { order: Purchase; 
         ))}
       {watching && (
         <p data-qa="fastpay-waiting" role="status" className="mt-3 flex items-center justify-center gap-2 text-label text-fg-2">
-          <span aria-hidden="true" className="size-2 shrink-0 animate-pulse-soft rounded-pill bg-accent" />
+          <LoaderMark size={16} />
           {l.waiting}
         </p>
       )}

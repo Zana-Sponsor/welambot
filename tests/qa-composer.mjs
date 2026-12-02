@@ -957,7 +957,7 @@ async function atRest(page) {
 }
 
 /** What the design rules (the same as every screen's) find on the screen as it is now. */
-async function designProblems(page, width, lang, theme) {
+export async function designProblems(page, width, lang, theme) {
   await atRest(page)
   const a = await page.evaluate(auditInPage, { minTarget: width < 1024 ? 44 : 40, palette: [...PALETTE[theme], ...PALETTE.shared], iconColors: ICON_COLORS[theme], contentIcons: CONTENT_ICONS })
   const offScale = Object.keys(a.typeScale).filter((k) => !TYPE_SCALE.has(k))

@@ -4,7 +4,7 @@ import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
 import { ChevronRight, LogIn } from '../components/icons'
 import { Logo } from '../components/Logo'
-import { buttonClass, CARD_PRESS, CheckBadge, PRESS } from '../components/ui'
+import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, PRESS } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
 import { cx } from '../lib/cx'
 import { connectInstagram, planInfo, selectPage, startSignIn, useApp } from '../data/store'
@@ -164,21 +164,26 @@ function NoPages() {
   const app = useApp()
   const l = liveText[lang]
   return (
-    <div data-qa="no-pages" className="mt-6 rounded-card border border-line bg-surface p-5 shadow-card">
-      <p className="text-body text-fg">{l.noPages}</p>
-      <p className="mt-1 text-label text-fg-2">{l.noPagesBody}</p>
-      <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-        <button type="button" onClick={() => startSignIn('/home')} className={buttonClass('primary')}>
-          {l.connectPages}
-        </button>
-        {app.instagram && (
-          <button type="button" data-qa="connect-instagram" onClick={() => connectInstagram('/home')} className={buttonClass('secondary', 'gap-2')}>
-            <BrandMark brand="instagram" size={20} />
-            {t.pages.addInstagram}
+    <EmptyState
+      qa="no-pages"
+      art="pages"
+      title={l.noPages}
+      body={l.noPagesBody}
+      className="mt-6"
+      actions={
+        <>
+          <button type="button" onClick={() => startSignIn('/home')} className={buttonClass('primary')}>
+            {l.connectPages}
           </button>
-        )}
-      </div>
-    </div>
+          {app.instagram && (
+            <button type="button" data-qa="connect-instagram" onClick={() => connectInstagram('/home')} className={buttonClass('secondary', 'gap-2')}>
+              <BrandMark brand="instagram" size={20} />
+              {t.pages.addInstagram}
+            </button>
+          )}
+        </>
+      }
+    />
   )
 }
 
@@ -188,14 +193,20 @@ export function NotFoundScreen() {
   return (
     <div data-qa="not-found" className="flex min-h-dvh flex-col bg-bg">
       <PublicHeader />
-      <main id="main" tabIndex={-1} className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-center outline-none">
-        <h1 id="screen-title" tabIndex={-1} className="text-display-sm text-fg outline-none">
-          {t.notFound.title}
-        </h1>
-        <p className="max-w-[420px] text-body text-fg-2">{t.notFound.body}</p>
-        <Link to={app.session ? '/home' : '/'} className={buttonClass('primary', 'mt-3')}>
-          {t.notFound.backHome}
-        </Link>
+      <main id="main" tabIndex={-1} className="flex flex-1 flex-col items-center justify-center px-4 py-16 outline-none">
+        <EmptyState
+          qa="not-found-state"
+          art="notFound"
+          heading="h1"
+          frame="none"
+          title={t.notFound.title}
+          body={t.notFound.body}
+          actions={
+            <Link to={app.session ? '/home' : '/'} className={buttonClass('primary', 'min-w-40')}>
+              {t.notFound.backHome}
+            </Link>
+          }
+        />
       </main>
     </div>
   )

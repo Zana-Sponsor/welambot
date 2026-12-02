@@ -26,6 +26,7 @@ export interface PlansMessages {
   history: {
     empty: string
     emptyBody: string
+    emptyAction: string
     /** The summary over the page's purchases. */
     count: string
     total: string
@@ -69,6 +70,7 @@ export interface PlansMessages {
     method: string
     methods: Record<string, string>
     notFound: string
+    notFoundBody: string
     support: string
   }
 }
@@ -88,6 +90,7 @@ const ckb: PlansMessages = {
   history: {
     empty: 'هێشتا هیچ کڕینێکت نەکردووە',
     emptyBody: 'هەموو کڕینەکانی ئەم پەیجە لێرە تۆمار دەکرێن.',
+    emptyAction: 'بینینی پاکێجەکان',
     count: 'کڕینەکان',
     total: 'کۆی پارەدراو',
     open: (name) => `پوختەی کڕینی ${name}`,
@@ -123,6 +126,7 @@ const ckb: PlansMessages = {
     method: 'شێوازی پارەدان',
     methods: { cash: 'نەختینە', transfer: 'گواستنەوەی بانکی', fib: 'FIB', fastpay: 'FastPay', zaincash: 'ZainCash', card: 'کارتی بانکی', gift: 'دیاری' },
     notFound: 'ئەم کڕینە نەدۆزرایەوە.',
+    notFoundBody: 'لەوانەیە هی پەیجێکی تر بێت؛ کڕینەکانی ئەم پەیجە لە مێژووی کڕیندان.',
     support: 'پشتگیری',
   },
 }
@@ -142,6 +146,7 @@ const ar: PlansMessages = {
   history: {
     empty: 'لم تقم بأي عملية شراء بعد',
     emptyBody: 'تُسجَّل هنا جميع مشتريات هذه الصفحة.',
+    emptyAction: 'عرض الباقات',
     count: 'المشتريات',
     total: 'إجمالي المدفوع',
     open: (name) => `ملخص شراء ${name}`,
@@ -177,6 +182,7 @@ const ar: PlansMessages = {
     method: 'طريقة الدفع',
     methods: { cash: 'نقدًا', transfer: 'تحويل بنكي', fib: 'FIB', fastpay: 'FastPay', zaincash: 'ZainCash', card: 'بطاقة مصرفية', gift: 'هدية' },
     notFound: 'لم يُعثر على هذا الشراء.',
+    notFoundBody: 'ربما يخصّ صفحة أخرى؛ مشتريات هذه الصفحة في سجل المشتريات.',
     support: 'الدعم',
   },
 }
@@ -196,6 +202,7 @@ const en: PlansMessages = {
   history: {
     empty: 'You have not made any purchases yet',
     emptyBody: 'Every purchase for this page is recorded here.',
+    emptyAction: 'See packages',
     count: 'Purchases',
     total: 'Total paid',
     open: (name) => `Purchase summary: ${name}`,
@@ -231,6 +238,7 @@ const en: PlansMessages = {
     method: 'Payment method',
     methods: { cash: 'Cash', transfer: 'Bank transfer', fib: 'FIB', fastpay: 'FastPay', zaincash: 'ZainCash', card: 'Bank card', gift: 'Gift' },
     notFound: 'This purchase was not found.',
+    notFoundBody: 'It may belong to another page; this page’s purchases are in the purchase history.',
     support: 'Support',
   },
 }

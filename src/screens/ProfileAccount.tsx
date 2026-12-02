@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
 import { createIcon, LogOut, type IconComponent } from '../components/icons'
 import { LoaderMark } from '../components/Loader'
-import { buttonClass, Card, inputClass, toast } from '../components/ui'
+import { buttonClass, Card, EmptyState, inputClass, toast } from '../components/ui'
 import { clearCache, loadActivity, loadDevices, signOutDevice, signOutOthers, type Activity, type Device } from '../data/account'
 import { accountText } from '../i18n/account'
 import { cx } from '../lib/cx'
@@ -283,9 +283,7 @@ export function DevicesCard() {
           )}
         </CardHead>
         {days.length === 0 ? (
-          <p data-qa="activity-empty" className="rounded-control bg-subtle px-4 py-6 text-center text-label text-fg-2">
-            {a.activity.empty}
-          </p>
+          <EmptyState qa="activity-empty" art="activity" title={a.activity.empty} body={a.activity.emptyBody} frame="inset" compact heading="h3" />
         ) : (
           <div data-qa="activity" className="flex flex-col gap-5">
             {days.map((day) => (

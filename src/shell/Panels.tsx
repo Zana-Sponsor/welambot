@@ -1,7 +1,7 @@
 import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
-import { CheckBadge, toast } from '../components/ui'
+import { CheckBadge, EmptyState, toast } from '../components/ui'
 import { Plus, X } from '../components/icons'
 import { PageAvatar } from '../components/PageAvatar'
 import {
@@ -194,7 +194,7 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
         {onClose && <CloseButton onClose={onClose} label={t.common.close} />}
       </div>
       {app.notices.length === 0 ? (
-        <p className="px-4 pb-8 pt-4 text-center text-label text-fg-2">{t.notifications.empty}</p>
+        <EmptyState qa="notifications-empty" art="notifications" title={t.notifications.empty} body={t.notifications.emptyBody} frame="none" compact heading="h3" className="pb-10" />
       ) : (
         <ul className="flex min-h-0 flex-col overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
           {app.notices.map((notice) => {

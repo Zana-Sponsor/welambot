@@ -697,7 +697,7 @@ export function PaidLock() {
   const w = shopText[lang]
   return (
     <div className="border-t border-line py-6">
-      <PlanLock qa="paid-lock" icon={Lock} title={w.lockedTitle} body={w.lockedBody} points={w.lockedPoints} action={w.lockedAction} inset />
+      <PlanLock qa="paid-lock" art="templateLocked" title={w.lockedTitle} body={w.lockedBody} points={w.lockedPoints} action={w.lockedAction} inset />
     </div>
   )
 }

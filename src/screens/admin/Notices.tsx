@@ -33,7 +33,7 @@ export function NoticesSection() {
         />
         <Panel title={a.notices.history} qa="admin-notices">
           <div className="p-4 sm:p-5">
-            <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.notices.empty} onRetry={list.reload}>
+            <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.notices.empty} emptyBody={a.notices.emptyBody} onRetry={list.reload} art="notices">
               <ul className="flex flex-col divide-y divide-line">
                 {list.items.map((notice) => (
                   <NoticeRow key={notice.id} notice={notice} who={notice.audience === 'all' ? a.notices.toAll : a.notices.toOne(personName(list.people, notice.userId, a))} by={personName(list.people, notice.createdBy, a)} onDeleted={() => list.setItems((items) => items.filter((item) => item.id !== notice.id))} />

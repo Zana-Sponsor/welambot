@@ -3,7 +3,7 @@ import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ChevronDown, Clock, Crown, Hourglass } from '../components/icons'
 import { LoaderMark } from '../components/Loader'
-import { buttonClass, CheckBadge, PRESS, ScreenHeader, SectionTitle, Tabs, toast } from '../components/ui'
+import { buttonClass, CheckBadge, EmptyState, PRESS, ScreenHeader, SectionTitle, Tabs, toast } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
 import { freeOffer, isUnlimited, usePackages } from '../data/catalog'
 import { canBuyFor, planInfo, postsState, selectedPage, startFreePlan, useApp, type FreeResult, type MediaType, type Page, type PlanInfo } from '../data/store'
@@ -271,9 +271,13 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
             <PostsWaiting state={postsState(app, page.id) as 'loading' | 'error'} pageId={page.id} instagram={page.platform === 'instagram'} />
           </div>
         ) : latest.length === 0 ? (
-          <p className="mt-4 rounded-card border border-dashed border-line-strong bg-surface px-4 py-10 text-center text-label text-fg-2">
-            {tab === 'post' ? t.media.emptyPosts : t.media.emptyReels}
-          </p>
+          <EmptyState
+            art={tab === 'post' ? 'posts' : 'reels'}
+            title={tab === 'post' ? t.media.emptyPosts : t.media.emptyReels}
+            body={tab === 'post' ? t.media.emptyPostsBody : t.media.emptyReelsBody}
+            compact
+            className="mt-4"
+          />
         ) : (
           <div className="mt-4 grid gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
             {latest.map((post) => (

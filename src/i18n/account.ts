@@ -27,6 +27,7 @@ export interface AccountMessages {
     body: string
     all: string
     empty: string
+    emptyBody: string
     otherDevice: string
     now: string
     yesterday: string
@@ -63,6 +64,7 @@ const ckb: AccountMessages = {
     body: 'ئەو کارانەی لە هەژمارەکەتدا ئەنجامت داون، بەپێی ڕۆژ.',
     all: 'هەموو ئامێرەکان',
     empty: 'هێشتا هیچ چالاکییەک تۆمار نەکراوە.',
+    emptyBody: 'چوونەژوورەوەکان و گۆڕانکارییەکانی قاڵب و پۆستەکانت لێرە ڕیز دەکرێن.',
     otherDevice: 'ئامێرێکی تر',
     now: 'ئێستا',
     yesterday: 'دوێنێ',
@@ -111,6 +113,7 @@ const ar: AccountMessages = {
     body: 'الإجراءات التي قمت بها في حسابك، مرتبة حسب اليوم.',
     all: 'جميع الأجهزة',
     empty: 'لم يُسجَّل أي نشاط بعد.',
+    emptyBody: 'ستُدرج هنا عمليات الدخول والتغييرات على قوالبك ومنشوراتك.',
     otherDevice: 'جهاز آخر',
     now: 'الآن',
     yesterday: 'أمس',
@@ -159,6 +162,7 @@ const en: AccountMessages = {
     body: 'The actions you have taken in your account, by day.',
     all: 'All devices',
     empty: 'No activity has been recorded yet.',
+    emptyBody: 'Sign-ins and changes to your templates and posts will be listed here.',
     otherDevice: 'Another device',
     now: 'Now',
     yesterday: 'Yesterday',

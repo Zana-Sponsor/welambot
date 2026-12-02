@@ -49,8 +49,9 @@ import {
 } from './qa-lib.mjs'
 import { adminConsoleFlows, adminLayout } from './qa-admin.mjs'
 import { composerDesign, composerFlows, composerStatic, ordersChosenProduct, previewMatchesServer, productFlows, voiceFlows, wavEncoder } from './qa-composer.mjs'
+import { emptyStates } from './qa-states.mjs'
 
-const MOBILE_WIDTHS = [320, 360, 390, 414, 768]
+const MOBILE_WIDTHS = [320, 360, 375, 390, 414, 430, 768]
 const DESKTOP_WIDTHS = [1024, 1280, 1440, 1920]
 const TYPE_SCALE = new Set(['11/14', '12/18', '14/22', '16/24', '18/28', '20/30', '24/34', '30/40', '40/52'])
 const CLIPS = ['hero', 'step-1', 'step-2', 'step-3']
@@ -124,6 +125,7 @@ async function main() {
     })
     await run('voice', voiceFlows)
     await run('composer-design', composerDesign)
+    await run('states', emptyStates)
     await run('plans', planFlows)
     await run('stats', statsFlows)
     await run('shop', shopFlows)
@@ -179,7 +181,10 @@ async function staticChecks() {
     Boolean(entry) && !readFileSync(path.join(DIST, entry), 'utf8').includes('delete-data') && readdirSync(path.join(DIST, 'assets')).filter((f) => f.endsWith('.js')).length > 1,
     entry,
   )
-  check('index.html shows the loading sign until the app starts', /<div id="root">\s*<!--[^>]*-->\s*<div class="wb-boot" role="status"/.test(html))
+  check(
+    'index.html shows the loading sign until the app starts: the Welambot mark inside the orbit, over the window',
+    /<div id="root"><\/div>\s*<!--[\s\S]*?-->\s*<div id="wb-boot" class="wb-boot" role="status"/.test(html) && /<svg class="wb-orbit" viewBox="0 0 64 64"/.test(html) && html.includes('class="wb-boot-mark"'),
+  )
   const fontKB = FONTS_PRESENT ? round(FONT_FILES.reduce((n, f) => n + statSync(path.join(DIST, 'fonts', f)).size, 0) / 1024) : 0
   metrics.fontKB = fontKB
   warnIf('Font files present (public/fonts)', FONTS_PRESENT, FONTS_PRESENT ? `${fontKB} KB for the three languages (each page loads one pair)` : `add ${FONT_FILES.join(', ')} to public/fonts`)
@@ -551,20 +556,45 @@ async function landingFlows() {
       await page.reload({ waitUntil: 'commit' })
       await page.waitForTimeout(900)
       const boot = await page.evaluate(() => {
-        const box = document.querySelector('.wb-boot')
-        const dot = document.querySelector('.wb-boot .wb-loader-dot')
-        return box && dot ? { opacity: getComputedStyle(box).opacity, dots: box.querySelectorAll('.wb-loader-dot').length, role: box.getAttribute('role'), animation: getComputedStyle(dot).animationName } : null
+        const box = document.getElementById('wb-boot')
+        const orbit = box?.querySelector('svg.wb-orbit')
+        const comet = orbit?.querySelector('.wb-orbit-comet')
+        return box && orbit && comet
+          ? {
+              opacity: getComputedStyle(box).opacity,
+              role: box.getAttribute('role'),
+              mark: Boolean(box.querySelector('svg.wb-boot-mark')),
+              turn: getComputedStyle(orbit).animationName,
+              breathe: getComputedStyle(comet).animationName,
+              // Its drawn size (the box of a turning square changes as it turns).
+              size: orbit.width.baseVal.value,
+            }
+          : null
       })
       if (reducedMotion === 'reduce') {
-        check('With reduced motion the dots stay in place and only fade', boot?.animation === 'wb-fade', JSON.stringify(boot))
+        check('With reduced motion the orbit stays still and its comet only breathes', boot?.turn === 'none' && boot.breathe === 'wb-orbit-breathe', JSON.stringify(boot))
       } else {
-        check('A slow first visit shows the loading sign (the Welambot bubble, three dots typing) until the app starts', boot && Number(boot.opacity) > 0.95 && boot.dots === 3 && boot.role === 'status' && boot.animation === 'wb-typing', JSON.stringify(boot))
+        check(
+          'A slow first visit shows the loading sign (the Welambot mark inside the turning orbit) until the app starts',
+          boot && Number(boot.opacity) > 0.95 && boot.role === 'status' && boot.mark && boot.turn === 'wb-orbit-turn' && boot.breathe === 'none' && boot.size === 64,
+          JSON.stringify(boot),
+        )
       }
       await page.locator('[data-qa=landing]').waitFor()
       if (reducedMotion === 'reduce') {
+        // With reduced motion it does not fade: it goes as the app comes.
+        const gone = await page.waitForFunction(() => !document.querySelector('.wb-boot'), null, { timeout: 1000 }).then(() => true, () => false)
+        check('…and with reduced motion it goes at once when the app is up', gone)
         await context.close()
         continue
       }
+      // It fades away over the app (220 ms), then is gone.
+      const fading = await page.evaluate(() => {
+        const box = document.querySelector('.wb-boot')
+        return box ? { fades: box.getAnimations().some((a) => !(a instanceof CSSAnimation)), events: getComputedStyle(box).pointerEvents, role: box.getAttribute('role') } : null
+      })
+      check('…then fades away over the app, letting taps through meanwhile', fading === null || (fading.fades && fading.events === 'none' && fading.role === null), JSON.stringify(fading))
+      await page.waitForFunction(() => !document.querySelector('.wb-boot'), null, { timeout: 2000 })
       check('…and it is gone once the app is up', (await count(page, '.wb-boot')) === 0)
       await page.unroute(/\/assets\/index-[^/]+\.js$/)
       // The legal texts are a separate download: on a slow line the loading sign holds the page meanwhile.
@@ -581,8 +611,24 @@ async function landingFlows() {
         legal && legal.role === 'status' && legal.text === 'بار دەکرێت…' && Number(legal.opacity) > 0.95 && legal.mark && legal.header,
         JSON.stringify(legal),
       )
+      const orbit = await page.evaluate(() => {
+        const svg = document.querySelector('[data-qa=screen-loader] svg.wb-orbit')
+        const track = svg?.querySelector('.wb-orbit-track')
+        return svg && track
+          ? { size: svg.width.baseVal.value, turn: getComputedStyle(svg).animationName, time: getComputedStyle(svg).animationDuration, stroke: track.getAttribute('stroke-width'), gradients: svg.querySelectorAll('linearGradient').length }
+          : null
+      })
+      check('…the loading orbit: 40 px, a 3 px ring, its comet turning once every 0.9 s', orbit?.size === 40 && orbit.stroke === '3' && orbit.turn === 'wb-orbit-turn' && orbit.time === '0.9s' && orbit.gradients === 2, JSON.stringify(orbit))
       await page.locator('[data-qa=legal]').waitFor()
       check('…then the policy itself', (await count(page, '[data-qa=screen-loader]')) === 0)
+      // The sign does not vanish: a picture of it stays a moment over the policy and fades (no name, no role).
+      const ghost = await page.evaluate(() => {
+        const copy = [...document.body.children].find((el) => el.getAttribute('aria-hidden') === 'true' && el.querySelector('svg.wb-orbit'))
+        return copy ? { role: copy.getAttribute('role'), qa: copy.querySelector('[data-qa]') !== null, fixed: getComputedStyle(copy).position, events: getComputedStyle(copy).pointerEvents } : null
+      })
+      check('…while the sign fades away over it, taking no taps and with no name of its own', ghost === null || (ghost.role === null && !ghost.qa && ghost.fixed === 'fixed' && ghost.events === 'none'), JSON.stringify(ghost))
+      await page.waitForFunction(() => ![...document.body.children].some((el) => el.querySelector?.('svg.wb-orbit') && el.getAttribute('aria-hidden') === 'true'), null, { timeout: 2000 })
+      check('…and is gone a moment later', true)
       await context.close()
     }
     // A video that has to wait for data shows the same sign over its first frame.
@@ -1574,24 +1620,28 @@ async function shopFlows() {
     )
     await page.reload()
   }
-  // A plans' card as drawn: the mark beside the title, the line under it, three points under a rule, the button
-  // last; the gaps between them, the sizes of the words, and what the words say.
-  const lockOf = (page, qa) =>
-    page.evaluate((qa) => {
+  // A plans' card as drawn: the shape of every empty place (components/ui.tsx, EmptyState): its own drawing on
+  // top in the middle, the title, the line under it, the three points, the button last; the gaps between them,
+  // the sizes of the words, and what the words say.
+  const lockOf = async (page, qa) => {
+    // The drawings are a download of their own: the card keeps their place until they come.
+    await page.locator(`[data-qa=${qa}] svg[data-art]`).first().waitFor({ timeout: 5000 }).catch(() => undefined)
+    return page.evaluate((qa) => {
       const card = document.querySelector(`[data-qa=${qa}]`)
       if (!card) return null
-      const icon = card.querySelector(':scope > div > span')
+      const art = card.querySelector(':scope > span')
       const title = card.querySelector('h2')
       const body = card.querySelector('h2 + p')
       const list = card.querySelector(`[data-qa=${qa}-points]`)
       const button = card.querySelector(`[data-qa=${qa}-plans]`)
-      const [c, i, t, b, l, n] = [card, icon, title, body, list, button].map((el) => el.getBoundingClientRect())
-      const rtl = getComputedStyle(card).direction === 'rtl'
+      const [c, i, t, b, l, n] = [card, art, title, body, list, button].map((el) => el.getBoundingClientRect())
+      const middle = (r) => r.left + r.width / 2
       return {
         points: list.querySelectorAll('li').length,
-        beside: Math.abs(i.top - t.top) <= 6 && (rtl ? i.left >= t.right : i.right <= t.left),
-        order: t.bottom <= b.top && Math.max(i.bottom, b.bottom) <= l.top && l.bottom <= n.top,
-        gaps: { titleBody: Math.round(b.top - t.bottom), headList: Math.round(l.top - Math.max(i.bottom, b.bottom)), listButton: Math.round(n.top - l.bottom) },
+        drawing: Boolean(art.querySelector('svg[data-art]')),
+        above: i.bottom <= t.top && Math.abs(middle(i) - middle(c)) <= 1 && Math.abs(middle(n) - middle(c)) <= 1,
+        order: t.bottom <= b.top && b.bottom <= l.top && l.bottom <= n.top,
+        gaps: { artTitle: Math.round(t.top - i.bottom), titleBody: Math.round(b.top - t.bottom), bodyList: Math.round(l.top - b.bottom), listButton: Math.round(n.top - l.bottom) },
         inside: [i, t, b, l, n].every((r) => r.left >= c.left - 0.5 && r.right <= c.right + 0.5),
         sizes: [title, body, list.querySelector('li')].map((el) => parseFloat(getComputedStyle(el).fontSize)),
         href: button.getAttribute('href'),
@@ -1599,17 +1649,21 @@ async function shopFlows() {
         words: card.innerText,
       }
     }, qa)
+  }
   const lockRight = (l) =>
     l !== null &&
     l.points === 3 &&
-    l.beside &&
+    l.drawing &&
+    l.above &&
     l.order &&
     l.inside &&
-    l.gaps.titleBody >= 6 &&
-    l.gaps.headList >= 16 &&
-    l.gaps.listButton >= 20 &&
+    l.gaps.artTitle === 20 &&
+    l.gaps.titleBody === 6 &&
+    l.gaps.bodyList === 20 &&
+    l.gaps.listButton === 24 &&
     JSON.stringify(l.sizes) === '[18,14,14]' &&
     l.href === '/plans' &&
+    !l.primary &&
     !l.words.includes('پارەدار')
 
   await step('Without a paid plan: what the plans add, and the way to them (template editor, Orders)', async () => {
@@ -1623,8 +1677,8 @@ async function shopFlows() {
     )
     const editor = await lockOf(page, 'paid-lock')
     check(
-      'The editor’s card: mark beside the title, a line, three points, then the button (secondary: the form’s save stays the one primary)',
-      lockRight(editor) && !editor.primary && editor.words.includes('بێبەرامبەر'),
+      'The editor’s card: the empty places’ shape (its own lock drawing on top, title, a line, three points, then the quiet button: the form’s save stays the one primary)',
+      lockRight(editor) && editor.words.includes('بێبەرامبەر'),
       JSON.stringify(editor).slice(0, 220),
     )
     await go(page, '/orders', '[data-qa=orders-screen]')
@@ -1634,8 +1688,8 @@ async function shopFlows() {
     await page.locator('[data-qa=orders-lock]').waitFor()
     const orders = await lockOf(page, 'orders-lock')
     check(
-      'No orders on the free plan: “not available on the free plan”, what a plan adds, and a primary button to the plans',
-      lockRight(orders) && orders.primary && orders.words.includes('داواکاری بۆ پلانی بێبەرامبەر بەردەست نییە') && (await count(page, '[data-qa=empty-state]')) === 0,
+      'No orders on the free plan: “not available on the free plan”, what a plan adds, and the button to the plans, in the empty places’ shape',
+      lockRight(orders) && orders.words.includes('داواکاری بۆ پلانی بێبەرامبەر بەردەست نییە') && (await count(page, '[data-qa=empty-state]')) === 0,
       JSON.stringify(orders).slice(0, 220),
     )
     await page.click('[data-qa=orders-lock-plans]')
@@ -2374,13 +2428,17 @@ async function menuAndSidebar() {
             lineTop: getComputedStyle(area.previousElementSibling).borderBottomColor,
             lineBottom: getComputedStyle(area.nextElementSibling).borderTopColor,
             bar: getComputedStyle(area).scrollbarWidth,
+            barColour: getComputedStyle(area).scrollbarColor,
           }
         }, root)
       const clear = 'rgba(0, 0, 0, 0)'
       const before = await measure()
+      // On a computer a thin bar in the line colour; on a touch screen the phone's own, shown only while the list
+      // moves (a colour of its own made Android keep a bar on screen).
+      const barRight = where === 'menu' ? before.bar === 'auto' && before.barColour === 'auto' : before.bar === 'thin' && before.barColour !== 'auto'
       check(
-        `${where}: the middle scrolls (a thin bar), the logo and the account stay in view, a line over the account`,
-        before.scrolls && before.panelStill && before.logo && before.account && !before.support && before.lineTop === clear && before.lineBottom !== clear && before.bar === 'thin',
+        `${where}: the middle scrolls (${where === 'menu' ? 'the phone’s own bar' : 'a thin bar'}), the logo and the account stay in view, a line over the account`,
+        before.scrolls && before.panelStill && before.logo && before.account && !before.support && before.lineTop === clear && before.lineBottom !== clear && barRight,
         JSON.stringify(before),
       )
       await page.evaluate((root) => {

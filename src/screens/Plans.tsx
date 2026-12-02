@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { CalendarPlus, ChevronRight, Clock, Info, Receipt, Send, Tag, Wallet } from '../components/icons'
+import { CalendarPlus, ChevronRight, Clock, Info, Send, Tag, Wallet } from '../components/icons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
 import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, Pill, RadioMark, ScreenHeader, Tabs, toast } from '../components/ui'
 import { findPackage, freeOffer, onSale, paidPackages, priceOf, saleOf, TELEGRAM_URL, usePackages, type Package, type PackageId } from '../data/catalog'
@@ -383,7 +383,7 @@ function History({ purchases }: { purchases: Purchase[] }) {
   if (purchases.length === 0) {
     return (
       <div className="mt-5">
-        <EmptyState icon={Receipt} title={w.history.empty} body={w.history.emptyBody} />
+        <EmptyState art="history" title={w.history.empty} body={w.history.emptyBody} action={{ label: w.history.emptyAction, to: '/plans', qa: 'history-packages' }} />
       </div>
     )
   }
@@ -661,15 +661,7 @@ function ReceiptScreen({ id }: { id: string }) {
     return (
       <div data-qa="receipt" className="max-w-[560px]">
         {header}
-        <EmptyState
-          icon={Receipt}
-          title={w.receipt.notFound}
-          action={
-            <Link to="/plans/history" className={buttonClass('secondary')}>
-              {w.plans.historyTab}
-            </Link>
-          }
-        />
+        <EmptyState art="receiptMissing" title={w.receipt.notFound} body={w.receipt.notFoundBody} action={{ label: w.plans.historyTab, to: '/plans/history' }} />
       </div>
     )
   }

@@ -101,6 +101,9 @@ export interface ShopMessages {
   emptyBody: string
   emptyAction: string
   emptyFilter: string
+  emptyFilterBody: string
+  /** Its way back: every order. */
+  showAll: string
   instagramTitle: string
   instagramBody: string
   /** The Orders screen of a page with no plan beyond the free one (and no orders yet). */
@@ -110,6 +113,8 @@ export interface ShopMessages {
   freeAction: string
   loadMore: string
   failed: string
+  /** Under the failure: what to check. */
+  failedBody: string
   retry: string
   buyer: string
   quantity: (n: number) => string
@@ -315,6 +320,8 @@ const ckb: ShopMessages = {
   emptyBody: 'فۆڕمی داواکاری لە قاڵبێکدا چالاک بکە؛ کاتێک کەسێک لە کۆمێنت دەنووسێت «دەمەوێت»، داواکارییەکەی لێرە دەردەکەوێت.',
   emptyAction: 'دانانی فۆڕمی داواکاری',
   emptyFilter: 'هیچ داواکارییەک بەم دۆخە نییە',
+  emptyFilterBody: 'کاتێک داواکارییەک دەگاتە ئەم دۆخە، لێرە دەردەکەوێت.',
+  showAll: 'هەموو داواکارییەکان',
   instagramTitle: 'داواکاری تەنها بۆ پەیجی فەیسبووکە',
   instagramBody: 'فۆڕمی داواکاری لە ماسنجەری فەیسبووکدا کار دەکات؛ پەیجێکی فەیسبووک هەڵبژێرە.',
   freeTitle: 'داواکاری بۆ پلانی بێبەرامبەر بەردەست نییە',
@@ -323,6 +330,7 @@ const ckb: ShopMessages = {
   freeAction: 'بینینی پلانەکان',
   loadMore: 'زیاتر',
   failed: 'داواکارییەکان بار نەبوون؛ تکایە دووبارە هەوڵ بدەرەوە.',
+  failedBody: 'ئەگەر دووبارە بووەوە، پەیوەندی ئینتەرنێتەکەت بپشکنە.',
   retry: 'دووبارە هەوڵبدەوە',
   buyer: 'کڕیار',
   quantity: (n) => `${n} دانە`,
@@ -516,6 +524,8 @@ const ar: ShopMessages = {
   emptyBody: 'فعّل استمارة الطلب في أحد القوالب؛ عندما يكتب أحدهم «أريد» في التعليق يظهر طلبه هنا.',
   emptyAction: 'إعداد استمارة الطلب',
   emptyFilter: 'لا توجد طلبات بهذه الحالة',
+  emptyFilterBody: 'ستظهر الطلبات هنا عندما تصل إلى هذه الحالة.',
+  showAll: 'كل الطلبات',
   instagramTitle: 'الطلبات لصفحات فيسبوك فقط',
   instagramBody: 'تعمل استمارة الطلب في ماسنجر فيسبوك؛ اختر صفحة فيسبوك.',
   freeTitle: 'الطلبات غير متاحة في الخطة المجانية',
@@ -524,6 +534,7 @@ const ar: ShopMessages = {
   freeAction: 'عرض الخطط',
   loadMore: 'المزيد',
   failed: 'تعذّر تحميل الطلبات، حاول مجددًا.',
+  failedBody: 'إذا تكرّر ذلك، فتحقّق من اتصالك بالإنترنت.',
   retry: 'إعادة المحاولة',
   buyer: 'الزبون',
   quantity: (n) => `العدد ${n}`,
@@ -709,6 +720,8 @@ const en: ShopMessages = {
   emptyBody: 'Turn on the order form in a template; when someone writes “I want” in a comment, their order shows here.',
   emptyAction: 'Set up the order form',
   emptyFilter: 'No orders with this status',
+  emptyFilterBody: 'Orders will show up here once they reach this status.',
+  showAll: 'All orders',
   instagramTitle: 'Orders are for Facebook pages',
   instagramBody: 'The order form works in Facebook Messenger; choose a Facebook page.',
   freeTitle: 'Orders aren’t available on the free plan',
@@ -717,6 +730,7 @@ const en: ShopMessages = {
   freeAction: 'See plans',
   loadMore: 'Show more',
   failed: 'Orders could not load; please try again.',
+  failedBody: 'If this keeps happening, check your internet connection.',
   retry: 'Try again',
   buyer: 'Buyer',
   quantity: (n) => `× ${n}`,

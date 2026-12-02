@@ -1,7 +1,6 @@
 import { useEffect } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { LayoutTemplate } from '../components/icons'
 import { buttonClass, EmptyState, ScreenHeader, toast } from '../components/ui'
 import { useApp } from '../data/store'
 import { loadEditor, TEMPLATE_FORM_ID, TemplateEditor, templateSummary } from './templateParts'
@@ -25,7 +24,7 @@ export function TemplatesScreen() {
         }
       />
       {app.templates.length === 0 ? (
-        <EmptyState icon={LayoutTemplate} title={t.templates.empty} body={t.templates.emptyHint} />
+        <EmptyState art="templates" title={t.templates.empty} body={t.templates.emptyHint} action={{ label: t.templates.new, to: '/templates/new', qa: 'templates-empty-new' }} />
       ) : (
         <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
           {app.templates.map((template) => {
@@ -66,14 +65,7 @@ export function TemplateEditScreen({ id }: { id?: string }) {
     return (
       <div>
         <ScreenHeader title={t.editor.editTitle} back={{ label: t.common.back, onClick: () => back('/templates') }} />
-        <EmptyState
-          title={t.editor.notFound}
-          action={
-            <Link to="/templates" className={buttonClass('secondary')}>
-              {t.templates.title}
-            </Link>
-          }
-        />
+        <EmptyState art="templateMissing" title={t.editor.notFound} body={t.editor.notFoundBody} action={{ label: t.templates.title, to: '/templates' }} />
       </div>
     )
   }

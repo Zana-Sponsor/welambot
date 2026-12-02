@@ -107,7 +107,7 @@ export function OrdersSection() {
           options={(['pending', 'paid', 'cancelled', 'refunded', 'all'] as const).map((value) => ({ value, label: a.orders.filters[value] }))}
         />
       </div>
-      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.common.noResults} onRetry={list.reload}>
+      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.common.noResults} emptyBody={a.common.noResultsBody} onRetry={list.reload} art="ordersFilter">
         <DataTable
           label={a.sections.orders}
           qa="admin-orders"

@@ -58,6 +58,8 @@ export interface Messages {
     open: N
     markAllRead: string
     empty: string
+    /** Under it: what will appear there. */
+    emptyBody: string
     planEnding: (page: string, days: number) => string
     newReplies: (count: number, page: string) => string
     newDevice: string
@@ -184,7 +186,14 @@ export interface Messages {
     searchReels: string
     emptyPosts: string
     emptyReels: string
+    /** Under them: what will appear there. */
+    emptyPostsBody: string
+    emptyReelsBody: string
     noResults: string
+    noResultsBody: string
+    clearSearch: string
+    /** A status filter with nothing in it (no word searched). */
+    noneInFilter: string
   }
   reply: {
     title: string
@@ -237,6 +246,7 @@ export interface Messages {
       tooManyStored: string
     }
     notFound: string
+    notFoundBody: string
     preview: string
     previewHint: string
     /** A sample commenter for the preview, with a name common in this language. */

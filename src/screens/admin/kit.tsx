@@ -3,7 +3,8 @@ import { useSettings } from '../../app/settings'
 import { LoaderMark, ScreenLoader } from '../../components/Loader'
 import { Modal, PanelHeader } from '../../components/Overlay'
 import { Ban, CircleCheck, Hourglass, Search, type IconComponent } from '../../components/icons'
-import { buttonClass, Field, inputClass, type ButtonVariant } from '../../components/ui'
+import type { ArtName } from '../../components/illustrations'
+import { buttonClass, EmptyState, Field, inputClass, type ButtonVariant } from '../../components/ui'
 import { ApiError } from '../../data/api'
 import { formatNumber } from '../../i18n'
 import { cx } from '../../lib/cx'
@@ -282,27 +283,40 @@ export function StatTile({ label, value, sub, tone, onClick, qa }: { label: stri
   )
 }
 
-/** Loading, failed (with a retry), empty, or the content. */
-export function ListState({ loading, error, empty, emptyText, onRetry, children }: { loading: boolean; error: string | null; empty: boolean; emptyText: string; onRetry: () => void; children: ReactNode }) {
+/**
+ * Loading, failed (with a retry), empty, or the content. Failed and empty take the app's one empty-place shape
+ * (components/ui.tsx, EmptyState), with this list's own drawing (`art`).
+ */
+export function ListState({
+  loading,
+  error,
+  empty,
+  emptyText,
+  onRetry,
+  art = 'logs',
+  emptyBody,
+  children,
+}: {
+  loading: boolean
+  error: string | null
+  empty: boolean
+  emptyText: string
+  /** Under the empty text: what will appear, or how to find more. */
+  emptyBody?: string
+  onRetry: () => void
+  art?: ArtName
+  children: ReactNode
+}) {
   const a = useAdminText()
   if (loading) return <ScreenLoader label={a.common.loading} />
   if (error) {
     return (
-      <div role="alert" data-qa="admin-load-failed" className="flex flex-wrap items-center gap-3 rounded-card bg-danger-tint px-4 py-3 text-label text-danger">
-        <span className="min-w-0 flex-1">{error}</span>
-        <button type="button" onClick={onRetry} className={buttonClass('secondary', 'text-fg')}>
-          {a.common.retry}
-        </button>
+      <div role="alert">
+        <EmptyState qa="admin-load-failed" art="error" title={error} body={a.common.failedBody} compact action={{ label: a.common.retry, onClick: onRetry, qa: 'admin-retry' }} />
       </div>
     )
   }
-  if (empty) {
-    return (
-      <p data-qa="admin-empty" className="rounded-card border border-dashed border-line-strong px-6 py-10 text-center text-label text-fg-2">
-        {emptyText}
-      </p>
-    )
-  }
+  if (empty) return <EmptyState qa="admin-empty" art={art} title={emptyText} body={emptyBody} compact />
   return <>{children}</>
 }
 
