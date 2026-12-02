@@ -565,16 +565,22 @@ async function main() {
 
       // Real time: a third order, with the app left just as it is (no coming back to it, no reload). The server's
       // notice goes down the app's real-time line at once (server/src/live.ts, data/realtime.ts), so the order is
-      // in the list within seconds, not at the next minute's check.
+      // in the list within seconds, not at the next minute's check. It comes while no stream is open (between
+      // two), so it also shows that what is sent then is not missed: the next stream brings it.
       const third = { ...stored, id: 'so_qa_third', code: 'QA9P3R', buyerId: 'psid_44', buyerName: 'Rezhin', status: 'received', placedAt: new Date(), createdAt: new Date(), updatedAt: new Date(), pending: [] }
       await page.waitForTimeout(500)
+      let between = api.app.live.size === 0
+      for (let i = 0; i < 250 && !between; i++) {
+        await page.waitForTimeout(20)
+        between = api.app.live.size === 0
+      }
       const sentAt = Date.now()
       await api.store.addShopOrder(third)
       await api.store.createNotice({ id: 'ntc_qa_third', audience: 'user', userId: owner, kind: 'shop_order', pageId, data: { pageName: 'شیلان شۆپ', orderId: third.id, code: third.code, product: third.product, buyer: 'Rezhin' }, title: 'داواکارییەکی نوێ', body: '', createdAt: new Date(), createdBy: 'system' })
       await page.waitForFunction(() => [...document.querySelectorAll('[data-qa=order-row]')].some((row) => row.dataset.order === 'so_qa_third'), null, { timeout: 10000 }).catch(() => undefined)
       const took = Date.now() - sentAt
       const arrived = await page.evaluate(() => [...document.querySelectorAll('[data-qa=order-row]')].map((row) => row.dataset.order))
-      check('Real time: a third order shows in the open list by itself within seconds (no coming back to the app, no minute’s wait)', arrived.includes('so_qa_third') && took < 8000, `${took} ms ${JSON.stringify(arrived)}`)
+      check('Real time: a third order, sent between two streams, shows in the open list by itself within seconds (no coming back to the app, no minute’s wait)', between && arrived.includes('so_qa_third') && took < 8000, `${took} ms, between streams: ${between}, ${JSON.stringify(arrived)}`)
       const bad = unexpected(log)
       check('Orders, live: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
       await context.close()

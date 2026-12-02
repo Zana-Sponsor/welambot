@@ -171,6 +171,9 @@ export async function startRealApi({ facebook = {}, graph = null, opsDir = null,
     const jar = new Map()
     const ip = `198.51.100.${(address = (address % 240) + 1)}`
     const calls = []
+    // The last event id of this browser's real-time line. A real browser sends it again with the next stream
+    // (Last-Event-ID); a routed request does not show it, so it is kept here and sent on its behalf.
+    const line = { lastId: null }
     await context.route(`${API_URL}/**`, async (route) => {
       const request = route.request()
       const url = new URL(request.url())
@@ -186,7 +189,10 @@ export async function startRealApi({ facebook = {}, graph = null, opsDir = null,
       const lastEvent = request.headers()['last-event-id']
       if (lastEvent) headers['last-event-id'] = lastEvent
       if (jar.size) headers.cookie = [...jar].map(([name, value]) => `${name}=${value}`).join('; ')
-      if (url.pathname === '/v1/my/live' && request.method() === 'GET') return liveWindow(route, url, headers, cors)
+      if (url.pathname === '/v1/my/live' && request.method() === 'GET') {
+        if (!headers['last-event-id'] && line.lastId) headers['last-event-id'] = line.lastId
+        return liveWindow(route, url, headers, cors, line)
+      }
       let response
       try {
         // Redirects go back to the browser as they are (Facebook sign-in), not followed here.
@@ -221,9 +227,10 @@ export async function startRealApi({ facebook = {}, graph = null, opsDir = null,
    * The app's real-time line (server/src/live.ts) through the stand-in network: Playwright answers a routed
    * request in one piece, so the stream is cut into short windows here. What the server sends in its first
    * second and a half goes to the browser, which opens the next stream a second later (as the stream asks)
-   * and is sent what came in between by its last event's id, as with the real 25-second streams.
+   * and is sent what came in between by its last event's id, as with the real 25-second streams. `line`
+   * keeps that id: the last one of a whole event in what went to the browser, as the browser keeps it.
    */
-  async function liveWindow(route, url, headers, cors) {
+  async function liveWindow(route, url, headers, cors, line) {
     const stop = new AbortController()
     let response
     try {
@@ -249,9 +256,16 @@ export async function startRealApi({ facebook = {}, graph = null, opsDir = null,
     } else {
       chunks.push(Buffer.from(await response.arrayBuffer()))
     }
+    const body = Buffer.concat(chunks)
+    if (response.ok) {
+      const text = body.toString('utf8')
+      const whole = text.slice(0, text.lastIndexOf('\n\n') + 2)
+      const last = [...whole.matchAll(/^id: ?(\d+)$/gm)].at(-1)?.[1]
+      if (last) line.lastId = last
+    }
     const out = { ...cors, 'content-type': response.headers.get('content-type') ?? 'text/event-stream', 'cache-control': 'no-store' }
     // The page may have gone meanwhile (a test moved on): nothing to answer then.
-    await route.fulfill({ status: response.status, headers: out, body: Buffer.concat(chunks) }).catch(() => undefined)
+    await route.fulfill({ status: response.status, headers: out, body }).catch(() => undefined)
   }
 
   return {
