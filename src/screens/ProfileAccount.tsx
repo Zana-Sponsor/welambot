@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
-import { createIcon, LogOut, type IconComponent } from '../components/icons'
+import { BrushCleaning as BrushCleaningLucide, Monitor as MonitorLucide, Smartphone as SmartphoneLucide, Tablet as TabletLucide } from 'lucide-react'
+import { fromLucide, LogOut, type IconComponent } from '../components/icons'
 import { LoaderMark } from '../components/Loader'
 import { buttonClass, Card, EmptyState, inputClass, toast } from '../components/ui'
 import { clearCache, loadActivity, loadDevices, signOutDevice, signOutOthers, type Activity, type Device } from '../data/account'
@@ -15,26 +16,11 @@ import { cx } from '../lib/cx'
  * 4px under it, content 16px below. Rows are 64px: a 40px mark, 12px gap, two lines (14/22 + 12/18).
  */
 
-// Lucide outlines, kept with the only screen that shows them.
-const Smartphone = /* @__PURE__ */ createIcon('smartphone', [
-  ['rect', { width: '14', height: '20', x: '5', y: '2', rx: '2', ry: '2' }],
-  ['path', { d: 'M12 18h.01' }],
-])
-const Tablet = /* @__PURE__ */ createIcon('tablet', [
-  ['rect', { width: '16', height: '20', x: '4', y: '2', rx: '2', ry: '2' }],
-  ['line', { x1: '12', x2: '12.01', y1: '18', y2: '18' }],
-])
-const Monitor = /* @__PURE__ */ createIcon('monitor', [
-  ['rect', { width: '20', height: '14', x: '2', y: '3', rx: '2' }],
-  ['line', { x1: '8', x2: '16', y1: '21', y2: '21' }],
-  ['line', { x1: '12', x2: '12', y1: '17', y2: '21' }],
-])
-const BrushCleaning = /* @__PURE__ */ createIcon('brush-cleaning', [
-  ['path', { d: 'm16 22-1-4' }],
-  ['path', { d: 'M19 13.99a1 1 0 0 0 1-1V12a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v.99a1 1 0 0 0 1 1' }],
-  ['path', { d: 'M5 14h14l1.973 6.767A1 1 0 0 1 20 22H4a1 1 0 0 1-.973-1.233z' }],
-  ['path', { d: 'm8 22 1-4' }],
-])
+// Lucide outlines (lucide-react), kept with the only screen that shows them.
+const Smartphone = /* @__PURE__ */ fromLucide(SmartphoneLucide, 'smartphone')
+const Tablet = /* @__PURE__ */ fromLucide(TabletLucide, 'tablet')
+const Monitor = /* @__PURE__ */ fromLucide(MonitorLucide, 'monitor')
+const BrushCleaning = /* @__PURE__ */ fromLucide(BrushCleaningLucide, 'brush-cleaning')
 
 const KIND_ICON: Record<Device['kind'], IconComponent> = { phone: Smartphone, tablet: Tablet, desktop: Monitor }
 

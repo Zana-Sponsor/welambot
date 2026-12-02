@@ -170,10 +170,10 @@ async function staticChecks() {
   }
   metrics.jsGzipKB = round(jsGzip / 1024)
   metrics.cssGzipKB = round(cssGzip / 1024)
-  // Budget measured on the real Vite build: 119.6 KB in CI before Instagram and pictures in private messages,
-  // which add about 3 KB (all three languages' texts, the editor's pictures). The offline bundler comes out
-  // about 3 KB smaller than Vite.
-  check('JavaScript ≤ 125 KB gzip (React included, all three languages)', jsGzip <= 125 * 1024, `${metrics.jsGzipKB} KB`)
+  // Budget measured on the real Vite build: 124.5 KB in CI with the app's own icons and CSS motion; raised to
+  // 145 KB by the owner for lucide-react, shadcn/ui and motion (December 2026). The offline bundler's figure
+  // here counts only the entry file.
+  check('JavaScript ≤ 145 KB gzip (React included, all three languages)', jsGzip <= 145 * 1024, `${metrics.jsGzipKB} KB`)
   check('CSS ≤ 15 KB gzip', cssGzip <= 15 * 1024, `${metrics.cssGzipKB} KB`)
   const entry = assets.find((asset) => asset.endsWith('.js'))
   check(

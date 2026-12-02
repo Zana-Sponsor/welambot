@@ -2,7 +2,9 @@
 
 ## Lucide icons
 
-The icons in `src/components/icons.tsx` are taken from Lucide (https://lucide.dev).
+The icons come from Lucide (https://lucide.dev) through the `lucide-react` package (`src/components/icons.tsx`,
+`src/components/shopIcons.tsx`); the like and comment switches' icons, off and on, are drawn in
+`src/components/icons.tsx` from Lucide's shapes.
 
 ISC License
 
