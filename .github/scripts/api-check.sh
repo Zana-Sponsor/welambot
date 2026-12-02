@@ -70,6 +70,7 @@ for path in /v1/admin/overview /v1/admin/orders /v1/admin/pages /v1/admin/sales 
 done
 expect "closing the app signed out: 401" "$(req PUT /v1/admin/app -H "Origin: $SITE" -H 'Content-Type: application/json' --data '{"open":false}')" 401
 expect "customer routes signed out: 401" "$(req GET /v1/my/pages -H "Origin: $SITE")" 401
+expect "the real-time line signed out: 401" "$(req GET /v1/my/live -H "Origin: $SITE")" 401
 
 # Hostile bodies: operators instead of text, a prototype key, wrong types. Refused, never run.
 expect "sign-in with query operators: 400" "$(req POST /v1/auth/login -H "Origin: $SITE" -H 'Content-Type: application/json' --data '{"email":{"$ne":null},"password":{"$ne":null}}')" 400
@@ -227,6 +228,15 @@ if [[ -n ${ADMIN_EMAIL:-} && -n ${ADMIN_PASSWORD:-} ]]; then
   expect "…as audio/wav" "$(header content-type)" audio/wav
   expect "…the same bytes that went in" "$(cmp -s /tmp/b "$voice" && echo same)" same
   rm -f "$voice"
+
+  # The app's real-time line (server/src/live.ts): a stream of events whose first one comes at once, through
+  # Caddy uncompressed and unbuffered (a held-back stream would show nothing in these 3 seconds).
+  status=$(curl -sS -N --max-time 3 -D /tmp/h -o /tmp/b -w '%{http_code}' -H "Origin: $SITE" -H 'Accept-Encoding: gzip, zstd' -b "$JAR" "$API/v1/my/live" 2>/dev/null; true)
+  expect "the real-time line signed in: 200" "${status:0:3}" 200
+  contains "…a stream of events" "$(header content-type)" text/event-stream
+  expect "…not compressed (each event goes at once)" "$(header content-encoding)" ""
+  expect "…for the site (CORS)" "$(header access-control-allow-origin)" "$SITE"
+  contains "…its first event within a moment" "$(body)" 'event: hello'
 
   expect "a price that is an operator: 400" "$(req PATCH /v1/admin/packages/basic -H "Origin: $SITE" -H 'Content-Type: application/json' -b "$JAR" --data '{"price":{"$gt":0}}')" 400
   expect "a search that is a pattern finds nothing it should not" "$(req GET '/v1/admin/users?q=.%2A' -H "Origin: $SITE" -b "$JAR")" 200

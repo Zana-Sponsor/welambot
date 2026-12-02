@@ -6,6 +6,7 @@ import { facebookReady, type Config } from './config.ts'
 import { contentRoutes } from './content.ts'
 import { customerRoutes } from './customer.ts'
 import { facebookRoutes, type FacebookApi } from './facebook.ts'
+import { lastEventId, LiveHub } from './live.ts'
 import { createFastpay, type Fastpay } from './fastpay.ts'
 import { createGraph, type Graph } from './graph.ts'
 import { clientIp, HttpError, parseCookies, RateLimiter, readJson, Router, sessionCookie, type Reply } from './http.ts'
@@ -43,7 +44,7 @@ const SETTINGS_FOR_MS = 5000
 /** The packages are read from the database at most this often (an admin's change applies at once). */
 const PACKAGES_FOR_MS = 5000
 /** Public reads that are not written to the log when they succeed (thousands a minute, nothing to learn). */
-const QUIET_PATHS = new Set(['/health', '/v1/packages', '/v1/status', '/v1/auth/session', '/v1/facebook/webhook'])
+const QUIET_PATHS = new Set(['/health', '/v1/packages', '/v1/status', '/v1/auth/session', '/v1/facebook/webhook', '/v1/my/live'])
 /** Facebook's notifications come from a few addresses in bursts: they have their own limit (see facebook.ts). */
 const OWN_LIMIT_PATHS = new Set(['/v1/facebook/webhook'])
 /**
@@ -91,7 +92,12 @@ export interface App {
   sweep: PlanSweep
   /** Checks with FastPay the orders tried lately that still wait (main.ts runs it every few minutes). */
   payments: Payments
+  /** The apps' real-time streams (main.ts ends them when the API stops). */
+  live: LiveHub
 }
+
+/** Notices that change what the app shows of a page's plan: the app reads its account again. */
+const ACCOUNT_NOTICES = new Set(['plan_active', 'plan_ended', 'order_cancelled', 'special_offer'])
 
 const tooMany = (retryAfter: number) => new HttpError(429, 'too_many_requests', { headers: { 'Retry-After': String(Math.max(1, retryAfter)) } })
 
@@ -121,6 +127,21 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
     store
       .addEvent({ id: newId('evt'), at: now(), kind: 'activity', action, userId, ip: null, path: null, status: null, message: null, requestId: null, details })
       .catch((error: unknown) => log.error('event.failed', { action, error }))
+  }
+  // Real-time: every notice kept is told at once to the open apps of whom it is for (all of them, for a notice to
+  // everyone), whoever made it (the plans, the shop, an admin, a special offer); one about a plan makes them read
+  // the account again. The store passed in is this process's own, so its method is wrapped here once.
+  const live = new LiveHub()
+  const keepNotice = store.createNotice.bind(store)
+  store.createNotice = async (notice) => {
+    await keepNotice(notice)
+    if (notice.audience === 'all') {
+      live.publishAll('notices')
+      if (ACCOUNT_NOTICES.has(notice.kind)) live.publishAll('account')
+    } else if (notice.userId) {
+      live.publish(notice.userId, 'notices', notice.pageId ?? null)
+      if (ACCOUNT_NOTICES.has(notice.kind)) live.publish(notice.userId, 'account', notice.pageId ?? null)
+    }
   }
   /** One lock per buyer (`<page>:<buyer>`) for the replier's sequences and the order desk's questions: two never interleave. */
   const buyerLock = new KeyedLock()
@@ -166,6 +187,7 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
     fastpay,
     replier,
     desk,
+    live,
     pageLock,
     route(method, path, access, handler) {
       accessOf.set(`${method} ${path}`, access)
@@ -327,6 +349,14 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
 
   route('GET', '/v1/auth/me', 'user', async (context) => ({ status: 200, body: { user: selfJson(signedIn(context).user) } }))
 
+  // ------------------------------------------------------------------ real-time
+  // The app's stream of changes (live.ts): open while the app is, a new one every 25 seconds.
+  route('GET', '/v1/my/live', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    const last = lastEventId(header(context.request, 'last-event-id'), context.url.searchParams.get('last'))
+    return { status: 200, stream: (response, headers) => live.open(user.id, response, headers, last) }
+  })
+
   /** Who is signed in, for pages: null when nobody is (no error in the visitor's console). */
   route('GET', '/v1/auth/session', 'optional', async (context) => ({ status: 200, body: { user: context.user ? selfJson(context.user) : null } }))
 
@@ -407,6 +437,10 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
     const cookies = [...(reply.cookies ?? []), ...(typeof headers['Set-Cookie'] === 'string' ? [headers['Set-Cookie']] : [])]
     delete headers['Set-Cookie']
     if (cookies.length) headers['Set-Cookie'] = cookies
+    if (reply.stream) {
+      reply.stream(response, headers)
+      return
+    }
     if (reply.text !== undefined) {
       headers['Content-Type'] = 'text/plain; charset=utf-8'
       headers['Content-Length'] = String(Buffer.byteLength(reply.text))
@@ -498,5 +532,5 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
       })
   }
 
-  return { handle, replier, desk, facebook, sweep, payments }
+  return { handle, replier, desk, facebook, sweep, payments, live }
 }

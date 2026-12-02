@@ -16,7 +16,9 @@
 }
 
 {$API_DOMAIN} {
-	encode zstd gzip
+	# The app's real-time stream (GET /v1/my/live) goes as it is: compressing it would hold small events back.
+	@compressed not path /v1/my/live
+	encode @compressed zstd gzip
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		-Server
@@ -34,6 +36,17 @@
 			max_size 8MB
 		}
 		reverse_proxy api:8080
+	}
+	# The real-time stream: each event goes to the app the moment the API writes it. A stream lasts 25 s, under
+	# the 30 s write limit above (the app opens the next one a second later).
+	@live path /v1/my/live
+	handle @live {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy api:8080 {
+			flush_interval -1
+		}
 	}
 	handle {
 		request_body {

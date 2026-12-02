@@ -1004,7 +1004,7 @@ export function ordersSheet(orders: readonly ShopOrder[], lang: keyof typeof EXP
 }
 
 export function shopRoutes(kit: Kit, desk: OrderDesk): void {
-  const { store, route, event } = kit
+  const { store, route, event, live } = kit
   const writes = new RateLimiter(300, MINUTE)
   const exports = new RateLimiter(30, MINUTE)
   const receipts = new RateLimiter(60, MINUTE)
@@ -1058,6 +1058,8 @@ export function shopRoutes(kit: Kit, desk: OrderDesk): void {
     await store.updateShopOrder(order.id, { status, step: null }, context.now)
     const told: Told = body.notify === false ? 'off' : await desk.tellBuyer({ ...order, status, step: null }, status)
     event(context, 'activity', 'shop.order_status', { details: { orderId: order.id, pageId: order.pageId, from: order.status, to: status, told } })
+    // The owner's other devices show the new status at once.
+    live.publish(user.id, 'orders', order.pageId)
     const saved = (await store.findShopOrder(order.id)) as ShopOrder
     return { status: 200, body: { order: shopOrderJson(saved, context.now), told } }
   })
@@ -1132,6 +1134,7 @@ export function shopRoutes(kit: Kit, desk: OrderDesk): void {
     // Its notice (the buyer's name, what) and any receipt waiting go with it.
     await store.deleteNotices({ userId: user.id, orderId: order.id })
     event(context, 'activity', 'shop.order_deleted', { details: { orderId: order.id, pageId: order.pageId } })
+    live.publish(user.id, 'orders', order.pageId)
     return { status: 200, body: { ok: true } }
   })
 

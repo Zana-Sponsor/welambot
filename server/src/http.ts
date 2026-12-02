@@ -1,4 +1,4 @@
-import type { IncomingMessage } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 
 /*
  * Small pieces of HTTP: errors with a status, reading a JSON body within a size limit, cookies, the
@@ -187,6 +187,8 @@ export interface Reply {
   text?: string
   /** Sent as they are, with the Content-Type in `headers` (a picture). */
   bytes?: Buffer
+  /** A stream that stays open (the app's real-time updates): given the response and the headers to send. */
+  stream?: (response: ServerResponse, headers: Record<string, string | string[]>) => void
   headers?: Record<string, string>
   cookies?: string[]
 }

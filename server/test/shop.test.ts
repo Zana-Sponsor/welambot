@@ -9,7 +9,7 @@ import type { ShopOrder, Template, TemplateOrderForm, TemplateTopic, TopicKind }
 import { presetWords } from '../src/words.ts'
 import { FakeGraph, PAGE_FB, POST } from './fake-graph.ts'
 import { pdf } from './fixtures.ts'
-import { addUser, call, type Running, signIn, SITE, startApp } from './helpers.ts'
+import { addUser, call, readEvents, type Running, signIn, SITE, startApp } from './helpers.ts'
 
 /*
  * What a comment asked (the template's questions, in Kurdish or Arabic), the order form in Messenger, the
@@ -1022,6 +1022,27 @@ describe('the order form in Messenger', () => {
     const deleted = await call(app.base, 'POST', '/v1/facebook/data-deletion', { rawBody: `signed_request=${signature}.${payload}`, contentType: 'application/x-www-form-urlencoded', origin: null })
     assert.equal(deleted.status, 200, JSON.stringify(deleted.body))
     assert.equal(app.store.shopOrderList().length, 0)
+  })
+
+  test('real time: the owner’s open app hears of a placed order at once, and of a status changed on another device', async () => {
+    const { session, me, pageId } = await ready({ order: { ...ORDER, fields: ['quantity'] } })
+    const stream = await fetch(`${app.base}/v1/my/live`, { headers: { cookie: session, origin: SITE } })
+    assert.equal(stream.status, 200)
+    const placing = (async () => {
+      const message = await asked()
+      await say({ payload: message.button?.payload ?? '', text: 'x' })
+      for (const text of ['07501234567', 'Erbil', 'Azadi street 12', '2']) await say({ text })
+      await say({ payload: 'WB_ANS:yes', text: 'yes' })
+      const id = (await me.get(`/v1/my/shop-orders?pageId=${pageId}`)).body.orders[0].id
+      assert.equal((await me.patch(`/v1/my/shop-orders/${id}`, { status: 'approved', notify: false })).status, 200)
+    })()
+    const events = await readEvents(stream, (list) => list.some((e) => e.event === 'orders'), 8000)
+    await placing
+    const kinds = events.map((e) => e.event)
+    assert.equal(kinds[0], 'hello')
+    assert.ok(kinds.indexOf('notices') > 0 && kinds.indexOf('orders') > kinds.indexOf('notices'), kinds.join())
+    assert.equal(events.find((e) => e.event === 'notices')?.data, JSON.stringify({ pageId }))
+    assert.equal(events.find((e) => e.event === 'orders')?.data, JSON.stringify({ pageId }))
   })
 })
 

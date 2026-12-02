@@ -81,8 +81,10 @@ async function main(): Promise<void> {
     log.info('api.stopping', { signal })
     // Finish the requests in flight, then close the database; give up after 10 seconds.
     setTimeout(() => process.exit(1), 10_000).unref()
-    // Replies in progress stay pending in the database and are picked up by the next start.
+    // Replies in progress stay pending in the database and are picked up by the next start; the apps' streams
+    // end now (each app opens its next one on the new process).
     app.replier.stop()
+    app.live.stop()
     server.close(() => {
       store
         .close()

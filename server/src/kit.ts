@@ -3,6 +3,7 @@ import type { Config } from './config.ts'
 import type { Graph } from './graph.ts'
 import type { Fastpay } from './fastpay.ts'
 import { HttpError, type Reply } from './http.ts'
+import type { LiveHub } from './live.ts'
 import type { Logger } from './log.ts'
 import type { Replier } from './replies.ts'
 import type { OrderDesk } from './shop.ts'
@@ -56,6 +57,8 @@ export interface Kit {
   replier: Replier
   /** Takes buyers through a page's order form in Messenger (see shop.ts). */
   desk: OrderDesk
+  /** Tells a person's open apps, at once, that something changed for them (see live.ts). */
+  live: LiveHub
   route(method: string, path: string, access: Access, handler: (context: Context) => Promise<Reply>): void
   /** An admin's change, kept in the audit record (400 days). */
   audit(context: Context, actorId: string | null, action: string, target: string | null, details?: Record<string, unknown>): Promise<void>

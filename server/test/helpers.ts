@@ -150,3 +150,29 @@ export async function signIn(base: string, email: string, password: string): Pro
   if (answer.status !== 200) throw new Error(`sign-in failed: ${answer.status} ${JSON.stringify(answer.body)}`)
   return sessionFrom(answer)
 }
+
+/** Reads a stream's events (name and data) as they come, until `until` has seen what it waits for or time is up. */
+export async function readEvents(response: Response, until: (events: { event: string; id: string | null; data: string }[]) => boolean, ms = 3000) {
+  const events: { event: string; id: string | null; data: string }[] = []
+  const reader = (response.body as ReadableStream<Uint8Array>).getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const deadline = Date.now() + ms
+  try {
+    while (Date.now() < deadline && !until(events)) {
+      const chunk = await Promise.race([reader.read(), new Promise<null>((resolve) => setTimeout(() => resolve(null), Math.max(1, deadline - Date.now())))])
+      if (chunk === null || chunk.done) break
+      buffer += decoder.decode(chunk.value, { stream: true })
+      let end
+      while ((end = buffer.indexOf('\n\n')) >= 0) {
+        const block = buffer.slice(0, end)
+        buffer = buffer.slice(end + 2)
+        const field = (name: string) => block.split('\n').find((line) => line.startsWith(`${name}:`))?.slice(name.length + 1).trim() ?? null
+        if (field('event')) events.push({ event: field('event') as string, id: field('id'), data: field('data') ?? '' })
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined)
+  }
+  return events
+}
