@@ -222,8 +222,9 @@ export function StatsScreen({ period }: { period: StatsPeriod }) {
           { value: '30', label: w.period30 },
           { value: '7', label: w.period7 },
         ]}
-      />
-      {body}
+      >
+        {body}
+      </Tabs>
     </div>
   )
 }

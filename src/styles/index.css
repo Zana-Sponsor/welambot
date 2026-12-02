@@ -548,6 +548,15 @@
     animation-delay: 0ms, 5840ms;
   }
 
+  /*
+   * shadcn/ui's Switch (Radix) puts a hidden checkbox after itself inside a form, for native form events the app
+   * does not use; moved by Radix half outside the switch, it could make the page scroll sideways in Kurdish
+   * and Arabic, so it takes no room at all.
+   */
+  [data-slot='switch'] + input[aria-hidden='true'] {
+    display: none;
+  }
+
   /* Shown only after a moment, so quick loads never flash it. */
   .wb-delayed {
     animation: wb-appear 200ms ease 150ms both;

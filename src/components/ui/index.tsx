@@ -1,56 +1,19 @@
 import { useEffect, useId, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
-import { Link } from '../app/router'
-import { cx } from '../lib/cx'
-import { ArrowLeft, Check, type IconComponent } from './icons'
-import type { ArtName } from './illustrations'
-import { Picture } from './Picture'
+import { Link } from '../../app/router'
+import { cx } from '../../lib/cx'
+import { ArrowLeft, Check, type IconComponent } from '../icons'
+import type { ArtName } from '../illustrations'
+import { Picture } from '../Picture'
+import { Button, PRESS } from './button'
 
 /*
- * The building blocks. One brand colour; soft corners from one scale (index.css --radius-*); badges,
- * chips, ✓ marks, avatars and switches are round. Everything that can be pressed gives way a little under
- * the finger (a 3% press), so taps feel answered at once.
+ * The building blocks, shadcn/ui's way: each component in its own file here (button, switch, tabs), drawn
+ * with Welambot's tokens. One brand colour; soft corners from one scale (index.css --radius-*); badges, chips,
+ * ✓ marks, avatars and switches are round.
  */
-
-/**
- * The press, for buttons: a slight shrink that comes at once (75 ms) and eases back (150 ms). No movement for
- * people who ask for less motion.
- */
-export const PRESS =
-  'transition-[transform,background-color,color,border-color,box-shadow,opacity] duration-150 ease-soft active:scale-[0.97] active:duration-75 motion-reduce:active:scale-100'
-
-/**
- * The press for large tappable cards (a package, a page in a list): the colour answers, nothing moves, so a
- * finger that starts a scroll on a card does not make it jump.
- */
-export const CARD_PRESS = 'transition-[background-color,border-color,box-shadow] duration-150 ease-soft active:duration-75'
-
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'destructive'
-
-/*
- * Shadows are soft and crisp (index.css --shadow-button*): a 1px contact shadow under outlined buttons; solid
- * ones a hairline of light and a soft shadow of their own colour; an inset when pressed. A button that cannot
- * be used now is drawn quiet, in the subtle fill with grey words (not faded, so it stays readable as itself); one
- * that is busy keeps its colours, shows the loading orbit, and takes no second tap.
- */
-const VARIANTS: Record<ButtonVariant, string> = {
-  primary: 'wb-solid bg-accent text-on-accent shadow-button-solid hover:bg-accent-hover active:bg-accent-press active:shadow-pressed',
-  secondary: 'wb-quiet border border-line-strong bg-surface text-fg shadow-button hover:bg-subtle active:bg-tint active:shadow-pressed',
-  ghost: 'wb-ghost text-accent-text hover:bg-tint active:bg-tint',
-  danger: 'wb-quiet border border-line-strong bg-surface text-danger shadow-button hover:bg-danger-tint active:bg-danger-tint active:shadow-pressed',
-  /* The confirm button of a destructive dialog. */
-  destructive: 'wb-solid bg-danger text-bg shadow-button-danger hover:opacity-90 active:opacity-90 active:shadow-pressed',
-}
-
-/** Class names for anything that looks like a button, links included (disabled looks: index.css, .wb-solid). */
-export function buttonClass(variant: ButtonVariant = 'primary', extra?: string): string {
-  return cx(
-    'inline-flex h-11 shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-control px-4 text-label',
-    PRESS,
-    'disabled:pointer-events-none disabled:shadow-none aria-busy:pointer-events-none aria-busy:cursor-progress',
-    VARIANTS[variant],
-    extra,
-  )
-}
+export { Button, buttonClass, buttonVariants, CARD_PRESS, PRESS, type ButtonVariant } from './button'
+export { Switch } from './switch'
+export { Tabs, TabsContent, TabsList, TabsRoot, TabsTrigger } from './tabs'
 
 interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   label: string
@@ -119,47 +82,6 @@ export function Pill({ children, tone = 'plain', className }: { children: ReactN
     >
       {children}
     </span>
-  )
-}
-
-interface SwitchProps {
-  checked: boolean
-  onChange: () => void
-  label: string
-  disabled?: boolean
-  qa?: string
-}
-
-/** One-click on/off. The visible pill sits inside a 44px target. */
-export function Switch({ checked, onChange, label, disabled, qa }: SwitchProps) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onChange}
-      data-qa={qa}
-      // The 56×44 touch area is wider than the 46px track; pulling the end edge in by the difference
-      // lines the track up with the content edge of the row it ends.
-      className="group -me-[5px] inline-flex h-11 w-14 shrink-0 items-center justify-center disabled:opacity-45"
-    >
-      <span
-        data-round=""
-        className={cx(
-          'relative inline-flex h-[26px] w-[46px] items-center rounded-full border-2 transition-colors duration-150',
-          checked ? 'border-accent bg-accent' : 'border-switch-off bg-surface',
-        )}
-      >
-        <span
-          className={cx(
-            'absolute start-[3px] size-4 rounded-full transition-transform duration-150 ease-soft',
-            checked ? 'bg-on-accent ltr:translate-x-5 rtl:-translate-x-5' : 'bg-switch-off',
-          )}
-        />
-      </span>
-    </button>
   )
 }
 
@@ -332,59 +254,15 @@ export function Segmented<T extends string>({
   )
 }
 
-/** Tabs that switch content in place (no page change): a rounded track with the chosen part lifted. */
-export function Tabs<T extends string>({
-  value,
-  options,
-  onChange,
-  label,
-  qa,
-}: {
-  value: T
-  options: readonly { value: T; label: string }[]
-  onChange: (value: T) => void
-  label: string
-  qa?: string
-}) {
-  return (
-    <div
-      role="tablist"
-      aria-label={label}
-      data-qa={qa}
-      className="flex w-full gap-1 overflow-x-auto rounded-card bg-line p-1 [scrollbar-width:none] sm:w-fit dark:bg-subtle"
-    >
-      {options.map((option) => {
-        const selected = option.value === value
-        return (
-          <button
-            key={option.value}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            data-value={option.value}
-            onClick={() => onChange(option.value)}
-            className={cx(
-              'h-11 min-w-11 flex-1 shrink-0 rounded-control px-4 text-label transition-[background-color,color,box-shadow] duration-150 ease-soft sm:flex-none sm:px-6',
-              selected ? 'bg-surface text-fg shadow-card dark:bg-line-strong' : 'text-fg-2 hover:text-fg',
-            )}
-          >
-            {option.label}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
 /* ------------------------------------------------------------------ empty states */
 
-type Illustrations = typeof import('./illustrations')
+type Illustrations = typeof import('../illustrations')
 let illustrations: Illustrations | null = null
 let illustrationsLoading: Promise<Illustrations> | null = null
 
 /** The illustrations are a download of their own: fetched by the first empty state, or ahead when the app is idle. */
 export function loadIllustrations(): Promise<Illustrations> {
-  illustrationsLoading ??= import('./illustrations').then(
+  illustrationsLoading ??= import('../illustrations').then(
     (module) => (illustrations = module),
     (error: unknown) => {
       illustrationsLoading = null
@@ -492,18 +370,20 @@ export function EmptyState({
 }
 
 function EmptyStateAction({ action, qa }: { action: EmptyAction; qa: string }) {
-  const className = buttonClass('secondary', 'mt-6 min-w-40')
+  const name = action.qa ?? `${qa}-action`
   if (action.to) {
     return (
-      <Link to={action.to} data-qa={action.qa ?? `${qa}-action`} className={className}>
-        {action.label}
-      </Link>
+      <Button asChild variant="secondary" className="mt-6 min-w-40">
+        <Link to={action.to} data-qa={name}>
+          {action.label}
+        </Link>
+      </Button>
     )
   }
   return (
-    <button type="button" onClick={action.onClick} data-qa={action.qa ?? `${qa}-action`} className={className}>
+    <Button variant="secondary" onClick={action.onClick} data-qa={name} className="mt-6 min-w-40">
       {action.label}
-    </button>
+    </Button>
   )
 }
 

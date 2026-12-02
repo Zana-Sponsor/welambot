@@ -154,87 +154,93 @@ export function ShopSection() {
     <>
       <SectionHeader title={a.sections.shop} intro={w.intro} />
       {/* Eight lists: they scroll sideways in their own row rather than widen the page. */}
-      <div className="max-w-full overflow-x-auto [scrollbar-width:none]">
-        <Tabs label={a.sections.shop} value={filter} onChange={setFilter} qa="admin-shop-tabs" options={FILTERS.map((value) => ({ value, label: `${w.filters[value]} (${count(value)})` }))} />
-      </div>
-      <Panel qa="admin-shop" className="mt-4 overflow-hidden">
-        <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={w.empty} emptyBody={w.emptyBody} onRetry={list.reload}>
-          <ul className="divide-y divide-line">
-            {list.items.map((order: ShopOrder) => {
-              const page = pages[order.pageId]
-              return (
-                <li key={order.id} data-qa="admin-shop-row">
-                  <details className="group">
-                    <summary className="flex min-h-14 cursor-pointer list-none items-start gap-3 px-4 py-3 transition-colors duration-100 hover:bg-subtle [&::-webkit-details-marker]:hidden">
-                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                        <span className="block text-label text-fg">
-                          <bdi>{order.buyerName || w.buyer}</bdi>
-                          {' · '}
-                          <bdi>{order.product}</bdi>
-                        </span>
-                        <span className="mt-0.5 flex flex-wrap gap-x-2 text-caption text-fg-3">
-                          <span dir="ltr" data-qa="admin-shop-code" className="tabular-nums">
-                            #{order.code}
+      <Tabs
+        label={a.sections.shop}
+        value={filter}
+        onChange={setFilter}
+        qa="admin-shop-tabs"
+        listClassName="max-w-full"
+        options={FILTERS.map((value) => ({ value, label: `${w.filters[value]} (${count(value)})` }))}
+      >
+        <Panel qa="admin-shop" className="mt-4 overflow-hidden">
+          <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={w.empty} emptyBody={w.emptyBody} onRetry={list.reload}>
+            <ul className="divide-y divide-line">
+              {list.items.map((order: ShopOrder) => {
+                const page = pages[order.pageId]
+                return (
+                  <li key={order.id} data-qa="admin-shop-row">
+                    <details className="group">
+                      <summary className="flex min-h-14 cursor-pointer list-none items-start gap-3 px-4 py-3 transition-colors duration-100 hover:bg-subtle [&::-webkit-details-marker]:hidden">
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                          <span className="block text-label text-fg">
+                            <bdi>{order.buyerName || w.buyer}</bdi>
+                            {' · '}
+                            <bdi>{order.product}</bdi>
                           </span>
-                          <span>
-                            · <bdi>{page?.name ?? order.pageId}</bdi>
-                          </span>
-                          {order.city && (
-                            <span>
-                              · <bdi>{order.city}</bdi>
+                          <span className="mt-0.5 flex flex-wrap gap-x-2 text-caption text-fg-3">
+                            <span dir="ltr" data-qa="admin-shop-code" className="tabular-nums">
+                              #{order.code}
                             </span>
-                          )}
-                          <span>
-                            · <When iso={order.placedAt ?? order.createdAt} />
+                            <span>
+                              · <bdi>{page?.name ?? order.pageId}</bdi>
+                            </span>
+                            {order.city && (
+                              <span>
+                                · <bdi>{order.city}</bdi>
+                              </span>
+                            )}
+                            <span>
+                              · <When iso={order.placedAt ?? order.createdAt} />
+                            </span>
                           </span>
                         </span>
-                      </span>
-                      <StatusPill tone={TONE[order.status]}>{w.filters[order.status]}</StatusPill>
-                    </summary>
-                    <dl className="grid gap-x-6 gap-y-2 border-t border-line bg-subtle px-4 py-3 text-label sm:grid-cols-2">
-                      {[
-                        [w.code, order.code],
-                        [w.page, page?.name ?? order.pageId],
-                        [w.owner, page ? personName(list.people, page.ownerId, a) : null],
-                        [w.phone, order.phone ? phoneShown(order.phone) : null],
-                        [w.city, order.city],
-                        [w.address, order.address],
-                        [w.price, order.price || null],
-                        [w.model, order.model],
-                        [w.size, order.size],
-                        [w.age, order.age],
-                        [w.color, order.color],
-                        [w.flavor, order.flavor],
-                        [w.weight, order.weight],
-                        [w.quantity, order.quantity ? String(order.quantity) : null],
-                        [w.date, order.date],
-                        [w.message, order.message],
-                        [w.notes, order.notes],
-                        [w.language, w.lang[order.lang]],
-                        [w.step, order.step],
-                      ]
-                        .filter((entry): entry is [string, string] => Boolean(entry[1]))
-                        .map(([label, value]) => (
-                          <div key={label} className="flex min-w-0 gap-2">
-                            <dt className="shrink-0 text-fg-3">{label}:</dt>
-                            <dd dir="auto" className="min-w-0 text-start text-fg [overflow-wrap:anywhere]">
-                              {value}
-                            </dd>
-                          </div>
-                        ))}
-                    </dl>
-                  </details>
-                </li>
-              )
-            })}
-          </ul>
-          {list.next && (
-            <div className="px-4 pb-4">
-              <LoadMore next={list.next} busy={list.state === 'more'} onMore={list.more} />
-            </div>
-          )}
-        </ListState>
-      </Panel>
+                        <StatusPill tone={TONE[order.status]}>{w.filters[order.status]}</StatusPill>
+                      </summary>
+                      <dl className="grid gap-x-6 gap-y-2 border-t border-line bg-subtle px-4 py-3 text-label sm:grid-cols-2">
+                        {[
+                          [w.code, order.code],
+                          [w.page, page?.name ?? order.pageId],
+                          [w.owner, page ? personName(list.people, page.ownerId, a) : null],
+                          [w.phone, order.phone ? phoneShown(order.phone) : null],
+                          [w.city, order.city],
+                          [w.address, order.address],
+                          [w.price, order.price || null],
+                          [w.model, order.model],
+                          [w.size, order.size],
+                          [w.age, order.age],
+                          [w.color, order.color],
+                          [w.flavor, order.flavor],
+                          [w.weight, order.weight],
+                          [w.quantity, order.quantity ? String(order.quantity) : null],
+                          [w.date, order.date],
+                          [w.message, order.message],
+                          [w.notes, order.notes],
+                          [w.language, w.lang[order.lang]],
+                          [w.step, order.step],
+                        ]
+                          .filter((entry): entry is [string, string] => Boolean(entry[1]))
+                          .map(([label, value]) => (
+                            <div key={label} className="flex min-w-0 gap-2">
+                              <dt className="shrink-0 text-fg-3">{label}:</dt>
+                              <dd dir="auto" className="min-w-0 text-start text-fg [overflow-wrap:anywhere]">
+                                {value}
+                              </dd>
+                            </div>
+                          ))}
+                      </dl>
+                    </details>
+                  </li>
+                )
+              })}
+            </ul>
+            {list.next && (
+              <div className="px-4 pb-4">
+                <LoadMore next={list.next} busy={list.state === 'more'} onMore={list.more} />
+              </div>
+            )}
+          </ListState>
+        </Panel>
+      </Tabs>
     </>
   )
 }

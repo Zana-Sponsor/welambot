@@ -176,6 +176,7 @@ export function ReplyPreview({ reply, tag, dm, state, order, className }: { repl
               <Send size={16} className="text-icon" />
               {t.editor.previewDm(t.editor.sampleName)}
             </p>
+            {/* The platform's panel holds the step's tabs (when there is a second step) and the messages. */}
             <Tabs
               value={platform}
               onChange={(value) => {
@@ -188,22 +189,29 @@ export function ReplyPreview({ reply, tag, dm, state, order, className }: { repl
               ]}
               label={c.platform}
               qa="preview-platform"
-            />
-            {hasAfter && (
-              <Tabs
-                value={step}
-                onChange={setStepChosen}
-                options={[
-                  { value: 'first', label: c.first },
-                  { value: 'after', label: c.after },
-                ]}
-                label={t.editor.previewDm(t.editor.sampleName)}
-                qa="preview-step"
-              />
-            )}
-            <div className="flex flex-col gap-2.5" data-qa="preview-messages" data-step={step}>
-              {body}
-            </div>
+            >
+              {hasAfter ? (
+                <Tabs
+                  value={step}
+                  onChange={setStepChosen}
+                  options={[
+                    { value: 'first', label: c.first },
+                    { value: 'after', label: c.after },
+                  ]}
+                  label={t.editor.previewDm(t.editor.sampleName)}
+                  qa="preview-step"
+                  className="mt-3"
+                >
+                  <div className="mt-3 flex flex-col gap-2.5" data-qa="preview-messages" data-step={step}>
+                    {body}
+                  </div>
+                </Tabs>
+              ) : (
+                <div className="mt-3 flex flex-col gap-2.5" data-qa="preview-messages" data-step={step}>
+                  {body}
+                </div>
+              )}
+            </Tabs>
           </div>
         )}
       </div>

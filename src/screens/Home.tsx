@@ -265,26 +265,27 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
             { value: 'post', label: t.nav.posts },
             { value: 'reel', label: t.nav.reels },
           ]}
-        />
-        {__LIVE__ && postsState(app, page.id) !== 'ready' ? (
-          <div className="mt-4">
-            <PostsWaiting state={postsState(app, page.id) as 'loading' | 'error'} pageId={page.id} instagram={page.platform === 'instagram'} />
-          </div>
-        ) : latest.length === 0 ? (
-          <EmptyState
-            art={tab === 'post' ? 'posts' : 'reels'}
-            title={tab === 'post' ? t.media.emptyPosts : t.media.emptyReels}
-            body={tab === 'post' ? t.media.emptyPostsBody : t.media.emptyReelsBody}
-            compact
-            className="mt-4"
-          />
-        ) : (
-          <div className="mt-4 grid gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
-            {latest.map((post) => (
-              <PostCard key={post.id} post={post} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} canLike={page?.canLike !== false} />
-            ))}
-          </div>
-        )}
+        >
+          {__LIVE__ && postsState(app, page.id) !== 'ready' ? (
+            <div className="mt-4">
+              <PostsWaiting state={postsState(app, page.id) as 'loading' | 'error'} pageId={page.id} instagram={page.platform === 'instagram'} />
+            </div>
+          ) : latest.length === 0 ? (
+            <EmptyState
+              art={tab === 'post' ? 'posts' : 'reels'}
+              title={tab === 'post' ? t.media.emptyPosts : t.media.emptyReels}
+              body={tab === 'post' ? t.media.emptyPostsBody : t.media.emptyReelsBody}
+              compact
+              className="mt-4"
+            />
+          ) : (
+            <div className="mt-4 grid gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
+              {latest.map((post) => (
+                <PostCard key={post.id} post={post} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} canLike={page?.canLike !== false} />
+              ))}
+            </div>
+          )}
+        </Tabs>
       </section>
     </div>
   )

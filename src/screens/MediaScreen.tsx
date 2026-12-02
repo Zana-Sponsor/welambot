@@ -72,53 +72,54 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
           { value: 'inactive', label: t.media.inactive },
           { value: 'scheduled', label: t.media.scheduled },
         ]}
-      />
-      <div className="mt-4">
-        {__LIVE__ && loading !== 'ready' ? (
-          <PostsWaiting state={loading} pageId={page.id} instagram={page.platform === 'instagram'} />
-        ) : all.length === 0 ? (
-          <EmptyState
-            art={type === 'post' ? 'posts' : 'reels'}
-            title={type === 'post' ? t.media.emptyPosts : t.media.emptyReels}
-            body={type === 'post' ? t.media.emptyPostsBody : t.media.emptyReelsBody}
-          />
-        ) : items.length === 0 && query.trim() ? (
-          <EmptyState
-            art="search"
-            title={t.media.noResults}
-            body={t.media.noResultsBody}
-            action={{
-              label: t.media.clearSearch,
-              onClick: () => {
-                setQuery('')
-                search.current?.focus()
-              },
-              qa: 'search-clear',
-            }}
-          />
-        ) : items.length === 0 ? (
-          // Nothing with this status (no word searched): the way back to all of them.
-          <EmptyState
-            art={type === 'post' ? 'postsFilter' : 'reelsFilter'}
-            title={t.media.noResults}
-            body={t.media.noneInFilter}
-            action={{ label: t.common.seeAll, onClick: () => navigate(mediaPath(type, 'all'), { replace: true }), qa: 'filter-clear' }}
-          />
-        ) : (
-          <div className={cx('grid gap-4', 'md:grid-cols-2 xl:grid-cols-3')}>
-            {items.slice(0, shown).map((post) => (
-              <PostCard key={post.id} post={post} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} canLike={page?.canLike !== false} />
-            ))}
-          </div>
-        )}
-        {items.length > shown && (
-          <div className="mt-6 flex justify-center">
-            <button type="button" onClick={() => setShown((n) => n + PAGE_SIZE)} data-qa="load-more" className={buttonClass('secondary', 'min-w-40')}>
-              {t.common.loadMore}
-            </button>
-          </div>
-        )}
-      </div>
+      >
+        <div className="mt-4">
+          {__LIVE__ && loading !== 'ready' ? (
+            <PostsWaiting state={loading} pageId={page.id} instagram={page.platform === 'instagram'} />
+          ) : all.length === 0 ? (
+            <EmptyState
+              art={type === 'post' ? 'posts' : 'reels'}
+              title={type === 'post' ? t.media.emptyPosts : t.media.emptyReels}
+              body={type === 'post' ? t.media.emptyPostsBody : t.media.emptyReelsBody}
+            />
+          ) : items.length === 0 && query.trim() ? (
+            <EmptyState
+              art="search"
+              title={t.media.noResults}
+              body={t.media.noResultsBody}
+              action={{
+                label: t.media.clearSearch,
+                onClick: () => {
+                  setQuery('')
+                  search.current?.focus()
+                },
+                qa: 'search-clear',
+              }}
+            />
+          ) : items.length === 0 ? (
+            // Nothing with this status (no word searched): the way back to all of them.
+            <EmptyState
+              art={type === 'post' ? 'postsFilter' : 'reelsFilter'}
+              title={t.media.noResults}
+              body={t.media.noneInFilter}
+              action={{ label: t.common.seeAll, onClick: () => navigate(mediaPath(type, 'all'), { replace: true }), qa: 'filter-clear' }}
+            />
+          ) : (
+            <div className={cx('grid gap-4', 'md:grid-cols-2 xl:grid-cols-3')}>
+              {items.slice(0, shown).map((post) => (
+                <PostCard key={post.id} post={post} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} canLike={page?.canLike !== false} />
+              ))}
+            </div>
+          )}
+          {items.length > shown && (
+            <div className="mt-6 flex justify-center">
+              <button type="button" onClick={() => setShown((n) => n + PAGE_SIZE)} data-qa="load-more" className={buttonClass('secondary', 'min-w-40')}>
+                {t.common.loadMore}
+              </button>
+            </div>
+          )}
+        </div>
+      </Tabs>
     </div>
   )
 }

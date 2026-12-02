@@ -69,20 +69,21 @@ export function PlansScreen({ tab, checkout, receipt }: { tab: 'packages' | 'his
           { value: 'packages', label: w.plans.packagesTab },
           { value: 'history', label: w.plans.historyTab },
         ]}
-      />
-      {tab === 'packages' ? (
-        __LIVE__ && waiting ? (
-          <div className="mt-5">
-            <PendingOrder order={waiting} />
-          </div>
-        ) : canBuyFor(page) ? (
-          <ChoosePackage page={page} info={info} offer={offer} />
+      >
+        {tab === 'packages' ? (
+          __LIVE__ && waiting ? (
+            <div className="mt-5">
+              <PendingOrder order={waiting} />
+            </div>
+          ) : canBuyFor(page) ? (
+            <ChoosePackage page={page} info={info} offer={offer} />
+          ) : (
+            <PlanRunning page={page} info={info} offer={offer} />
+          )
         ) : (
-          <PlanRunning page={page} info={info} offer={offer} />
-        )
-      ) : (
-        <History purchases={app.purchases.filter((purchase) => purchase.pageId === page.id)} />
-      )}
+          <History purchases={app.purchases.filter((purchase) => purchase.pageId === page.id)} />
+        )}
+      </Tabs>
     </div>
   )
 }

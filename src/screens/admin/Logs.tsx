@@ -25,11 +25,10 @@ export function LogsSection() {
   return (
     <>
       <SectionHeader title={a.sections.logs} />
-      <Tabs label={a.sections.logs} value={tab} onChange={setTab} qa="admin-log-tabs" options={TABS.map((value) => ({ value, label: a.logs.tabs[value] }))} />
-      <p className="mt-4 text-label text-fg-2">{a.logs.hints[tab]}</p>
-      <div role="tabpanel" className="mt-4">
-        {tab === 'admin' ? <AuditList /> : <EventList key={tab} kind={tab} />}
-      </div>
+      <Tabs label={a.sections.logs} value={tab} onChange={setTab} qa="admin-log-tabs" options={TABS.map((value) => ({ value, label: a.logs.tabs[value] }))}>
+        <p className="mt-4 text-label text-fg-2">{a.logs.hints[tab]}</p>
+        <div className="mt-4">{tab === 'admin' ? <AuditList /> : <EventList key={tab} kind={tab} />}</div>
+      </Tabs>
     </>
   )
 }

@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { Direction } from 'radix-ui'
+import { useEffect, type ReactNode } from 'react'
 import { RouterProvider } from './app/router'
 import { SettingsProvider, useSettings } from './app/settings'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -29,14 +30,22 @@ function AppCrash() {
   )
 }
 
+/** The page's reading direction for the shadcn/ui (Radix) parts: arrow keys move the way the text reads. */
+function Directed({ children }: { children: ReactNode }) {
+  const { dir } = useSettings()
+  return <Direction.Provider dir={dir}>{children}</Direction.Provider>
+}
+
 export function App() {
   return (
     <SettingsProvider>
-      <ErrorBoundary fallback={() => <AppCrash />}>
-        <RouterProvider>
-          <AppShell />
-        </RouterProvider>
-      </ErrorBoundary>
+      <Directed>
+        <ErrorBoundary fallback={() => <AppCrash />}>
+          <RouterProvider>
+            <AppShell />
+          </RouterProvider>
+        </ErrorBoundary>
+      </Directed>
     </SettingsProvider>
   )
 }
