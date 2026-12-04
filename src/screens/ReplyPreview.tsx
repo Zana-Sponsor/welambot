@@ -12,9 +12,9 @@ import { previewInput, previewOf, type ComposerState, type Platform, type Previe
 
 /** Direction of a text from its first strong letter, so a tagged name in another script does not flip the reply. */
 function textDir(text: string): 'rtl' | 'ltr' | 'auto' {
-  const first = text.match(/[A-Za-zÀ-ɏͰ-ϿЀ-ӿ]|[֐-ࣿיִ-﷿ﹰ-﻿]/)?.[0]
+  const first = text.match(/[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF]|[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/)?.[0]
   if (!first) return 'auto'
-  return /[֐-ࣿיִ-﷿ﹰ-﻿]/.test(first) ? 'rtl' : 'ltr'
+  return /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(first) ? 'rtl' : 'ltr'
 }
 
 /** A message in the private chat: a bubble on the chat's grey ground. */
