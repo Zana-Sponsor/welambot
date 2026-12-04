@@ -227,7 +227,8 @@ async function main() {
       check('One tap: the server starts the free plan (30 days), once for this page', stored?.plan?.packageId === 'free' && Boolean(stored?.freeTrialAt) && Math.round((stored.plan.endsAt - stored.plan.startsAt) / DAY) === 30 && (await page.locator('[data-qa=start-free]').count()) === 0)
 
       await page.locator('[data-qa=post-card]').first().waitFor()
-      const cards = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => ({ id: c.dataset.post, img: c.querySelector('[data-qa=picture] img:not([data-qa=picture-mark])')?.getAttribute('src') ?? null })))
+      // The post's own picture (the card's first picture is the page's, beside its name).
+      const cards = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => ({ id: c.dataset.post, img: c.querySelector('[data-qa=post-picture] [data-qa=picture] img:not([data-qa=picture-mark])')?.getAttribute('src') ?? null })))
       check('Its posts come from Facebook, with their pictures', cards.length === 3 && cards[0].id === `${PAGE_FB}_9001` && cards[0].img === 'https://scontent.qa/9001.jpg', JSON.stringify(cards).slice(0, 160))
       await shot(page, 'home')
 
