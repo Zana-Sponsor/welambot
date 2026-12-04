@@ -1,11 +1,13 @@
+import * as m from 'motion/react-m'
 import { Tabs as TabsPrimitive } from 'radix-ui'
-import type { ComponentProps, ReactNode } from 'react'
+import { useId, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '../../lib/utils'
 
 /*
- * shadcn/ui's Tabs (Radix), drawn as Welambot's: a rounded track with the chosen part lifted. Radix gives the
- * tab roles, one tab stop for the whole row (arrow keys move along it, the reading way in Kurdish and Arabic
- * too: App.tsx gives Radix the page's direction) and the panel tied to its tab.
+ * shadcn/ui's Tabs (Radix), drawn as Welambot's: a rounded track with the chosen part lifted on a white pill
+ * that glides to the tab chosen (Motion, layoutId). Radix gives the tab roles, one tab stop for the whole row
+ * (arrow keys move along it, the reading way in Kurdish and Arabic too: App.tsx gives Radix the page's
+ * direction) and the panel tied to its tab.
  */
 
 export function TabsRoot({ className, ...props }: ComponentProps<typeof TabsPrimitive.Root>) {
@@ -27,9 +29,8 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        'h-11 min-w-11 flex-1 shrink-0 rounded-control px-4 text-label transition-[background-color,color,box-shadow] duration-150 ease-soft sm:flex-none sm:px-6',
-        'data-[state=active]:bg-surface data-[state=active]:text-fg data-[state=active]:shadow-card dark:data-[state=active]:bg-line-strong',
-        'data-[state=inactive]:text-fg-2 data-[state=inactive]:hover:text-fg',
+        'relative isolate h-11 min-w-11 flex-1 shrink-0 rounded-control px-4 text-label transition-colors duration-150 ease-soft sm:flex-none sm:px-6',
+        'data-[state=active]:text-fg data-[state=inactive]:text-fg-2 data-[state=inactive]:hover:text-fg',
         className,
       )}
       {...props}
@@ -66,11 +67,22 @@ export function Tabs<T extends string>({
   className?: string
   listClassName?: string
 }) {
+  // One pill per row: it moves from tab to tab (a spring that settles in about a quarter of a second).
+  const pill = `tab-pill-${useId()}`
   return (
     <TabsRoot value={value} onValueChange={(next: string) => onChange(next as T)} className={className}>
       <TabsList aria-label={label} data-qa={qa} className={listClassName}>
         {options.map((option) => (
           <TabsTrigger key={option.value} value={option.value} data-value={option.value}>
+            {option.value === value && (
+              <m.span
+                layoutId={pill}
+                aria-hidden="true"
+                data-qa="tab-pill"
+                transition={{ type: 'spring', bounce: 0.12, duration: 0.3 }}
+                className="absolute inset-0 -z-10 rounded-control bg-surface shadow-card dark:bg-line-strong"
+              />
+            )}
             {option.label}
           </TabsTrigger>
         ))}

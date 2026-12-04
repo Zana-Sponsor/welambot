@@ -1,6 +1,9 @@
+import { AnimatePresence } from 'motion/react'
+import * as m from 'motion/react-m'
 import { useEffect, useId, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { Link } from '../../app/router'
 import { cx } from '../../lib/cx'
+import { EASE_SOFT, motionReady } from '../../lib/motion'
 import { ArrowLeft, Check, type IconComponent } from '../icons'
 import type { ArtName } from '../illustrations'
 import { Picture } from '../Picture'
@@ -412,15 +415,24 @@ const dismiss = (id: number) => {
 }
 
 /**
- * A short confirmation at the bottom of the screen, read out by screen readers. It rises in and, just before
- * it goes, fades down (index.css, .wb-toast). With an action (such as Undo) it stays a little longer.
+ * A short confirmation at the bottom of the screen, read out by screen readers. It rises in and fades down as
+ * it goes (Motion: 200 ms in, 160 ms out), about 3 seconds in all; with an action (such as Undo) about 6.
  */
 export function toast(text: string, action?: ToastAction) {
   const id = ++toastId
   toasts = [...toasts.slice(-2), { id, text, action }]
   emitToasts()
-  window.setTimeout(() => dismiss(id), action ? 6000 : 3200)
+  window.setTimeout(() => dismiss(id), action ? 5840 : 3040)
 }
+
+/** How a message comes and goes. Before Motion's code is here it simply appears (and goes at once). */
+const toastMotion = () =>
+  ({
+    initial: motionReady() ? { opacity: 0, y: 12, scale: 0.98 } : false,
+    animate: { opacity: 1, y: 0, scale: 1 },
+    exit: { opacity: 0, y: 6, transition: { duration: 0.16, ease: 'easeIn' } },
+    transition: { duration: 0.2, ease: EASE_SOFT },
+  }) as const
 
 function subscribeToasts(listener: () => void) {
   toastListeners.add(listener)
@@ -436,28 +448,30 @@ export function Toaster() {
       aria-live="polite"
       className="pointer-events-none fixed inset-x-0 bottom-0 z-[70] flex flex-col items-center gap-2 px-4 pb-[max(16px,env(safe-area-inset-bottom))]"
     >
-      {items.map((item) =>
-        item.action ? (
-          <div key={item.id} data-qa="toast" className="wb-toast wb-toast-long pointer-events-auto flex items-center gap-2 rounded-control bg-fg py-1 pe-1 ps-4 text-label text-bg shadow-overlay">
-            <span className="py-2">{item.text}</span>
-            <button
-              type="button"
-              data-qa="toast-action"
-              onClick={() => {
-                dismiss(item.id)
-                item.action?.run()
-              }}
-              className="h-11 px-3 text-label text-bg underline underline-offset-4 hover:opacity-80"
-            >
-              {item.action.label}
-            </button>
-          </div>
-        ) : (
-          <p key={item.id} data-qa="toast" className="wb-toast rounded-control bg-fg px-4 py-3 text-label text-bg shadow-overlay">
-            {item.text}
-          </p>
-        ),
-      )}
+      <AnimatePresence initial={false}>
+        {items.map((item) =>
+          item.action ? (
+            <m.div key={item.id} {...toastMotion()} data-qa="toast" className="pointer-events-auto flex items-center gap-2 rounded-control bg-fg py-1 pe-1 ps-4 text-label text-bg shadow-overlay">
+              <span className="py-2">{item.text}</span>
+              <button
+                type="button"
+                data-qa="toast-action"
+                onClick={() => {
+                  dismiss(item.id)
+                  item.action?.run()
+                }}
+                className="h-11 px-3 text-label text-bg underline underline-offset-4 hover:opacity-80"
+              >
+                {item.action.label}
+              </button>
+            </m.div>
+          ) : (
+            <m.p key={item.id} {...toastMotion()} data-qa="toast" className="rounded-control bg-fg px-4 py-3 text-label text-bg shadow-overlay">
+              {item.text}
+            </m.p>
+          ),
+        )}
+      </AnimatePresence>
     </div>
   )
 }
