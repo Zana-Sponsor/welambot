@@ -164,7 +164,7 @@ export function QuickPrices({ id, choices, value, onPick }: { id: string; choice
               data-round=""
               onClick={() => onPick(choice.value)}
               className={cx(
-                'inline-flex h-11 shrink-0 items-center rounded-pill border px-4 text-label tabular-nums transition-colors duration-100',
+                'inline-flex h-control shrink-0 items-center rounded-control border px-4 text-label tabular-nums transition-colors duration-100',
                 pressed ? 'border-accent bg-accent text-on-accent' : 'border-line-strong bg-surface text-fg hover:bg-subtle',
               )}
             >
@@ -315,7 +315,7 @@ function PriceEditor({ onDenied }: { onDenied: () => void }) {
         )}
       </div>
       <section aria-labelledby="preview-title" className="mt-10">
-        <h2 id="preview-title" className="text-title text-fg">
+        <h2 id="preview-title" className="text-title-sm text-fg">
           {core.preview}
         </h2>
         <ul className={cx('mt-5 grid gap-x-4 gap-y-8 sm:grid-cols-2 lg:gap-x-5', preview.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4')}>
@@ -328,7 +328,7 @@ function PriceEditor({ onDenied }: { onDenied: () => void }) {
               badge={badgeOf(pkg, preview)}
               preview
               action={
-                <span aria-hidden="true" className={buttonClass(pkg.recommended ? 'primary' : 'secondary', 'pointer-events-none mt-6 h-12 w-full text-body')}>
+                <span aria-hidden="true" className={buttonClass(pkg.recommended ? 'primary' : 'secondary', 'pointer-events-none mt-6 w-full', 'lg')}>
                   {pkg.free ? t.landing.startFree : t.landing.start}
                 </span>
               }
@@ -345,7 +345,7 @@ function SwitchRow({ title, hint, checked, onChange, label, qa, className }: { t
   return (
     <div className={cx('flex items-center gap-3', className)}>
       <div className="min-w-0 flex-1">
-        <p className="text-body text-fg">{title}</p>
+        <p className="text-label text-fg">{title}</p>
         <p className="mt-0.5 text-caption text-fg-2">{hint}</p>
       </div>
       <Switch checked={checked} onChange={onChange} label={label ?? title} qa={qa} />
@@ -385,7 +385,7 @@ function PackageEditor({
           value={value}
           data-qa={qa}
           onChange={(e) => onChange({ [key]: e.target.value.replace(/[^\d]/g, '') })}
-          className={cx(inputClass(), 'h-12 tabular-nums rtl:text-right')}
+          className={cx(inputClass(), 'h-control tabular-nums rtl:text-right')}
         />
       )}
     </Field>
@@ -403,11 +403,11 @@ function PackageEditor({
 
   return (
     <li data-qa="package-editor" data-package={row.id} data-available={draft.enabled} className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
-      <div className="flex min-h-12 items-center gap-3">
+      <div className="flex min-h-control items-center gap-3">
         <PackageIcon pkg={{ ...pkg, recommended: !free && draft.enabled && draft.recommended ? true : undefined }} />
-        <h3 className="min-w-0 flex-1 text-title-sm text-fg">{name}</h3>
+        <h3 className="min-w-0 flex-1 text-body text-fg">{name}</h3>
         {!free && draft.enabled && (
-          <button type="button" role="checkbox" aria-checked={draft.recommended} onClick={onRecommend} data-qa="admin-recommended" className="-me-2 inline-flex min-h-11 items-center gap-2 px-2 text-label text-fg">
+          <button type="button" role="checkbox" aria-checked={draft.recommended} onClick={onRecommend} data-qa="admin-recommended" className="-me-2 inline-flex min-h-control items-center gap-2 px-2 text-label text-fg">
             <RadioMark selected={draft.recommended} />
             {core.recommended}
           </button>
@@ -464,7 +464,7 @@ function PackageEditor({
                           value={draft.saleEnds}
                           data-qa="admin-sale-ends"
                           onChange={(e) => onChange({ saleEnds: e.target.value })}
-                          className={cx(inputClass(), 'h-12 rtl:text-right')}
+                          className={cx(inputClass(), 'h-control rtl:text-right')}
                         />
                       )}
                     </Field>

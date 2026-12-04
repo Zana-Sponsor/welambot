@@ -63,7 +63,7 @@ export function WordsInput({
             aria-label={w.removeWord(word)}
             onClick={() => onChange(value.filter((_, at) => at !== index))}
             data-qa="word"
-            className="inline-flex h-11 max-w-full items-center gap-1.5 rounded-pill bg-tint ps-3.5 pe-2.5 text-label text-accent-text transition-colors duration-100 hover:bg-line"
+            className="inline-flex h-control max-w-full items-center gap-1.5 rounded-control bg-tint ps-3.5 pe-2.5 text-label text-accent-text transition-colors duration-100 hover:bg-line"
           >
             <bdi className="min-w-0 break-words">{word}</bdi>
             <X size={16} className="shrink-0" />
@@ -82,9 +82,9 @@ export function WordsInput({
             aria-invalid={Boolean(error)}
             disabled={value.length >= max}
             data-qa="word-input"
-            className="h-11 min-w-0 flex-1 bg-transparent px-2 text-body text-fg outline-none placeholder:text-fg-3"
+            className="h-control min-w-0 flex-1 bg-transparent px-2 text-label text-fg outline-none placeholder:text-fg-3"
           />
-          <button type="button" onClick={add} disabled={!draft.trim()} data-qa="word-add" className="inline-flex h-11 shrink-0 items-center rounded-control px-3 text-label text-accent-text hover:bg-tint disabled:opacity-45">
+          <button type="button" onClick={add} disabled={!draft.trim()} data-qa="word-add" className="inline-flex h-control shrink-0 items-center rounded-control px-3 text-label text-accent-text hover:bg-tint disabled:opacity-45">
             {w.addWord}
           </button>
         </span>

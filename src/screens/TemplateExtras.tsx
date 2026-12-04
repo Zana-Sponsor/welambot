@@ -197,7 +197,7 @@ export function cleanOrder(order: OrderForm | null): OrderForm | null {
 
 // ------------------------------------------------------------------ pieces
 
-const textArea = (invalid: boolean, tall = false) => cx(inputClass(invalid), tall ? 'max-h-72 min-h-24' : 'max-h-60 min-h-12', 'resize-none py-[11px] [field-sizing:content]')
+const textArea = (invalid: boolean, tall = false) => cx(inputClass(invalid), tall ? 'max-h-72 min-h-24' : 'max-h-60 min-h-control', 'resize-none py-field-y [field-sizing:content]')
 
 /** One question: closed, its name and words; open, everything it sends. */
 function TopicCard({
@@ -233,7 +233,7 @@ function TopicCard({
           <MessageCircleQuestion size={20} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-body text-fg">{name}</span>
+          <span className="block truncate text-label text-fg">{name}</span>
           <span className="block break-words text-caption text-fg-3">
             <bdi>{topic.words.slice(0, 3).join('، ') || w.errors.words}</bdi>
             {' · '}
@@ -256,7 +256,7 @@ function TopicCard({
                   maxLength={30}
                   placeholder={w.topicNamePlaceholder}
                   onChange={(event) => set({ name: event.target.value })}
-                  className={cx(inputClass(bad), 'h-12')}
+                  className={cx(inputClass(bad), 'h-control')}
                 />
               )}
             </Field>
@@ -329,10 +329,10 @@ export function ExtraSection({ title, hint, icon: Icon, qa, children }: { title:
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h2 id={id} className="text-title-sm text-fg">
+            <h2 id={id} className="text-body text-fg">
               {title}
             </h2>
-            <span className="inline-flex h-6 items-center rounded-pill bg-tint px-2.5 text-caption text-accent-text">{shopText[lang].paid}</span>
+            <span className="inline-flex h-6 items-center rounded-mark bg-tint px-2.5 text-caption text-accent-text">{shopText[lang].paid}</span>
           </div>
           <p className="mt-1 text-label text-fg-3">{hint}</p>
         </div>
@@ -392,12 +392,12 @@ export function TopicsSection({
           <div data-qa="topic-kinds" className="rounded-card border border-dashed border-line-strong p-3">
             <div className="flex flex-wrap gap-2">
               {kinds.map((kind) => (
-                <button key={kind} type="button" onClick={() => add(kind)} data-qa="topic-kind" data-kind={kind} className={buttonClass('secondary', 'h-11')}>
+                <button key={kind} type="button" onClick={() => add(kind)} data-qa="topic-kind" data-kind={kind} className={buttonClass('secondary', 'h-control')}>
                   {kind === 'custom' && <Plus size={18} className="text-icon" />}
                   {w.topicKinds[kind]}
                 </button>
               ))}
-              <button type="button" aria-label={w.close} onClick={() => setPicking(false)} className="inline-flex size-11 items-center justify-center rounded-control hover:bg-subtle">
+              <button type="button" aria-label={w.close} onClick={() => setPicking(false)} className="inline-flex size-control items-center justify-center rounded-control hover:bg-subtle">
                 <X size={18} className="text-icon" />
               </button>
             </div>
@@ -407,7 +407,7 @@ export function TopicsSection({
             type="button"
             onClick={() => setPicking(true)}
             data-qa="topic-add"
-            className="-ms-2 inline-flex h-11 items-center gap-2 rounded-control px-2 text-label text-accent-text transition-colors duration-100 hover:bg-tint"
+            className="-ms-2 inline-flex h-control items-center gap-2 rounded-control px-2 text-label text-accent-text transition-colors duration-100 hover:bg-tint"
           >
             <Plus size={18} className="text-icon" />
             {w.addTopic}
@@ -446,9 +446,9 @@ export function OrderSection({ order, setOrder, errors, hasProducts }: { order: 
   const hidden = order ? ORDER_FIELDS.filter((field) => !shown.includes(field)) : []
   return (
     <ExtraSection title={w.orderTitle} hint={w.orderHint} icon={ClipboardList} qa="order-section">
-      <div className="flex items-center gap-3 rounded-card border border-line bg-surface p-3.5">
+      <div className="flex items-center gap-3 rounded-card border border-line bg-surface p-3.5 shadow-row">
         <div className="min-w-0 flex-1">
-          <p className="text-body text-fg">{w.orderOn}</p>
+          <p className="text-label text-fg">{w.orderOn}</p>
           <p className="text-caption text-fg-3">{w.orderOnHint}</p>
         </div>
         <Switch
@@ -469,7 +469,7 @@ export function OrderSection({ order, setOrder, errors, hasProducts }: { order: 
           <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label={w.howTitle}>
             {w.howSteps.map((step, index) => (
               <li key={step} className="flex items-start gap-2 rounded-control bg-subtle p-2.5 text-caption text-fg-2">
-                <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-pill bg-accent text-caption text-on-accent tabular-nums">{index + 1}</span>
+                <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-mark bg-accent text-caption text-on-accent tabular-nums">{index + 1}</span>
                 <span className="min-w-0">{step}</span>
               </li>
             ))}
@@ -478,11 +478,11 @@ export function OrderSection({ order, setOrder, errors, hasProducts }: { order: 
             <p id={`${pickerId}-label`} className="mb-2 text-label text-fg">
               {w.category}
             </p>
-            <div className="flex items-center gap-3 rounded-card border border-line bg-surface p-3">
-              <span aria-hidden="true" className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-tint text-[22px] leading-none">
+            <div className="flex items-center gap-3 rounded-card border border-line bg-surface p-3 shadow-row">
+              <span aria-hidden="true" className="inline-flex size-control shrink-0 items-center justify-center rounded-control bg-tint text-[22px] leading-none">
                 {markOf(order.category)}
               </span>
-              <span data-qa="order-category-current" data-category={order.category} className="min-w-0 flex-1 text-body text-fg">
+              <span data-qa="order-category-current" data-category={order.category} className="min-w-0 flex-1 text-label text-fg">
                 {w.categories[order.category]}
               </span>
               <button
@@ -491,7 +491,7 @@ export function OrderSection({ order, setOrder, errors, hasProducts }: { order: 
                 aria-controls={pickerId}
                 onClick={() => setPicking((value) => !value)}
                 data-qa="order-category-change"
-                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-control px-3 text-label text-accent-text hover:bg-tint"
+                className="inline-flex h-control shrink-0 items-center gap-1.5 rounded-control px-3 text-label text-accent-text hover:bg-tint"
               >
                 {w.changeCategory}
                 <ChevronDown size={18} className={cx('text-icon transition-transform duration-150', picking && 'rotate-180')} />
@@ -511,7 +511,7 @@ export function OrderSection({ order, setOrder, errors, hasProducts }: { order: 
                       data-qa="order-category"
                       data-category={value}
                       className={cx(
-                        'inline-flex h-11 items-center gap-2 rounded-pill border px-4 text-label transition-colors duration-100',
+                        'inline-flex h-control items-center gap-2 rounded-control border px-4 text-label transition-colors duration-100',
                         chosen ? 'border-accent bg-tint text-accent-text' : 'border-line-strong text-fg hover:bg-subtle',
                       )}
                     >
@@ -544,7 +544,7 @@ export function OrderSection({ order, setOrder, errors, hasProducts }: { order: 
                     maxLength={80}
                     placeholder={w.productPlaceholder}
                     onChange={(event) => set({ product: event.target.value })}
-                    className={cx(inputClass(invalid), 'h-12')}
+                    className={cx(inputClass(invalid), 'h-control')}
                   />
                 )}
               </Field>
@@ -559,7 +559,7 @@ export function OrderSection({ order, setOrder, errors, hasProducts }: { order: 
                     maxLength={40}
                     placeholder={w.pricePlaceholder}
                     onChange={(event) => set({ price: event.target.value })}
-                    className={cx(inputClass(false), 'h-12')}
+                    className={cx(inputClass(false), 'h-control')}
                   />
                 )}
               </Field>
@@ -570,7 +570,7 @@ export function OrderSection({ order, setOrder, errors, hasProducts }: { order: 
             <p className="mb-2 mt-0.5 text-caption text-fg-3">{w.questionsHint}</p>
             <div className="flex flex-wrap gap-2">
               {(['phone', 'city', 'address'] as const).map((field) => (
-                <span key={field} className="inline-flex h-11 items-center gap-1.5 rounded-pill bg-subtle px-4 text-label text-fg-2">
+                <span key={field} className="inline-flex h-control items-center gap-1.5 rounded-control bg-subtle px-4 text-label text-fg-2">
                   <Lock size={14} className="text-icon" />
                   {w.fields[field]}
                 </span>
@@ -587,7 +587,7 @@ export function OrderSection({ order, setOrder, errors, hasProducts }: { order: 
                     data-qa="order-field"
                     data-field={field}
                     className={cx(
-                      'inline-flex h-11 items-center rounded-pill border px-4 text-label transition-colors duration-100',
+                      'inline-flex h-control items-center rounded-control border px-4 text-label transition-colors duration-100',
                       chosen ? 'border-accent bg-tint text-accent-text' : 'border-line-strong text-fg-2 hover:bg-subtle',
                     )}
                   >
@@ -600,7 +600,7 @@ export function OrderSection({ order, setOrder, errors, hasProducts }: { order: 
                   type="button"
                   onClick={() => setMoreQuestions(true)}
                   data-qa="order-more-fields"
-                  className="inline-flex h-11 items-center gap-1.5 rounded-pill px-3 text-label text-accent-text hover:bg-tint"
+                  className="inline-flex h-control items-center gap-1.5 rounded-control px-3 text-label text-accent-text hover:bg-tint"
                 >
                   <Plus size={18} className="text-icon" />
                   {w.moreQuestions}
@@ -625,7 +625,7 @@ export function OrderSection({ order, setOrder, errors, hasProducts }: { order: 
           })}
           <WordsInput label={w.cities} hint={w.choicesHint} value={order.cities} onChange={(cities) => set({ cities })} max={CHOICES_MAX} maxLength={BUTTON_MAX} qa="order-cities" />
           <div>
-            <button type="button" aria-expanded={showWords || Boolean(errors.words)} onClick={() => setShowWords((value) => !value)} data-qa="order-words-toggle" className="-ms-2 inline-flex h-11 items-center gap-2 rounded-control px-2 text-label text-accent-text hover:bg-tint">
+            <button type="button" aria-expanded={showWords || Boolean(errors.words)} onClick={() => setShowWords((value) => !value)} data-qa="order-words-toggle" className="-ms-2 inline-flex h-control items-center gap-2 rounded-control px-2 text-label text-accent-text hover:bg-tint">
               <ChevronDown size={18} className={cx('text-icon transition-transform duration-150', (showWords || errors.words) && 'rotate-180')} />
               {w.orderWords}
               <span className="text-fg-3 tabular-nums">({order.words.length})</span>
@@ -671,7 +671,7 @@ export function ArabicFields({ replies, setReplies }: { replies: string[]; setRe
                   type="button"
                   aria-label={t.editor.removeReply(index + 1)}
                   onClick={() => setReplies(list.filter((_, at) => at !== index))}
-                  className="absolute end-0.5 top-0.5 inline-flex size-11 items-center justify-center rounded-control hover:bg-subtle"
+                  className="absolute end-0.5 top-0.5 inline-flex size-control items-center justify-center rounded-control hover:bg-subtle"
                 >
                   <X size={18} className="text-icon" />
                 </button>
@@ -680,7 +680,7 @@ export function ArabicFields({ replies, setReplies }: { replies: string[]; setRe
           ))}
         </ol>
         {list.length < 10 && (
-          <button type="button" onClick={() => setReplies([...list, ''])} data-qa="add-reply-ar" className="-ms-2 mt-2 inline-flex h-11 items-center gap-2 rounded-control px-2 text-label text-accent-text hover:bg-tint">
+          <button type="button" onClick={() => setReplies([...list, ''])} data-qa="add-reply-ar" className="-ms-2 mt-2 inline-flex h-control items-center gap-2 rounded-control px-2 text-label text-accent-text hover:bg-tint">
             <Plus size={18} className="text-icon" />
             {t.editor.addReply}
           </button>
@@ -697,7 +697,7 @@ export function PaidLock() {
   const w = shopText[lang]
   return (
     <div className="border-t border-line py-6">
-      <PlanLock qa="paid-lock" art="templateLocked" title={w.lockedTitle} body={w.lockedBody} points={w.lockedPoints} action={w.lockedAction} inset />
+      <PlanLock qa="paid-lock" title={w.lockedTitle} body={w.lockedBody} action={w.lockedAction} inset />
     </div>
   )
 }

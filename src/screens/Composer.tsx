@@ -42,9 +42,9 @@ const ICONS: Record<ReplyBlock, IconComponent> = { text: FileText, voice: Mic, i
 const PAID_BLOCKS: readonly ReplyBlock[] = ['voice', 'products']
 
 /** A round-ended choice that is a button: the two answers to the question about switching a ready layout. */
-const chip = 'inline-flex h-11 shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-pill px-4 text-label'
+const chip = 'inline-flex h-control shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-control px-4 text-label'
 /** A ready layout: the six sit in a grid of equal tiles, and a long name takes a second line instead of being cut. */
-const tile = 'flex min-h-11 select-none items-center justify-center gap-1.5 rounded-pill px-3 py-2 text-center text-label'
+const tile = 'flex min-h-control select-none items-center justify-center gap-1.5 rounded-control px-3 py-2 text-center text-label'
 const chipOff = 'border border-line-strong bg-surface text-fg shadow-button hover:bg-subtle active:bg-tint active:shadow-pressed'
 const chipOn = 'bg-accent text-on-accent shadow-button-solid hover:bg-accent-hover active:bg-accent-press active:shadow-pressed'
 /** How many columns the parts that can still be added take: one row of equal tiles, two rows when all four are missing. */
@@ -93,7 +93,7 @@ function TextBlock({ state, onChange, arabic, errors, text }: Pick<ComposerProps
             placeholder={text?.placeholder}
             value={state.text}
             onChange={(event) => onChange((current) => ({ ...current, text: event.target.value }))}
-            className={cx(inputClass(invalid), 'max-h-72 min-h-24 resize-none py-[11px] [field-sizing:content]')}
+            className={cx(inputClass(invalid), 'max-h-72 min-h-24 resize-none py-field-y [field-sizing:content]')}
           />
         )}
       </Field>
@@ -111,7 +111,7 @@ function TextBlock({ state, onChange, arabic, errors, text }: Pick<ComposerProps
               maxLength={1000}
               value={state.textAr}
               onChange={(event) => onChange((current) => ({ ...current, textAr: event.target.value }))}
-              className={cx(inputClass(invalid), 'max-h-72 min-h-24 resize-none py-[11px] [field-sizing:content]')}
+              className={cx(inputClass(invalid), 'max-h-72 min-h-24 resize-none py-field-y [field-sizing:content]')}
             />
           )}
         </Field>
@@ -151,9 +151,9 @@ function BlockCard({
           <Icon size={20} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-body text-fg">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-label text-fg">
             {name}
-            {!paid && PAID_BLOCKS.includes(block) && <span className="inline-flex h-6 items-center rounded-pill bg-tint px-2.5 text-caption text-accent-text">{c.lock.chip}</span>}
+            {!paid && PAID_BLOCKS.includes(block) && <span className="inline-flex h-6 items-center rounded-mark bg-tint px-2.5 text-caption text-accent-text">{c.lock.chip}</span>}
           </p>
           <p className="text-caption text-fg-3">{index === 0 ? c.sentFirst : c.sentAfter}</p>
         </div>
@@ -399,7 +399,7 @@ export function Composer({ mode, state, onChange, arabic, paid, order, errors, t
                   data-block={block}
                   aria-label={c.add(c.blocks[block])}
                   className={cx(
-                    'flex min-h-16 select-none flex-col items-center justify-center gap-1 rounded-control border border-dashed border-line-strong bg-surface px-2 py-2.5 text-label text-fg',
+                    'flex min-h-14 select-none flex-col items-center justify-center gap-1 rounded-control border border-dashed border-line-strong bg-surface px-2 py-2.5 text-label text-fg',
                     'hover:bg-subtle active:bg-tint',
                     PRESS,
                   )}
@@ -414,7 +414,7 @@ export function Composer({ mode, state, onChange, arabic, paid, order, errors, t
       )}
 
       {locked && (
-        <PlanLock qa="composer-lock" inset art={locked === 'products' ? 'productsLocked' : 'voiceLocked'} title={c.lock.title} body={c.lock.body} points={c.lock.points} action={c.lock.action} />
+        <PlanLock qa="composer-lock" inset title={c.lock.title} body={c.lock.body} action={c.lock.action} />
       )}
 
       {mode === 'message' && (headline || hasMore) && (
@@ -431,7 +431,7 @@ export function Composer({ mode, state, onChange, arabic, paid, order, errors, t
                   maxLength={HEADLINE_MAX}
                   placeholder={headlinePlaceholder}
                   onChange={(event) => onChange((current) => ({ ...current, headline: event.target.value }))}
-                  className={cx(inputClass(false), 'h-12')}
+                  className={cx(inputClass(false), 'h-control')}
                 />
               )}
             </Field>
@@ -448,7 +448,7 @@ export function Composer({ mode, state, onChange, arabic, paid, order, errors, t
                   maxLength={BUTTON_MAX}
                   placeholder={continueWords(moreNext ?? undefined)}
                   onChange={(event) => onChange((current) => ({ ...current, moreButton: event.target.value }))}
-                  className={cx(inputClass(false), 'h-12')}
+                  className={cx(inputClass(false), 'h-control')}
                 />
               )}
             </Field>

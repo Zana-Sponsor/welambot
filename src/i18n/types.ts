@@ -149,6 +149,8 @@ export interface Messages {
     toggle: string
     autoLike: string
     reply: string
+    /** The way to the post itself on Facebook (Instagram's is menu.openInstagram). */
+    openFacebook: string
     template: (name: string) => string
     noTemplate: string
     reel: string
@@ -213,7 +215,6 @@ export interface Messages {
     name: string
     namePlaceholder: string
     replies: string
-    repliesHint: string
     replyPlaceholder: N
     addReply: string
     removeReply: N
@@ -254,6 +255,23 @@ export interface Messages {
     sampleComment: string
     previewEmpty: string
     previewDm: (name: string) => string
+    /** The editor's form in plain, short words: the reply, the rows to tick, and "More options". */
+    simple: {
+      replyTitle: string
+      replyPlaceholder: string
+      /** The row that adds more wordings of the reply, and why a template has several. */
+      several: string
+      repliesWhy: string
+      /** The private message as the builder shows it (the plain row is `editor.dm`), and the plain row's example. */
+      messageTitle: string
+      messagePlaceholder: string
+      /** The row that sends pictures with the private message. */
+      picture: string
+      more: string
+      nameHint: string
+      builder: string
+      builderHint: string
+    }
   }
   /** Only what the landing page's prices need; the rest of the Plans screen's words load with it (i18n/plans.ts). */
   plans: {

@@ -11,11 +11,8 @@ import type { EditorProps } from './TemplateEditor'
  * panel, the app's idle time) so it opens at once.
  */
 
-/** The full-screen editor's form, so a save button outside it (in the title row) can send it. */
-export const TEMPLATE_FORM_ID = 'template-form'
-
-/** One quiet line: how many replies, and which extras are on. */
-export function templateSummary(template: Template, t: Messages): string {
+/** What a template does, in short parts: how many replies, and which extras are on (a template card's chips). */
+export function templateSummaryParts(template: Template, t: Messages): string[] {
   const parts = [t.summary.replies(template.replies.length)]
   if (template.tag) parts.push(t.summary.tag)
   if (template.dm) parts.push(t.summary.dm)
@@ -25,8 +22,11 @@ export function templateSummary(template: Template, t: Messages): string {
   if (template.dm && template.blocks.includes('products') && template.products.length > 0) parts.push(t.summary.products(template.products.length))
   if (template.topics?.length) parts.push(t.summary.topics(template.topics.length))
   if (template.order?.on) parts.push(t.summary.order)
-  return parts.join(' · ')
+  return parts
 }
+
+/** The same, as one quiet line (a template to choose in a post's reply panel). */
+export const templateSummary = (template: Template, t: Messages): string => templateSummaryParts(template, t).join(' · ')
 
 type EditorModule = typeof import('./TemplateEditor')
 let editor: EditorModule | null = null
@@ -47,18 +47,13 @@ function EditorLoading() {
   return <ScreenLoader label={t.common.loading} className="min-h-60 flex-1" />
 }
 
-/**
- * The editor: at once when its code is here. Otherwise, in a panel, a loading sign in its place; on its own
- * screen, the screen waits (the app keeps the one before in view until the code has come).
- */
+/** The editor: at once when its code is here; otherwise a loading sign in its place, in its sheet or panel. */
 export function TemplateEditor(props: EditorProps) {
   const Ready = editor?.TemplateEditor
   if (Ready) return <Ready {...props} />
-  return props.embedded ? (
+  return (
     <Suspense fallback={<EditorLoading />}>
       <Lazy {...props} />
     </Suspense>
-  ) : (
-    <Lazy {...props} />
   )
 }

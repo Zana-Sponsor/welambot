@@ -23,12 +23,12 @@ export interface ReceiptInput {
 
 /** The app's light colours (a receipt is paper: light in either theme). */
 const C = {
-  canvas: '#f5f8fc',
+  canvas: '#f6f7f9',
   surface: '#ffffff',
-  subtle: '#f5f8fc',
+  subtle: '#f6f7f9',
   tint: '#edf4ff',
-  line: '#e3e8ef',
-  lineStrong: '#cdd5df',
+  line: '#e4e7ec',
+  lineStrong: '#d0d5dd',
   fg: '#101828',
   fg2: '#475467',
   fg3: '#5d677a',
@@ -399,7 +399,7 @@ function paintImage(p: Painter, input: ReceiptInput): number {
   y += 10
   const codeText = `${w.code}: `
   const codeWidth = p.measure(codeText, 14) + p.measure(order.code, 16) + 32
-  p.rect(W / 2 - codeWidth / 2, y, codeWidth, 34, 17, C.subtle, C.line)
+  p.rect(W / 2 - codeWidth / 2, y, codeWidth, 34, 6, C.subtle, C.line)
   // The words, then the code beside them (in the reading order of the language).
   const wordsWidth = p.measure(codeText, 14)
   const rowStart = W / 2 + (p.rtl ? codeWidth / 2 - 16 : -codeWidth / 2 + 16)
@@ -444,11 +444,11 @@ function paintImage(p: Painter, input: ReceiptInput): number {
     const { ctx } = p
     ctx.save()
     ctx.globalCompositeOperation = 'destination-over'
-    p.rect(cardLeft, cardTop, cardRight - cardLeft, cardBottom - cardTop, 16, C.surface, null)
+    p.rect(cardLeft, cardTop, cardRight - cardLeft, cardBottom - cardTop, 10, C.surface, null)
     ctx.restore()
     p.line(left, right, firstLine, C.line)
     // The card's edge on top, then the tears through it.
-    p.rect(cardLeft + 0.5, cardTop + 0.5, cardRight - cardLeft - 1, cardBottom - cardTop - 1, 16, null, C.line)
+    p.rect(cardLeft + 0.5, cardTop + 0.5, cardRight - cardLeft - 1, cardBottom - cardTop - 1, 10, null, C.line)
     for (const at of tears) p.tear(cardLeft, cardRight, at, C.canvas)
   }
   return cardBottom + outer
@@ -477,7 +477,7 @@ function paintPage(p: Painter, input: ReceiptInput, pageHeight: number): number 
   const summaryTop = y
   const inner = 16
   const summaryHeight = inner + 18 + 2 + 34 + 4 + 18 + inner
-  p.rect(left, y, right - left, summaryHeight, 12, C.subtle, C.line)
+  p.rect(left, y, right - left, summaryHeight, 8, C.subtle, C.line)
   p.text(w.code, p.start(left + inner), y + inner, 12, C.fg3, 'start')
   p.text(order.code, p.start(left + inner), y + inner + 18 + 2, 24, C.fg, 'start', 'ltr')
   p.text(when(new Date(order.placedAt ?? order.createdAt), lang), p.start(left + inner), y + inner + 18 + 2 + 34 + 4, 12, C.fg3, 'start')
@@ -485,7 +485,7 @@ function paintPage(p: Painter, input: ReceiptInput, pageHeight: number): number 
   const pillWidth = p.measure(status, 12) + 24
   const pillTop = summaryTop + (summaryHeight - 28) / 2
   const pillLeft = p.rtl ? left + inner : right - inner - pillWidth
-  p.rect(pillLeft, pillTop, pillWidth, 28, 14, C.tint)
+  p.rect(pillLeft, pillTop, pillWidth, 28, 6, C.tint)
   p.text(status, pillLeft + pillWidth / 2, pillTop + 5, 12, C.accentText, 'center')
   y += summaryHeight + 16
   // A box with a title and its rows.
@@ -507,9 +507,9 @@ function paintPage(p: Painter, input: ReceiptInput, pageHeight: number): number 
       const { ctx } = p
       ctx.save()
       ctx.globalCompositeOperation = 'destination-over'
-      p.rect(left, top, right - left, at - top, 12, C.surface)
+      p.rect(left, top, right - left, at - top, 8, C.surface)
       ctx.restore()
-      p.rect(left + 0.5, top + 0.5, right - left - 1, at - top - 1, 12, null, C.line)
+      p.rect(left + 0.5, top + 0.5, right - left - 1, at - top - 1, 8, null, C.line)
     }
     y = at + 16
   }

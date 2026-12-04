@@ -29,6 +29,22 @@ export interface ProfileMessages {
     deactivateBody: (count: number, page: string) => string
     deactivateButton: string
   }
+  /** The Meta account card: what is connected and in what state, and how access and data are removed. */
+  meta: {
+    title: string
+    body: string
+    connected: string
+    attention: string
+    pages: string
+    /** A page or an Instagram account that cannot answer: why, in a word or two, and the button that connects it again. */
+    notConnected: string
+    notConnectedInstagram: string
+    noComments: string
+    reconnect: string
+    deleteTitle: string
+    deleteBody: string
+    deleteButton: string
+  }
   transfer: {
     title: string
     from: string
@@ -53,8 +69,22 @@ const ckb: ProfileMessages = {
     freeNotTransferable: 'پلانی بێبەرامبەر ناگوازرێتەوە.',
     noPaidPlan: 'ئەم پەیجە پلانێکی پارەپێدراوی چالاکی نییە.',
     deactivateTitle: 'ناچالاککردنی هەموو پۆستەکان',
-    deactivateBody: (count, page) => `${count} پۆست و ڕیڵی چالاک لە ${page} هەن؛ دەتوانیت هەموویان بە یەکجار ناچالاک بکەیت.`,
+    deactivateBody: (count, page) => `${count} پۆست و ڕیڵی چالاک لە ${page}`,
     deactivateButton: 'ناچالاککردنی هەموو',
+  },
+  meta: {
+    title: 'هەژماری Meta',
+    body: 'ئەو هەژمار و پەیجانەی Welambot کاریان پێ دەکات.',
+    connected: 'بەستراوە',
+    attention: 'پێویستی بە دووبارە بەستنەوەیە',
+    pages: 'پەیج و هەژمارە بەستراوەکان',
+    notConnected: 'نەبەستراوەتەوە',
+    notConnectedInstagram: 'نەبەستراوەتەوە',
+    noComments: 'ڕێگەی کۆمێنتەکان نەدراوە',
+    reconnect: 'دووبارە بەستنەوە',
+    deleteTitle: 'لابردنی دەستگەیشتن و سڕینەوەی داتا',
+    deleteBody: 'بۆ سڕینەوە، Welambot لە ڕێکخستنەکانی فەیسبووک لاببە.',
+    deleteButton: 'چۆنیەتیی سڕینەوە',
   },
   transfer: {
     title: 'گواستنەوەی پلان',
@@ -83,6 +113,20 @@ const ar: ProfileMessages = {
     deactivateBody: (count, page) => `${postsCount(count)} فعّالة في ${page}`,
     deactivateButton: 'إيقاف الكل',
   },
+  meta: {
+    title: 'حساب Meta',
+    body: 'الحساب والصفحات التي يعمل بها Welambot.',
+    connected: 'مربوط',
+    attention: 'يحتاج إلى إعادة ربط',
+    pages: 'الصفحات والحسابات المربوطة',
+    notConnected: 'غير مربوطة',
+    notConnectedInstagram: 'غير مربوط',
+    noComments: 'لم يُمنح إذن التعليقات',
+    reconnect: 'إعادة الربط',
+    deleteTitle: 'إزالة الوصول وحذف البيانات',
+    deleteBody: 'للحذف، أزل Welambot من إعدادات فيسبوك.',
+    deleteButton: 'كيف يتم الحذف',
+  },
   transfer: {
     title: 'نقل الخطة',
     from: 'من صفحة',
@@ -109,6 +153,20 @@ const en: ProfileMessages = {
     deactivateTitle: 'Turn off all posts',
     deactivateBody: (count, page) => `${s(count, 'active post', 'active posts')} on ${page}`,
     deactivateButton: 'Turn off all',
+  },
+  meta: {
+    title: 'Meta account',
+    body: 'The account and pages Welambot works with.',
+    connected: 'Connected',
+    attention: 'Needs reconnecting',
+    pages: 'Connected pages and accounts',
+    notConnected: 'Not connected',
+    notConnectedInstagram: 'Not connected',
+    noComments: 'Comments permission not given',
+    reconnect: 'Connect again',
+    deleteTitle: 'Remove access and delete data',
+    deleteBody: 'To delete, remove Welambot in Facebook’s settings.',
+    deleteButton: 'How deletion works',
   },
   transfer: {
     title: 'Transfer plan',

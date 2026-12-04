@@ -450,7 +450,8 @@ async function main() {
       await page.fill('[data-qa=order-product]', 'قاپووتی زستانە')
       await page.fill('[data-qa=order-price]', '25,000 دینار')
       await page.click('[data-qa=template-save]')
-      await page.locator('[data-qa=templates-screen]').waitFor()
+      // Saved: its sheet closes over the list.
+      await page.locator('[role=dialog][data-qa=template-sheet]').waitFor({ state: 'detached' })
       const owner = (await api.store.findPage(pageId))?.ownerId ?? ''
       let template = null
       for (let i = 0; i < 50 && !template?.order; i++) {

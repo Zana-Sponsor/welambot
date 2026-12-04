@@ -57,14 +57,14 @@ export function AppSection() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-title text-fg">{app.open ? a.app.openTitle : a.app.closedTitle}</h2>
+                    <h2 className="text-title-sm text-fg">{app.open ? a.app.openTitle : a.app.closedTitle}</h2>
                     <StatusPill tone={app.open ? 'good' : 'bad'} qa="app-status">
                       {app.open ? a.status.open : a.status.closed}
                     </StatusPill>
                   </div>
-                  <p className="mt-1 text-body text-fg-2">{app.open ? a.app.openText : a.app.closedText}</p>
+                  <p className="mt-1 text-label text-fg-2">{app.open ? a.app.openText : a.app.closedText}</p>
                   {!app.open && app.message && (
-                    <p className="mt-3 border-s-2 border-danger ps-3 text-body text-fg">
+                    <p className="mt-3 border-s-2 border-danger ps-3 text-label text-fg">
                       <bdi>{app.message}</bdi>
                     </p>
                   )}
@@ -100,12 +100,12 @@ export function AppSection() {
                     </BusyButton>
                   )}
                   {app.open ? (
-                    <button type="button" onClick={() => setAsk('close')} data-qa="app-close" data-tone="bad" className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-control bg-danger px-4 text-label text-bg hover:opacity-90">
+                    <button type="button" onClick={() => setAsk('close')} data-qa="app-close" data-tone="bad" className="inline-flex h-control shrink-0 items-center justify-center gap-2 rounded-control bg-danger px-4 text-label text-bg hover:opacity-90">
                       <Power size={18} />
                       {a.app.close}
                     </button>
                   ) : (
-                    <button type="button" onClick={() => setAsk('open')} data-qa="app-open" className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-control bg-accent px-4 text-label text-on-accent hover:bg-accent-hover">
+                    <button type="button" onClick={() => setAsk('open')} data-qa="app-open" className="inline-flex h-control shrink-0 items-center justify-center gap-2 rounded-control bg-accent px-4 text-label text-on-accent hover:bg-accent-hover">
                       <Power size={18} />
                       {a.app.open}
                     </button>
@@ -155,12 +155,12 @@ function InstagramPanel({ app, onSaved }: { app: AppState; onSaved: (result: Awa
     <div className="mt-4 max-w-[760px]">
       <Panel qa="admin-instagram">
         <div className="flex items-start gap-4 p-5 sm:p-6">
-          <span aria-hidden="true" className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-subtle">
+          <span aria-hidden="true" className="inline-flex size-control shrink-0 items-center justify-center rounded-control bg-subtle">
             <BrandMark brand="instagram" size={26} />
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-title-sm text-fg">{a.app.instagramTitle}</h2>
+              <h2 className="text-body text-fg">{a.app.instagramTitle}</h2>
               <StatusPill tone={on ? 'good' : 'neutral'} qa="admin-instagram-status">
                 {on ? a.app.on : a.app.off}
               </StatusPill>
@@ -227,9 +227,9 @@ function ScreensPanel({ app, onSaved }: { app: AppState; onSaved: (result: Await
             const pause = pauseOf(screen)
             return (
               <li key={screen} data-qa="admin-screen" data-screen={screen} data-paused={pause ? 'true' : 'false'} className="px-4 py-2.5 sm:px-5">
-                <div className="flex min-h-11 items-center gap-3">
+                <div className="flex min-h-control items-center gap-3">
                   {Icon && <Icon size={20} className="shrink-0 text-icon" />}
-                  <span className="min-w-0 flex-1 break-words text-body text-fg">{t.nav[screen]}</span>
+                  <span className="min-w-0 flex-1 break-words text-label text-fg">{t.nav[screen]}</span>
                   <StatusPill tone={pause ? 'warn' : 'good'}>{pause ? a.app.paused : a.app.working}</StatusPill>
                   <Switch checked={!pause} onChange={() => toggle(screen)} label={a.app.screenOn(t.nav[screen])} qa="admin-screen-switch" />
                 </div>
@@ -244,7 +244,7 @@ function ScreensPanel({ app, onSaved }: { app: AppState; onSaved: (result: Await
                           aria-describedby={describedBy}
                           onChange={(e) => write(screen, { message: e.target.value })}
                           data-qa="admin-screen-message"
-                          className={cx(inputClass(), 'h-11')}
+                          className={cx(inputClass(), 'h-control')}
                         />
                       )}
                     </Field>
@@ -260,7 +260,7 @@ function ScreensPanel({ app, onSaved }: { app: AppState; onSaved: (result: Await
                           aria-describedby={describedBy}
                           onChange={(e) => write(screen, { until: e.target.value ? new Date(e.target.value).toISOString() : null })}
                           data-qa="admin-screen-until"
-                          className={cx(inputClass(), 'h-11 sm:max-w-[280px]')}
+                          className={cx(inputClass(), 'h-control sm:max-w-[280px]')}
                         />
                       )}
                     </Field>

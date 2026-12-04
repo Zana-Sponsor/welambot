@@ -182,8 +182,8 @@ async function staticChecks() {
     entry,
   )
   check(
-    'index.html shows the loading sign until the app starts: the Welambot mark inside the orbit, over the window',
-    /<div id="root"><\/div>\s*<!--[\s\S]*?-->\s*<div id="wb-boot" class="wb-boot" role="status"/.test(html) && /<svg class="wb-orbit" viewBox="0 0 64 64"/.test(html) && html.includes('class="wb-boot-mark"'),
+    'index.html shows the loading sign until the app starts: the Welambot mark inside the ring, over the window',
+    /<div id="root"><\/div>\s*<!--[\s\S]*?-->\s*<div id="wb-boot" class="wb-boot" role="status"/.test(html) && /<svg class="wb-ring" viewBox="0 0 56 56"/.test(html) && !/linearGradient/.test(html) && html.includes('class="wb-boot-mark"'),
   )
   const fontKB = FONTS_PRESENT ? round(FONT_FILES.reduce((n, f) => n + statSync(path.join(DIST, 'fonts', f)).size, 0) / 1024) : 0
   metrics.fontKB = fontKB
@@ -259,21 +259,21 @@ async function layoutMatrix() {
       await go(page, screen.route, screen.wait)
       await settle(page)
       const a = await page.evaluate(auditInPage, {
-        minTarget: mobile ? 44 : 40,
+        minTarget: mobile ? 40 : 32,
         palette: [...PALETTE[theme], ...PALETTE.shared],
         iconColors: ICON_COLORS[theme],
         contentIcons: CONTENT_ICONS,
       })
       const s = screen.name
       note(s, 'no sideways scrolling', a.overflowX <= 0, label, `${a.overflowX}px too wide`)
-      note(s, `touch targets ≥ 44px on phones, 40px on desktop`, a.small.length === 0, label, a.small.slice(0, 2).map((t) => `${t.el} ${t.w}×${t.h}`).join('; '))
+      note(s, `touch targets ≥ 40px on phones, 32px on desktop`, a.small.length === 0, label, a.small.slice(0, 2).map((t) => `${t.el} ${t.w}×${t.h}`).join('; '))
       note(s, 'every control has a name', a.unnamed.length === 0, label, a.unnamed.slice(0, 2).map((t) => t.el).join('; '))
       note(s, 'no clipped text', a.truncated.length === 0, label, a.truncated.slice(0, 2).join('; '), FONTS_PRESENT ? 'fail' : 'warn')
       note(s, 'text contrast meets WCAG AA', a.contrastFails.length === 0, label, a.contrastFails.slice(0, 2).map((c) => `${c.el} ${c.ratio}:1`).join('; '))
       const offScale = Object.keys(a.typeScale).filter((k) => !TYPE_SCALE.has(k))
       note(s, 'sizes only from the type scale', offScale.length === 0, label, offScale.map((k) => `${k} ${a.typeScale[k].sample[0]}`).join('; '))
       note(s, 'one font family (Rabar; for Kurdish and Arabic with their letters drawn higher, to the middle)', a.families.length === 1 && a.families[0] === RABAR[lang], label, a.families.join(', '))
-      note(s, 'corners from the radius scale (6, 12, 16, 24 px or pill)', a.rounded.length === 0, label, a.rounded.slice(0, 2).join('; '))
+      note(s, 'corners from the radius scale (6, 8, 10, 12 px, a bubble or a pill)', a.rounded.length === 0, label, a.rounded.slice(0, 2).join('; '))
       note(s, 'colours only from the palette (one blue)', a.offPalette.length === 0, label, a.offPalette.slice(0, 2).join('; '))
       note(
         s,
@@ -557,8 +557,8 @@ async function landingFlows() {
       await page.waitForTimeout(900)
       const boot = await page.evaluate(() => {
         const box = document.getElementById('wb-boot')
-        const orbit = box?.querySelector('svg.wb-orbit')
-        const comet = orbit?.querySelector('.wb-orbit-comet')
+        const orbit = box?.querySelector('svg.wb-ring')
+        const comet = orbit?.querySelector('.wb-ring-arc')
         return box && orbit && comet
           ? {
               opacity: getComputedStyle(box).opacity,
@@ -572,11 +572,11 @@ async function landingFlows() {
           : null
       })
       if (reducedMotion === 'reduce') {
-        check('With reduced motion the orbit stays still and its comet only breathes', boot?.turn === 'none' && boot.breathe === 'wb-orbit-breathe', JSON.stringify(boot))
+        check('With reduced motion the ring stays still and its arc only breathes', boot?.turn === 'none' && boot.breathe === 'wb-ring-breathe', JSON.stringify(boot))
       } else {
         check(
-          'A slow first visit shows the loading sign (the Welambot mark inside the turning orbit) until the app starts',
-          boot && Number(boot.opacity) > 0.95 && boot.role === 'status' && boot.mark && boot.turn === 'wb-orbit-turn' && boot.breathe === 'none' && boot.size === 64,
+          'A slow first visit shows the loading sign (the Welambot mark inside the turning ring) until the app starts',
+          boot && Number(boot.opacity) > 0.95 && boot.role === 'status' && boot.mark && boot.turn === 'wb-ring-turn' && boot.breathe === 'none' && boot.size === 56,
           JSON.stringify(boot),
         )
       }
@@ -612,22 +612,22 @@ async function landingFlows() {
         JSON.stringify(legal),
       )
       const orbit = await page.evaluate(() => {
-        const svg = document.querySelector('[data-qa=screen-loader] svg.wb-orbit')
-        const track = svg?.querySelector('.wb-orbit-track')
+        const svg = document.querySelector('[data-qa=screen-loader] svg.wb-ring')
+        const track = svg?.querySelector('.wb-ring-track')
         return svg && track
           ? { size: svg.width.baseVal.value, turn: getComputedStyle(svg).animationName, time: getComputedStyle(svg).animationDuration, stroke: track.getAttribute('stroke-width'), gradients: svg.querySelectorAll('linearGradient').length }
           : null
       })
-      check('…the loading orbit: 40 px, a 3 px ring, its comet turning once every 0.9 s', orbit?.size === 40 && orbit.stroke === '3' && orbit.turn === 'wb-orbit-turn' && orbit.time === '0.9s' && orbit.gradients === 2, JSON.stringify(orbit))
+      check('…the loading ring: 24 px, a 2 px stroke in one flat colour, turning once every 0.8 s', orbit?.size === 24 && orbit.stroke === '2' && orbit.turn === 'wb-ring-turn' && orbit.time === '0.8s' && orbit.gradients === 0, JSON.stringify(orbit))
       await page.locator('[data-qa=legal]').waitFor()
       check('…then the policy itself', (await count(page, '[data-qa=screen-loader]')) === 0)
       // The sign does not vanish: a picture of it stays a moment over the policy and fades (no name, no role).
       const ghost = await page.evaluate(() => {
-        const copy = [...document.body.children].find((el) => el.getAttribute('aria-hidden') === 'true' && el.querySelector('svg.wb-orbit'))
+        const copy = [...document.body.children].find((el) => el.getAttribute('aria-hidden') === 'true' && el.querySelector('svg.wb-ring'))
         return copy ? { role: copy.getAttribute('role'), qa: copy.querySelector('[data-qa]') !== null, fixed: getComputedStyle(copy).position, events: getComputedStyle(copy).pointerEvents } : null
       })
       check('…while the sign fades away over it, taking no taps and with no name of its own', ghost === null || (ghost.role === null && !ghost.qa && ghost.fixed === 'fixed' && ghost.events === 'none'), JSON.stringify(ghost))
-      await page.waitForFunction(() => ![...document.body.children].some((el) => el.querySelector?.('svg.wb-orbit') && el.getAttribute('aria-hidden') === 'true'), null, { timeout: 2000 })
+      await page.waitForFunction(() => ![...document.body.children].some((el) => el.querySelector?.('svg.wb-ring') && el.getAttribute('aria-hidden') === 'true'), null, { timeout: 2000 })
       check('…and is gone a moment later', true)
       await context.close()
     }
@@ -796,11 +796,24 @@ async function homeFlows() {
     check('Welcome back with the person’s name', h1.includes('ئاراس'), h1)
     const plan = await page.evaluate(() => {
       const card = document.querySelector('[data-qa=plan-card]')
-      return { text: card.innerText, status: card.querySelector('[data-qa=plan-status]')?.innerText, tick: Boolean(card.querySelector('[data-qa=plan-status] [data-qa=check]')), usage: card.querySelector('[data-qa=plan-usage]')?.innerText }
+      const until = [...(card.querySelector('[data-qa=plan-days]')?.parentElement.querySelectorAll('dd') ?? [])].pop()
+      return {
+        text: card.innerText,
+        status: card.querySelector('[data-qa=plan-status]')?.innerText,
+        tick: Boolean(card.querySelector('[data-qa=plan-status] [data-qa=check]')),
+        usage: card.querySelector('[data-qa=plan-usage]')?.innerText,
+        until: until?.innerText.trim(),
+        untilLines: until ? Math.round(until.getBoundingClientRect().height / parseFloat(getComputedStyle(until).lineHeight)) : 0,
+      }
     })
     // 7 live posts are on, plus one scheduled post that is on (it holds its place for when it goes live).
-    // The one-month plan has no limit on posts: the count, and "unlimited" under it.
-    check('Plan card: plan, ✓ status, end date and active posts (unlimited)', plan.tick && plan.text.includes('یەک مانگ') && plan.usage === '8' && plan.text.includes('بێ سنوور') && /2026|2027/.test(plan.text), `${plan.status} · ${plan.usage}`)
+    // The one-month plan has no limit on posts: the count, and "unlimited" under it. The end date is the day
+    // and the month (no year while it is near), so it stays on one line of a phone.
+    check(
+      'Plan card: plan, ✓ status, end date (day and month, on one line) and active posts (unlimited)',
+      plan.tick && plan.text.includes('یەک مانگ') && plan.usage === '8' && plan.text.includes('بێ سنوور') && /^تا \d{1,2}ی \S+/.test(plan.until ?? '') && !/20\d\d/.test(plan.until ?? '') && plan.untilLines === 1,
+      `${plan.status} · ${plan.usage} · ${plan.until} (${plan.untilLines})`,
+    )
     const latestPosts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.post))
     check('Latest shows published posts only (scheduled ones wait in Posts)', latestPosts.length === 3 && latestPosts.every((id) => /^p1-post-\d+$/.test(id)), latestPosts.join(', '))
     await page.click('[data-qa=home-tabs] [data-value=reel]')
@@ -841,7 +854,7 @@ async function homeFlows() {
     await waitClosed(page, 'reply')
     const toast = await page.locator('[data-qa=toast]').last().innerText()
     const on = await page.getAttribute(card('p1-post-3'), 'data-active')
-    const line = await text(page, `${card('p1-post-3')} p.text-caption`)
+    const line = await text(page, `${card('p1-post-3')} [data-qa=post-template]`)
     check('“Save and turn on”: the post is on, uses the template, and a message confirms it', on === 'true' && line.includes('بەخێرهاتن') && toast.length > 0, `${toast} · ${line}`)
 
     const like = `${card('p1-post-3')} [data-qa=auto-like]`
@@ -878,7 +891,7 @@ async function homeFlows() {
     await page.click(`${dialog('reply')} [data-template=t2]`)
     await page.click('[data-qa=reply-save]')
     await waitClosed(page, 'reply')
-    check('Changing the template updates the card', (await text(page, `${card('p1-post-1')} p.text-caption`)).includes('نرخ'))
+    check('Changing the template updates the card', (await text(page, `${card('p1-post-1')} [data-qa=post-template]`)).includes('نرخ'))
     check('Focus returns to the Replies button', (await overlayState(page)).focus === 'reply-button')
 
     await page.click(`${card('p1-post-2')} [data-qa=reply-button]`)
@@ -892,11 +905,11 @@ async function homeFlows() {
     check('A template made inside the panel is added and ticked', newOne[0]?.name === 'QA template' && newOne[0].checked === 'true', JSON.stringify(newOne[0]))
     await page.click('[data-qa=reply-save]')
     await waitClosed(page, 'reply')
-    check('…and saving applies it to the post', (await text(page, `${card('p1-post-2')} p.text-caption`)).includes('QA template'))
+    check('…and saving applies it to the post', (await text(page, `${card('p1-post-2')} [data-qa=post-template]`)).includes('QA template'))
 
     await page.reload()
     await page.locator('[data-qa=home]').waitFor()
-    const kept = await page.evaluate(() => ({ on: document.querySelector('[data-post="p1-post-3"]').dataset.active, line: document.querySelector('[data-post="p1-post-2"] p.text-caption').textContent }))
+    const kept = await page.evaluate(() => ({ on: document.querySelector('[data-post="p1-post-3"]').dataset.active, line: document.querySelector('[data-post="p1-post-2"] [data-qa=post-template]').textContent }))
     check('Changes are kept after reload', kept.on === 'true' && kept.line.includes('QA template'), JSON.stringify(kept))
     const bad = unexpected(log)
     check('Home: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
@@ -973,7 +986,7 @@ async function postsAndReels() {
       `${active.length} / ${inactive.length} / ${scheduled.length}`,
     )
     const ready = scheduled.find((c) => c.id === 'p1-post-s1')
-    check('A scheduled post shows when it goes live, and one that is on says its replies start then', Boolean(ready) && /\d{2}:\d{2}/.test(ready.text) && ready.on === 'true' && ready.text.includes('لە کاتی بڵاوبوونەوە'), ready?.text.replace(/\s+/g, ' ').slice(0, 90))
+    check('A scheduled post shows when it goes live, and one that is on says its replies start then', Boolean(ready) && /\d{2}:\d{2}/.test(ready.text) && ready.on === 'true' && ready.text.includes('دوای بڵاوبوونەوە'), ready?.text.replace(/\s+/g, ' ').slice(0, 90))
     await page.fill('[data-qa=media-search]', 'کۆکراوەی زستان')
     await page.click('[data-qa=media-filter] [data-value=all]')
     await page.waitForURL(/\/posts$/)
@@ -1107,6 +1120,109 @@ async function pageSwitching() {
 // ---------------------------------------------------------------- templates
 async function templateFlows() {
   group('Templates')
+  await step('The editor as a first visit finds it: the reply, four rows to tick, Save and Back', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/templates/new', session: true, waitFor: '[data-qa=template-form]', editor: 'plain' })
+    const first = await page.evaluate(() => {
+      const form = document.querySelector('[data-qa=template-form]')
+      const box = (el) => el.getBoundingClientRect()
+      const rows = ['tag-switch', 'several-switch', 'message-switch', 'picture-switch'].map((name) => form.querySelector(`[data-qa=${name}]`))
+      const save = form.querySelector('[data-qa=template-save]')
+      const backButton = save.nextElementSibling
+      const row = rows[0].parentElement
+      return {
+        rows: rows.map((el) => (el ? `${el.dataset.qa}:${el.dataset.checked}` : 'missing')),
+        // Every option card the same soft shape: one height, one width, lightly rounded, on the subtle fill with a
+        // hairline and a soft shadow under it.
+        heights: [...new Set(rows.map((el) => Math.round(box(el.parentElement).height)))],
+        widths: [...new Set(rows.map((el) => Math.round(box(el.parentElement).width)))],
+        gaps: [...new Set(rows.slice(1).map((el, i) => Math.round(box(el.parentElement).top - box(rows[i].parentElement).bottom)))],
+        soft: { radius: getComputedStyle(row).borderTopLeftRadius, fill: getComputedStyle(row).backgroundColor, line: getComputedStyle(row).borderTopWidth, shadow: getComputedStyle(row).boxShadow !== 'none' },
+        fields: form.querySelectorAll('textarea, input:not([type=file]):not([type=checkbox])').length,
+        name: document.querySelectorAll('[data-qa=template-name]').length,
+        switches: form.querySelectorAll('[role=switch]').length,
+        more: document.querySelector('[data-qa=more-options]')?.dataset.open,
+        preview: document.querySelector('[data-qa=preview-row]')?.dataset.open,
+        // The form ends with its two buttons, each the card's full width on a phone, Save first.
+        buttons: { stacked: box(backButton).top >= box(save).bottom, same: Math.round(box(save).width) === Math.round(box(backButton).width), wide: box(save).width >= box(form.querySelector('[data-qa=template-fields]')).width - 40, submits: form.querySelectorAll('button[type=submit]').length + document.querySelectorAll(`button[form="${form.id}"]`).length },
+      }
+    })
+    check(
+      'A new template is one short, soft form: the reply, then four rows to tick (tag the commenter is ticked; several replies, a private message and a picture are not), “More options” and the preview closed',
+      first.rows.join() === 'tag-switch:true,several-switch:false,message-switch:false,picture-switch:false' && first.fields === 1 && first.name === 0 && first.switches === 0 && first.more === 'false' && first.preview === 'false',
+      JSON.stringify(first).slice(0, 300),
+    )
+    check('Every option card has the same soft shape (52px tall, the form’s width, 16px apart, 8px corners, a hairline on the subtle fill, a soft shadow under it)', first.heights.join() === '52' && first.widths.length === 1 && first.gaps.join() === '16' && first.soft.radius === '8px' && first.soft.fill === 'rgb(246, 247, 249)' && first.soft.line === '1px' && first.soft.shadow, JSON.stringify({ heights: first.heights, gaps: first.gaps, widths: first.widths, soft: first.soft }))
+    check('The form ends with Save and Back, each its full width on a phone, Save first; there is no second Save in the title row', first.buttons.stacked && first.buttons.same && first.buttons.wide && first.buttons.submits === 1, JSON.stringify(first.buttons))
+    await page.click('[data-qa=template-save]')
+    await page.waitForTimeout(100)
+    const empty = await page.evaluate(() => ({ alerts: document.querySelectorAll('[data-qa=template-form] [role=alert]').length, focus: document.activeElement?.dataset.qa }))
+    check('Saved empty, it asks for the one thing a template must have: a reply', empty.alerts === 1 && empty.focus === 'reply-text', JSON.stringify(empty))
+    await page.fill('[data-qa=reply-text]', 'سوپاس بۆ کۆمێنتەکەت، وردەکارییەکانمان لە نامەدا بۆ ناردیت')
+    // The preview is one tap away on a phone: its row opens it, in place.
+    await page.click('[data-qa=preview-toggle]')
+    await page.locator('[data-qa=reply-preview]').waitFor()
+    check(
+      'The preview’s row opens it, laid out as the platform’s post: the post, the comment and the page’s reply under it; no private chat yet',
+      (await text(page, '[data-qa=preview-reply]')).includes('سوپاس بۆ کۆمێنتەکەت') && (await page.getAttribute('[data-qa=preview-post]', 'data-platform')) === 'facebook' && (await count(page, '[data-qa=preview-dm]')) === 0,
+    )
+    check('Unticked, a row holds nothing to fill in', (await count(page, '[data-qa=message-text]')) === 0 && (await count(page, '[data-qa=picture-input]')) === 0)
+    await page.click('[data-qa=message-switch]')
+    await page.fill('[data-qa=message-text]', 'سڵاو، ئەمە نرخەکانە')
+    check('“Send a private message”, ticked, opens its text inside the row; written, the preview shows the chat', (await page.getAttribute('[data-qa=message-switch]', 'data-checked')) === 'true' && (await text(page, '[data-qa=preview-dm] [data-qa=preview-text]')).includes('ئەمە نرخەکانە'))
+    // Like and Reply work in the preview, as on the platform.
+    const like = page.locator('[data-qa=preview-like]')
+    const unliked = await like.getAttribute('aria-pressed')
+    const likes = async () => Number.parseInt(await text(page, '[data-qa=preview-likes]'), 10)
+    const likesBefore = await likes()
+    await like.click()
+    check('Like under the preview’s post marks it liked, and the post’s count of likes goes up by one', unliked === 'false' && (await like.getAttribute('aria-pressed')) === 'true' && likesBefore > 0 && (await likes()) === likesBefore + 1, `${likesBefore} → ${await likes()}`)
+    check('With one reply text, Reply under the comment is not a button', (await count(page, '[data-qa=preview-reply-link]')) === 0)
+    await page.click('[data-qa=several-switch]')
+    // The new box takes the focus in the next frame (after the tick itself has taken it).
+    await page.waitForFunction(() => document.activeElement?.dataset.qa === 'reply-text', null, { timeout: 2000 }).catch(() => undefined)
+    const second = await page.evaluate(() => ({ boxes: document.querySelectorAll('[data-qa=reply-text]').length, focus: document.activeElement?.dataset.qa, add: document.querySelectorAll('[data-qa=add-reply]').length }))
+    check('“Several replies”, ticked, opens a second wording inside the row, ready to type, with the way to add more', second.boxes === 2 && second.focus === 'reply-text' && second.add === 1, JSON.stringify(second))
+    await page.locator('[data-qa=reply-text]').nth(1).fill('زۆر سوپاس، سەیری نامەکانت بکە')
+    // Unticked, the other wordings are put aside, not lost: ticked again, they are back.
+    await page.click('[data-qa=several-switch]')
+    const one = await count(page, '[data-qa=reply-text]')
+    await page.click('[data-qa=several-switch]')
+    check('Unticking “several replies” keeps what was written for when it is ticked again', one === 1 && (await page.locator('[data-qa=reply-text]').nth(1).inputValue()) === 'زۆر سوپاس، سەیری نامەکانت بکە', String(one))
+    await page.click('[data-qa=preview-reply-link]')
+    check(
+      'With several, Reply shows the template’s next reply text, and says which of them it is',
+      (await text(page, '[data-qa=preview-reply]')).includes('سەیری نامەکانت بکە') && (await text(page, '[data-qa=preview-reply-turn]')).includes('2'),
+      await text(page, '[data-qa=preview-reply]'),
+    )
+    await page.click('[data-qa=preview-platform] [data-value=instagram]')
+    check('The Instagram tab lays the same thread out as Instagram does', (await page.getAttribute('[data-qa=preview-post]', 'data-platform')) === 'instagram' && (await page.getAttribute('[data-qa=preview-dm]', 'data-platform')) === 'instagram')
+    await page.click('[data-qa=template-save]')
+    await waitClosed(page, 'template-sheet')
+    const card = (await text(page, '[data-qa=template-card]')).split('\n').map((line) => line.trim()).filter(Boolean)
+    check('Saved without a name, the template is named after its first reply (cut at a word)', card[0]?.startsWith('سوپاس بۆ کۆمێنتەکەت') && card[0].endsWith('…') && Array.from(card[0]).length <= 41, card[0])
+    await page.locator('[data-qa=template-card] a').first().click()
+    await page.locator('[data-qa=template-form]').waitFor()
+    const again = await page.evaluate(() => ({
+      builder: document.querySelector('[data-qa=template-form]').dataset.builder,
+      message: document.querySelector('[data-qa=message-text]')?.value,
+      replies: document.querySelectorAll('[data-qa=reply-text]').length,
+      more: document.querySelector('[data-qa=more-options]')?.dataset.open,
+    }))
+    check('It opens again as it was written: two reply texts, the message in its ticked row, “More options” still closed', again.builder === 'false' && again.message === 'سڵاو، ئەمە نرخەکانە' && again.replies === 2 && again.more === 'false' && (await page.getAttribute('[data-qa=message-switch]', 'data-checked')) === 'true' && (await page.getAttribute('[data-qa=several-switch]', 'data-checked')) === 'true' && (await page.getAttribute('[data-qa=picture-switch]', 'data-checked')) === 'false', JSON.stringify(again))
+    await page.click('[data-qa=more-toggle]')
+    await page.locator('[data-qa=template-name]').waitFor()
+    check('“More options” holds the rest: the name it was given and the message builder (tagging is one of the form’s own rows)', (await page.inputValue('[data-qa=template-name]')).startsWith('سوپاس بۆ کۆمێنتەکەت') && (await count(page, '[data-qa=tag-switch]')) === 1 && (await count(page, '[data-qa=more-options] [data-qa=tag-switch]')) === 0 && (await count(page, '[data-qa=builder-switch]')) === 1 && (await page.getAttribute('[data-qa=more-toggle]', 'aria-expanded')) === 'true')
+    await page.click('[data-qa=builder-switch]')
+    await page.locator('[data-qa=composer]').waitFor()
+    check(
+      'The message builder starts from what the plain rows held: the private message on, one text part with the same words; it takes the two rows’ place',
+      (await page.getAttribute('[data-qa=dm-switch]', 'aria-checked')) === 'true' && (await page.getAttribute('[data-qa=blocks]', 'data-blocks')) === 'text' && (await page.inputValue('[data-qa=dm-text]')) === 'سڵاو، ئەمە نرخەکانە' && (await count(page, '[data-qa=message-switch]')) === 0 && (await count(page, '[data-qa=picture-switch]')) === 0,
+    )
+    const bad = unexpected(log)
+    check('The plain editor: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
+
   await step('Create, validate, images, save', async () => {
     const { context, page, log } = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
     check('Two starter templates, each with its summary', (await count(page, '[data-qa=template-card]')) === 2)
@@ -1115,8 +1231,10 @@ async function templateFlows() {
     await page.click('[data-qa=template-save]')
     await page.waitForTimeout(100)
     const errors = await page.evaluate(() => ({ alerts: [...document.querySelectorAll('[data-qa=template-form] [role=alert]')].map((e) => e.textContent), focus: document.activeElement?.dataset.qa }))
-    check('Saving empty shows what is missing and moves focus to the first field', errors.alerts.length === 2 && errors.focus === 'template-name', JSON.stringify(errors))
+    check('Saving empty says what is missing (a reply; a name is not asked for) and moves focus to the reply', errors.alerts.length === 1 && errors.focus === 'reply-text', JSON.stringify(errors))
     await page.fill('[data-qa=template-name]', 'Test')
+    // More wordings of the reply: the row is ticked first (it opens a second one), then more are added in it.
+    await page.click('[data-qa=several-switch]')
     for (let i = 0; i < 12; i++) {
       if (await page.isDisabled('[data-qa=add-reply]')) break
       await page.click('[data-qa=add-reply]')
@@ -1125,8 +1243,9 @@ async function templateFlows() {
     check('Up to 10 random replies; “add” stops at 10', replies === 10 && (await page.isDisabled('[data-qa=add-reply]')), `${replies}`)
     const focused = await page.evaluate(() => document.activeElement?.dataset.qa)
     check('A new reply field gets focus, ready to type', focused === 'reply-text' || focused === 'add-reply', focused)
-    await page.click('[data-qa=remove-reply] >> nth=9')
-    check('A reply can be removed', (await count(page, '[data-qa=reply-text]')) === 9)
+    // Every wording but the first (the form's own field) has its X.
+    await page.click('[data-qa=remove-reply] >> nth=8')
+    check('A reply can be removed', (await count(page, '[data-qa=reply-text]')) === 9 && (await count(page, '[data-qa=remove-reply]')) === 8)
     for (let i = 0; i < 3; i++) await page.locator('[data-qa=reply-text]').nth(i).fill(`Reply ${i + 1}`)
     await page.click('[data-qa=dm-switch]')
     // The private message is made of parts in order; it starts as one text, and a ready layout sets the parts.
@@ -1171,7 +1290,7 @@ async function templateFlows() {
     // Left empty, the continue button keeps its ready words: the template is saved without asking for them.
     await page.fill('[data-qa=more-button]', '')
     await page.click('[data-qa=template-save]')
-    await page.locator('[data-qa=templates-screen]').waitFor()
+    await waitClosed(page, 'template-sheet')
     const first = await text(page, '[data-qa=template-card]')
     check('Saved with the continue button empty: back on the list, the new template first with its summary', first.startsWith('Test') && first.includes('4'), first.replace(/\s+/g, ' '))
     check('Template list after saving: 3', (await count(page, '[data-qa=template-card]')) === 3)
@@ -1181,13 +1300,117 @@ async function templateFlows() {
     check('Edit opens with the saved values', (await page.inputValue('[data-qa=template-name]')) === 'بەخێرهاتن' && (await count(page, '[data-qa=reply-text]')) === 5)
     await page.fill('[data-qa=template-name]', 'بەخێرهاتنی نوێ')
     await page.click('[data-qa=template-save]')
-    await page.locator('[data-qa=templates-screen]').waitFor()
+    await waitClosed(page, 'template-sheet')
     check('Edits are saved in place', (await text(page, '[data-qa=template-card][data-template=t1]')).includes('بەخێرهاتنی نوێ'))
-    await go(page, '/templates/zzz', '[data-qa=empty-state]')
-    check('An unknown template shows “not found” with a way back', (await count(page, 'main a[href="/templates"]')) === 1)
+    await go(page, '/templates/zzz', `${dialog('template-sheet')} [data-qa=empty-state]`)
+    await page.click(`${dialog('template-sheet')} [data-qa=empty-state-action]`)
+    await waitClosed(page, 'template-sheet')
+    check('An unknown template opens “not found” in its sheet, with the way back to the list', new URL(page.url()).pathname === '/templates' && (await count(page, '[data-qa=template-card]')) === 3, page.url())
     const bad = unexpected(log)
     check('Templates: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
     await context.close()
+  })
+
+  await step('Template cards, and the sheet a template opens in', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+    const cards = await page.evaluate(() => {
+      const list = [...document.querySelectorAll('[data-qa=template-card]')]
+      const card = list[0]
+      const edit = card.querySelector('[data-qa=template-edit]')
+      const del = card.querySelector('[data-qa=template-delete]')
+      const s = (el) => getComputedStyle(el)
+      const r = (el) => el.getBoundingClientRect()
+      return {
+        count: list.length,
+        shadows: list.every((c) => s(c).boxShadow !== 'none'),
+        name: card.querySelector('h2')?.textContent,
+        chips: [...card.querySelectorAll('[data-qa=template-chips] li')].map((li) => li.textContent),
+        edit: { fill: s(edit).backgroundColor, border: s(edit).borderTopWidth, icon: edit.querySelector('svg')?.dataset.icon },
+        del: { fill: s(del).backgroundColor, color: s(del).color, icon: del.querySelector('svg')?.dataset.icon, iconColor: s(del.querySelector('svg')).color },
+        side: { level: Math.round(r(edit).top) === Math.round(r(del).top), same: Math.round(r(edit).width) === Math.round(r(del).width), fill: r(edit).width + r(del).width >= r(card).width - 32 - 8 - 2 },
+        // Edit first in the reading order (on the right in Kurdish), Delete after it.
+        editFirst: r(edit).left > r(del).left,
+      }
+    })
+    check('Each template is its own card with a soft shadow: its name, what it does as small chips, how many posts use it', cards.count === 2 && cards.shadows && cards.name === 'بەخێرهاتن' && cards.chips.length >= 2, JSON.stringify(cards).slice(0, 300))
+    check(
+      'Its two actions side by side, half the card each: Edit light and quiet (the subtle fill, no frame, a pencil), then Delete in a soft pink blush (red words and trash)',
+      cards.side.level && cards.side.same && cards.side.fill && cards.editFirst && cards.edit.fill === 'rgb(246, 247, 249)' && cards.edit.border === '0px' && cards.edit.icon === 'pencil' && cards.del.fill === 'rgb(254, 243, 242)' && cards.del.color === 'rgb(180, 35, 24)' && cards.del.icon === 'trash-2' && cards.del.iconColor === 'rgb(180, 35, 24)',
+      JSON.stringify({ edit: cards.edit, del: cards.del, side: cards.side, editFirst: cards.editFirst }),
+    )
+
+    // The sheet fades in as it rises a little, over the list.
+    await page.evaluate(() => {
+      window.__rise = []
+      const t0 = performance.now()
+      const tick = () => {
+        const panel = document.querySelector('[role=dialog][data-qa=template-sheet]')
+        if (panel) window.__rise.push({ t: Math.round(performance.now() - t0), opacity: Number(getComputedStyle(panel).opacity), y: Math.round(panel.getBoundingClientRect().top) })
+        if (performance.now() - t0 < 1200) requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+    await page.click('[data-qa=template-new]')
+    await waitOpen(page, 'template-sheet')
+    await page.waitForTimeout(600)
+    const rise = await page.evaluate(() => window.__rise)
+    const start = rise[0]
+    const done = rise.find((f) => f.opacity === 1 && f.y === 0)
+    check(
+      'A new template opens in a sheet that fades in as it rises (from 16px lower, in about a quarter of a second)',
+      Boolean(start && done) && start.opacity < 0.5 && start.y >= 8 && done.t - start.t <= 450 && rise.every((f, i) => i === 0 || f.y <= rise[i - 1].y),
+      JSON.stringify({ start, done, frames: rise.length }),
+    )
+    const sheet = await page.evaluate(() => {
+      const panel = document.querySelector('[role=dialog][data-qa=template-sheet]')
+      const r = panel.getBoundingClientRect()
+      const foot = panel.querySelector('[data-qa=template-save]').parentElement
+      return {
+        full: r.top === 0 && r.left === 0 && Math.round(r.width) === innerWidth && Math.round(r.height) === innerHeight,
+        inert: document.getElementById('root').inert,
+        list: Boolean(document.querySelector('#root [data-qa=templates-screen]')),
+        path: location.pathname,
+        title: document.getElementById(panel.getAttribute('aria-labelledby'))?.textContent,
+        foot: { fill: getComputedStyle(foot).backgroundColor, line: getComputedStyle(foot).borderTopWidth },
+        scrolls: getComputedStyle(panel.querySelector('[data-qa=template-body]')).overflowY,
+      }
+    })
+    check('On a phone the sheet takes the whole screen, over the list (kept behind it, inert), at its own address', sheet.full && sheet.inert && sheet.list && sheet.path === '/templates/new', JSON.stringify(sheet))
+    check('Its title row, the form scrolling inside it, and Save and Back at its foot on a light band', sheet.title === 'قاڵبی نوێ' && sheet.scrolls === 'auto' && sheet.foot.fill === 'rgb(246, 247, 249)' && sheet.foot.line === '1px', JSON.stringify(sheet))
+    await page.keyboard.press('Escape')
+    await waitClosed(page, 'template-sheet')
+    const after = await page.evaluate(() => ({ path: location.pathname, inert: document.getElementById('root').inert, focus: document.activeElement?.dataset.qa }))
+    check('Escape (or Back) closes it to the list, the focus back on “New template”', after.path === '/templates' && !after.inert && after.focus === 'template-new', JSON.stringify(after))
+    const bad = unexpected(log)
+    check('Template cards and the sheet: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+
+    const desk = await openPage({ width: 1440, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+    await desk.page.click('[data-qa=template-card][data-template=t1] [data-qa=template-edit]')
+    await waitOpen(desk.page, 'template-sheet')
+    await desk.page.waitForTimeout(450)
+    const wide = await desk.page.evaluate(() => {
+      const panel = document.querySelector('[role=dialog][data-qa=template-sheet]')
+      const r = panel.getBoundingClientRect()
+      return {
+        top: Math.round(r.top),
+        bottom: Math.round(r.bottom),
+        width: Math.round(r.width),
+        // Centred on its layer (the window, less the scroll bar's place the page keeps).
+        centred: Math.abs((r.left + r.right) / 2 - (panel.parentElement.getBoundingClientRect().left + panel.parentElement.getBoundingClientRect().right) / 2) < 2,
+        corners: getComputedStyle(panel).borderTopLeftRadius,
+        beside: Boolean(panel.querySelector('[data-qa=reply-preview]')) && !panel.querySelector('[data-qa=preview-row]'),
+        path: location.pathname,
+      }
+    })
+    check('On a computer it is a tall sheet standing on the bottom edge (24px of the darkened page above it, 12px corners), centred, the preview beside the form', wide.top === 24 && wide.bottom === 900 && wide.width === 1080 && wide.centred && wide.corners === '12px' && wide.beside && wide.path === '/templates/t1', JSON.stringify(wide))
+    await desk.page.mouse.click(12, 12)
+    await desk.page.waitForTimeout(400)
+    check('A tap on the darkened page leaves it open: a long form is not lost to a stray tap', (await count(desk.page, dialog('template-sheet'))) === 1)
+    await desk.page.click(`${dialog('template-sheet')} [data-qa=panel-close]`)
+    await waitClosed(desk.page, 'template-sheet')
+    check('Its close button closes it to the list', new URL(desk.page.url()).pathname === '/templates')
+    await desk.context.close()
   })
 
   await step('Delete', async () => {
@@ -1573,7 +1796,7 @@ async function shopFlows() {
     check('The order form needs what is sold: not saved, its field takes the focus', (await page.evaluate(() => document.activeElement?.dataset.qa)) === 'order-product')
     await page.fill('[data-qa=order-product]', 'پێڵاوی وەرزشی')
     await page.click('[data-qa=template-save]')
-    await page.locator('[data-qa=templates-screen]').waitFor()
+    await waitClosed(page, 'template-sheet')
     const card = await text(page, '[data-qa=template-card][data-template=t2]')
     check('Saved: the list says how many questions, and that the order form is on', card.includes('2 پرسیار') && card.includes('فۆڕمی داواکاری'), card.replace(/\s+/g, ' '))
     await page.waitForTimeout(300)
@@ -1599,7 +1822,7 @@ async function shopFlows() {
 
   /** What the design rules (the same as every screen's) find on the screen as it is now. */
   const designProblems = async (page, width, theme) => {
-    const a = await page.evaluate(auditInPage, { minTarget: width < 1024 ? 44 : 40, palette: [...PALETTE[theme], ...PALETTE.shared], iconColors: ICON_COLORS[theme], contentIcons: CONTENT_ICONS })
+    const a = await page.evaluate(auditInPage, { minTarget: width < 1024 ? 40 : 32, palette: [...PALETTE[theme], ...PALETTE.shared], iconColors: ICON_COLORS[theme], contentIcons: CONTENT_ICONS })
     const offScale = Object.keys(a.typeScale).filter((k) => !TYPE_SCALE.has(k))
     return [
       a.overflowX > 0 && `${a.overflowX}px too wide`,
@@ -1628,30 +1851,30 @@ async function shopFlows() {
     )
     await page.reload()
   }
-  // A plans' card as drawn: the shape of every empty place (components/ui.tsx, EmptyState): its own drawing on
-  // top in the middle, the title, the line under it, the three points, the button last; the gaps between them,
-  // the sizes of the words, and what the words say.
+  // A plans' card as drawn: the shape of every empty place (components/ui, EmptyState): its mark (a lock) on
+  // top in the middle, the title, one line under it, the button last (no list of points: one title and one
+  // short line, never a stack of texts); the gaps between them, the sizes of the words, and what the words say.
   const lockOf = async (page, qa) => {
-    // The drawings are a download of their own: the card keeps their place until they come.
-    await page.locator(`[data-qa=${qa}] svg[data-art]`).first().waitFor({ timeout: 5000 }).catch(() => undefined)
+    await page.locator(`[data-qa=${qa}] [data-qa=empty-mark] svg[data-icon]`).first().waitFor({ timeout: 5000 }).catch(() => undefined)
     return page.evaluate((qa) => {
       const card = document.querySelector(`[data-qa=${qa}]`)
       if (!card) return null
-      const art = card.querySelector(':scope > span')
+      const art = card.querySelector(':scope > [data-qa=empty-mark]')
       const title = card.querySelector('h2')
       const body = card.querySelector('h2 + p')
-      const list = card.querySelector(`[data-qa=${qa}-points]`)
       const button = card.querySelector(`[data-qa=${qa}-plans]`)
-      const [c, i, t, b, l, n] = [card, art, title, body, list, button].map((el) => el.getBoundingClientRect())
+      const [c, i, t, b, n] = [card, art, title, body, button].map((el) => el.getBoundingClientRect())
       const middle = (r) => r.left + r.width / 2
+      const lines = (el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))
       return {
-        points: list.querySelectorAll('li').length,
-        drawing: Boolean(art.querySelector('svg[data-art]')),
+        lists: card.querySelectorAll('ul, ol').length,
+        lines: [lines(title), lines(body)],
+        drawing: art.querySelector('svg[data-icon]')?.dataset.icon === 'lock',
         above: i.bottom <= t.top && Math.abs(middle(i) - middle(c)) <= 1 && Math.abs(middle(n) - middle(c)) <= 1,
-        order: t.bottom <= b.top && b.bottom <= l.top && l.bottom <= n.top,
-        gaps: { artTitle: Math.round(t.top - i.bottom), titleBody: Math.round(b.top - t.bottom), bodyList: Math.round(l.top - b.bottom), listButton: Math.round(n.top - l.bottom) },
-        inside: [i, t, b, l, n].every((r) => r.left >= c.left - 0.5 && r.right <= c.right + 0.5),
-        sizes: [title, body, list.querySelector('li')].map((el) => parseFloat(getComputedStyle(el).fontSize)),
+        order: t.bottom <= b.top && b.bottom <= n.top,
+        gaps: { artTitle: Math.round(t.top - i.bottom), titleBody: Math.round(b.top - t.bottom), bodyButton: Math.round(n.top - b.bottom) },
+        inside: [i, t, b, n].every((r) => r.left >= c.left - 0.5 && r.right <= c.right + 0.5),
+        sizes: [title, body].map((el) => parseFloat(getComputedStyle(el).fontSize)),
         href: button.getAttribute('href'),
         primary: button.className.includes('text-on-accent'),
         words: card.innerText,
@@ -1660,16 +1883,17 @@ async function shopFlows() {
   }
   const lockRight = (l) =>
     l !== null &&
-    l.points === 3 &&
+    l.lists === 0 &&
+    l.lines[0] === 1 &&
+    l.lines[1] === 1 &&
     l.drawing &&
     l.above &&
     l.order &&
     l.inside &&
-    l.gaps.artTitle === 20 &&
-    l.gaps.titleBody === 6 &&
-    l.gaps.bodyList === 20 &&
-    l.gaps.listButton === 24 &&
-    JSON.stringify(l.sizes) === '[18,14,14]' &&
+    l.gaps.artTitle === 16 &&
+    l.gaps.titleBody === 4 &&
+    l.gaps.bodyButton === 20 &&
+    JSON.stringify(l.sizes) === '[16,14]' &&
     l.href === '/plans' &&
     !l.primary &&
     !l.words.includes('پارەدار')
@@ -1685,7 +1909,7 @@ async function shopFlows() {
     )
     const editor = await lockOf(page, 'paid-lock')
     check(
-      'The editor’s card: the empty places’ shape (its own lock drawing on top, title, a line, three points, then the quiet button: the form’s save stays the one primary)',
+      'The editor’s card: the empty places’ shape (the lock mark on top, a one-line title, one short line, then the quiet button: the form’s save stays the one primary)',
       lockRight(editor) && editor.words.includes('بێبەرامبەر'),
       JSON.stringify(editor).slice(0, 220),
     )
@@ -1696,8 +1920,8 @@ async function shopFlows() {
     await page.locator('[data-qa=orders-lock]').waitFor()
     const orders = await lockOf(page, 'orders-lock')
     check(
-      'No orders on the free plan: “not available on the free plan”, what a plan adds, and the button to the plans, in the empty places’ shape',
-      lockRight(orders) && orders.words.includes('داواکاری بۆ پلانی بێبەرامبەر بەردەست نییە') && (await count(page, '[data-qa=empty-state]')) === 0,
+      'No orders on the free plan: it says so in one line, one line on what a plan adds, and the button to the plans, in the empty places’ shape',
+      lockRight(orders) && orders.words.includes('پلانی بێبەرامبەر داواکاریی نییە') && (await count(page, '[data-qa=empty-state]')) === 0,
       JSON.stringify(orders).slice(0, 220),
     )
     await page.click('[data-qa=orders-lock-plans]')
@@ -1840,7 +2064,7 @@ async function shopFlows() {
     const page1 = await pixelsOf(page, jpegOf(pdfBytes), 'image/jpeg', [[30, 30], [30, 300], [600, 336]])
     check(
       'Both in the app’s colours: the picture’s canvas, card and tick; the PDF’s blue band, white page and grey summary',
-      nearColour(picture[0], [245, 248, 252], 1) && nearColour(picture[1], [255, 255, 255], 1) && nearColour(picture[2], [237, 244, 255], 1) && nearColour(page1[0], [0, 90, 238], 8) && nearColour(page1[1], [255, 255, 255], 6) && nearColour(page1[2], [245, 248, 252], 6),
+      nearColour(picture[0], [246, 247, 249], 1) && nearColour(picture[1], [255, 255, 255], 1) && nearColour(picture[2], [237, 244, 255], 1) && nearColour(page1[0], [0, 90, 238], 8) && nearColour(page1[1], [255, 255, 255], 6) && nearColour(page1[2], [246, 247, 249], 6),
       JSON.stringify({ picture, pdf: page1 }),
     )
 
@@ -1880,7 +2104,7 @@ async function shopFlows() {
     const enPage = await pixelsOf(dark.page, jpegOf(readFileSync(await enPdf.path())), 'image/jpeg', [[30, 30], [30, 300]])
     check(
       'The dark theme does not darken them (paper stays light), on a desktop they download as K7Q29P’s files',
-      enPdf.suggestedFilename() === 'welambot-K7Q29P.pdf' && nearColour(enPicture[0], [245, 248, 252], 1) && nearColour(enPicture[1], [255, 255, 255], 1) && nearColour(enPage[0], [0, 90, 238], 8) && nearColour(enPage[1], [255, 255, 255], 6),
+      enPdf.suggestedFilename() === 'welambot-K7Q29P.pdf' && nearColour(enPicture[0], [246, 247, 249], 1) && nearColour(enPicture[1], [255, 255, 255], 1) && nearColour(enPage[0], [0, 90, 238], 8) && nearColour(enPage[1], [255, 255, 255], 6),
       JSON.stringify({ enPicture, enPage }),
     )
     await dark.context.close()
@@ -1912,7 +2136,7 @@ async function shopFlows() {
     check('Children’s things ask the child’s age, with ready ages', kids.fields.startsWith('age,color,quantity,notes') && kids.lists['order-ages']?.length >= 3, JSON.stringify(kids).slice(0, 200))
     await page.fill('[data-qa=order-product]', 'جلی منداڵان')
     await page.click('[data-qa=template-save]')
-    await page.locator('[data-qa=templates-screen]').waitFor()
+    await waitClosed(page, 'template-sheet')
     await page.waitForTimeout(300)
     const saved = (await stored(page))?.templates?.find((t) => t.id === 't2')?.order
     check('Saved with its kind, questions and ready ages', saved?.category === 'kids' && saved.fields.join() === 'age,color,quantity,notes' && saved.ages.length >= 3, JSON.stringify(saved && { category: saved.category, fields: saved.fields, ages: saved.ages }))
@@ -1954,7 +2178,7 @@ async function shopFlows() {
     await free.page.locator('[data-qa=orders-lock]').waitFor()
     check(
       'A page with no paid plan: orders are not on the free plan, with the way to the plans',
-      (await free.page.getAttribute('[data-qa=orders-lock-plans]', 'href')) === '/plans' && (await text(free.page, '[data-qa=orders-lock] h2')) === 'داواکاری بۆ پلانی بێبەرامبەر بەردەست نییە',
+      (await free.page.getAttribute('[data-qa=orders-lock-plans]', 'href')) === '/plans' && (await text(free.page, '[data-qa=orders-lock] h2')) === 'پلانی بێبەرامبەر داواکاریی نییە',
     )
     await free.context.close()
   })
@@ -2007,11 +2231,12 @@ async function pictureFlows() {
     check('While a picture loads, the Welambot mark (PNG) holds its place', early['p1-post-3']?.state === 'loading' && early['p1-post-3'].mark, JSON.stringify(early['p1-post-3']))
     check('Arrived pictures show in full', late['p1-post-1']?.state === 'ready' && late['p1-post-1'].picture === '1' && late['p1-post-3']?.picture === '1', JSON.stringify([late['p1-post-1'], late['p1-post-3']]))
     check('A picture that cannot come (the connection drops): the mark stays, no broken image', late['p1-post-2']?.state === 'failed' && late['p1-post-2'].mark && late['p1-post-2'].picture === null, JSON.stringify(late['p1-post-2']))
-    check('A post without a picture: the mark', late['p1-post-4']?.state === 'failed' && late['p1-post-4'].mark, JSON.stringify(late['p1-post-4']))
-    const expected = Math.min(56, Math.max(20, Math.round(late['p1-post-1'].boxWidth * 0.3)))
-    check('The mark is the same size in every box: 30% of it, 20 to 56px', ids.every((id) => Math.abs(late[id]?.markWidth - expected) <= 1), `${ids.map((id) => late[id]?.markWidth).join(',')} for ${late['p1-post-1'].boxWidth}px boxes`)
+    check('A Facebook post of words alone has no picture box (as on Facebook), from the start', early['p1-post-4'] === null && late['p1-post-4'] === null, JSON.stringify(late['p1-post-4']))
+    const boxed = ids.filter((id) => late[id])
+    const expected = Math.min(48, Math.max(24, Math.round(late['p1-post-1'].boxWidth * 0.18)))
+    check('The mark is the same size in every box: 18% of it, 24 to 48px', boxed.length === 3 && boxed.every((id) => Math.abs(late[id].markWidth - expected) <= 1), `${boxed.map((id) => late[id].markWidth).join(',')} for ${late['p1-post-1'].boxWidth}px boxes`)
     const shift = await page.evaluate(() => window.__shift)
-    check('Nothing moves: boxes keep their height, no layout shift', ids.every((id) => early[id]?.height === late[id]?.height) && shift === 0, `shift ${shift}; ${ids.map((id) => `${early[id]?.height}->${late[id]?.height}`).join(' ')}`)
+    check('Nothing moves: boxes keep their height, no layout shift', boxed.every((id) => early[id]?.height === late[id].height) && shift === 0, `shift ${shift}; ${boxed.map((id) => `${early[id]?.height}->${late[id].height}`).join(' ')}`)
     // The picture seen once shows at once next time, without the fade (moving inside the app, as a person does).
     const move = (path) => page.evaluate((path) => {
       history.pushState(null, '', path)
@@ -2050,7 +2275,7 @@ async function pausedFlows() {
       if (reducedMotion === 'no-preference') {
         check('Return time shown, formatted, with the exact time in datetime', Boolean(notice.until) && notice.time === ahead && /کاتی گەڕانەوە/.test(notice.until), JSON.stringify(notice))
         check('Two gears that turn (gear-turn)', notice.gears.length === 2 && notice.gears.every((name) => name === 'gear-turn'), notice.gears.join())
-        check('Standard sizes: 44px buttons, 24px title', notice.button === 44 && notice.title === 24, `${notice.button} ${notice.title}`)
+        check('Standard sizes: a phone’s 40px button, the 20px title', notice.button === 40 && notice.title === 20, `${notice.button} ${notice.title}`)
         await go(page, '/plans', '[data-qa=paused-screen]')
         check('A return time already past is not shown', (await count(page, '[data-qa=paused-until]')) === 0)
         await go(page, '/home', '[data-qa=home]')
@@ -2100,26 +2325,29 @@ async function pausedFlows() {
 // ---------------------------------------------------------------- back buttons
 async function backButtons() {
   group('Back buttons')
-  await step('Back from the template editor, the policies and choosing a page again', async () => {
+  await step('Closing the template sheet, the policies and choosing a page again', async () => {
     const { context, page } = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
     await page.click('[data-qa=template-new]')
-    await page.locator('[data-qa=template-form]').waitFor()
-    const side = await page.evaluate(() => {
-      const back = document.querySelector('main [data-qa=back]').getBoundingClientRect()
-      const title = document.getElementById('screen-title').getBoundingClientRect()
-      return { before: back.left > title.right - 1, icon: document.querySelector('main [data-qa=back] svg')?.dataset.icon }
+    await waitOpen(page, 'template-sheet')
+    const head = await page.evaluate(() => {
+      const sheet = document.querySelector('[role=dialog][data-qa=template-sheet]')
+      const title = document.getElementById(sheet.getAttribute('aria-labelledby')).getBoundingClientRect()
+      const close = sheet.querySelector('[data-qa=panel-close]').getBoundingClientRect()
+      return { end: close.right <= title.left + 1, icon: sheet.querySelector('[data-qa=panel-close] svg')?.dataset.icon, backs: sheet.querySelectorAll('[data-qa=back]').length }
     })
-    check('Editor: the way back sits before the title (pointing back the way the text reads)', side.before && side.icon === 'arrow-left', JSON.stringify(side))
-    await page.click('main [data-qa=back]')
-    await page.locator('[data-qa=templates-screen]').waitFor()
-    check('…and goes back to Templates', page.url().endsWith('/templates'))
+    check('Template sheet: its title, and the close button at the end of the row (no arrow back)', head.end && head.icon === 'x' && head.backs === 0, JSON.stringify(head))
+    await page.click(`${dialog('template-sheet')} [data-qa=panel-close]`)
+    await waitClosed(page, 'template-sheet')
+    check('…and it closes to Templates', new URL(page.url()).pathname === '/templates')
     await page.click('[data-qa=template-new]')
-    await page.locator('[data-qa=template-form]').waitFor()
-    await page.fill('[data-qa=template-name]', 'From the top')
+    await waitOpen(page, 'template-sheet')
+    await page.fill('[data-qa=template-name]', 'From the form')
     await page.fill('[data-qa=template-form] textarea >> nth=0', 'Thanks!')
-    await page.click('[data-qa=template-save-top]')
-    await page.locator('[data-qa=templates-screen]').waitFor()
-    check('Editor: the save button in the title row saves too', (await text(page, '[data-qa=templates-screen]')).includes('From the top'))
+    const saves = await page.evaluate(() => [...document.querySelectorAll('button[type=submit]')].map((button) => `${button.dataset.qa ?? button.innerText.trim().slice(0, 20)}${button.closest('[role=dialog]') ? '' : ' (outside the sheet)'}`))
+    check('Template sheet: its one Save is at its foot (none in the title row)', (await count(page, '[data-qa=template-save-top]')) === 0 && saves.length === 1 && saves[0] === 'template-save', saves.join(', '))
+    await page.click('[data-qa=template-save]')
+    await waitClosed(page, 'template-sheet')
+    check('Template sheet: Save saves and closes to Templates', (await text(page, '[data-qa=templates-screen]')).includes('From the form') && new URL(page.url()).pathname === '/templates')
 
     await go(page, '/home', '[data-qa=home]')
     await go(page, '/select-page', '[data-qa=select-page]')
@@ -2145,14 +2373,50 @@ async function backButtons() {
 // ---------------------------------------------------------------- profile
 async function profileFlows() {
   group('Profile')
-  await step('Profile: the title keeps its 20px; cards 16px apart', async () => {
+  await step('Profile: 16px under the title; cards 12px apart', async () => {
     const { context, page } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=account-card]' })
     const gaps = await page.evaluate(() => {
-      const title = document.getElementById('screen-title').closest('div.mb-5').getBoundingClientRect()
+      const title = document.getElementById('screen-title').closest('div.mb-4').getBoundingClientRect()
       const cards = [...document.querySelectorAll('[data-qa=profile-screen] section[data-qa$=-card]')].map((card) => card.getBoundingClientRect())
       return { title: Math.round(cards[0].top - title.bottom), between: cards.slice(1).map((card, i) => Math.round(card.top - cards[i].bottom)) }
     })
-    check('Spacing: 20px under the title, 16px between cards', gaps.title === 20 && gaps.between.every((gap) => gap === 16), JSON.stringify(gaps))
+    check('Spacing: 16px under the title, 12px between cards', gaps.title === 16 && gaps.between.every((gap) => gap === 12), JSON.stringify(gaps))
+    await context.close()
+  })
+
+  await step('The Meta account in one card: every page with its state; one that cannot answer says why', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=account-card]' })
+    const rows = () =>
+      page.evaluate(() => ({
+        status: document.querySelector('[data-qa=meta-status]')?.innerText.trim(),
+        pages: [...document.querySelectorAll('[data-qa=meta-page]')].map((row) => ({ id: row.dataset.page, state: row.dataset.state, text: row.innerText.replace(/\s+/g, ' ').trim(), reconnect: row.querySelectorAll('[data-qa=page-reconnect]').length })),
+        footer: ['profile-add-page', 'logout'].every((name) => document.querySelector(`[data-qa=account-card] [data-qa=${name}]`)),
+        // The card's foot is the card's own surface (a tinted one would run into the page behind it).
+        foot: getComputedStyle(document.querySelector('[data-qa=logout]').parentElement).backgroundColor,
+      }))
+    const all = await rows()
+    check(
+      'Connected: the card says so, lists the account’s four pages (each connected, none asking to connect again), and ends with connecting more and signing out',
+      all.status === 'بەستراوە' && all.pages.length === 4 && all.pages.every((row) => row.state === 'connected' && row.reconnect === 0) && all.footer && all.foot === 'rgba(0, 0, 0, 0)',
+      JSON.stringify(all).slice(0, 260),
+    )
+    // One page lost its connection (the owner removed it in Facebook's window, say).
+    await page.evaluate(() => {
+      const data = JSON.parse(localStorage.getItem('welambot.demo.v5'))
+      data.pages = data.pages.map((item) => (item.id === 'p2' ? { ...item, connected: false } : item))
+      localStorage.setItem('welambot.demo.v5', JSON.stringify(data))
+    })
+    await page.reload()
+    await page.locator('[data-qa=account-card]').waitFor()
+    const one = await rows()
+    const lost = one.pages.find((row) => row.id === 'p2')
+    check(
+      'A page that cannot answer: the card asks for attention, its row says “not connected” in a word and offers the one button that connects it again; the others stay as they were',
+      one.status !== all.status && lost?.state === 'attention' && lost.text.includes('نەبەستراوەتەوە') && lost.reconnect === 1 && one.pages.filter((row) => row.state === 'connected').length === 3,
+      JSON.stringify(one).slice(0, 260),
+    )
+    const bad = unexpected(log)
+    check('The Meta card: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
     await context.close()
   })
 
@@ -2445,7 +2709,7 @@ async function menuAndSidebar() {
       // moves (a colour of its own made Android keep a bar on screen).
       const barRight = where === 'menu' ? before.bar === 'auto' && before.barColour === 'auto' : before.bar === 'thin' && before.barColour !== 'auto'
       check(
-        `${where}: the middle scrolls (${where === 'menu' ? 'the phone’s own bar' : 'a thin bar'}), the logo and the account stay in view, a line over the account`,
+        `${where}: the middle scrolls (${where === 'menu' ? 'the phone’s own bar' : 'a thin bar'}), the logo and the account stay in view, the account above its hairline`,
         before.scrolls && before.panelStill && before.logo && before.account && !before.support && before.lineTop === clear && before.lineBottom !== clear && barRight,
         JSON.stringify(before),
       )
@@ -2455,11 +2719,12 @@ async function menuAndSidebar() {
       }, root)
       await page.waitForTimeout(300)
       const after = await measure()
-      check(`${where}: scrolled to its end, support is in view, a line under the logo, none over the account`, after.support && after.logo && after.account && after.lineTop !== clear && after.lineBottom === clear, JSON.stringify(after))
+      // The account is the menu's foot: it always sits above a hairline; the logo's line shows only while the list is scrolled.
+      check(`${where}: scrolled to its end, support is in view, a line under the logo, the account still above its hairline`, after.support && after.logo && after.account && after.lineTop !== clear && after.lineBottom !== clear, JSON.stringify(after))
       await page.setViewportSize({ width, height: 1000 })
       await page.waitForTimeout(350)
       const tall = await measure()
-      check(`${where}: a tall screen has everything in view, nothing to scroll, no lines`, !tall.scrolls && tall.support && tall.account && tall.lineTop === clear && tall.lineBottom === clear, JSON.stringify(tall))
+      check(`${where}: a tall screen has everything in view, nothing to scroll, no line under the logo`, !tall.scrolls && tall.support && tall.account && tall.lineTop === clear && tall.lineBottom !== clear, JSON.stringify(tall))
       await context.close()
     })
   }
@@ -2868,6 +3133,133 @@ async function historyFlows() {
     await page.locator('[data-qa=posts-screen]').waitFor()
     check('Leaving from a panel: back returns to the screen under it, panel closed', clean(await overlayState(page)))
     await context.close()
+  })
+
+  await step('Moving between screens: the one that leaves and the one that opens', async () => {
+    // Watches for the still copy of a leaving screen (components/ScreenFrame.tsx): what it is as it arrives,
+    // where everything that was in sight stands in it, and when it goes.
+    const watch = (page) =>
+      page.evaluate(() => {
+        window.__copies = []
+        new MutationObserver((records) => {
+          for (const record of records) {
+            for (const node of record.addedNodes) {
+              if (!(node instanceof HTMLElement) || !node.classList.contains('wb-leaving')) continue
+              const seen = window.__seen ?? []
+              let missing = 0
+              let moved = 0
+              for (const { path, box } of seen) {
+                let el = node
+                for (const i of path) el = el?.children[i]
+                if (!el) {
+                  missing += 1
+                  continue
+                }
+                const r = el.getBoundingClientRect()
+                if (Math.abs(r.left - box[0]) > 0.5 || Math.abs(r.top - box[1]) > 0.5 || Math.abs(r.width - box[2]) > 0.5 || Math.abs(r.height - box[3]) > 0.5) moved += 1
+              }
+              window.__copies.push({
+                at: performance.now(),
+                outside: node.parentElement === document.body && !document.getElementById('root').contains(node),
+                silent: node.getAttribute('aria-hidden') === 'true' && node.inert === true,
+                named: [...node.querySelectorAll('[id], [data-qa], [name]')].filter((el) => el.hasAttribute('data-qa') || el.hasAttribute('name') || !el.closest('svg')).length,
+                media: node.querySelectorAll('audio, video, iframe').length,
+                elements: node.getElementsByTagName('*').length,
+                nav: document.documentElement.dataset.nav,
+                slide: node.getAnimations()[0]?.effect?.getKeyframes().at(-1)?.transform ?? null,
+                seen: seen.length,
+                missing,
+                moved,
+                gone: null,
+              })
+            }
+            for (const node of record.removedNodes) {
+              const last = window.__copies.at(-1)
+              if (node instanceof HTMLElement && node.classList.contains('wb-leaving') && last) last.gone = performance.now()
+            }
+          }
+        }).observe(document.body, { childList: true })
+      })
+    // Everything of the open screen that is in the window, by its place in the tree and its box.
+    const note = (page) =>
+      page.evaluate(() => {
+        const frame = document.querySelector('main .animate-screen-in')
+        window.__seen = []
+        for (const el of frame.getElementsByTagName('*')) {
+          const r = el.getBoundingClientRect()
+          if (r.height === 0 || r.bottom <= 0 || r.top >= window.innerHeight) continue
+          const path = []
+          for (let at = el; at !== frame; at = at.parentElement) path.unshift([...at.parentElement.children].indexOf(at))
+          window.__seen.push({ path, box: [r.left, r.top, r.width, r.height] })
+        }
+        return { elements: frame.getElementsByTagName('*').length, height: Math.round(frame.getBoundingClientRect().height), window: window.innerHeight }
+      })
+    const copies = (page) => page.evaluate(() => window.__copies)
+    const atRest = (page) =>
+      page.evaluate(() => {
+        const style = getComputedStyle(document.querySelector('main .animate-screen-in'))
+        return { copies: document.querySelectorAll('.wb-leaving').length, opacity: style.opacity, transform: style.transform }
+      })
+
+    // A computer: the sidebar is beside the page, nothing covers it.
+    const desk = await openPage({ width: 1280, route: '/home', session: true })
+    await watch(desk.page)
+    // At rest first: a screen that is still sliding in is copied where it is, not where it will stand.
+    await settle(desk.page)
+    await note(desk.page)
+    await desk.page.click('[data-qa=sidebar] [data-qa=nav-item][href="/posts"]')
+    await desk.page.locator('[data-qa=posts-screen]').waitFor()
+    let made = await copies(desk.page)
+    const first = made[0]
+    check('A screen that leaves stays for a moment as a still copy, outside the app, silent to screen readers and to taps', made.length === 1 && first.outside && first.silent, JSON.stringify(made.map((c) => ({ outside: c.outside, silent: c.silent }))))
+    check('…with no ids, test names or field names of its own, and nothing that plays', first?.named === 0 && first?.media === 0, `${first?.named} named, ${first?.media} that play`)
+    check('…and everything that was in sight stands exactly where it stood', first?.seen > 20 && first?.missing === 0 && first?.moved === 0, `${first?.seen} in sight, ${first?.missing} missing, ${first?.moved} moved`)
+    check('Forward, the copy slides towards the start of the line (in Kurdish: to the right)', first?.nav === 'forward' && first?.slide === 'translateX(12px)', `${first?.nav}, ${first?.slide}`)
+    await desk.page.waitForTimeout(450)
+    made = await copies(desk.page)
+    let rest = await atRest(desk.page)
+    check('The copy is gone within a quarter of a second and the new screen stands at rest', made[0]?.gone !== null && made[0].gone - made[0].at <= 300 && rest.copies === 0 && rest.opacity === '1' && rest.transform === 'none', `${round((made[0]?.gone ?? 0) - (made[0]?.at ?? 0), 0)} ms, ${JSON.stringify(rest)}`)
+    await note(desk.page)
+    await desk.page.goBack()
+    await desk.page.locator('[data-qa=home]').waitFor()
+    made = await copies(desk.page)
+    check('Back, the two move the other way', made.length === 2 && made[1].nav === 'back' && made[1].slide === 'translateX(-12px)' && made[1].missing === 0 && made[1].moved === 0, JSON.stringify(made.slice(1).map((c) => ({ nav: c.nav, slide: c.slide, missing: c.missing, moved: c.moved }))))
+    await desk.page.waitForTimeout(450)
+    await desk.page.emulateMedia({ reducedMotion: 'reduce' })
+    await desk.page.click('[data-qa=sidebar] [data-qa=nav-item][href="/posts"]')
+    await desk.page.locator('[data-qa=posts-screen]').waitFor()
+    made = await copies(desk.page)
+    const still = await desk.page.evaluate(() => {
+      const style = getComputedStyle(document.querySelector('main .animate-screen-in'))
+      return { animation: style.animationName, opacity: style.opacity }
+    })
+    check('With reduced motion no copy is made and the new screen is simply there', made.length === 2 && still.animation === 'none' && still.opacity === '1', `${made.length - 2} made, ${JSON.stringify(still)}`)
+    await desk.context.close()
+
+    // A phone: screens are reached from the menu, which darkens and covers the page.
+    const phone = await openPage({ width: 390, route: '/home', session: true })
+    await watch(phone.page)
+    await phone.page.click('[data-qa=menu-button]')
+    await waitOpen(phone.page, 'menu')
+    await phone.page.click(`${dialog('menu')} [data-qa=nav-item][href="/posts"]`)
+    await phone.page.locator('[data-qa=posts-screen]').waitFor()
+    await waitClosed(phone.page, 'menu')
+    made = await copies(phone.page)
+    check('Behind the menu, a sheet or a dialog (the page is darkened and mostly covered) no copy is made: the new screen just opens', made.length === 0, `${made.length} made`)
+    await phone.page.waitForTimeout(350)
+    await phone.page.evaluate(() => window.scrollTo(0, 500))
+    await phone.page.waitForTimeout(150)
+    await settle(phone.page)
+    const long = await note(phone.page)
+    await phone.page.goBack()
+    await phone.page.locator('[data-qa=home]').waitFor()
+    made = await copies(phone.page)
+    const cut = made[0]
+    check('Of a screen longer than the window, only what is in sight is copied (the rest as empty boxes of its size), and it stands exactly where it stood', made.length === 1 && long.height > long.window * 1.5 && cut.elements < long.elements * 0.8 && cut.seen > 20 && cut.missing === 0 && cut.moved === 0, `${cut?.elements} of ${long.elements} elements (${long.height}px screen, ${long.window}px window); ${cut?.seen} in sight, ${cut?.missing} missing, ${cut?.moved} moved`)
+    await phone.page.waitForTimeout(450)
+    rest = await atRest(phone.page)
+    check('…and it too is gone at once', rest.copies === 0 && rest.opacity === '1', JSON.stringify(rest))
+    await phone.context.close()
   })
 
   await step('Double taps and fast tapping', async () => {

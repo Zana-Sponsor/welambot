@@ -2,7 +2,7 @@ import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
 import { CheckBadge, EmptyState, toast } from '../components/ui'
-import { Plus, X } from '../components/icons'
+import { Bell, Plus, X } from '../components/icons'
 import { PageAvatar } from '../components/PageAvatar'
 import {
   connectInstagram,
@@ -24,8 +24,8 @@ export const NOTIFICATIONS_TITLE_ID = 'notifications-title'
 
 function CloseButton({ onClose, label }: { onClose: () => void; label: string }) {
   return (
-    <button type="button" aria-label={label} onClick={onClose} data-qa="panel-close" className="inline-flex size-11 shrink-0 items-center justify-center rounded-control hover:bg-subtle">
-      <X size={22} className="text-icon" />
+    <button type="button" aria-label={label} onClick={onClose} data-qa="panel-close" className="inline-flex size-control shrink-0 items-center justify-center rounded-control hover:bg-subtle">
+      <X size={20} className="text-icon" />
     </button>
   )
 }
@@ -38,8 +38,8 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-14 shrink-0 items-center gap-2 pe-1.5 ps-4">
-        <h2 id={PAGES_TITLE_ID} className="min-w-0 flex-1 truncate text-title-sm text-fg">
+      <div className="flex min-h-13 shrink-0 items-center gap-2 pe-1.5 ps-4">
+        <h2 id={PAGES_TITLE_ID} className="min-w-0 flex-1 truncate text-body text-fg">
           {t.pages.title}
         </h2>
         {onClose && <CloseButton onClose={onClose} label={t.common.close} />}
@@ -62,11 +62,11 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
                 }
                 closeOverlay()
               }}
-              className={cx('flex min-h-16 items-center gap-3 border-t border-line px-4 py-2 text-start transition-colors duration-100', current ? 'bg-tint' : 'hover:bg-subtle')}
+              className={cx('flex min-h-14 items-center gap-3 border-t border-line px-4 py-2 text-start transition-colors duration-100', current ? 'bg-tint' : 'hover:bg-subtle')}
             >
-              <PageAvatar page={page} size={40} />
+              <PageAvatar page={page} size={36} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-body text-fg">
+                <span className="block truncate text-label text-fg">
                   <bdi>{page.name}</bdi>
                   {page.platform === 'instagram' && <span className="sr-only">, {t.pages.platform.instagram}</span>}
                 </span>
@@ -89,7 +89,7 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
           toast(t.toast.reconnected)
         }}
         data-qa="add-page"
-        className={cx('flex h-12 shrink-0 items-center gap-2 border-t border-line px-4 text-label text-accent-text hover:bg-subtle', !app.instagram && 'pb-[env(safe-area-inset-bottom)]')}
+        className={cx('flex min-h-row shrink-0 items-center gap-2 border-t border-line px-4 text-label text-accent-text hover:bg-subtle', !app.instagram && 'pb-[env(safe-area-inset-bottom)]')}
       >
         <Plus size={18} className="text-icon" />
         {t.pages.add}
@@ -106,7 +106,7 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
               toast(t.toast.instagramConnected)
             }
           }}
-          className="flex h-12 shrink-0 items-center gap-2 border-t border-line px-4 pb-[env(safe-area-inset-bottom)] text-label text-accent-text hover:bg-subtle"
+          className="flex min-h-row shrink-0 items-center gap-2 border-t border-line px-4 pb-[env(safe-area-inset-bottom)] text-label text-accent-text hover:bg-subtle"
         >
           <BrandMark brand="instagram" size={18} fallback={<Plus size={18} className="text-icon" />} />
           {t.pages.addInstagram}
@@ -182,19 +182,19 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-14 shrink-0 items-center gap-2 pe-1.5 ps-4">
-        <h2 id={NOTIFICATIONS_TITLE_ID} className="min-w-0 flex-1 truncate text-title-sm text-fg">
+      <div className="flex min-h-13 shrink-0 items-center gap-2 pe-1.5 ps-4">
+        <h2 id={NOTIFICATIONS_TITLE_ID} className="min-w-0 flex-1 truncate text-body text-fg">
           {t.notifications.title}
         </h2>
         {unread > 0 && (
-          <button type="button" onClick={markAllNoticesRead} data-qa="mark-all-read" className="h-11 shrink-0 rounded-control px-3 text-label text-accent-text hover:bg-tint">
+          <button type="button" onClick={markAllNoticesRead} data-qa="mark-all-read" className="h-control shrink-0 rounded-control px-3 text-label text-accent-text hover:bg-tint">
             {t.notifications.markAllRead}
           </button>
         )}
         {onClose && <CloseButton onClose={onClose} label={t.common.close} />}
       </div>
       {app.notices.length === 0 ? (
-        <EmptyState qa="notifications-empty" art="notifications" title={t.notifications.empty} body={t.notifications.emptyBody} frame="none" compact heading="h3" className="pb-10" />
+        <EmptyState qa="notifications-empty" icon={Bell} title={t.notifications.empty} body={t.notifications.emptyBody} frame="none" compact heading="h3" className="pb-10" />
       ) : (
         <ul className="flex min-h-0 flex-col overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
           {app.notices.map((notice) => {

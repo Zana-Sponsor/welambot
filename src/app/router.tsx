@@ -185,6 +185,14 @@ const initialLocation: Location = (() => {
 
 const scrollPositions = new Map<string, number>()
 
+/**
+ * Which way the last move went, marked on <html> for the screens' opening slide (styles/index.css,
+ * components/ScreenFrame.tsx): forward to a new screen, or back to the one before.
+ */
+function markMove(way: 'forward' | 'back') {
+  document.documentElement.dataset.nav = way
+}
+
 interface RouteValue {
   route: Route
   path: string
@@ -217,6 +225,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     const onPop = () => {
       closing.current = false
       lastAction.current = 'pop'
+      markMove('back')
       const raw = window.history.state as Partial<HistoryState> | null
       if (!raw || typeof raw.key !== 'string' || typeof raw.index !== 'number') {
         // An entry the app did not make (a #fragment link, a browser extension): stay on this screen.
@@ -259,13 +268,18 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     else window.history.pushState(next, '', target)
     closing.current = false
     lastAction.current = 'push'
+    markMove('forward')
     setLocation({ path: url.pathname, state: next })
   }, [])
 
   const back = useCallback(
     (fallback: string) => {
       if (readState().index > 0) window.history.back()
-      else navigate(fallback, { replace: true })
+      else {
+        // Opened directly, so there is nothing to go back to: the fallback opens as a step back all the same.
+        navigate(fallback, { replace: true })
+        markMove('back')
+      }
     },
     [navigate],
   )

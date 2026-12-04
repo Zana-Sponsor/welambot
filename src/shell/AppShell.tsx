@@ -4,7 +4,7 @@ import { useSettings } from '../app/settings'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { Bell, Menu } from '../components/icons'
 import { Drawer, Modal, Popover } from '../components/Overlay'
-import { IconButton, loadIllustrations, toast, Toaster } from '../components/ui'
+import { IconButton, toast, Toaster } from '../components/ui'
 import { pausedScreen, refreshCatalog, usePackages } from '../data/catalog'
 import { clearSyncError, selectedPage, useApp } from '../data/store'
 import type { Messages } from '../i18n'
@@ -17,11 +17,12 @@ import { LandingScreen } from '../screens/Landing'
 import { MediaScreen } from '../screens/MediaScreen'
 import { LoginScreen, NotFoundScreen, SelectPageScreen } from '../screens/Public'
 import { ScreenLoader } from '../components/Loader'
+import { ScreenFrame } from '../components/ScreenFrame'
 import { bootActive, bootDone, holdBoot } from '../lib/boot'
 import { PublicHeader } from './PublicHeader'
 import { pausableOf } from './nav'
 import { ReplyPanel } from '../screens/ReplyPanel'
-import { TemplateEditScreen, TemplatesScreen } from '../screens/Templates'
+import { TemplatesScreen } from '../screens/Templates'
 import { editorReady, loadEditor } from '../screens/templateParts'
 import { ConfirmPanel } from './ConfirmPanel'
 import { NOTIFICATIONS_TITLE_ID, NotificationsList, PAGES_TITLE_ID, PagesList } from './Panels'
@@ -87,12 +88,7 @@ function useScreensAhead() {
     // Safari has no requestIdleCallback: there it simply goes after the wait.
     const idle = typeof window.requestIdleCallback === 'function' ? (work: () => void) => window.requestIdleCallback(work, { timeout: 2000 }) : (work: () => void) => work()
     const timer = window.setTimeout(
-      () =>
-        idle(() => {
-          LAZY.forEach((entry) => void entry.screen.fetch())
-          // The empty places' drawings, so the first one shows with its screen.
-          loadIllustrations().catch(() => undefined)
-        }),
+      () => idle(() => LAZY.forEach((entry) => void entry.screen.fetch())),
       8000,
     )
     const options = { passive: true, capture: true }
@@ -201,8 +197,12 @@ function QaCrash(): null {
 }
 
 /** The screen itself. Memoised, so opening a panel does not re-render the screen behind it. */
-/** Screens whose filters or tabs have their own address stay mounted when only that part changes. */
+/**
+ * Screens whose filters or tabs have their own address stay mounted when only that part changes; so does the
+ * templates list under the sheet a new template or an edit opens in.
+ */
 function screenKey(route: Route, path: string): string {
+  if (route.name === 'templates' || route.name === 'templateNew' || route.name === 'templateEdit') return 'templates'
   return route.name === 'posts' || route.name === 'reels' || route.name === 'home' || route.name === 'stats' || route.name === 'orders' ? route.name : path
 }
 
@@ -222,10 +222,10 @@ const ScreenHost = memo(function ScreenHost({ route }: { route: Route }) {
       screen = <TemplatesScreen />
       break
     case 'templateNew':
-      screen = <TemplateEditScreen />
+      screen = <TemplatesScreen editing="new" />
       break
     case 'templateEdit':
-      screen = <TemplateEditScreen id={route.id} />
+      screen = <TemplatesScreen editing={route.id} />
       break
     case 'plans':
       screen = <plans.Screen key={route.checkout ? 'checkout' : route.receipt ? 'receipt' : 'plans'} tab={route.tab} checkout={route.checkout} receipt={route.receipt} />
@@ -243,10 +243,10 @@ const ScreenHost = memo(function ScreenHost({ route }: { route: Route }) {
       screen = null
   }
   return (
-    <div className="animate-screen-in">
+    <ScreenFrame>
       <QaCrash />
       {screen}
-    </div>
+    </ScreenFrame>
   )
 })
 
@@ -267,7 +267,9 @@ function AppBar({ isDesktop, bellRef }: { isDesktop: boolean; bellRef: RefObject
       data-qa="app-bar"
       className={cx('sticky top-0 z-20 bg-canvas pt-[env(safe-area-inset-top)] transition-[border-color] duration-150', scrolled ? 'border-b border-line' : 'border-b border-transparent')}
     >
-      <div className="mx-auto flex h-14 w-full max-w-[1040px] items-center justify-between px-1.5 lg:h-16 lg:px-5">
+      {/* The buttons' icons line up with the content's edges: the bar's padding is the content's, less the
+          room around an icon inside its button. */}
+      <div className="mx-auto flex h-13 w-full max-w-[1040px] items-center justify-between px-1.5 lg:px-6">
       {isDesktop ? (
         <span />
       ) : (
@@ -326,7 +328,7 @@ function AppPanels({
       </Drawer>
 
       {isDesktop && pages.param === 'sidebar' ? (
-        <Popover open={pages.open} onClose={closeOverlay} labelledBy={PAGES_TITLE_ID} qa="pages" anchorRef={switcherRef} width={320} align="start">
+        <Popover open={pages.open} onClose={closeOverlay} labelledBy={PAGES_TITLE_ID} qa="pages" anchorRef={switcherRef} width={300} align="start">
           <PagesList />
         </Popover>
       ) : (
@@ -336,7 +338,7 @@ function AppPanels({
       )}
 
       {isDesktop ? (
-        <Popover open={notifications.open} onClose={closeOverlay} labelledBy={NOTIFICATIONS_TITLE_ID} qa="notifications" anchorRef={bellRef} width={380}>
+        <Popover open={notifications.open} onClose={closeOverlay} labelledBy={NOTIFICATIONS_TITLE_ID} qa="notifications" anchorRef={bellRef} width={360}>
           <NotificationsList />
         </Popover>
       ) : (
@@ -372,24 +374,25 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
   const paused = pausedName ? pausedScreen(status, pausedName) : null
 
   return (
-    <div className="min-h-dvh bg-canvas lg:ps-[280px]">
+    <div className="min-h-dvh bg-canvas lg:ps-[248px]">
       <SkipLink />
       {isDesktop && (
-        <aside data-qa="sidebar" className="fixed inset-y-0 start-0 z-30 flex w-[280px] flex-col overflow-y-auto overscroll-contain border-e border-line bg-surface">
+        <aside data-qa="sidebar" className="fixed inset-y-0 start-0 z-30 flex w-[248px] flex-col overflow-y-auto overscroll-contain border-e border-line bg-surface">
           <SidebarContent switcherRef={switcherRef} />
         </aside>
       )}
       <AppBar isDesktop={isDesktop} bellRef={bellRef} />
-      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1040px] px-4 pb-20 pt-2 outline-none lg:px-8">
+      {/* Clipped sideways: a screen sliding into place never widens the page. */}
+      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1040px] overflow-x-clip px-4 pb-16 pt-1 outline-none lg:px-8">
         <ErrorBoundary resetKey={`${path}|${pageId}`} onReset={qaDisarmCrash}>
-          {/* A new page or screen starts fresh: scroll and the entry animation. Changing a filter or tab
+          {/* A new page or screen starts fresh: scroll and the soft slide in (ScreenFrame). Changing a filter or tab
               (its own address) keeps the screen, so a search typed there stays. The loading boundary sits
               outside the screen, so a screen still downloading can wait behind the one before it. */}
           <Suspense fallback={<AppScreenLoader />}>
             {paused && pausedName ? (
-              <div key={`paused-${pausedName}`} className="animate-screen-in">
+              <ScreenFrame key={`paused-${pausedName}`}>
                 <pausedNotice.Screen title={t.paused.title} body={paused.message || t.paused.body(t.nav[pausedName])} home={pausedName !== 'home'} until={paused.until} />
-              </div>
+              </ScreenFrame>
             ) : (
               <ScreenHost key={`${screenKey(shown.route, shown.path)}|${shown.pageId}`} route={shown.route} />
             )}
@@ -408,7 +411,7 @@ function ClosedNotice() {
   const { app } = usePackages()
   if (app.open) return null
   return (
-    <div role="status" data-qa="app-closed" className="bg-warn-tint px-4 py-2.5 text-center text-label text-warn">
+    <div role="status" data-qa="app-closed" className="border-b border-line bg-warn-tint px-4 py-2 text-center text-label text-warn">
       <span>{t.appClosed.title}</span>
       <span className="text-fg-2">
         {' · '}
@@ -447,11 +450,14 @@ export function AppShell() {
     document.title = title ? `${title} · Welambot` : 'Welambot'
   }, [title])
 
-  // After moving to another screen, focus its title so screen readers announce where the person is.
+  // After moving to another screen, focus its title so screen readers announce where the person is. Opening or
+  // closing a template's sheet keeps the list where it is: the sheet takes the focus and gives it back.
   const lastPath = useRef(path)
   useEffect(() => {
     if (lastPath.current === path) return
+    const sheet = lastPath.current.startsWith('/templates') && path.startsWith('/templates')
     lastPath.current = path
+    if (sheet) return
     const frame = requestAnimationFrame(() => {
       // A panel that is closing still animates; only a panel open in the history state keeps focus.
       if ((window.history.state as { overlay?: string } | null)?.overlay) return

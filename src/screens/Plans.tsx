@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { CalendarPlus, ChevronRight, Clock, Info, Send, Tag, Wallet } from '../components/icons'
+import { CalendarPlus, ChevronRight, Clock, Info, Receipt, Send, Tag, Wallet } from '../components/icons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
 import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, Pill, RadioMark, ScreenHeader, Tabs, toast } from '../components/ui'
 import { findPackage, freeOffer, onSale, paidPackages, priceOf, saleOf, TELEGRAM_URL, usePackages, type Package, type PackageId } from '../data/catalog'
@@ -105,11 +105,11 @@ function PlanRunning({ page, info, offer }: { page: Page; info: PlanInfo; offer:
         <SpecialOfferCard page={page} offer={offer} pkg={offered} />
       ) : (
       <div data-qa="plans-running" role="note" className="flex items-start gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
-        <span aria-hidden="true" className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-tint">
+        <span aria-hidden="true" className="inline-flex size-control shrink-0 items-center justify-center rounded-control bg-tint">
           <Clock size={22} className="text-icon" />
         </span>
         <div className="min-w-0">
-          <p className="text-body text-fg">{w.plans.runningTitle}</p>
+          <p className="text-label text-fg">{w.plans.runningTitle}</p>
           <p className="mt-0.5 text-label text-fg-2">{info.endsAt ? w.plans.runningBody(t.formatDate(parseDate(info.endsAt))) : ''}</p>
         </div>
       </div>
@@ -142,11 +142,11 @@ function SpecialOfferCard({ page, offer, pkg }: { page: Page; offer: SpecialOffe
       className="rounded-card border border-accent bg-surface p-4 shadow-raised ring-1 ring-inset ring-accent sm:p-5"
     >
       <div className="flex items-center gap-3">
-        <span aria-hidden="true" className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-accent text-on-accent">
+        <span aria-hidden="true" className="inline-flex size-control shrink-0 items-center justify-center rounded-control bg-accent text-on-accent">
           <Tag size={22} />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 id="special-offer-title" className="text-title-sm text-fg">
+          <h2 id="special-offer-title" className="text-body text-fg">
             {w.offer.title}
           </h2>
           <p className="text-label text-fg-2">
@@ -157,7 +157,7 @@ function SpecialOfferCard({ page, offer, pkg }: { page: Page; offer: SpecialOffe
       {/* The special price, how much off, and the usual price crossed out, on one line while it fits. */}
       <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="flex items-baseline gap-x-1">
-          <span data-qa="special-price" className="text-display-sm text-fg tabular-nums">
+          <span data-qa="special-price" className="text-title text-fg tabular-nums">
             {formatNumber(offer.price)}
           </span>
           <span className="text-label text-fg-2">{t.common.currency}</span>
@@ -190,7 +190,7 @@ function SpecialOfferCard({ page, offer, pkg }: { page: Page; offer: SpecialOffe
           </li>
         )}
       </ul>
-      <Link to={`/plans/checkout/${pkg.id}`} data-qa="special-offer-take" className={buttonClass('primary', 'mt-4 h-12 w-full text-body sm:w-auto sm:min-w-72')}>
+      <Link to={`/plans/checkout/${pkg.id}`} data-qa="special-offer-take" className={buttonClass('primary', 'mt-4 w-full sm:w-auto sm:min-w-72', 'lg')}>
         {w.offer.take}
       </Link>
     </section>
@@ -227,7 +227,7 @@ function PackageOption({ pkg, badge, selected, special = null, onSelect }: { pkg
       <PackageIcon pkg={{ ...pkg, recommended: selected || undefined }} size={40} className="max-sm:hidden" />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
-          <span className="truncate text-body text-fg">{t.packages[pkg.id]}</span>
+          <span className="truncate text-label text-fg">{t.packages[pkg.id]}</span>
           {badge && <PackageBadge kind={badge} t={t} small />}
         </span>
         <span className="mt-0.5 block text-caption text-fg-3">
@@ -236,7 +236,7 @@ function PackageOption({ pkg, badge, selected, special = null, onSelect }: { pkg
       </span>
       {/* The price over its period; a longer package: what it comes to a month; an offer: the old price crossed out. */}
       <span className="shrink-0 text-end">
-        <span className="block text-title-sm text-fg tabular-nums">{formatNumber(priceOf(shown))}</span>
+        <span className="block text-body text-fg tabular-nums">{formatNumber(priceOf(shown))}</span>
         {sale ? (
           <WasPrice pkg={shown} t={t} className="block text-caption" />
         ) : monthly !== null ? (
@@ -300,11 +300,11 @@ function ChoosePackage({ page, info, offer }: { page: Page; info: PlanInfo; offe
       </section>
       {offer && offered && <SpecialOfferCard page={page} offer={offer} pkg={offered} />}
       <section aria-labelledby="packages-title">
-        <h2 id="packages-title" className="mb-3 text-title-sm text-fg">
+        <h2 id="packages-title" className="mb-3 text-body text-fg">
           {w.plans.choose}
         </h2>
         {/* A first visit waits for the prices. */}
-        {status === 'loading' && <ScreenLoader label={t.common.loading} className="rounded-card border border-line bg-surface py-10" />}
+        {status === 'loading' && <ScreenLoader label={t.common.loading} className="rounded-card border border-line bg-surface py-10 shadow-card" />}
         <div hidden={status === 'loading'} role="radiogroup" aria-labelledby="packages-title" className="flex flex-col gap-2.5">
           {options.map((pkg) => {
             const special = specialPriceOf(offer, pkg)
@@ -327,7 +327,7 @@ function ChoosePackage({ page, info, offer }: { page: Page; info: PlanInfo; offe
           onClick={() => void next()}
           aria-busy={starting}
           data-qa="buy"
-          className={buttonClass('primary', 'mt-4 h-12 w-full text-body sm:w-auto sm:min-w-72')}
+          className={buttonClass('primary', 'mt-4 w-full sm:w-auto sm:min-w-72', 'lg')}
         >
           {chosen?.free ? (
             <>
@@ -365,7 +365,7 @@ function StatusPill({ status }: { status: PurchaseStatus }) {
   const { lang } = useSettings()
   const w = plansText[lang]
   return (
-    <span data-qa="order-status" data-status={status} className={cx('inline-flex h-6 items-center gap-1 rounded-pill px-2 text-caption', STATUS_TONE[status])}>
+    <span data-qa="order-status" data-status={status} className={cx('inline-flex h-6 items-center gap-1 rounded-mark px-2 text-caption', STATUS_TONE[status])}>
       {status === 'paid' ? <CheckBadge size={12} /> : status === 'pending' ? <Clock size={12} /> : null}
       {w.history.status[status]}
     </span>
@@ -384,7 +384,7 @@ function History({ purchases }: { purchases: Purchase[] }) {
   if (purchases.length === 0) {
     return (
       <div className="mt-5">
-        <EmptyState art="history" title={w.history.empty} body={w.history.emptyBody} action={{ label: w.history.emptyAction, to: '/plans', qa: 'history-packages' }} />
+        <EmptyState icon={Receipt} title={w.history.empty} body={w.history.emptyBody} action={{ label: w.history.emptyAction, to: '/plans', qa: 'history-packages' }} />
       </div>
     )
   }
@@ -394,11 +394,11 @@ function History({ purchases }: { purchases: Purchase[] }) {
       <dl data-qa="history-summary" className="grid grid-cols-2 rounded-card border border-line bg-surface shadow-card">
         <div className="p-4">
           <dt className="text-caption text-fg-3">{w.history.count}</dt>
-          <dd className="mt-1 text-title text-fg tabular-nums">{formatNumber(purchases.length)}</dd>
+          <dd className="mt-1 text-title-sm text-fg tabular-nums">{formatNumber(purchases.length)}</dd>
         </div>
         <div className="border-s border-line p-4">
           <dt className="text-caption text-fg-3">{w.history.total}</dt>
-          <dd className="mt-1 text-title text-fg tabular-nums">
+          <dd className="mt-1 text-title-sm text-fg tabular-nums">
             <bdi>{t.common.price(formatNumber(paid.reduce((sum, purchase) => sum + purchase.amount, 0)))}</bdi>
           </dd>
         </div>
@@ -417,7 +417,7 @@ function History({ purchases }: { purchases: Purchase[] }) {
               >
                 {pkg && <PackageIcon pkg={pkg} size={40} />}
                 <span className="min-w-0 flex-1">
-                  <span className="block break-words text-body text-fg">{name}</span>
+                  <span className="block break-words text-label text-fg">{name}</span>
                   <span className="block text-caption text-fg-3">{t.formatDate(parseDate(purchase.date))}</span>
                 </span>
                 <span className="flex flex-col items-end gap-1">
@@ -536,7 +536,7 @@ function CheckoutScreen({ page, packageId }: { page: Page; packageId: string }) 
         {/* What is ordered: the package; its details and the total below. */}
         <div className="flex items-center gap-3 p-4">
           <PackageIcon pkg={pkg} size={48} />
-          <p className="min-w-0 flex-1 text-title-sm text-fg">
+          <p className="min-w-0 flex-1 text-body text-fg">
             <span className="sr-only">{w.checkout.package}: </span>
             {t.packages[pkg.id]}
           </p>
@@ -553,9 +553,9 @@ function CheckoutScreen({ page, packageId }: { page: Page; packageId: string }) 
             ]}
           />
           <div data-qa="checkout-total" className="flex items-center justify-between gap-3 border-t border-line bg-subtle px-4 py-3.5">
-            <dt className="text-body text-fg">{w.checkout.price}</dt>
+            <dt className="text-label text-fg">{w.checkout.price}</dt>
             <dd className="text-end">
-              <span className="block text-title text-fg tabular-nums">
+              <span className="block text-title-sm text-fg tabular-nums">
                 <bdi>{t.common.price(formatNumber(priceOf(shown)))}</bdi>
               </span>
               <WasPrice pkg={shown} t={t} className="block text-caption" />
@@ -574,11 +574,11 @@ function CheckoutScreen({ page, packageId }: { page: Page; packageId: string }) 
       </p>
       {/* The flow's main buttons are the size of the one that led here (Plans: 48px, 16px). */}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-        <button type="button" onClick={() => void pay(main)} data-qa="pay" aria-busy={paying === main} className={buttonClass('primary', 'h-12 text-body sm:min-w-56')}>
+        <button type="button" onClick={() => void pay(main)} data-qa="pay" aria-busy={paying === main} className={buttonClass('primary', 'sm:min-w-56', 'lg')}>
           {paying === main ? <LoaderMark size={22} inverse /> : online && <Wallet size={18} />}
           {paying === main ? words.paying : words.pay}
         </button>
-        <button type="button" onClick={() => back('/plans')} disabled={paying !== null} data-qa="checkout-cancel" className={buttonClass('secondary', 'h-12 text-body sm:min-w-32')}>
+        <button type="button" onClick={() => back('/plans')} disabled={paying !== null} data-qa="checkout-cancel" className={buttonClass('secondary', 'sm:min-w-32', 'lg')}>
           {t.common.cancel}
         </button>
       </div>
@@ -662,7 +662,7 @@ function ReceiptScreen({ id }: { id: string }) {
     return (
       <div data-qa="receipt" className="max-w-[560px]">
         {header}
-        <EmptyState art="receiptMissing" title={w.receipt.notFound} body={w.receipt.notFoundBody} action={{ label: w.plans.historyTab, to: '/plans/history' }} />
+        <EmptyState icon={Receipt} title={w.receipt.notFound} body={w.receipt.notFoundBody} action={{ label: w.plans.historyTab, to: '/plans/history' }} />
       </div>
     )
   }
@@ -693,7 +693,7 @@ function ReceiptScreen({ id }: { id: string }) {
         <div data-qa="checkout-success" role="status" className="mb-4 flex items-center gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
           <CheckBadge size={32} className="animate-pop" />
           <div className="min-w-0">
-            <p className="text-body text-fg">{__LIVE__ ? liveText[lang].ordered : w.checkout.success}</p>
+            <p className="text-label text-fg">{__LIVE__ ? liveText[lang].ordered : w.checkout.success}</p>
             <p className="text-label text-fg-2">
               {__LIVE__ ? liveText[lang].orderedBody(page?.name ?? '') : page && info?.endsAt ? w.checkout.successBody(page.name, t.formatDate(parseDate(info.endsAt))) : ''}
             </p>
@@ -703,7 +703,7 @@ function ReceiptScreen({ id }: { id: string }) {
       <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
         <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
           {pkg && <PackageIcon pkg={pkg} size={48} />}
-          <p data-qa="receipt-amount" className="mt-1 text-display-sm text-fg tabular-nums">
+          <p data-qa="receipt-amount" className="mt-1 text-title text-fg tabular-nums">
             <bdi>{t.common.price(formatNumber(purchase.amount))}</bdi>
           </p>
           <StatusPill status={status} />

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useSettings } from '../../app/settings'
 import { ScreenLoader } from '../../components/Loader'
-import { UserPlus } from '../../components/icons'
+import { UserPlus, Users } from '../../components/icons'
 import { buttonClass, Field, inputClass, Segmented, toast } from '../../components/ui'
 import { cx } from '../../lib/cx'
 import { admin, type AdminUser, type Role } from './api'
@@ -79,7 +79,7 @@ export function AccountsSection() {
           options={(['all', 'customers', 'admins', 'blocked'] as const).map((value) => ({ value, label: a.accounts.filters[value] }))}
         />
       </div>
-      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.common.noResults} emptyBody={a.common.noResultsBody} onRetry={list.reload} art="people">
+      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.common.noResults} emptyBody={a.common.noResultsBody} onRetry={list.reload} icon={Users}>
         <DataTable
           label={a.sections.accounts}
           qa="admin-accounts"
@@ -380,9 +380,9 @@ function EditAccount({ user, onCancel, onSaved }: { user: AdminUser; onCancel: (
 
   return (
     <form onSubmit={submit} data-qa="account-edit-form" className="flex flex-col gap-4">
-      <Field label={a.accounts.name}>{({ id }) => <input id={id} required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} className={cx(inputClass(), 'h-12')} />}</Field>
+      <Field label={a.accounts.name}>{({ id }) => <input id={id} required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} className={cx(inputClass(), 'h-control')} />}</Field>
       <Field label={`${a.accounts.phone} (${a.common.optional})`}>
-        {({ id }) => <input id={id} type="tel" dir="ltr" maxLength={24} value={phone} onChange={(e) => setPhone(e.target.value)} className={cx(inputClass(), 'h-12 rtl:text-right')} />}
+        {({ id }) => <input id={id} type="tel" dir="ltr" maxLength={24} value={phone} onChange={(e) => setPhone(e.target.value)} className={cx(inputClass(), 'h-control rtl:text-right')} />}
       </Field>
       <FormError text={error} />
       <div className="flex flex-wrap justify-end gap-2">
@@ -423,7 +423,7 @@ function SetPassword({ user, onDone }: { user: AdminUser; onDone: () => void }) 
     <form onSubmit={submit} data-qa="account-password-form" className="flex flex-col gap-3 rounded-control border border-line bg-subtle p-4">
       <Field label={a.accounts.setPassword} hint={a.accounts.setPasswordHint}>
         {({ id, describedBy }) => (
-          <input id={id} type="password" dir="ltr" autoComplete="new-password" required minLength={12} value={password} aria-describedby={describedBy} onChange={(e) => setPassword(e.target.value)} className={cx(inputClass(), 'h-12')} />
+          <input id={id} type="password" dir="ltr" autoComplete="new-password" required minLength={12} value={password} aria-describedby={describedBy} onChange={(e) => setPassword(e.target.value)} className={cx(inputClass(), 'h-control')} />
         )}
       </Field>
       <FormError text={error} />
@@ -517,17 +517,17 @@ function NewAccountDialog({ open, onClose, onCreated }: { open: boolean; onClose
         />
         {admin_ && <p className="bg-warn-tint px-3 py-2.5 text-label text-warn">{a.accounts.adminNeeds}</p>}
         <Field label={a.accounts.name}>
-          {({ id }) => <input id={id} required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} data-qa="new-account-name" className={cx(inputClass(), 'h-12')} />}
+          {({ id }) => <input id={id} required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} data-qa="new-account-name" className={cx(inputClass(), 'h-control')} />}
         </Field>
         <Field label={admin_ ? a.accounts.email : `${a.accounts.email} (${a.common.optional})`}>
-          {({ id }) => <input id={id} type="email" dir="ltr" required={admin_} value={email} onChange={(e) => setEmail(e.target.value)} data-qa="new-account-email" className={cx(inputClass(), 'h-12')} />}
+          {({ id }) => <input id={id} type="email" dir="ltr" required={admin_} value={email} onChange={(e) => setEmail(e.target.value)} data-qa="new-account-email" className={cx(inputClass(), 'h-control')} />}
         </Field>
         <Field label={`${a.accounts.phone} (${a.common.optional})`}>
-          {({ id }) => <input id={id} type="tel" dir="ltr" maxLength={24} value={phone} onChange={(e) => setPhone(e.target.value)} data-qa="new-account-phone" className={cx(inputClass(), 'h-12 rtl:text-right')} />}
+          {({ id }) => <input id={id} type="tel" dir="ltr" maxLength={24} value={phone} onChange={(e) => setPhone(e.target.value)} data-qa="new-account-phone" className={cx(inputClass(), 'h-control rtl:text-right')} />}
         </Field>
         <Field label={admin_ ? a.accounts.password : `${a.accounts.password} (${a.common.optional})`} hint={a.accounts.passwordHint}>
           {({ id, describedBy }) => (
-            <input id={id} type="password" dir="ltr" autoComplete="new-password" required={admin_} minLength={12} value={password} aria-describedby={describedBy} onChange={(e) => setPassword(e.target.value)} data-qa="new-account-password" className={cx(inputClass(), 'h-12')} />
+            <input id={id} type="password" dir="ltr" autoComplete="new-password" required={admin_} minLength={12} value={password} aria-describedby={describedBy} onChange={(e) => setPassword(e.target.value)} data-qa="new-account-password" className={cx(inputClass(), 'h-control')} />
           )}
         </Field>
         <FormError text={error} />

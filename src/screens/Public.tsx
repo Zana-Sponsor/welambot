@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
-import { ChevronRight, LogIn } from '../components/icons'
+import { ChevronRight, Flag, LogIn, Search } from '../components/icons'
 import { Logo } from '../components/Logo'
 import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, PRESS } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
@@ -56,10 +56,10 @@ export function LoginScreen() {
         <div className="w-full max-w-[440px] rounded-panel border border-line bg-surface p-6 shadow-card sm:p-8">
           <div className="flex flex-col items-center text-center">
             <Logo variant="mark" height={48} decorative />
-            <h1 id="screen-title" tabIndex={-1} className="mt-5 text-display-sm text-fg outline-none">
+            <h1 id="screen-title" tabIndex={-1} className="mt-5 text-title text-fg outline-none">
               {t.login.title}
             </h1>
-            <p className="mt-2 text-body text-fg-2">{t.login.body}</p>
+            <p className="mt-2 text-label text-fg-2">{t.login.body}</p>
           </div>
           {__LIVE__ && <LoginError />}
           <button
@@ -69,7 +69,7 @@ export function LoginScreen() {
             aria-busy={leaving || undefined}
             disabled={leaving}
             // Facebook's own mark on a white button, as Meta's brand rules show it.
-            className={cx('mt-6 flex h-13 w-full items-center justify-center gap-3 rounded-control border border-line-strong bg-surface px-4 text-body text-fg shadow-card hover:bg-subtle disabled:opacity-70', PRESS)}
+            className={cx('mt-6 flex h-control-lg w-full items-center justify-center gap-2.5 rounded-control border border-line-strong bg-surface px-4 text-label text-fg shadow-button hover:bg-subtle disabled:opacity-70', PRESS)}
           >
             <BrandMark brand="facebook" size={24} fallback={<LogIn size={20} className="shrink-0 text-icon rtl:-scale-x-100" />} />
             {__LIVE__ && leaving ? liveText[lang].opening : t.login.facebook}
@@ -114,10 +114,10 @@ export function SelectPageScreen() {
         <div className="w-full max-w-[480px]">
           <div className="flex flex-col items-center text-center">
             <Logo variant="mark" height={48} decorative />
-            <h1 id="screen-title" tabIndex={-1} className="mt-5 text-display-sm text-fg outline-none">
+            <h1 id="screen-title" tabIndex={-1} className="mt-5 text-title text-fg outline-none">
               {t.selectPage.title}
             </h1>
-            <p className="mt-2 text-body text-fg-2">{t.selectPage.body}</p>
+            <p className="mt-2 text-label text-fg-2">{t.selectPage.body}</p>
           </div>
           {__LIVE__ && app.pages.length === 0 && <NoPages />}
           <ul className="mt-7 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card empty:hidden">
@@ -138,7 +138,7 @@ export function SelectPageScreen() {
                   >
                     <PageAvatar page={page} size={44} />
                     <span className="min-w-0 flex-1">
-                      <span className="block break-words text-body text-fg">
+                      <span className="block break-words text-label text-fg">
                         <bdi>{page.name}</bdi>
                       </span>
                       <span className="block text-caption text-fg-2">{planLine(planInfo(app, page), t)}</span>
@@ -166,7 +166,7 @@ function NoPages() {
   return (
     <EmptyState
       qa="no-pages"
-      art="pages"
+      icon={Flag}
       title={l.noPages}
       body={l.noPagesBody}
       className="mt-6"
@@ -196,7 +196,7 @@ export function NotFoundScreen() {
       <main id="main" tabIndex={-1} className="flex flex-1 flex-col items-center justify-center px-4 py-16 outline-none">
         <EmptyState
           qa="not-found-state"
-          art="notFound"
+          icon={Search}
           heading="h1"
           frame="none"
           title={t.notFound.title}

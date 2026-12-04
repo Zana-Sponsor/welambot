@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { mediaPath, useRouterActions, type MediaFilter } from '../app/router'
 import { useSettings } from '../app/settings'
+import { Clapperboard, FileText, Search } from '../components/icons'
 import { buttonClass, EmptyState, inputClass, ScreenHeader, Tabs } from '../components/ui'
 import { planInfo, postsState, selectedPage, useApp, type MediaType, type Post } from '../data/store'
 import { isUnlimited } from '../data/catalog'
@@ -59,7 +60,7 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
         placeholder={type === 'post' ? t.media.searchPosts : t.media.searchReels}
         aria-label={type === 'post' ? t.media.searchPosts : t.media.searchReels}
         data-qa="media-search"
-        className={cx(inputClass(), 'mb-4 h-12')}
+        className={cx(inputClass(), 'mb-4 h-control')}
       />
       <Tabs
         value={filter}
@@ -78,13 +79,13 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
             <PostsWaiting state={loading} pageId={page.id} instagram={page.platform === 'instagram'} />
           ) : all.length === 0 ? (
             <EmptyState
-              art={type === 'post' ? 'posts' : 'reels'}
+              icon={type === 'post' ? FileText : Clapperboard}
               title={type === 'post' ? t.media.emptyPosts : t.media.emptyReels}
               body={type === 'post' ? t.media.emptyPostsBody : t.media.emptyReelsBody}
             />
           ) : items.length === 0 && query.trim() ? (
             <EmptyState
-              art="search"
+              icon={Search}
               title={t.media.noResults}
               body={t.media.noResultsBody}
               action={{
@@ -99,15 +100,15 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
           ) : items.length === 0 ? (
             // Nothing with this status (no word searched): the way back to all of them.
             <EmptyState
-              art={type === 'post' ? 'postsFilter' : 'reelsFilter'}
+              icon={type === 'post' ? FileText : Clapperboard}
               title={t.media.noResults}
               body={t.media.noneInFilter}
               action={{ label: t.common.seeAll, onClick: () => navigate(mediaPath(type, 'all'), { replace: true }), qa: 'filter-clear' }}
             />
           ) : (
-            <div className={cx('grid gap-4', 'md:grid-cols-2 xl:grid-cols-3')}>
+            <div className="grid items-start gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
               {items.slice(0, shown).map((post) => (
-                <PostCard key={post.id} post={post} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} canLike={page?.canLike !== false} />
+                <PostCard key={post.id} post={post} page={page} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} canLike={page?.canLike !== false} />
               ))}
             </div>
           )}
