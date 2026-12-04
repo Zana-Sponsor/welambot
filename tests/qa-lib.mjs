@@ -327,6 +327,8 @@ export async function openPage({
   api,
   /** The browser as a phone says it is (an Android phone, say); none: the headless browser's own. */
   userAgent,
+  /** The template editor: 'full' (More options and the preview open, the message builder on) or 'plain' (a first visit). */
+  editor = 'full',
 } = {}) {
   const mobile = width < 1024
   const context = await ctx.browser.newContext({
@@ -340,12 +342,15 @@ export async function openPage({
     ...(userAgent ? { userAgent } : {}),
   })
   await context.addInitScript(
-    ({ lang, theme }) => {
+    ({ lang, theme, editor }) => {
       if (sessionStorage.getItem('qa-seeded')) return
       localStorage.setItem('welambot.settings', JSON.stringify({ lang, theme, sidebarCollapsed: false }))
+      // The template editor as a device that uses all of it left it: "More options" and the preview open and
+      // the message builder on. `editor: 'plain'`: as a first visit finds it, a reply and its rows to tick.
+      if (editor !== 'plain') localStorage.setItem('welambot.editor', JSON.stringify({ more: true, builder: true, preview: true }))
       sessionStorage.setItem('qa-seeded', '1')
     },
-    { lang, theme },
+    { lang, theme, editor },
   )
   if (init) await context.addInitScript(init)
   const db = api ? await api.attach(context) : await standInDatabase(context, dbOptions)
@@ -459,7 +464,7 @@ export async function frames(page, action, ms = 900) {
 // ---------------------------------------------------------------- design tokens the audit allows
 // Every colour on screen must be one of these (from src/styles/index.css), in light or dark.
 export const PALETTE = {
-  light: ['#ffffff', '#f5f8fc', '#edf4ff', '#e3e8ef', '#cdd5df', '#101828', '#475467', '#5d677a', '#0866ff', '#005aee', '#004ddc', '#0041cb', '#0757d9', '#3a8dff', '#b42318', '#fef3f2', '#b54708', '#fffaeb', '#8a94a6', '#d92d20', 'rgba(8,12,20,0.6)'],
+  light: ['#ffffff', '#f6f7f9', '#edf4ff', '#e4e7ec', '#d0d5dd', '#101828', '#475467', '#5d677a', '#0866ff', '#005aee', '#004ddc', '#0041cb', '#0757d9', '#3a8dff', '#b42318', '#fef3f2', '#b54708', '#fffaeb', '#8a94a6', '#d92d20', 'rgba(8,12,20,0.6)'],
   dark: ['#0b111b', '#0f1724', '#131d2c', '#10284d', '#223044', '#34445c', '#e6ebf2', '#b4bdca', '#9aa4b3', '#0866ff', '#005aee', '#004ddc', '#0041cb', '#7db1ff', '#6aa6ff', '#ffffff', '#ff7a6e', '#33191a', '#f5b94f', '#2a2112', '#7b879a', '#d92d20', 'rgba(0,0,0,0.72)'],
   // Overlays drawn on top of artwork (reel play button, remove-image button).
   shared: ['rgba(16,24,40,0.6)', 'rgba(16,24,40,0.7)', '#ffffff'],
@@ -492,7 +497,12 @@ export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 
   // buyer's city, the Excel download)
   'message-circle-question', 'clipboard-list', 'lock', 'shopping-bag', 'map-pin', 'download',
   // the message composer: recording and playing a voice, moving a part, uploading a file, copying a product
-  'mic', 'pause', 'square', 'arrow-up', 'arrow-down', 'upload', 'trash-2', 'copy']
+  'mic', 'pause', 'square', 'arrow-up', 'arrow-down', 'upload', 'trash-2', 'copy',
+  // a template card's two actions: edit (and delete, the composer's trash-2)
+  'pencil',
+  // a post card and the reply preview, as the platforms lay a post out: Instagram's heart, the way to the post
+  // itself; the marks of empty places (a page to choose, activity, a failure)
+  'heart', 'heart-active', 'external-link', 'flag', 'activity', 'triangle-alert']
 
 // ---------------------------------------------------------------- in-page audit
 export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
@@ -638,8 +648,10 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
     })
     .map(describe)
 
-  // Soft corners from one scale (index.css --radius-*): 6, 12, 16 or 24 px, or a pill. Anything else is off-scale.
-  const RADII = [6, 12, 16, 24]
+  // Corners from one scale (index.css --radius-*): 6 px (tags and small marks), 8 px (buttons, fields, rows),
+  // 10 px (cards), 12 px (sheets, dialogs, menus), 16 px (a chat bubble in the reply preview) or a pill.
+  // Anything else is off-scale.
+  const RADII = [6, 8, 10, 12, 16]
   const rounded = []
   // Every colour from the palette (artwork and videos excepted).
   const offPalette = new Map()
@@ -677,8 +689,9 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
   const offColorIcons = icons
     .filter((s) => {
       const c = parse(style(s).color)
-      // A status icon (in a pill or a mark that says good, waiting or bad) takes its status colour from the palette.
-      if (s.closest('[data-tone]')) return !inPalette(c)
+      // A status icon (in a pill or a mark that says good, waiting or bad) takes its status colour from the palette;
+      // so do the reply preview's, drawn as the platforms draw theirs (grey, a liked heart red).
+      if (s.closest('[data-tone], [data-qa=reply-preview]')) return !inPalette(c)
       return !iconTokens.some((t) => Math.abs(t.r - c.r) <= 3 && Math.abs(t.g - c.g) <= 3 && Math.abs(t.b - c.b) <= 3)
     })
     .map((s) => `${s.dataset.icon} ${style(s).color}`)

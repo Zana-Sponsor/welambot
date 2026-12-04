@@ -1,17 +1,18 @@
-import { useEffect, useId, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { useId, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from '../../app/router'
 import { cx } from '../../lib/cx'
 import { ArrowLeft, Check, type IconComponent } from '../icons'
-import type { ArtName } from '../illustrations'
 import { Picture } from '../Picture'
 import { Button, PRESS } from './button'
 
 /*
  * The building blocks, shadcn/ui's way: each component in its own file here (button, switch, tabs), drawn
- * with Welambot's tokens. One brand colour; soft corners from one scale (index.css --radius-*); badges, chips,
- * ✓ marks, avatars and switches are round.
+ * with Welambot's tokens. One brand colour; square cards and 2px controls from one scale (index.css
+ * --radius-*); ✓ marks, counts, avatars and switches are round. Sizes come from the device (index.css
+ * --wb-control): nothing here sets a height of its own in pixels.
  */
-export { Button, buttonClass, buttonVariants, CARD_PRESS, PRESS, type ButtonVariant } from './button'
+export { Button, buttonClass, buttonVariants, CARD_PRESS, PRESS, type ButtonSize, type ButtonVariant } from './button'
 export { Switch } from './switch'
 export { Tabs, TabsContent, TabsList, TabsRoot, TabsTrigger } from './tabs'
 
@@ -29,10 +30,10 @@ export function IconButton({ label, icon: Icon, iconClassName, badge, className,
       ref={ref}
       type="button"
       aria-label={label}
-      className={cx('relative inline-flex size-11 shrink-0 items-center justify-center rounded-pill text-fg hover:bg-subtle active:bg-tint', PRESS, className)}
+      className={cx('relative inline-flex size-control shrink-0 items-center justify-center rounded-control text-fg hover:bg-subtle active:bg-tint', PRESS, className)}
       {...rest}
     >
-      <Icon size={22} className={cx('text-icon', iconClassName)} />
+      <Icon size={20} className={cx('text-icon', iconClassName)} />
       {badge !== undefined && badge > 0 && (
         <span
           aria-hidden="true"
@@ -68,12 +69,12 @@ export function RadioMark({ selected, size = 22 }: { selected: boolean; size?: n
   return <span aria-hidden="true" style={{ width: size, height: size }} className="inline-flex shrink-0 rounded-pill border-2 border-line-strong bg-surface" />
 }
 
-/** A small rounded label: "Recommended", a saving, a count. */
+/** A small tag: "Recommended", a saving, a status. */
 export function Pill({ children, tone = 'plain', className }: { children: ReactNode; tone?: 'plain' | 'accent' | 'tint'; className?: string }) {
   return (
     <span
       className={cx(
-        'inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-pill px-3 text-caption',
+        'inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-mark px-2 text-caption',
         tone === 'accent' && 'bg-accent text-on-accent',
         tone === 'tint' && 'bg-tint text-accent-text',
         tone === 'plain' && 'border border-line bg-surface text-fg-2',
@@ -129,14 +130,14 @@ export function Card({ children, className, qa }: { children: ReactNode; classNa
  */
 export function ScreenHeader({ title, action, sub, back }: { title: string; action?: ReactNode; sub?: ReactNode; back?: { label: string; onClick: () => void } }) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-      <div className="flex min-w-0 items-center gap-1.5">
+    <div className="mb-4 flex min-h-control flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex min-w-0 items-center gap-1">
         {back && <BackButton label={back.label} onClick={back.onClick} className="-ms-2.5" />}
         <div className="min-w-0">
-          <h1 id="screen-title" tabIndex={-1} className="text-balance text-display-sm text-fg outline-none">
+          <h1 id="screen-title" tabIndex={-1} className="text-balance text-title text-fg outline-none">
             {title}
           </h1>
-          {sub && <div className="mt-1 text-label text-fg-2">{sub}</div>}
+          {sub && <div className="text-label text-fg-2">{sub}</div>}
         </div>
       </div>
       {action}
@@ -151,8 +152,8 @@ export function BackButton({ label, onClick, className }: { label: string; onCli
 
 export function SectionTitle({ children, action, id }: { children: ReactNode; action?: ReactNode; id?: string }) {
   return (
-    <div className="mb-3 flex min-h-11 items-center justify-between gap-3">
-      <h2 id={id} className="text-title-sm text-fg">
+    <div className="mb-2 flex min-h-control items-center justify-between gap-3">
+      <h2 id={id} className="text-body text-fg">
         {children}
       </h2>
       {action}
@@ -197,8 +198,8 @@ export function Field({ label, hideLabel, hint, error, children }: FieldProps) {
 
 export const inputClass = (invalid?: boolean) =>
   cx(
-    'w-full rounded-control border bg-surface px-3.5 text-body text-fg placeholder:text-fg-3 transition-[border-color,box-shadow] duration-100',
-    'focus:border-accent focus:shadow-[0_0_0_4px_var(--c-tint)] focus-visible:outline-offset-0',
+    'w-full rounded-control border bg-surface px-3 text-field text-fg placeholder:text-fg-3 transition-[border-color,box-shadow] duration-100',
+    'focus:border-accent focus:shadow-[0_0_0_3px_var(--c-tint)] focus-visible:outline-offset-0',
     invalid ? 'border-danger' : 'border-line-strong',
   )
 
@@ -223,10 +224,12 @@ export function Segmented<T extends string>({
 }) {
   return (
     <fieldset>
-      <legend className="mb-2 text-label text-fg">{legend}</legend>
-      <div className="grid gap-1 rounded-control bg-subtle p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
-        {options.map((option) => (
-          <label key={option.value} className="relative block">
+      <legend className="mb-1.5 text-label text-fg">{legend}</legend>
+      {/* One outlined row, split by hairlines; the chosen part is tinted. The outline is drawn outside the row,
+          so each part keeps the device's full control height. */}
+      <div className="grid h-control overflow-hidden rounded-control bg-surface shadow-[0_0_0_1px_var(--c-line-strong)]" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+        {options.map((option, index) => (
+          <label key={option.value} className={cx('relative block', index > 0 && 'border-s border-line-strong')}>
             <input
               type="radio"
               name={name}
@@ -240,9 +243,9 @@ export function Segmented<T extends string>({
               data-qa="segment"
               data-value={option.value}
               className={cx(
-                'flex h-11 cursor-pointer items-center justify-center rounded-control px-2 text-label text-fg-2 transition-colors duration-100',
-                'hover:text-fg peer-checked:bg-accent peer-checked:text-on-accent peer-checked:shadow-card',
-                'peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-4 peer-focus-visible:outline-on-accent',
+                'flex h-full cursor-pointer items-center justify-center px-2 text-label text-fg-2 transition-colors duration-100',
+                'hover:bg-subtle hover:text-fg peer-checked:bg-tint peer-checked:text-accent-text',
+                'peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-2 peer-focus-visible:outline-accent',
               )}
             >
               <span className="truncate">{option.label}</span>
@@ -256,48 +259,6 @@ export function Segmented<T extends string>({
 
 /* ------------------------------------------------------------------ empty states */
 
-type Illustrations = typeof import('../illustrations')
-let illustrations: Illustrations | null = null
-let illustrationsLoading: Promise<Illustrations> | null = null
-
-/** The illustrations are a download of their own: fetched by the first empty state, or ahead when the app is idle. */
-export function loadIllustrations(): Promise<Illustrations> {
-  illustrationsLoading ??= import('../illustrations').then(
-    (module) => (illustrations = module),
-    (error: unknown) => {
-      illustrationsLoading = null
-      throw error
-    },
-  )
-  return illustrationsLoading
-}
-
-/**
- * The illustration's square, kept at its size from the start so nothing moves when the drawing arrives (at
- * once once it has been fetched; the first time it fades in).
- */
-function Art({ name, size }: { name: ArtName; size: number }) {
-  const [ready, setReady] = useState(() => illustrations !== null)
-  const [late] = useState(() => illustrations === null)
-  useEffect(() => {
-    if (ready) return
-    let live = true
-    loadIllustrations().then(
-      () => live && setReady(true),
-      () => undefined,
-    )
-    return () => {
-      live = false
-    }
-  }, [ready])
-  const Drawing = illustrations?.Illustration
-  return (
-    <span aria-hidden="true" style={{ width: size, height: size }} className={cx('block shrink-0', late && ready && 'animate-[wb-appear_200ms_ease-out_both]')}>
-      {ready && Drawing && <Drawing name={name} size={size} />}
-    </span>
-  )
-}
-
 export interface EmptyAction {
   label: string
   /** A screen to go to, or what the button does. */
@@ -307,20 +268,18 @@ export interface EmptyAction {
 }
 
 /**
- * Every place with nothing to show (empty, not found, failed to load, or opened by a plan) has the same shape:
- * Welambot's own illustration for that place, a short heading, one or two lines on what fills it, and at most
- * one action, always the same quiet (outlined) button. Only the drawing and the words change. 96 px drawing,
- * then 20 / 6 / 24 px steps; the text column stops at 40 characters. `frame`: a card of its own on a screen;
- * `inset` inside a form (no shadow, the subtle fill); `none` inside a panel or a card that is already there.
- * `children`: more under the words (the plans' locks: what a plan adds, as ticked lines). `actions`: where a
- * place needs more than the one button (a screen that is only this: choosing a page, a page not found), its
- * buttons in the same row.
+ * Every place with nothing to show (empty, not found, failed to load, or opened by a plan) has the same plain
+ * shape: one small outlined icon for what belongs there, a short heading, one short line on what fills it, and
+ * at most one action, always the same quiet (outlined) button. No drawings and no stack of texts: only the icon
+ * and the few words change. A 40 px tile, then 16 / 4 / 20 px steps; the text column stops at 44 characters.
+ * `frame`: a card of its own on a screen; `inset` inside a form (no shadow, the subtle fill); `none` inside a
+ * panel or a card that is already there. `actions`: where a place needs more than the one button (a screen that
+ * is only this: choosing a page, a page not found), its buttons in the same row.
  */
 export function EmptyState({
-  art,
+  icon: Icon,
   title,
   body,
-  children,
   action,
   actions,
   frame = 'card',
@@ -329,10 +288,9 @@ export function EmptyState({
   qa = 'empty-state',
   className,
 }: {
-  art: ArtName
+  icon: IconComponent
   title: string
   body?: ReactNode
-  children?: ReactNode
   action?: EmptyAction
   actions?: ReactNode
   frame?: 'card' | 'inset' | 'none'
@@ -351,20 +309,21 @@ export function EmptyState({
       aria-labelledby={id}
       className={cx(
         'flex flex-col items-center text-center',
-        frame === 'card' && 'rounded-card border border-line bg-surface px-6 py-10 shadow-card sm:px-8 sm:py-12',
-        frame === 'inset' && 'rounded-card border border-line bg-subtle px-5 py-8 sm:px-8',
+        frame === 'card' && 'rounded-card border border-line bg-surface px-5 py-10 shadow-card sm:px-8',
+        frame === 'inset' && 'rounded-card border border-line bg-subtle px-5 py-8',
         frame === 'none' && 'px-4 py-8',
         className,
       )}
     >
-      <Art name={art} size={compact ? 80 : 96} />
-      <Heading id={id} className={cx('mt-5 max-w-[34ch] text-balance text-title-sm text-fg', heading === 'h1' && 'outline-none')} tabIndex={heading === 'h1' ? -1 : undefined}>
+      <span aria-hidden="true" data-qa="empty-mark" className={cx('flex shrink-0 items-center justify-center rounded-control border border-line bg-surface shadow-button', compact ? 'size-9' : 'size-10')}>
+        <Icon size={compact ? 18 : 20} className="text-icon" />
+      </span>
+      <Heading id={id} className={cx('mt-4 max-w-[34ch] text-balance text-body text-fg', heading === 'h1' && 'outline-none')} tabIndex={heading === 'h1' ? -1 : undefined}>
         {title}
       </Heading>
-      {body && <p className="mt-1.5 max-w-[40ch] text-balance text-label text-fg-2">{body}</p>}
-      {children}
+      {body && <p className="mt-1 max-w-[44ch] text-balance text-label text-fg-2">{body}</p>}
       {action && <EmptyStateAction action={action} qa={qa} />}
-      {actions && <div className="mt-6 flex w-full flex-col items-stretch justify-center gap-3 sm:w-auto sm:flex-row sm:items-center">{actions}</div>}
+      {actions && <div className="mt-5 flex w-full flex-col items-stretch justify-center gap-2.5 sm:w-auto sm:flex-row sm:items-center">{actions}</div>}
     </section>
   )
 }
@@ -373,7 +332,7 @@ function EmptyStateAction({ action, qa }: { action: EmptyAction; qa: string }) {
   const name = action.qa ?? `${qa}-action`
   if (action.to) {
     return (
-      <Button asChild variant="secondary" className="mt-6 min-w-40">
+      <Button asChild variant="secondary" className="mt-5 min-w-36">
         <Link to={action.to} data-qa={name}>
           {action.label}
         </Link>
@@ -381,7 +340,7 @@ function EmptyStateAction({ action, qa }: { action: EmptyAction; qa: string }) {
     )
   }
   return (
-    <Button variant="secondary" onClick={action.onClick} data-qa={name} className="mt-6 min-w-40">
+    <Button variant="secondary" onClick={action.onClick} data-qa={name} className="mt-5 min-w-36">
       {action.label}
     </Button>
   )
@@ -431,15 +390,16 @@ function subscribeToasts(listener: () => void) {
 
 export function Toaster() {
   const items = useSyncExternalStore(subscribeToasts, () => toasts, () => toasts)
-  return (
+  // Outside the app's root, so a toast's Undo still answers while a panel or a sheet makes the page behind inert.
+  return createPortal(
     <div
       aria-live="polite"
       className="pointer-events-none fixed inset-x-0 bottom-0 z-[70] flex flex-col items-center gap-2 px-4 pb-[max(16px,env(safe-area-inset-bottom))]"
     >
       {items.map((item) =>
         item.action ? (
-          <div key={item.id} data-qa="toast" className="wb-toast wb-toast-long pointer-events-auto flex items-center gap-2 rounded-control bg-fg py-1 pe-1 ps-4 text-label text-bg shadow-overlay">
-            <span className="py-2">{item.text}</span>
+          <div key={item.id} data-qa="toast" className="wb-toast wb-toast-long pointer-events-auto flex items-center gap-1 rounded-control bg-fg py-0.5 pe-1 ps-3.5 text-label text-bg shadow-overlay">
+            <span className="py-1.5">{item.text}</span>
             <button
               type="button"
               data-qa="toast-action"
@@ -447,17 +407,18 @@ export function Toaster() {
                 dismiss(item.id)
                 item.action?.run()
               }}
-              className="h-11 px-3 text-label text-bg underline underline-offset-4 hover:opacity-80"
+              className="h-control px-3 text-label text-bg underline underline-offset-4 hover:opacity-80"
             >
               {item.action.label}
             </button>
           </div>
         ) : (
-          <p key={item.id} data-qa="toast" className="wb-toast rounded-control bg-fg px-4 py-3 text-label text-bg shadow-overlay">
+          <p key={item.id} data-qa="toast" className="wb-toast rounded-control bg-fg px-3.5 py-2.5 text-label text-bg shadow-overlay">
             {item.text}
           </p>
         ),
       )}
-    </div>
+    </div>,
+    document.body,
   )
 }

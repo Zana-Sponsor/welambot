@@ -3,6 +3,7 @@ import { useEffect, type ReactNode } from 'react'
 import { RouterProvider } from './app/router'
 import { SettingsProvider, useSettings } from './app/settings'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { TriangleAlert } from './components/icons'
 import { buttonClass, EmptyState } from './components/ui'
 import { bootDone } from './lib/boot'
 import { AppShell } from './shell/AppShell'
@@ -16,7 +17,7 @@ function AppCrash() {
     <div role="alert" className="flex min-h-dvh flex-col items-center justify-center p-6">
       <EmptyState
         qa="app-crash"
-        art="error"
+        icon={TriangleAlert}
         frame="none"
         title={t.errors.title}
         body={t.errors.body}

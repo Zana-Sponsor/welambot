@@ -51,15 +51,15 @@ export function MeSection() {
           {/* The e-mail, for password managers. */}
           <input type="email" autoComplete="username" value={me.email} readOnly hidden />
           <Field label={a.me.current}>
-            {({ id }) => <input id={id} type="password" dir="ltr" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} data-qa="me-current" className={cx(inputClass(), 'h-12')} />}
+            {({ id }) => <input id={id} type="password" dir="ltr" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} data-qa="me-current" className={cx(inputClass(), 'h-control')} />}
           </Field>
           <Field label={a.me.next} hint={a.me.hint}>
             {({ id, describedBy }) => (
-              <input id={id} type="password" dir="ltr" autoComplete="new-password" required minLength={12} value={next} aria-describedby={describedBy} onChange={(e) => setNext(e.target.value)} data-qa="me-next" className={cx(inputClass(), 'h-12')} />
+              <input id={id} type="password" dir="ltr" autoComplete="new-password" required minLength={12} value={next} aria-describedby={describedBy} onChange={(e) => setNext(e.target.value)} data-qa="me-next" className={cx(inputClass(), 'h-control')} />
             )}
           </Field>
           <Field label={a.me.repeat}>
-            {({ id }) => <input id={id} type="password" dir="ltr" autoComplete="new-password" required minLength={12} value={repeat} onChange={(e) => setRepeat(e.target.value)} data-qa="me-repeat" className={cx(inputClass(), 'h-12')} />}
+            {({ id }) => <input id={id} type="password" dir="ltr" autoComplete="new-password" required minLength={12} value={repeat} onChange={(e) => setRepeat(e.target.value)} data-qa="me-repeat" className={cx(inputClass(), 'h-control')} />}
           </Field>
           <FormError text={error} />
           <div className="flex justify-end">

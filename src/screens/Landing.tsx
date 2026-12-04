@@ -73,7 +73,7 @@ function Partners() {
                   data-qa="partner"
                   data-partner={partner.brand}
                   className={cx(
-                    'me-3 flex h-12 shrink-0 items-center gap-2.5 rounded-pill border border-line bg-surface ps-2.5 pe-4.5 shadow-card lg:me-5 lg:h-16 lg:gap-3 lg:ps-3 lg:pe-6 motion-reduce:mx-1.5 lg:motion-reduce:mx-2',
+                    'me-3 flex h-12 shrink-0 items-center gap-2.5 rounded-control border border-line bg-surface ps-2.5 pe-4.5 shadow-card lg:me-5 lg:h-16 lg:gap-3 lg:ps-3 lg:pe-6 motion-reduce:mx-1.5 lg:motion-reduce:mx-2',
                     index >= PARTNERS.length && 'motion-reduce:hidden',
                   )}
                 >
@@ -95,7 +95,7 @@ function Partners() {
   )
 }
 
-const ABOUT_LINK = 'inline-flex min-h-11 min-w-11 items-center text-label text-fg-2 transition-colors duration-100 hover:text-fg'
+const ABOUT_LINK = 'inline-flex min-h-control min-w-control items-center text-label text-fg-2 transition-colors duration-100 hover:text-fg'
 
 function AboutGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -187,7 +187,7 @@ function HowItWorks() {
                       aria-hidden="true"
                       data-round=""
                       className={cx(
-                        'flex size-10 shrink-0 items-center justify-center rounded-pill text-body tabular-nums',
+                        'flex size-10 shrink-0 items-center justify-center rounded-control text-body tabular-nums',
                         selected ? 'bg-accent text-on-accent' : 'bg-tint text-accent-text',
                       )}
                     >
@@ -257,7 +257,7 @@ export function LandingScreen() {
             <ul className="flex items-center justify-center gap-1">
               {SECTIONS.map((id) => (
                 <li key={id}>
-                  <SectionLink id={id} className="inline-flex h-11 items-center px-3 text-label text-fg-2 transition-colors duration-100 hover:text-fg">
+                  <SectionLink id={id} className="inline-flex h-control items-center px-3 text-label text-fg-2 transition-colors duration-100 hover:text-fg">
                     {t.landing.nav[id]}
                   </SectionLink>
                 </li>
@@ -277,7 +277,7 @@ export function LandingScreen() {
         <section aria-labelledby="screen-title" className="mx-auto grid max-w-[1200px] items-center gap-12 px-4 pb-16 pt-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-16 lg:px-8 lg:pb-24 lg:pt-14">
           <div>
             <p className="mb-6 flex flex-wrap items-center gap-2 text-label text-fg">
-              <span className="inline-flex h-10 items-center gap-2 rounded-pill border border-line bg-surface pe-4 ps-2 shadow-card">
+              <span className="inline-flex h-10 items-center gap-2 rounded-control border border-line bg-surface pe-4 ps-2 shadow-card">
                 <BrandMark brand="facebook" size={24} />
                 {facebook}
               </span>
@@ -288,10 +288,10 @@ export function LandingScreen() {
             <p className="mt-5 max-w-[560px] text-body text-fg-2 lg:text-title-sm">{t.landing.heroBody}</p>
             {/* Two buttons of one width, side by side (they share the row equally on phones). */}
             <div className="mt-8 grid grid-cols-2 gap-3 sm:flex">
-              <Link to={start} data-qa="hero-start" className={buttonClass('primary', 'h-12 px-6 text-body sm:min-w-44')}>
+              <Link to={start} data-qa="hero-start" className={buttonClass('primary', 'px-6 sm:min-w-44', 'lg')}>
                 {signedIn ? t.landing.openApp : t.landing.start}
               </Link>
-              <SectionLink id="packages" className={buttonClass('secondary', 'h-12 px-6 text-body sm:min-w-44')}>
+              <SectionLink id="packages" className={buttonClass('secondary', 'px-6 sm:min-w-44', 'lg')}>
                 {t.landing.heroSecondary}
               </SectionLink>
             </div>
@@ -322,7 +322,7 @@ export function LandingScreen() {
                   lines={lines}
                   badge={badgeOf(pkg, packages)}
                   action={
-                    <Link to={startFor(pkg)} data-qa="package-start" className={buttonClass(pkg.recommended ? 'primary' : 'secondary', 'mt-6 h-12 w-full text-body')}>
+                    <Link to={startFor(pkg)} data-qa="package-start" className={buttonClass(pkg.recommended ? 'primary' : 'secondary', 'mt-6 w-full', 'lg')}>
                       {pkg.free ? t.landing.startFree : t.landing.start}
                     </Link>
                   }
@@ -407,7 +407,7 @@ export function LandingScreen() {
           </AboutGroup>
           <div className="col-span-2 sm:col-span-1">
             <h3 className="text-label text-fg">{t.landing.addressTitle}</h3>
-            <address data-qa="about-address" className="mt-1.5 py-[11px] text-label not-italic text-fg-2">
+            <address data-qa="about-address" className="mt-1.5 py-field-y text-label not-italic text-fg-2">
               {t.landing.address}
             </address>
           </div>

@@ -1,10 +1,11 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { Clock, MessageCircle, MessageCircleActive, ThumbsUp, ThumbsUpActive } from '../components/icons'
+import { Clock, ExternalLink, Heart, HeartActive, MessageCircle, MessageCircleActive, ThumbsUp, ThumbsUpActive } from '../components/icons'
 import { MediaArt } from '../components/MediaArt'
-import { CheckBadge, PRESS, Switch, toast } from '../components/ui'
-import { setAutoLike, togglePost, type Post } from '../data/store'
+import { PageAvatar } from '../components/PageAvatar'
+import { CheckBadge, Switch, toast } from '../components/ui'
+import { setAutoLike, togglePost, type Page, type Post } from '../data/store'
 import { parseDate } from '../i18n'
 import { cx } from '../lib/cx'
 
@@ -20,14 +21,32 @@ function usePop(on: boolean): [boolean, () => void] {
   return [pop, () => setPop(false)]
 }
 
+/** One action of the row under a post, as the platforms draw theirs: flat, its icon solid and blue when on. */
+const ACTION = 'flex h-control min-w-0 items-center justify-center gap-2 px-2 text-label transition-colors duration-150 ease-soft hover:bg-subtle active:bg-tint'
+
 /**
- * One post or reel: on/off in one click, comment likes in one click, replies one click away.
- * The tick shows what is on at a glance; the two actions are soft buttons that turn blue when on.
- * `canLike` false (an Instagram account whose business did not allow liking): replies only.
+ * One post or reel, laid out as its platform shows it, so the owner recognises it at a glance. Facebook: the
+ * page's picture and name, the words, then the picture across the card (a post of words alone has none, as on
+ * Facebook). Instagram: the account, the picture (square; a reel taller), then the words. Under it, where the
+ * platform has like, comment and share, are this
+ * app's own three: comment likes on or off in one click, the replies (one click away), and the post itself on
+ * the platform. The switch in the header turns its replies on or off; the tick shows what is on at a glance.
+ * `canLike` false (an Instagram account whose business did not allow liking): no like.
  */
-export const PostCard = memo(function PostCard({ post, templateName, canLike = true }: { post: Post; templateName: string | null; canLike?: boolean }) {
+export const PostCard = memo(function PostCard({
+  post,
+  page,
+  templateName,
+  canLike = true,
+}: {
+  post: Post
+  page: Pick<Page, 'name' | 'picture' | 'platform' | 'handle'>
+  templateName: string | null
+  canLike?: boolean
+}) {
   const { t } = useSettings()
   const { openOverlay } = useRouterActions()
+  const instagram = page.platform === 'instagram'
   const published = parseDate(post.date)
   const when = post.scheduledAt
     ? t.formatDayTime(new Date(post.scheduledAt))
@@ -44,94 +63,117 @@ export const PostCard = memo(function PostCard({ post, templateName, canLike = t
     else if (result === 'noPlan') toast(t.toast.noPlan)
   }
 
+  const Like = instagram ? Heart : ThumbsUp
+  const LikeActive = instagram ? HeartActive : ThumbsUpActive
+  const on = 'text-accent-text'
+  const off = 'text-fg-2'
+
+  const words: ReactNode = (
+    <p dir="auto" className={cx('px-3 text-start text-label text-fg', instagram ? 'line-clamp-2 pt-2.5' : 'line-clamp-3 pt-2')}>
+      {post.caption}
+    </p>
+  )
+  // A Facebook post of words alone has no picture, so its card has no empty box either; a reel and every
+  // Instagram post always have one (the Welambot mark holds its place until it arrives, or if it cannot).
+  const hasPicture = instagram || post.type === 'reel' || Boolean(post.image)
+  const picture: ReactNode = hasPicture && (
+    <div data-qa="post-picture" className={cx('border-y border-line', !instagram && 'mt-2.5')}>
+      <MediaArt type={post.type} label={post.caption} src={post.image} shape={instagram ? (post.type === 'reel' ? 'tall' : 'square') : post.type === 'reel' ? 'square' : 'wide'} />
+    </div>
+  )
+  const actions: ReactNode = (
+    <div className={cx('flex', instagram ? 'border-b border-line' : 'mt-2 border-t border-line')}>
+      {canLike && (
+        <button type="button" aria-pressed={post.autoLike} onClick={() => setAutoLike(post.id, !post.autoLike)} data-qa="auto-like" className={cx(ACTION, 'flex-1', post.autoLike ? on : off)}>
+          {post.autoLike ? (
+            <LikeActive size={18} onAnimationEnd={endLikePop} className={cx('shrink-0 text-accent dark:text-accent-text', likePop && 'animate-pop')} />
+          ) : (
+            <Like size={18} className="shrink-0 text-icon" />
+          )}
+          <span className="min-w-0">{t.card.autoLike}</span>
+        </button>
+      )}
+      <button type="button" onClick={() => openOverlay('reply', post.id)} aria-haspopup="dialog" data-qa="reply-button" className={cx(ACTION, 'flex-1', post.active ? on : off)}>
+        {post.active ? (
+          <MessageCircleActive size={18} onAnimationEnd={endReplyPop} className={cx('shrink-0 text-accent dark:text-accent-text', replyPop && 'animate-pop')} />
+        ) : (
+          <MessageCircle size={18} className="shrink-0 text-icon" />
+        )}
+        <span className="min-w-0">{t.card.reply}</span>
+      </button>
+      {/* Where the platform has "share": the post itself, on the platform (live posts have its address). */}
+      {post.link && (
+        <a
+          href={post.link}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={instagram ? t.menu.openInstagram : t.card.openFacebook}
+          title={instagram ? t.menu.openInstagram : t.card.openFacebook}
+          data-qa="post-open"
+          className={cx(ACTION, 'w-control shrink-0', off)}
+        >
+          <ExternalLink size={18} className="shrink-0 text-icon" />
+        </a>
+      )}
+    </div>
+  )
+  const note: ReactNode = (
+    <p data-qa="post-template" className={cx('px-3 text-caption text-fg-3', instagram ? 'pb-3 pt-1' : 'pt-2.5')}>
+      {templateName ? t.card.template(templateName) : t.card.noTemplate}
+      {post.scheduledAt && post.active && ` · ${t.card.startsOnPublish}`}
+    </p>
+  )
+
   return (
     <article
       data-qa="post-card"
       data-post={post.id}
       data-active={post.active}
       data-scheduled={post.scheduledAt ? 'true' : undefined}
-      className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4 shadow-card"
+      data-platform={instagram ? 'instagram' : 'facebook'}
+      className="flex flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card"
     >
-      <header className="flex min-h-11 items-center gap-2">
-        <p className="flex min-w-0 flex-1 items-center gap-2 text-label">
-          {post.scheduledAt ? (
-            // Scheduled: the status and when it goes live on two lines, so the time is never cut off.
-            <>
-              <Clock size={18} className="shrink-0 text-icon" />
-              <span className="min-w-0">
-                <span className="block text-fg">{t.media.scheduled}</span>
-                <span className="block text-caption text-fg-3 tabular-nums">{when}</span>
-              </span>
-            </>
-          ) : (
-            <>
-              {post.active && <CheckBadge size={16} />}
-              {/* One run of text, so the space either side of the dot is the same. */}
-              <span className="min-w-0 truncate">
-                <span className={post.active ? 'text-accent-text' : 'text-fg-3'}>{post.active ? t.card.active : t.card.inactive}</span>
-                <span className="text-fg-3"> · {when}</span>
-              </span>
-            </>
-          )}
-        </p>
+      <header className="flex items-center gap-2.5 px-3 pb-0.5 pt-2.5">
+        <PageAvatar page={page} size={36} />
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-label text-fg">
+            <bdi>{instagram && page.handle ? page.handle : page.name}</bdi>
+          </p>
+          {/* Under the name, where the platform has the time: this post's state, then when it was (or will be) published. */}
+          <p className="flex flex-wrap items-center gap-x-1.5 text-caption text-fg-3">
+            {post.scheduledAt ? (
+              <>
+                <Clock size={14} className="shrink-0 text-icon" />
+                <span className="text-fg-2">{t.media.scheduled}</span>
+                <span className="tabular-nums">{when}</span>
+              </>
+            ) : (
+              <>
+                {post.active && <CheckBadge size={14} />}
+                <span className={post.active ? 'text-accent-text' : undefined}>{post.active ? t.card.active : t.card.inactive}</span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">{when}</span>
+              </>
+            )}
+          </p>
+        </div>
         <Switch checked={post.active} onChange={onToggle} label={`${t.card.toggle}: ${post.caption}`} qa="post-switch" />
       </header>
-      {/* A thumbnail beside the caption keeps the card short. */}
-      <div className="flex flex-1 gap-3">
-        <div className="w-[84px] shrink-0 self-start overflow-hidden rounded-control">
-          <MediaArt type={post.type} label={post.caption} src={post.image} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <p dir="auto" className="line-clamp-3 text-start text-body text-fg">
-            {post.caption}
-          </p>
-          <p className="mt-1 line-clamp-2 text-caption text-fg-3">
-            {templateName ? t.card.template(templateName) : t.card.noTemplate}
-            {post.scheduledAt && post.active && ` · ${t.card.startsOnPublish}`}
-          </p>
-        </div>
-      </div>
-      {/* Off: an outline button and icon. On: a soft blue button, the icon solid. */}
-      <div className={cx('grid gap-2', canLike ? 'grid-cols-2' : 'grid-cols-1')}>
-        {canLike && (
-        <button
-          type="button"
-          aria-pressed={post.autoLike}
-          onClick={() => setAutoLike(post.id, !post.autoLike)}
-          data-qa="auto-like"
-          className={cx(
-            'flex h-11 items-center justify-center gap-2 rounded-control border text-label',
-            PRESS,
-            post.autoLike ? 'border-transparent bg-tint text-accent-text' : 'border-line text-fg hover:bg-subtle',
-          )}
-        >
-          {post.autoLike ? (
-            <ThumbsUpActive size={20} onAnimationEnd={endLikePop} className={cx('shrink-0 text-accent dark:text-accent-text', likePop && 'animate-pop')} />
-          ) : (
-            <ThumbsUp size={20} className="shrink-0 text-icon" />
-          )}
-          {t.card.autoLike}
-        </button>
-        )}
-        <button
-          type="button"
-          onClick={() => openOverlay('reply', post.id)}
-          aria-haspopup="dialog"
-          data-qa="reply-button"
-          className={cx(
-            'flex h-11 items-center justify-center gap-2 rounded-control border text-label',
-            PRESS,
-            post.active ? 'border-transparent bg-tint text-accent-text' : 'border-line text-fg hover:bg-subtle',
-          )}
-        >
-          {post.active ? (
-            <MessageCircleActive size={20} onAnimationEnd={endReplyPop} className={cx('shrink-0 text-accent dark:text-accent-text', replyPop && 'animate-pop')} />
-          ) : (
-            <MessageCircle size={20} className="shrink-0 text-icon" />
-          )}
-          {t.card.reply}
-        </button>
-      </div>
+      {instagram ? (
+        <>
+          <div className="mt-2">{picture}</div>
+          {actions}
+          {words}
+          {note}
+        </>
+      ) : (
+        <>
+          {words}
+          {picture}
+          {note}
+          {actions}
+        </>
+      )}
     </article>
   )
 })

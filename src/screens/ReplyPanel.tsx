@@ -36,13 +36,13 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
           onClose={onDone}
           closeLabel={t.common.close}
           start={
-            <button type="button" aria-label={t.common.back} onClick={() => setMode('pick')} className="-ms-2 inline-flex size-11 items-center justify-center rounded-control hover:bg-subtle">
+            <button type="button" aria-label={t.common.back} onClick={() => setMode('pick')} className="-ms-2 inline-flex size-control items-center justify-center rounded-control hover:bg-subtle">
               <ArrowLeft size={22} className="text-icon rtl:rotate-180" />
             </button>
           }
         />
         <TemplateEditor
-          embedded
+          layout="panel"
           onCancel={() => setMode('pick')}
           onSaved={(template) => {
             setChoice(template.id)
@@ -101,7 +101,7 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
                   >
                     <RadioMark selected={selected} />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-body text-fg">{template.name}</span>
+                      <span className="block truncate text-label text-fg">{template.name}</span>
                       <span className="block text-caption text-fg-3">{templateSummary(template, t)}</span>
                     </span>
                   </button>
@@ -122,7 +122,7 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
         <button
           type="button"
           onClick={() => navigate('/templates')}
-          className="-ms-2 mt-2 inline-flex h-11 items-center rounded-control px-2 text-label text-accent-text transition-colors duration-100 hover:bg-tint"
+          className="-ms-2 mt-2 inline-flex h-control items-center rounded-control px-2 text-label text-accent-text transition-colors duration-100 hover:bg-tint"
         >
           {t.reply.manage}
         </button>

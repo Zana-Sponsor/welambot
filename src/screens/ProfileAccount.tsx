@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
 import { BrushCleaning as BrushCleaningLucide, Monitor as MonitorLucide, Smartphone as SmartphoneLucide, Tablet as TabletLucide } from 'lucide-react'
-import { fromLucide, LogOut, type IconComponent } from '../components/icons'
+import { Activity as ActivityIcon, fromLucide, LogOut, type IconComponent } from '../components/icons'
 import { LoaderMark } from '../components/Loader'
 import { buttonClass, Card, EmptyState, inputClass, toast } from '../components/ui'
 import { clearCache, loadActivity, loadDevices, signOutDevice, signOutOthers, type Activity, type Device } from '../data/account'
@@ -30,7 +30,7 @@ const KIND_ICON: Record<Device['kind'], IconComponent> = { phone: Smartphone, ta
  */
 function Mark({ icon: Icon, large = false }: { icon: IconComponent; large?: boolean }) {
   return (
-    <span aria-hidden="true" className={cx('flex shrink-0 items-center justify-center rounded-control bg-tint', large ? 'size-11' : 'size-10')}>
+    <span aria-hidden="true" className={cx('flex shrink-0 items-center justify-center rounded-control bg-tint', large ? 'size-control' : 'size-10')}>
       <Icon size={large ? 22 : 20} className="text-icon" />
     </span>
   )
@@ -40,7 +40,7 @@ function CardHead({ title, body, children }: { title: string; body?: string; chi
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
-        <h2 className="text-title-sm text-fg">{title}</h2>
+        <h2 className="text-body text-fg">{title}</h2>
         {body && <p className="mt-1 text-label text-fg-2">{body}</p>}
       </div>
       {children}
@@ -56,7 +56,7 @@ export function ActionCard({ qa, icon, title, body, action, children }: { qa: st
         <div className="flex min-w-0 flex-1 items-start gap-3">
           <Mark icon={icon} large />
           <div className="min-w-0 flex-1">
-            <h2 className="text-title-sm text-fg">{title}</h2>
+            <h2 className="text-body text-fg">{title}</h2>
             <p className="mt-1 text-label text-fg-2">{body}</p>
             {children}
           </div>
@@ -184,12 +184,12 @@ export function DevicesCard() {
             {devices.map((device) => {
               const name = deviceName(device, a.devices.other)
               return (
-                <li key={device.id} data-qa="device" data-current={device.current ? 'true' : 'false'} className="flex min-h-16 items-center gap-3 py-3 pe-2 ps-3">
+                <li key={device.id} data-qa="device" data-current={device.current ? 'true' : 'false'} className="flex min-h-14 items-center gap-3 py-3 pe-2 ps-3">
                   <Mark icon={KIND_ICON[device.kind]} />
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className="text-label text-fg">{name}</span>
-                      {device.current && <span className="inline-flex h-5 items-center rounded-pill bg-tint px-2 text-caption text-accent-text">{a.devices.current}</span>}
+                      {device.current && <span className="inline-flex h-5 items-center rounded-mark bg-tint px-2 text-caption text-accent-text">{a.devices.current}</span>}
                     </p>
                     <p className="flex flex-wrap gap-x-2 text-caption text-fg-3">
                       <span>{device.current ? a.activity.now : a.devices.lastSeen(when(device.lastSeenAt))}</span>
@@ -209,7 +209,7 @@ export function DevicesCard() {
                       title={a.devices.signOut(name)}
                       data-qa="device-sign-out"
                       data-tone="bad"
-                      className="inline-flex size-11 shrink-0 items-center justify-center rounded-pill transition-colors duration-150 hover:bg-danger-tint active:bg-danger-tint disabled:opacity-45"
+                      className="inline-flex size-control shrink-0 items-center justify-center rounded-control transition-colors duration-150 hover:bg-danger-tint active:bg-danger-tint disabled:opacity-45"
                     >
                       {busy === device.id ? <LoaderMark size={18} /> : <LogOut size={20} className="text-danger rtl:-scale-x-100" />}
                     </button>
@@ -255,7 +255,7 @@ export function DevicesCard() {
                   setShownCount(8)
                 }}
                 data-qa="activity-device"
-                className={cx(inputClass(), 'h-11 w-full')}
+                className={cx(inputClass(), 'h-control w-full')}
               >
                 <option value="all">{a.activity.all}</option>
                 {devices.map((device) => (
@@ -269,7 +269,7 @@ export function DevicesCard() {
           )}
         </CardHead>
         {days.length === 0 ? (
-          <EmptyState qa="activity-empty" art="activity" title={a.activity.empty} body={a.activity.emptyBody} frame="inset" compact heading="h3" />
+          <EmptyState qa="activity-empty" icon={ActivityIcon} title={a.activity.empty} body={a.activity.emptyBody} frame="inset" compact heading="h3" />
         ) : (
           <div data-qa="activity" className="flex flex-col gap-5">
             {days.map((day) => (
@@ -281,7 +281,7 @@ export function DevicesCard() {
                       {/* The timeline: a 10px dot on the title's line (its centre 11px down), joined to the next by a 2px rule. */}
                       <span aria-hidden="true" className="relative w-2.5 shrink-0">
                         <span data-round="" className="absolute start-0 top-1.5 size-2.5 rounded-pill bg-accent" />
-                        {index < day.items.length - 1 && <span className="absolute -bottom-4 start-1 top-5 w-0.5 rounded-pill bg-line" />}
+                        {index < day.items.length - 1 && <span className="absolute -bottom-4 start-1 top-5 w-0.5 bg-line" />}
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="text-label text-fg">{a.activity.actions[item.action] ?? item.action}</p>

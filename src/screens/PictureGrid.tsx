@@ -109,7 +109,7 @@ export function PictureGrid({
                 onChange((list) => list.filter((entry) => entry.key !== image.key))
               }}
               data-qa="picture-remove"
-              className="group absolute end-0 top-0 inline-flex size-11 items-center justify-center"
+              className="group absolute end-0 top-0 inline-flex size-control items-center justify-center"
             >
               <span className="inline-flex size-7 items-center justify-center rounded-pill bg-[#101828b3] text-white transition-transform duration-150 ease-soft group-active:scale-90 group-active:duration-75 motion-reduce:group-active:scale-100">
                 <X size={16} />

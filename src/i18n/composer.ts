@@ -119,15 +119,27 @@ export interface ComposerMessages {
     voice: (seconds: number) => string
     album: (n: number) => string
     instagramNote: string
+    /** The sample post's words, and the platform's own words under a post and a comment. */
+    post: string
+    like: string
+    comment: string
+    share: string
+    reply: string
+    now: string
+    /** The sample post's counts, as the platform words them: its likes (Instagram), and its two comments. */
+    likes: (n: number) => string
+    comments: string
+    /** Which of the template's reply texts the preview shows: one is chosen at random for each comment. */
+    replyOf: (n: number, total: number) => string
   }
-  lock: { title: string; body: string; points: readonly [string, string, string]; action: string; chip: string }
+  lock: { title: string; body: string; action: string; chip: string }
   /** The checks before saving (screens/compose.ts `checkComposer`). */
   errors: ComposerStrings
 }
 
 const ckb: ComposerMessages = {
   title: 'نامە بۆ کڕیار',
-  hint: 'بلۆکی یەکەم وەک یەکەم نامە دەچێت؛ ئەوانی تر دوای ئەوە دەنێردرێن کە کڕیار دوگمەکە دادەگرێت یان یەکەم وەڵامی دەنووسێت.',
+  hint: 'بلۆکی یەکەم یەکسەر دەچێت؛ ئەوانی تر دوای وەڵامی کڕیار.',
   presetsLabel: 'شێوازی ئامادە',
   presets: { text: 'دەق', textVoice: 'دەق و دەنگ', voice: 'تەنها دەنگ', voicePictures: 'دەنگ و وێنە', textPictures: 'دەق و وێنە', products: 'بەرهەمەکان' },
   presetLoses: (what) => `ئەم گۆڕینە ئەمانە لادەبات: ${what}`,
@@ -230,11 +242,19 @@ const ckb: ComposerMessages = {
     voice: (seconds) => `پەیامی دەنگی · ${seconds} چرکە`,
     album: (n) => `${n} وێنە`,
     instagramNote: 'ئینستاگرام: نامەی یەکەم تەنها دەقە و دوگمەکان وەک وەڵامی خێرا دەردەکەون.',
+    post: 'کاڵای نوێمان گەیشت. بۆ زانینی نرخ کۆمێنت بنووسە.',
+    like: 'لایک',
+    comment: 'کۆمێنت',
+    share: 'هاوبەشکردن',
+    reply: 'وەڵام',
+    now: 'ئێستا',
+    likes: (n) => `${n} لایک`,
+    comments: '2 کۆمێنت',
+    replyOf: (n, total) => `وەڵامی ${n} لە ${total}`,
   },
   lock: {
-    title: 'دەنگ و بەرهەمەکان بۆ پلانە پارەدارەکانن',
-    body: 'بۆ ناردنی دەنگ یان کارتی بەرهەم بەشداری لە پلانێک بکە. دەق و وێنە لە هەموو پلانەکاندا هەیە.',
-    points: ['دەنگێک کە خۆت تۆماری دەکەیت، لە ماسنجەر', 'کارتی بەرهەم لەگەڵ وێنە و نرخ', 'دوگمەی «داواکردن» لەسەر هەر کارتێک'],
+    title: 'دەنگ و بەرهەم بۆ پلانە پارەدارەکانن',
+    body: 'دەق و وێنە لە هەموو پلانەکاندا هەیە.',
     action: 'بینینی پلانەکان',
     chip: 'پارەدار',
   },
@@ -256,7 +276,7 @@ const ckb: ComposerMessages = {
 
 const ar: ComposerMessages = {
   title: 'رسالة للمشتري',
-  hint: 'يُرسل الجزء الأول كأول رسالة؛ وتُرسل بقية الأجزاء بعد ضغط المشتري على الزر أو كتابته أول رد.',
+  hint: 'يُرسل الجزء الأول فورًا؛ والبقية بعد رد المشتري.',
   presetsLabel: 'تخطيط جاهز',
   presets: { text: 'نص', textVoice: 'نص وصوت', voice: 'صوت فقط', voicePictures: 'صوت وصور', textPictures: 'نص وصور', products: 'المنتجات' },
   presetLoses: (what) => `هذا التغيير يزيل: ${what}`,
@@ -359,11 +379,19 @@ const ar: ComposerMessages = {
     voice: (seconds) => `رسالة صوتية · ${seconds} ثانية`,
     album: (n) => `${n} صور`,
     instagramNote: 'إنستغرام: الرسالة الأولى نص فقط، وتظهر الأزرار كردود سريعة.',
+    post: 'وصلت بضاعتنا الجديدة. اكتب تعليقًا لمعرفة السعر.',
+    like: 'أعجبني',
+    comment: 'تعليق',
+    share: 'مشاركة',
+    reply: 'رد',
+    now: 'الآن',
+    likes: (n) => `${n} إعجابًا`,
+    comments: 'تعليقان',
+    replyOf: (n, total) => `الرد ${n} من ${total}`,
   },
   lock: {
-    title: 'الصوت والمنتجات في الخطط المدفوعة',
-    body: 'اشترك في إحدى الخطط لإرسال الصوت وبطاقات المنتجات. النص والصور متاحان في كل الخطط.',
-    points: ['رسالة صوتية تسجّلها بنفسك في ماسنجر', 'بطاقات منتجات بالصور والأسعار', 'زر «طلب» على كل بطاقة'],
+    title: 'الصوت والمنتجات للخطط المدفوعة',
+    body: 'النص والصور متاحان في كل الخطط.',
     action: 'عرض الخطط',
     chip: 'مدفوع',
   },
@@ -385,7 +413,7 @@ const ar: ComposerMessages = {
 
 const en: ComposerMessages = {
   title: 'Message to the buyer',
-  hint: 'The first part goes as the first message; the rest follow once the buyer taps the button or writes a first reply.',
+  hint: 'The first part goes at once; the rest after the buyer answers.',
   presetsLabel: 'Ready layouts',
   presets: { text: 'Text', textVoice: 'Text and voice', voice: 'Voice only', voicePictures: 'Voice and pictures', textPictures: 'Text and pictures', products: 'Products' },
   presetLoses: (what) => `This switch removes: ${what}`,
@@ -488,11 +516,19 @@ const en: ComposerMessages = {
     voice: (seconds) => `Voice message · ${seconds} s`,
     album: (n) => `${n} pictures`,
     instagramNote: 'Instagram: the first message is text only; buttons appear as quick replies.',
+    post: 'Our new arrivals are in. Comment to ask for the price.',
+    like: 'Like',
+    comment: 'Comment',
+    share: 'Share',
+    reply: 'Reply',
+    now: 'Just now',
+    likes: (n) => `${n} likes`,
+    comments: '2 comments',
+    replyOf: (n, total) => `Reply ${n} of ${total}`,
   },
   lock: {
-    title: 'Voice and products are on the paid plans',
-    body: 'Subscribe to a plan to send voice and product cards. Text and pictures are in every plan.',
-    points: ['A voice message you record yourself, in Messenger', 'Product cards with pictures and prices', 'An “Order” button on every card'],
+    title: 'Voice and products need a paid plan',
+    body: 'Text and pictures are in every plan.',
     action: 'See plans',
     chip: 'Paid',
   },

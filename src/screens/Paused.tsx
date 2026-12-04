@@ -57,14 +57,14 @@ export function PausedNotice({ title, body, home = true, until = null }: { title
   return (
     <div data-qa="paused-screen" className="mx-auto flex max-w-[480px] flex-col items-center px-2 py-12 text-center sm:py-16">
       <MaintenanceMark />
-      <h1 id="screen-title" tabIndex={-1} className="mt-6 text-balance text-display-sm text-fg outline-none">
+      <h1 id="screen-title" tabIndex={-1} className="mt-6 text-balance text-title text-fg outline-none">
         {title}
       </h1>
-      <p role="status" className="mt-2 text-balance text-body text-fg-2">
+      <p role="status" className="mt-2 text-balance text-label text-fg-2">
         <bdi>{body}</bdi>
       </p>
       {back && until && (
-        <p data-qa="paused-until" className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-pill border border-line bg-surface px-4 text-label shadow-button">
+        <p data-qa="paused-until" className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-control border border-line bg-surface px-4 text-label shadow-button">
           <Clock size={16} className="shrink-0 text-icon" />
           <span className="text-fg-2">{t.paused.until}</span>
           <time dateTime={until} className="text-fg tabular-nums">

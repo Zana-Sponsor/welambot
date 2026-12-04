@@ -1,21 +1,25 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeftRight, CirclePause } from '../components/icons'
-import { usePanel, useRouterActions } from '../app/router'
+import { ArrowLeftRight, CirclePause, Plus, RefreshCw, Trash2 } from '../components/icons'
+import { BrandMark } from '../components/BrandMark'
+import { Link, usePanel, useRouterActions } from '../app/router'
 import { useSettings, type ThemePref } from '../app/settings'
 import { Modal, PanelHeader } from '../components/Overlay'
-import { Avatar, buttonClass, Card, RadioMark, ScreenHeader, Segmented, toast } from '../components/ui'
+import { Avatar, buttonClass, Card, CheckBadge, RadioMark, ScreenHeader, Segmented, toast } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
 import {
   activeCount,
+  connectInstagram,
   daysUntil,
   deactivateAll,
   hasActivePaidPlan,
   planInfo,
   restoreActive,
   selectedPage,
+  startSignIn,
   transferPlan,
   useApp,
   useFreezableApp,
+  type Page,
 } from '../data/store'
 import { findPackage } from '../data/catalog'
 import { LANG_NAMES, LANGS, type Lang } from '../i18n'
@@ -27,9 +31,110 @@ import { ActionCard, CacheCard, DevicesCard } from './ProfileAccount'
 function CardTitle({ title, body }: { title: string; body?: string }) {
   return (
     <div className="min-w-0">
-      <h2 className="text-title-sm text-fg">{title}</h2>
-      {body && <p className="mt-1 text-label text-fg-2">{body}</p>}
+      <h2 className="text-body text-fg">{title}</h2>
+      {body && <p className="mt-0.5 text-label text-fg-2">{body}</p>}
     </div>
+  )
+}
+
+/** A connection's state in a word: connected (the blue tick), or needing to be connected again (amber). */
+function ConnectionTag({ ok, qa = 'connection-status' }: { ok: boolean; qa?: string }) {
+  const { lang } = useSettings()
+  const w = profileText[lang].meta
+  return (
+    <span data-qa={qa} data-state={ok ? 'connected' : 'attention'} data-tone={ok ? 'good' : 'warn'} className={cx('inline-flex h-6 shrink-0 items-center gap-1.5 rounded-mark px-2 text-caption', ok ? 'bg-tint text-accent-text' : 'bg-warn-tint text-warn')}>
+      {ok ? <CheckBadge size={14} /> : <RefreshCw size={14} className="shrink-0 text-warn" />}
+      {ok ? w.connected : w.attention}
+    </span>
+  )
+}
+
+/** Whether a page can answer: connected, and (Instagram) allowed to manage comments. */
+const pageWorks = (page: Page) => page.connected !== false && !(page.platform === 'instagram' && page.problem === 'no_comments')
+
+/**
+ * The Meta account, all in one card: its state at a glance in the corner, the Facebook account Welambot works
+ * through, every page and Instagram account it answers for with its own state (one that cannot answer says why,
+ * with the button that connects it again), then connecting more and signing out. Connecting goes through
+ * Facebook's own sign-in (data/store.ts): nothing here touches permissions or tokens.
+ */
+function MetaCard() {
+  const { t, lang } = useSettings()
+  const w = profileText[lang]
+  const app = useApp()
+  const { openOverlay } = useRouterActions()
+  if (!app.session) return null
+  const allWork = app.pages.every(pageWorks)
+  /** Off to Meta and back to Profile (live); the demo connects at once and says so. */
+  const connect = (instagram: boolean) => {
+    const done = instagram ? connectInstagram('/profile') : startSignIn('/profile')
+    if (done) toast(instagram ? t.toast.instagramConnected : t.toast.reconnected)
+  }
+  return (
+    <Card qa="account-card">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 p-4 sm:px-5">
+        <CardTitle title={w.meta.title} body={w.meta.body} />
+        <ConnectionTag ok={allWork} qa="meta-status" />
+      </div>
+      <div className="flex flex-wrap items-center gap-3 border-t border-line p-4 sm:px-5">
+        <Avatar name={app.session.fullName} src={app.session.picture} size={40} tone={1} />
+        <div className="min-w-0 flex-1 basis-40">
+          <p className="break-words text-label text-fg">
+            <bdi>{app.session.fullName}</bdi>
+          </p>
+          <p className="text-caption text-fg-3">{t.menu.facebookAccount}</p>
+        </div>
+        <button type="button" onClick={() => connect(false)} data-qa="reconnect" className={buttonClass('secondary', 'max-sm:w-full')}>
+          <RefreshCw size={16} className="text-icon" />
+          {w.profile.reconnect}
+        </button>
+      </div>
+      <div className="border-t border-line">
+        <h3 className="px-4 pt-3 text-caption text-fg-3 sm:px-5">{w.meta.pages}</h3>
+        <ul data-qa="meta-pages" className="divide-y divide-line">
+          {app.pages.map((page) => {
+            const works = pageWorks(page)
+            const instagram = page.platform === 'instagram'
+            const problem = works ? null : instagram && page.problem === 'no_comments' && page.connected !== false ? w.meta.noComments : instagram ? w.meta.notConnectedInstagram : w.meta.notConnected
+            return (
+              <li key={page.id} data-qa="meta-page" data-page={page.id} data-state={works ? 'connected' : 'attention'} className="flex flex-wrap items-center gap-3 px-4 py-2.5 sm:px-5">
+                <PageAvatar page={page} size={32} />
+                <div className="min-w-0 flex-1 basis-40">
+                  <p className="break-words text-label text-fg">
+                    <bdi>{page.name}</bdi>
+                  </p>
+                  <p className={cx('text-caption', problem ? 'text-warn' : 'text-fg-3')}>{problem ?? planLine(planInfo(app, page), t)}</p>
+                </div>
+                {works ? (
+                  <ConnectionTag ok />
+                ) : (
+                  <button type="button" onClick={() => connect(instagram)} data-qa="page-reconnect" className={buttonClass('primary', 'max-sm:w-full')}>
+                    {w.meta.reconnect}
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      </div>
+      {/* The card's own surface under a hairline: a tinted foot would run into the page behind it. */}
+      <div className="flex flex-wrap gap-2.5 border-t border-line p-4 sm:px-5">
+        <button type="button" onClick={() => connect(false)} data-qa="profile-add-page" className={buttonClass('secondary', 'max-sm:w-full')}>
+          <Plus size={16} className="text-icon" />
+          {t.pages.add}
+        </button>
+        {/* Instagram accounts come through Meta's Unified Login, when this account is offered it. */}
+        {app.instagram && (
+          <button type="button" onClick={() => connect(true)} data-qa="profile-connect-instagram" className={buttonClass('secondary', 'max-sm:w-full')}>
+            <BrandMark brand="instagram" size={16} fallback={<Plus size={16} className="text-icon" />} />
+            {t.pages.addInstagram}
+          </button>
+        )}
+        <button type="button" onClick={() => openOverlay('confirm', 'logout')} data-qa="logout" className={buttonClass('danger', 'max-sm:w-full sm:ms-auto')}>
+          {t.profile.logout}
+        </button>
+      </div>
+    </Card>
   )
 }
 
@@ -50,29 +155,10 @@ export function ProfileScreen() {
   return (
     <div data-qa="profile-screen" className="max-w-[720px]">
       <ScreenHeader title={w.profile.title} />
-      {/* Cards 16px apart; the title above keeps its own 20px (no gap added to it). */}
-      <div className="flex flex-col gap-4">
-        <Card qa="account-card" className="p-4 sm:p-5">
-          <div className="flex items-center gap-4">
-            <Avatar name={app.session.fullName} src={app.session.picture} size={56} tone={1} />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-title-sm text-fg">
-                <bdi>{app.session.fullName}</bdi>
-              </p>
-              <p className="text-label text-fg-3">{t.menu.facebookAccount}</p>
-            </div>
-          </div>
-          <div className="mt-4 flex flex-wrap gap-3 border-t border-line pt-4">
-            <button type="button" onClick={() => toast(t.toast.reconnected)} data-qa="reconnect" className={buttonClass('secondary', 'flex-1')}>
-              {w.profile.reconnect}
-            </button>
-            <button type="button" onClick={() => openOverlay('confirm', 'logout')} data-qa="logout" className={buttonClass('danger', 'flex-1')}>
-              {t.profile.logout}
-            </button>
-          </div>
-        </Card>
+      <div className="flex flex-col gap-3">
+        <MetaCard />
 
-        <Card qa="settings-card" className="flex flex-col gap-5 p-4 sm:p-5">
+        <Card qa="settings-card" className="flex flex-col gap-4 p-4 sm:p-5">
           <CardTitle title={w.profile.settings} />
           <Segmented<Lang>
             name="language"
@@ -139,6 +225,19 @@ export function ProfileScreen() {
         />
 
         <CacheCard />
+
+        {/* Removing Welambot's access and deleting what it keeps: how it is done, in the policy's own words. */}
+        <ActionCard
+          qa="delete-data-card"
+          icon={Trash2}
+          title={w.meta.deleteTitle}
+          body={w.meta.deleteBody}
+          action={
+            <Link to="/privacy#delete-data" data-qa="delete-data-open" className={buttonClass('secondary', 'sm:min-w-40')}>
+              {w.meta.deleteButton}
+            </Link>
+          }
+        />
       </div>
       {/* Moving a plan lives with Profile (the only place that opens it), in the same download. */}
       <TransferPanel />
@@ -172,7 +271,7 @@ function TransferContent({ onDone }: { onDone: () => void }) {
       <PanelHeader id={TRANSFER_TITLE} title={w.transfer.title} onClose={onDone} closeLabel={t.common.close} />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
         <p className="text-caption text-fg-3">{w.transfer.from}</p>
-        <p className="mb-5 text-body text-fg">
+        <p className="mb-5 text-label text-fg">
           <bdi>{from.name}</bdi> · <span className="text-fg-2">{planLine(planInfo(app, from), t)}</span>
         </p>
         <h3 id="transfer-choose" className="mb-2 text-label text-fg">
@@ -199,7 +298,7 @@ function TransferContent({ onDone }: { onDone: () => void }) {
               >
                 <PageAvatar page={{ name: page.name, platform: page.platform }} size={36} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body text-fg">
+                  <span className="block truncate text-label text-fg">
                     <bdi>{page.name}</bdi>
                   </span>
                   <span className="block truncate text-caption text-fg-2">{blocked ? w.transfer.hasPlan : planLine(planInfo(app, page), t)}</span>

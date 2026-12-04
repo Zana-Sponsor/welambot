@@ -3,9 +3,10 @@ import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '../../lib/utils'
 
 /*
- * shadcn/ui's Tabs (Radix), drawn as Welambot's: a rounded track with the chosen part lifted. Radix gives the
- * tab roles, one tab stop for the whole row (arrow keys move along it, the reading way in Kurdish and Arabic
- * too: App.tsx gives Radix the page's direction) and the panel tied to its tab.
+ * shadcn/ui's Tabs (Radix), drawn as Welambot's: a plain row on a hairline, the chosen tab in the text colour
+ * with a 2px line of the brand blue under it. No track and no fill, so a row of tabs is as tall as one control.
+ * Radix gives the tab roles, one tab stop for the whole row (arrow keys move along it, the reading way in
+ * Kurdish and Arabic too: App.tsx gives Radix the page's direction) and the panel tied to its tab.
  */
 
 export function TabsRoot({ className, ...props }: ComponentProps<typeof TabsPrimitive.Root>) {
@@ -16,7 +17,8 @@ export function TabsList({ className, ...props }: ComponentProps<typeof TabsPrim
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"
-      className={cn('flex w-full gap-1 overflow-x-auto rounded-card bg-line p-1 [scrollbar-width:none] sm:w-fit dark:bg-subtle', className)}
+      // The hairline is an inset shadow: the tabs' own 2px line is drawn over it, on the same edge.
+      className={cn('flex w-full overflow-x-auto shadow-[inset_0_-1px_0_var(--c-line)] [scrollbar-width:none]', className)}
       {...props}
     />
   )
@@ -27,9 +29,9 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        'h-11 min-w-11 flex-1 shrink-0 rounded-control px-4 text-label transition-[background-color,color,box-shadow] duration-150 ease-soft sm:flex-none sm:px-6',
-        'data-[state=active]:bg-surface data-[state=active]:text-fg data-[state=active]:shadow-card dark:data-[state=active]:bg-line-strong',
-        'data-[state=inactive]:text-fg-2 data-[state=inactive]:hover:text-fg',
+        'h-control min-w-control flex-1 shrink-0 whitespace-nowrap border-b-2 px-3 text-label transition-colors duration-150 ease-soft focus-visible:-outline-offset-2 sm:flex-none sm:px-4',
+        'data-[state=active]:border-accent data-[state=active]:text-fg dark:data-[state=active]:border-accent-text',
+        'data-[state=inactive]:border-transparent data-[state=inactive]:text-fg-2 data-[state=inactive]:hover:text-fg',
         className,
       )}
       {...props}

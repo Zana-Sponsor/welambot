@@ -53,25 +53,25 @@ export function OverviewSection() {
                 </h2>
                 <p data-qa="admin-hero" className="mt-2 text-display-lg text-fg">
                   <bdi>{formatNumber(data.sales.thisMonth.amount)}</bdi>
-                  <span className="ms-2 text-title text-fg-2">{t.common.currency}</span>
+                  <span className="ms-2 text-title-sm text-fg-2">{t.common.currency}</span>
                 </p>
                 <p className="mt-1 text-label text-fg-3">{a.overview.heroSub(data.sales.thisMonth.count)}</p>
                 <div className="mt-5 grid grid-cols-2 gap-3 border-t border-line pt-4">
                   <div>
                     <p className="text-caption text-fg-3">{a.sales.today}</p>
-                    <p className="mt-0.5 text-title-sm text-fg">
+                    <p className="mt-0.5 text-body text-fg">
                       <bdi>{money(data.sales.today.amount)}</bdi>
                     </p>
                   </div>
                   <div>
                     <p className="text-caption text-fg-3">{a.sales.all}</p>
-                    <p className="mt-0.5 text-title-sm text-fg">
+                    <p className="mt-0.5 text-body text-fg">
                       <bdi>{money(data.sales.all.amount)}</bdi>
                     </p>
                   </div>
                 </div>
               </section>
-              <Panel title={a.overview.week} className="lg:col-span-2" action={<Link to={adminPath('sales')} className="inline-flex h-11 items-center text-label text-accent-text hover:underline">{a.overview.seeSales}</Link>}>
+              <Panel title={a.overview.week} className="lg:col-span-2" action={<Link to={adminPath('sales')} className="inline-flex h-control items-center text-label text-accent-text hover:underline">{a.overview.seeSales}</Link>}>
                 <div className="px-4 pb-4 sm:px-5">
                   <DayColumns data={data.sales.byDay} title={a.overview.week} qa="admin-week-chart" />
                 </div>
@@ -114,11 +114,11 @@ export function OverviewSection() {
             <div className="grid gap-4 md:grid-cols-2">
               <Panel qa="admin-app-card">
                 <div className="flex items-start gap-4 p-4 sm:p-5">
-                  <span aria-hidden="true" data-round="" data-tone={data.app.open ? 'good' : 'bad'} className={cx('inline-flex size-11 shrink-0 items-center justify-center rounded-full', data.app.open ? 'bg-tint text-accent-text' : 'bg-danger-tint text-danger')}>
+                  <span aria-hidden="true" data-round="" data-tone={data.app.open ? 'good' : 'bad'} className={cx('inline-flex size-control shrink-0 items-center justify-center rounded-full', data.app.open ? 'bg-tint text-accent-text' : 'bg-danger-tint text-danger')}>
                     <Power size={22} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-title-sm text-fg">{data.app.open ? a.overview.appOpen : a.overview.appClosed}</h2>
+                    <h2 className="text-body text-fg">{data.app.open ? a.overview.appOpen : a.overview.appClosed}</h2>
                     <p className="mt-0.5 text-label text-fg-2">{data.app.open ? a.overview.appOpenText : a.overview.appClosedText}</p>
                     {!data.app.open && data.app.message && (
                       <p className="mt-2 border-s-2 border-line-strong ps-3 text-label text-fg">
@@ -138,12 +138,12 @@ export function OverviewSection() {
               </Panel>
               <Panel qa="admin-server-card">
                 <div className="flex items-start gap-4 p-4 sm:p-5">
-                  <span aria-hidden="true" data-round="" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-subtle text-icon">
+                  <span aria-hidden="true" data-round="" className="inline-flex size-control shrink-0 items-center justify-center rounded-full bg-subtle text-icon">
                     <Server size={22} />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-title-sm text-fg">{a.overview.server}</h2>
+                      <h2 className="text-body text-fg">{a.overview.server}</h2>
                       <StatusPill tone={data.server.db === 'up' ? 'good' : 'bad'} icon={data.server.db === 'up' ? CircleCheck : undefined} qa="admin-db-status">
                         {a.overview.database}: {data.server.db === 'up' ? a.overview.dbUp : a.overview.dbDown}
                       </StatusPill>
@@ -242,12 +242,12 @@ function FacebookCard() {
   return (
     <Panel qa="admin-facebook-card">
       <div className="flex flex-wrap items-start gap-4 p-4 sm:p-5">
-        <span aria-hidden="true" data-round="" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-subtle text-icon">
+        <span aria-hidden="true" data-round="" className="inline-flex size-control shrink-0 items-center justify-center rounded-full bg-subtle text-icon">
           <MessageCircle size={22} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-title-sm text-fg">{a.facebook.title}</h2>
+            <h2 className="text-body text-fg">{a.facebook.title}</h2>
             <StatusPill tone={tone} icon={tone === 'good' ? CircleCheck : undefined} qa="admin-facebook-status">
               {label}
             </StatusPill>

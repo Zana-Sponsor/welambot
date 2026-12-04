@@ -142,6 +142,9 @@ export const ThumbsUp = /* @__PURE__ */ createIcon('thumbs-up', [["path",{"d":"M
 export const ThumbsUpActive = /* @__PURE__ */ createIcon('thumbs-up-active', [["path",{"d":"M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z","fill":"currentColor"}],["path",{"d":"M7 10v12","className":"text-surface"}]])
 export const MessageCircle = /* @__PURE__ */ createIcon('message-circle', [["path",{"d":"M7.9 20A9 9 0 1 0 4 16.1L2 22Z"}]])
 export const MessageCircleActive = /* @__PURE__ */ createIcon('message-circle-active', [["path",{"d":"M7.9 20A9 9 0 1 0 4 16.1L2 22Z","fill":"currentColor"}]])
+// Instagram's like is a heart: the same pair for an Instagram account's posts.
+export const Heart = /* @__PURE__ */ createIcon('heart', [["path",{"d":"M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"}]])
+export const HeartActive = /* @__PURE__ */ createIcon('heart-active', [["path",{"d":"M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z","fill":"currentColor"}]])
 export const Clock = /* @__PURE__ */ fromLucide(ClockLucide, 'clock')
 export const LogIn = /* @__PURE__ */ fromLucide(LogInLucide, 'log-in')
 export const Languages = /* @__PURE__ */ fromLucide(LanguagesLucide, 'languages')

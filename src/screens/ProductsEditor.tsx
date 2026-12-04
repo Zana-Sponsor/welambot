@@ -76,13 +76,13 @@ function ProductCard({
           {product.images[0] ? <Picture src={product.images[0].url} lazy={false} className="size-full" /> : <ImageIcon size={22} className="text-icon" />}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-body text-fg">{name}</span>
+          <span className="block truncate text-label text-fg">{name}</span>
           {problem ? (
             <span className="block truncate text-caption text-danger">{problem}</span>
           ) : (
             <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-fg-3">
               {product.price.trim() && <bdi className="truncate">{product.price.trim()}</bdi>}
-              <span className={cx('inline-flex h-6 items-center rounded-pill px-2.5', product.inStock ? 'bg-tint text-accent-text' : 'border border-line bg-surface text-fg-2')}>{product.inStock ? p.stockOn : p.stockOff}</span>
+              <span className={cx('inline-flex h-6 items-center rounded-mark px-2.5', product.inStock ? 'bg-tint text-accent-text' : 'border border-line bg-surface text-fg-2')}>{product.inStock ? p.stockOn : p.stockOff}</span>
             </span>
           )}
         </span>
@@ -99,13 +99,13 @@ function ProductCard({
 
           <Field label={p.name} error={errors?.name}>
             {({ id, describedBy, invalid }) => (
-              <input id={id} aria-describedby={describedBy} aria-invalid={invalid} data-qa="product-name" value={product.name} maxLength={HEADLINE_MAX} placeholder={p.namePlaceholder} onChange={(event) => set({ name: event.target.value })} className={cx(inputClass(invalid), 'h-12')} />
+              <input id={id} aria-describedby={describedBy} aria-invalid={invalid} data-qa="product-name" value={product.name} maxLength={HEADLINE_MAX} placeholder={p.namePlaceholder} onChange={(event) => set({ name: event.target.value })} className={cx(inputClass(invalid), 'h-control')} />
             )}
           </Field>
           {arabic && (
             <Field label={p.nameAr}>
               {({ id, describedBy }) => (
-                <input id={id} aria-describedby={describedBy} dir="rtl" lang="ar" data-qa="product-name-ar" value={product.nameAr} maxLength={HEADLINE_MAX} onChange={(event) => set({ nameAr: event.target.value })} className={cx(inputClass(false), 'h-12')} />
+                <input id={id} aria-describedby={describedBy} dir="rtl" lang="ar" data-qa="product-name-ar" value={product.nameAr} maxLength={HEADLINE_MAX} onChange={(event) => set({ nameAr: event.target.value })} className={cx(inputClass(false), 'h-control')} />
               )}
             </Field>
           )}
@@ -113,11 +113,11 @@ function ProductCard({
           <div className="flex flex-col gap-2">
             <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
               <Field label={p.price}>
-                {({ id, describedBy }) => <input id={id} aria-describedby={describedBy} dir="auto" data-qa="product-price" value={product.price} maxLength={40} placeholder={p.pricePlaceholder} onChange={(event) => set({ price: event.target.value })} className={cx(inputClass(false), 'h-12')} />}
+                {({ id, describedBy }) => <input id={id} aria-describedby={describedBy} dir="auto" data-qa="product-price" value={product.price} maxLength={40} placeholder={p.pricePlaceholder} onChange={(event) => set({ price: event.target.value })} className={cx(inputClass(false), 'h-control')} />}
               </Field>
               <Field label={p.line} error={errors?.line}>
                 {({ id, describedBy, invalid }) => (
-                  <input id={id} aria-describedby={describedBy} aria-invalid={invalid || lineOver} data-qa="product-line" value={product.line} maxLength={CARD_TEXT_MAX} placeholder={p.linePlaceholder} onChange={(event) => set({ line: event.target.value })} className={cx(inputClass(invalid || lineOver), 'h-12')} />
+                  <input id={id} aria-describedby={describedBy} aria-invalid={invalid || lineOver} data-qa="product-line" value={product.line} maxLength={CARD_TEXT_MAX} placeholder={p.linePlaceholder} onChange={(event) => set({ line: event.target.value })} className={cx(inputClass(invalid || lineOver), 'h-control')} />
                 )}
               </Field>
             </div>
@@ -127,7 +127,7 @@ function ProductCard({
             <div className="flex flex-col gap-2">
               <Field label={p.lineAr} error={errors?.lineAr}>
                 {({ id, describedBy, invalid }) => (
-                  <input id={id} aria-describedby={describedBy} aria-invalid={invalid} dir="rtl" lang="ar" data-qa="product-line-ar" value={product.lineAr} maxLength={CARD_TEXT_MAX} onChange={(event) => set({ lineAr: event.target.value })} className={cx(inputClass(invalid), 'h-12')} />
+                  <input id={id} aria-describedby={describedBy} aria-invalid={invalid} dir="rtl" lang="ar" data-qa="product-line-ar" value={product.lineAr} maxLength={CARD_TEXT_MAX} onChange={(event) => set({ lineAr: event.target.value })} className={cx(inputClass(invalid), 'h-control')} />
                 )}
               </Field>
               <Counter price={product.price} line={product.lineAr} qa="product-left-ar" />

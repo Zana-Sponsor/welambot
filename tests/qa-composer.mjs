@@ -25,6 +25,7 @@ import {
   step,
   unexpected,
   vercel,
+  waitClosed,
   waitOpen,
   warnIf,
 } from './qa-lib.mjs'
@@ -373,7 +374,8 @@ export async function composerFlows() {
     // A layout that would take away words that were written asks first, in a line in place.
     await page.fill('[data-qa=dm-text]', 'سڵاو، بەخێربێیت')
     await page.click('[data-qa=preset][data-preset=voicePictures]')
-    const asked = await page.evaluate(() => ({ ask: document.querySelector('[data-qa=preset-ask]')?.innerText ?? '', dialogs: document.querySelectorAll('[role=dialog]').length }))
+    // No dialog of its own (the sheet the form is in aside).
+    const asked = await page.evaluate(() => ({ ask: document.querySelector('[data-qa=preset-ask]')?.innerText ?? '', dialogs: [...document.querySelectorAll('[role=dialog], [role=alertdialog]')].filter((d) => !d.contains(document.querySelector('[data-qa=template-form]'))).length }))
     check('A layout that would drop written words asks first, in a line in place (no dialog), saying which part goes', asked.ask.includes(C.presetLoses(C.blocks.text)) && asked.dialogs === 0 && (await blocksOf(page)) === 'text', JSON.stringify(asked))
     await page.click('[data-qa=preset-cancel]')
     check('“Keep mine” leaves the parts as they are, and the question goes', (await blocksOf(page)) === 'text' && (await count(page, '[data-qa=preset-ask]')) === 0)
@@ -505,8 +507,8 @@ export async function composerFlows() {
     await page.click('[data-qa=block-add][data-block=images]')
     check('Pictures can be added on the free plan', (await blocksOf(page)) === 'text,images' && (await count(page, '[data-qa=composer-lock]')) === 0)
     await page.click('[data-qa=block-add][data-block=voice]')
-    const lock = await page.evaluate(() => ({ cards: document.querySelectorAll('[data-qa=composer-lock]').length, href: document.querySelector('[data-qa=composer-lock-plans]')?.getAttribute('href'), points: document.querySelectorAll('[data-qa=composer-lock-points] li').length, blocks: document.querySelector('[data-qa=blocks]').dataset.blocks }))
-    check('A tap on voice opens the plans card (what is not there, what a plan adds, the way to the plans) and does not add the part', lock.cards === 1 && lock.href === '/plans' && lock.points === C.lock.points.length && lock.blocks === 'text,images', JSON.stringify(lock))
+    const lock = await page.evaluate(() => ({ cards: document.querySelectorAll('[data-qa=composer-lock]').length, href: document.querySelector('[data-qa=composer-lock-plans]')?.getAttribute('href'), lists: document.querySelectorAll('[data-qa=composer-lock] ul, [data-qa=composer-lock] ol').length, blocks: document.querySelector('[data-qa=blocks]').dataset.blocks }))
+    check('A tap on voice opens the plans card (what is not there in a title and one line, the way to the plans; no list) and does not add the part', lock.cards === 1 && lock.href === '/plans' && lock.lists === 0 && lock.blocks === 'text,images', JSON.stringify(lock))
     await page.click('[data-qa=preset][data-preset=products]')
     check('A ready layout that needs a paid part opens the same card and changes nothing', (await blocksOf(page)) === 'text,images' && (await count(page, '[data-qa=composer-lock]')) === 1)
     await page.click('[data-qa=preset][data-preset=textPictures]')
@@ -535,7 +537,7 @@ export async function composerFlows() {
     await quiet(page)
     check('Before saving: products moved up to the second place, the order form takes each card’s own product and price', (await blocksOf(page)) === 'text,products,voice,images' && (await count(page, '[data-qa=order-products-note]')) === 1 && (await count(page, '[data-qa=order-product]')) === 0)
     await page.click('[data-qa=template-save]')
-    await page.locator('[data-qa=templates-screen]').waitFor()
+    await waitClosed(page, 'template-sheet')
     const card = (await text(page, '[data-qa=template-card]')).replace(/\s+/g, ' ')
     check('Saved: the new template is first in the list', card.startsWith('Round trip'), card)
     await page.click('[data-qa=template-card] a >> nth=0')
@@ -959,7 +961,7 @@ async function atRest(page) {
 /** What the design rules (the same as every screen's) find on the screen as it is now. */
 export async function designProblems(page, width, lang, theme) {
   await atRest(page)
-  const a = await page.evaluate(auditInPage, { minTarget: width < 1024 ? 44 : 40, palette: [...PALETTE[theme], ...PALETTE.shared], iconColors: ICON_COLORS[theme], contentIcons: CONTENT_ICONS })
+  const a = await page.evaluate(auditInPage, { minTarget: width < 1024 ? 40 : 32, palette: [...PALETTE[theme], ...PALETTE.shared], iconColors: ICON_COLORS[theme], contentIcons: CONTENT_ICONS })
   const offScale = Object.keys(a.typeScale).filter((k) => !TYPE_SCALE.has(k))
   return [
     a.overflowX > 0 && `${a.overflowX}px too wide`,

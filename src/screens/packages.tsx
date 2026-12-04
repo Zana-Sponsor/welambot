@@ -114,7 +114,7 @@ export function PackageBadge({ kind, t, small = false, className }: { kind: Badg
       data-qa="package-badge"
       data-badge={kind}
       className={cx(
-        'inline-flex shrink-0 items-center whitespace-nowrap rounded-pill text-caption',
+        'inline-flex shrink-0 items-center whitespace-nowrap rounded-mark text-caption',
         small ? 'h-6 px-2.5' : 'h-7 px-3',
         kind === 'lowest' ? 'bg-tint text-accent-text' : 'bg-accent text-on-accent',
         className,
@@ -130,7 +130,7 @@ export function PackageBadge({ kind, t, small = false, className }: { kind: Badg
 export function PackageIncludes({ t, className, plain = false, columns = 2 }: { t: Messages; className?: string; plain?: boolean; columns?: 2 | 4 }) {
   return (
     <div data-qa="package-includes" className={cx(!plain && 'rounded-card border border-line bg-surface p-5 shadow-card lg:p-6', className)}>
-      <p className={cx('text-balance', plain ? 'text-label text-fg' : 'text-title-sm text-fg')}>{t.packages.includes}</p>
+      <p className={cx('text-balance', plain ? 'text-label text-fg' : 'text-body text-fg')}>{t.packages.includes}</p>
       <DotList items={[t.packages.worksOn, ...t.packages.features]} className={cx('grid gap-x-8 gap-y-3 sm:grid-cols-2', columns === 4 && 'lg:grid-flow-col lg:grid-cols-none lg:justify-between lg:gap-x-6', plain ? 'mt-3' : 'mt-4')} />
     </div>
   )
@@ -147,7 +147,7 @@ export function PackagePrice({ pkg, t, large = false, className }: { pkg: Packag
   const sale = saleOf(pkg)
   return (
     <p className={cx('flex flex-wrap items-baseline gap-x-1', className)}>
-      <span className={cx('text-fg tabular-nums', large ? 'text-display' : 'text-display-sm')}>
+      <span className={cx('text-fg tabular-nums', large ? 'text-display' : 'text-title')}>
         {formatNumber(sale ? sale.price : pkg.price)}
       </span>
       <span className="text-label text-fg-2">{perPeriod(t, pkg)}</span>
@@ -240,7 +240,7 @@ export function PackageCard({
       {badge && <PackageBadge kind={badge} t={t} className="absolute inset-x-0 top-0 mx-auto w-fit -translate-y-1/2" />}
       <div className="flex flex-col items-center text-center">
         <PackageIcon pkg={pkg} />
-        <h3 className="mt-3 text-title-sm text-fg">{t.packages[pkg.id]}</h3>
+        <h3 className="mt-3 text-body text-fg">{t.packages[pkg.id]}</h3>
         <PackagePrice pkg={pkg} t={t} large className="mt-3 justify-center" />
         {/* Kept even when empty while another card in the row uses it (so prices and lines stay level);
             on phones, where the cards stack, an empty one takes no room. */}

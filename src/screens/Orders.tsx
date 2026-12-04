@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, ORDER_FILTERS, ordersPath, usePanel, useRouterActions, type OrderFilter } from '../app/router'
 import { useSettings } from '../app/settings'
-import { FileText, ImageIcon, MessageCircle } from '../components/icons'
+import { FileText, ImageIcon, MessageCircle, ShoppingBag } from '../components/icons'
 import { Copy, Download, MapPin, Phone } from '../components/shopIcons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
 import { Modal, PanelHeader } from '../components/Overlay'
@@ -24,7 +24,7 @@ import { receiptImage, receiptPdf } from '../lib/receipt'
 
 const DETAILS_TITLE = 'order-title'
 /** The three ways to reach the buyer: an icon over a word, so they fit three in a row on any phone. */
-const TILE = 'inline-flex min-h-16 flex-col items-center justify-center gap-1 rounded-control border px-1 py-2 text-center text-caption transition-colors duration-100'
+const TILE = 'inline-flex min-h-14 flex-col items-center justify-center gap-1 rounded-control border px-1 py-2 text-center text-caption transition-colors duration-100'
 
 /** Each status's colours: new orders stand out, finished ones are quiet, refused ones warn. */
 const STATUS_TONE: Record<ShopStatus, string> = {
@@ -39,7 +39,7 @@ const STATUS_TONE: Record<ShopStatus, string> = {
 
 function StatusPill({ status, w }: { status: ShopStatus; w: ShopMessages }) {
   return (
-    <span data-qa="order-status" data-status={status} className={cx('inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-pill px-2.5 text-caption', STATUS_TONE[status])}>
+    <span data-qa="order-status" data-status={status} className={cx('inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-mark px-2.5 text-caption', STATUS_TONE[status])}>
       {w.statuses[status]}
     </span>
   )
@@ -59,7 +59,7 @@ function OrderRow({ order, w, onOpen }: { order: ShopOrder; w: ShopMessages; onO
         <Avatar name={name} size={40} tone={order.status === 'received' ? 1 : 0} />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-body text-fg">
+            <span className="min-w-0 flex-1 truncate text-label text-fg">
               <bdi>{name}</bdi>
             </span>
             <StatusPill status={order.status} w={w} />
@@ -99,11 +99,11 @@ function Detail({ label, value, copy }: { label: string; value: string | null; c
     <div className="flex items-start gap-3 py-2.5">
       <dt className="w-24 shrink-0 text-label text-fg-3">{label}</dt>
       {/* Every value starts where the page reads from (a number or a Latin size too), in its own direction. */}
-      <dd className="min-w-0 flex-1 whitespace-pre-line break-words text-start text-body text-fg">
+      <dd className="min-w-0 flex-1 whitespace-pre-line break-words text-start text-label text-fg">
         <bdi>{value}</bdi>
       </dd>
       {copy && (
-        <button type="button" onClick={copy} aria-label={`${label}: ${value}`} className="-my-1.5 inline-flex size-11 shrink-0 items-center justify-center rounded-control hover:bg-subtle">
+        <button type="button" onClick={copy} aria-label={`${label}: ${value}`} className="-my-1.5 inline-flex size-control shrink-0 items-center justify-center rounded-control hover:bg-subtle">
           <Copy size={18} className="text-icon" />
         </button>
       )}
@@ -247,10 +247,10 @@ function OrderDetails({ order, w, onChanged, onDeleted, onClose }: { order: Shop
         </div>
         <div data-qa="order-code-card" className="mt-4 flex items-center gap-3 rounded-control bg-subtle py-1.5 pe-1.5 ps-4">
           <span className="min-w-0 flex-1 text-label text-fg-3">{w.code}</span>
-          <span data-qa="order-code-value" dir="ltr" className="text-title-sm text-fg tabular-nums">
+          <span data-qa="order-code-value" dir="ltr" className="text-body text-fg tabular-nums">
             {order.code}
           </span>
-          <button type="button" onClick={() => copy(order.code)} aria-label={`${w.code}: ${order.code}`} data-qa="order-code-copy" className="inline-flex size-11 shrink-0 items-center justify-center rounded-control hover:bg-tint">
+          <button type="button" onClick={() => copy(order.code)} aria-label={`${w.code}: ${order.code}`} data-qa="order-code-copy" className="inline-flex size-control shrink-0 items-center justify-center rounded-control hover:bg-tint">
             <Copy size={18} className="text-icon" />
           </button>
         </div>
@@ -270,7 +270,7 @@ function OrderDetails({ order, w, onChanged, onDeleted, onClose }: { order: Shop
             </button>
           </div>
         )}
-        <dl className="mt-4 divide-y divide-line rounded-card border border-line bg-surface px-4">
+        <dl className="mt-4 divide-y divide-line rounded-card border border-line bg-surface px-4 shadow-card">
           <Detail label={w.fields.phone} value={order.phone ? phoneShown(order.phone) : null} />
           <Detail label={w.product} value={order.product} />
           <Detail label={w.price} value={order.price || null} />
@@ -316,7 +316,7 @@ function OrderDetails({ order, w, onChanged, onDeleted, onClose }: { order: Shop
                   data-qa="order-set-status"
                   data-status={status}
                   className={cx(
-                    'inline-flex h-11 items-center justify-center rounded-control border px-2 text-label transition-colors duration-100 disabled:opacity-60',
+                    'inline-flex h-control items-center justify-center rounded-control border px-2 text-label transition-colors duration-100 disabled:opacity-60',
                     current ? 'border-accent bg-tint text-accent-text' : 'border-line-strong text-fg hover:bg-subtle',
                   )}
                 >
@@ -342,7 +342,7 @@ function OrderDetails({ order, w, onChanged, onDeleted, onClose }: { order: Shop
         <div className="mt-6 border-t border-line pt-4">
           {confirming ? (
             <div role="alertdialog" aria-labelledby="order-delete-title" className="rounded-card border border-danger p-4">
-              <p id="order-delete-title" className="text-body text-fg">
+              <p id="order-delete-title" className="text-label text-fg">
                 {w.deleteTitle}
               </p>
               <p className="mt-0.5 text-caption text-fg-3">{w.deleteBody}</p>
@@ -508,7 +508,7 @@ export function OrdersScreen({ filter }: { filter: OrderFilter }) {
     return (
       <div data-qa="orders-screen" className="max-w-[880px]">
         {header}
-        <EmptyState art="ordersInstagram" title={w.instagramTitle} body={w.instagramBody} />
+        <EmptyState icon={ShoppingBag} title={w.instagramTitle} body={w.instagramBody} />
       </div>
     )
   }
@@ -517,9 +517,9 @@ export function OrdersScreen({ filter }: { filter: OrderFilter }) {
     <div data-qa="orders-screen" className="max-w-[880px]">
       {header}
       {nothing && !paid ? (
-        <PlanLock qa="orders-lock" art="ordersLocked" title={w.freeTitle} body={w.freeBody} points={w.freePoints} action={w.freeAction} />
+        <PlanLock qa="orders-lock" title={w.freeTitle} body={w.freeBody} action={w.freeAction} />
       ) : nothing ? (
-        <EmptyState art="orders" title={w.emptyTitle} body={w.emptyBody} action={{ label: w.emptyAction, to: '/templates', qa: 'orders-setup' }} />
+        <EmptyState icon={ShoppingBag} title={w.emptyTitle} body={w.emptyBody} action={{ label: w.emptyAction, to: '/templates', qa: 'orders-setup' }} />
       ) : (
         <>
           <nav aria-label={t.nav.orders} data-qa="order-filters" className="-mx-4 mb-4 overflow-x-auto px-4 [scrollbar-width:none] lg:mx-0 lg:px-0">
@@ -542,7 +542,7 @@ export function OrdersScreen({ filter }: { filter: OrderFilter }) {
                       data-qa="order-filter"
                       data-filter={name}
                       className={cx(
-                        'inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-pill border px-4 text-label transition-colors duration-100',
+                        'inline-flex h-control items-center gap-2 whitespace-nowrap rounded-control border px-4 text-label transition-colors duration-100',
                         current ? 'border-accent bg-accent text-on-accent' : 'border-line-strong bg-surface text-fg hover:bg-subtle',
                       )}
                     >
@@ -557,9 +557,9 @@ export function OrdersScreen({ filter }: { filter: OrderFilter }) {
           {state === 'loading' ? (
             <ScreenLoader label={t.common.loading} />
           ) : state === 'error' ? (
-            <EmptyState art="ordersFailed" title={w.failed} body={w.failedBody} action={{ label: w.retry, onClick: () => void load(), qa: 'orders-retry' }} />
+            <EmptyState icon={ShoppingBag} title={w.failed} body={w.failedBody} action={{ label: w.retry, onClick: () => void load(), qa: 'orders-retry' }} />
           ) : orders.length === 0 ? (
-            <EmptyState art="ordersFilter" title={w.emptyFilter} body={w.emptyFilterBody} action={{ label: w.showAll, to: '/orders', qa: 'orders-show-all' }} />
+            <EmptyState icon={ShoppingBag} title={w.emptyFilter} body={w.emptyFilterBody} action={{ label: w.showAll, to: '/orders', qa: 'orders-show-all' }} />
           ) : (
             <>
               <ul data-qa="orders-list" className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">

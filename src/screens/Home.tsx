@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { ChevronDown, Clock, Crown, Hourglass } from '../components/icons'
+import { ChevronDown, Clapperboard, Clock, Crown, FileText, Hourglass } from '../components/icons'
 import { LoaderMark } from '../components/Loader'
 import { buttonClass, CheckBadge, EmptyState, PRESS, ScreenHeader, SectionTitle, Tabs, toast } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
@@ -19,8 +19,8 @@ export function StatusBadge({ info }: { info: PlanInfo }) {
   const { t } = useSettings()
   if (info.status === 'active') {
     return (
-      <span data-qa="plan-status" data-tone="good" className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-pill bg-tint pe-3 ps-1.5 text-label text-accent-text">
-        <CheckBadge size={18} />
+      <span data-qa="plan-status" data-tone="good" className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-mark bg-tint pe-2 ps-1.5 text-caption text-accent-text">
+        <CheckBadge size={14} />
         {t.plan.active}
       </span>
     )
@@ -30,9 +30,9 @@ export function StatusBadge({ info }: { info: PlanInfo }) {
     <span
       data-qa="plan-status"
       data-tone={ending ? 'warn' : 'bad'}
-      className={cx('inline-flex h-8 shrink-0 items-center gap-1.5 rounded-pill px-3 text-label', ending ? 'bg-warn-tint text-warn' : 'bg-danger-tint text-danger')}
+      className={cx('inline-flex h-6 shrink-0 items-center gap-1.5 rounded-mark px-2 text-caption', ending ? 'bg-warn-tint text-warn' : 'bg-danger-tint text-danger')}
     >
-      {ending && <Clock size={16} className="shrink-0 text-warn" />}
+      {ending && <Clock size={14} className="shrink-0 text-warn" />}
       {ending ? t.plan.endingSoon : info.status === 'expired' ? t.plan.expired : t.plan.none}
     </span>
   )
@@ -43,7 +43,7 @@ function Meter({ value, tone = 'accent' }: { value: number; tone?: 'accent' | 'w
   const percent = Math.round(Math.min(1, Math.max(0, value)) * 1000) / 10
   return (
     <span aria-hidden="true" data-tone={tone === 'warn' ? 'warn' : undefined} className="block h-1.5 overflow-hidden rounded-pill bg-line">
-      <span className={cx('block h-full origin-left animate-grow rounded-pill rtl:origin-right', tone === 'warn' ? 'bg-warn' : 'bg-accent')} style={{ width: `${percent}%` }} />
+      <span className={cx('block h-full origin-left animate-grow rtl:origin-right', tone === 'warn' ? 'bg-warn' : 'bg-accent')} style={{ width: `${percent}%` }} />
     </span>
   )
 }
@@ -56,7 +56,7 @@ function PlanFigure({ label, value, meter, foot, qa, tone, className }: { label:
   return (
     <div className={cx('min-w-0 p-4', className)}>
       <dt className="text-caption text-fg-2">{label}</dt>
-      <dd data-qa={qa} className="mt-1 text-title text-fg tabular-nums">
+      <dd data-qa={qa} className="mt-1 text-title-sm text-fg tabular-nums">
         {value}
       </dd>
       <dd aria-hidden={meter === null || undefined} className="mt-3 h-1.5">
@@ -89,7 +89,7 @@ function StartFree({ page }: { page: Page }) {
         setBusy(false)
         toast(freeMessage(t, result, page.name))
       }}
-      className={buttonClass('primary', 'h-12 w-full text-body sm:w-auto sm:min-w-56')}
+      className={buttonClass('primary', 'w-full sm:w-auto sm:min-w-56', 'lg')}
     >
       {busy && <LoaderMark size={22} inverse />}
       {busy ? t.plan.startingFree : t.plan.startFree}
@@ -115,12 +115,12 @@ export function PlanCard({ page, info, showAction = true }: { page: Page; info: 
       <section data-qa="plan-card" data-status={info.status} className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
         {/* The sign, the name and the state on one line, all three on its middle. */}
         <div className="flex items-center gap-3">
-          <PackageIcon pkg={info.pkg} size={44} />
+          <PackageIcon pkg={info.pkg} size={40} />
           <div className="min-w-0 flex-1">
             <p className="break-words text-caption text-fg-3">
               {t.plan.title} · <bdi>{page.name}</bdi>
             </p>
-            <p className="text-title text-fg">{t.packages[info.pkg.id]}</p>
+            <p className="text-title-sm text-fg">{t.packages[info.pkg.id]}</p>
           </div>
           <StatusBadge info={info} />
         </div>
@@ -129,7 +129,8 @@ export function PlanCard({ page, info, showAction = true }: { page: Page; info: 
             label={t.plan.timeLeft}
             value={info.daysLeft === 0 ? t.plan.today : t.plan.days(info.daysLeft)}
             meter={info.daysLeft / period}
-            foot={t.plan.until(t.formatDate(parseDate(info.endsAt)))}
+            // The day alone while it is near enough to be unmistakable; with its year when it is most of a year away.
+            foot={t.plan.until(info.daysLeft <= 300 ? t.formatDay(parseDate(info.endsAt)) : t.formatDate(parseDate(info.endsAt)))}
             qa="plan-days"
             tone={ending ? 'warn' : 'accent'}
           />
@@ -174,14 +175,14 @@ function NoPlanCard({ page, info, showAction }: { page: Page; info: PlanInfo; sh
   return (
     <section data-qa="plan-card" data-status={info.status} className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
       <div className="flex items-center gap-3">
-        <span aria-hidden="true" data-tone={expired ? 'bad' : 'neutral'} className={cx('inline-flex size-11 shrink-0 items-center justify-center rounded-control', expired ? 'bg-danger-tint' : 'bg-tint')}>
-          <Crown size={22} className={expired ? 'text-danger' : 'text-icon'} />
+        <span aria-hidden="true" data-tone={expired ? 'bad' : 'neutral'} className={cx('inline-flex size-control shrink-0 items-center justify-center rounded-control', expired ? 'bg-danger-tint' : 'bg-tint')}>
+          <Crown size={20} className={expired ? 'text-danger' : 'text-icon'} />
         </span>
         <div className="min-w-0 flex-1">
           <p className="break-words text-caption text-fg-3">
             {t.plan.title} · <bdi>{page.name}</bdi>
           </p>
-          <p data-qa="plan-status" className="text-title text-fg">
+          <p data-qa="plan-status" className="text-title-sm text-fg">
             {expired && info.pkg ? `${t.packages[info.pkg.id]} · ${t.plan.expired}` : t.plan.none}
           </p>
         </div>
@@ -192,7 +193,7 @@ function NoPlanCard({ page, info, showAction }: { page: Page; info: PlanInfo; sh
       {showAction && (
         <div className="mt-4 flex flex-col gap-3 sm:flex-row">
           {free && <StartFree page={page} />}
-          <Link to="/plans" data-qa="plan-action" className={buttonClass(free ? 'secondary' : 'primary', 'h-12 w-full text-body sm:w-auto sm:min-w-56')}>
+          <Link to="/plans" data-qa="plan-action" className={buttonClass(free ? 'secondary' : 'primary', 'w-full sm:w-auto sm:min-w-56', 'lg')}>
             {t.plan.buy}
           </Link>
         </div>
@@ -234,22 +235,22 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
             type="button"
             onClick={() => openOverlay('pages')}
             data-qa="home-page-switch"
-            className={cx('mt-1.5 inline-flex min-h-11 max-w-full items-center gap-2 rounded-pill border border-line bg-surface py-1 pe-3 ps-1 text-label text-fg shadow-card hover:border-line-strong', PRESS)}
+            className={cx('mt-1.5 inline-flex min-h-control max-w-full items-center gap-2 rounded-control border border-line bg-surface py-1 pe-2.5 ps-1.5 text-label text-fg shadow-button hover:border-line-strong', PRESS)}
           >
-            <PageAvatar page={page} size={34} />
+            <PageAvatar page={page} size={28} />
             <bdi className="min-w-0 break-words text-start">{page.name}</bdi>
             <span className="sr-only">{t.menu.switchPage}</span>
-            <ChevronDown size={18} className="shrink-0 text-icon" />
+            <ChevronDown size={16} className="shrink-0 text-icon" />
           </button>
         }
       />
       {__LIVE__ && <Reconnect page={page} />}
       <PlanCard page={page} info={info} />
-      <section aria-labelledby="latest-title" className="mt-6">
+      <section aria-labelledby="latest-title" className="mt-5">
         <SectionTitle
           id="latest-title"
           action={
-            <Link to={tab === 'post' ? '/posts' : '/reels'} data-qa="see-all" className="-me-2 inline-flex min-h-11 items-center rounded-control px-2 text-label text-accent-text hover:bg-tint">
+            <Link to={tab === 'post' ? '/posts' : '/reels'} data-qa="see-all" className="-me-2 inline-flex min-h-control items-center rounded-control px-2 text-label text-accent-text hover:bg-tint">
               {t.common.seeAll}
             </Link>
           }
@@ -272,16 +273,16 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
             </div>
           ) : latest.length === 0 ? (
             <EmptyState
-              art={tab === 'post' ? 'posts' : 'reels'}
+              icon={tab === 'post' ? FileText : Clapperboard}
               title={tab === 'post' ? t.media.emptyPosts : t.media.emptyReels}
               body={tab === 'post' ? t.media.emptyPostsBody : t.media.emptyReelsBody}
               compact
               className="mt-4"
             />
           ) : (
-            <div className="mt-4 grid gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
+            <div className="mt-4 grid items-start gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
               {latest.map((post) => (
-                <PostCard key={post.id} post={post} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} canLike={page?.canLike !== false} />
+                <PostCard key={post.id} post={post} page={page} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} canLike={page?.canLike !== false} />
               ))}
             </div>
           )}

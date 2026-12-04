@@ -31,10 +31,13 @@ function focusableIn(panel: HTMLElement): HTMLElement[] {
   })
 }
 
-/** Keeps a panel mounted while it animates out. */
-function usePresence(open: boolean, duration: number) {
+/**
+ * Keeps a panel mounted while it animates out. A panel open when the page loads shows at once, unless
+ * `animateOnMount` (a sheet that opens with its own screen still animates in).
+ */
+function usePresence(open: boolean, duration: number, animateOnMount = false) {
   const [mounted, setMounted] = useState(open)
-  const [visible, setVisible] = useState(open)
+  const [visible, setVisible] = useState(open && !animateOnMount)
   // Mount in the same render that opens the panel, so Escape and focus handling are live
   // before the next key press. Mounting from an effect left a gap in which Escape was lost.
   if (open && !mounted) setMounted(true)
@@ -138,6 +141,8 @@ function Backdrop({ visible, onClose, duration, tinted = true }: { visible: bool
     <div
       aria-hidden="true"
       data-qa="backdrop"
+      // A darkened page says so: a screen that changes behind it leaves no sliding copy (ScreenFrame).
+      data-scrim={tinted ? '' : undefined}
       onClick={onClick}
       style={{ transitionDuration: `${duration}ms` }}
       className={cx('absolute inset-0 transition-opacity ease-soft', tinted && 'bg-scrim', visible ? 'opacity-100' : 'opacity-0')}
@@ -213,8 +218,8 @@ export function Sheet({ open, onClose, labelledBy, children, initialFocus, qa }:
           visible ? 'translate-y-0' : 'translate-y-full',
         )}
       >
-        <div className="flex h-6 shrink-0 cursor-grab touch-none items-center justify-center" onPointerDown={onHandleDown}>
-          <span className="h-1 w-10 rounded-pill bg-line-strong" />
+        <div className="flex h-5 shrink-0 cursor-grab touch-none items-center justify-center" onPointerDown={onHandleDown}>
+          <span className="h-1 w-9 rounded-pill bg-line-strong" />
         </div>
         <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       </div>
@@ -236,7 +241,7 @@ export function Dialog({ open, onClose, labelledBy, children, initialFocus, qa }
         ref={panelRef}
         {...panelProps(open, visible, labelledBy, qa, POPOVER_MS)}
         className={cx(
-          'relative flex max-h-[85dvh] w-full max-w-[560px] flex-col overflow-hidden rounded-panel bg-surface shadow-overlay outline-none',
+          'relative flex max-h-[85dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-panel bg-surface shadow-overlay outline-none',
           'transition-[opacity,transform] ease-soft',
           visible ? 'scale-100 opacity-100' : 'scale-[0.98] opacity-0',
         )}
@@ -254,18 +259,55 @@ export function Modal(props: BaseProps) {
   return wide ? <Dialog {...props} /> : <Sheet {...props} />
 }
 
-/** Title row with a close button, shared by every panel. */
-export function PanelHeader({ id, title, onClose, closeLabel, start }: { id: string; title: string; onClose: () => void; closeLabel: string; start?: ReactNode }) {
+/** Title row with a close button, shared by every panel. `lg`: a full-screen sheet's, its title a screen's size. */
+export function PanelHeader({ id, title, onClose, closeLabel, start, size = 'md' }: { id: string; title: string; onClose: () => void; closeLabel: string; start?: ReactNode; size?: 'md' | 'lg' }) {
   return (
-    <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line pe-1.5 ps-4">
+    <div className={cx('flex shrink-0 items-center gap-2 border-b border-line pe-1.5 ps-4', size === 'lg' ? 'min-h-14 sm:pe-3.5 sm:ps-6' : 'min-h-13')}>
       {start}
-      <h2 id={id} className="min-w-0 flex-1 truncate text-title-sm text-fg">
+      <h2 id={id} className={cx('min-w-0 flex-1 truncate text-fg', size === 'lg' ? 'text-title' : 'text-body')}>
         {title}
       </h2>
-      <button type="button" aria-label={closeLabel} onClick={onClose} data-qa="panel-close" className="inline-flex size-11 items-center justify-center rounded-control hover:bg-subtle">
-        <X size={22} className="text-icon" />
+      <button type="button" aria-label={closeLabel} onClick={onClose} data-qa="panel-close" className="inline-flex size-control items-center justify-center rounded-control hover:bg-subtle">
+        <X size={size === 'lg' ? 22 : 20} className="text-icon" />
       </button>
     </div>
+  )
+}
+
+const FORM_SHEET_IN_MS = 280
+const FORM_SHEET_OUT_MS = 200
+const stay = () => undefined
+
+/**
+ * A form that takes the whole screen on a phone; on a wider screen, a tall sheet standing on the bottom edge
+ * under a strip of the darkened page. It rises a little as it fades in (and sinks a little as it fades out), so
+ * it reads as coming up from the bottom without sweeping across the whole screen. Modal like every panel, but
+ * the darkened page around it does not close it: a long form is not lost to a stray tap. Its close button,
+ * Back and Escape do. `wide`: room for a second column (the live preview) beside the form on a large screen.
+ */
+export function FormSheet({ open, onClose, labelledBy, children, initialFocus, qa, wide = false }: BaseProps & { wide?: boolean }) {
+  const { mounted, visible } = usePresence(open, FORM_SHEET_OUT_MS, true)
+  const panelRef = useRef<HTMLDivElement>(null)
+  useModal(open && mounted, panelRef, onClose, initialFocus)
+  if (!mounted) return null
+  const duration = visible ? FORM_SHEET_IN_MS : FORM_SHEET_OUT_MS
+  return createPortal(
+    <div className={cx('fixed inset-0 z-50 flex flex-col items-center justify-end sm:pt-6', !open && 'pointer-events-none')}>
+      <Backdrop visible={visible} onClose={stay} duration={duration} />
+      <div
+        ref={panelRef}
+        {...panelProps(open, visible, labelledBy, qa, duration)}
+        className={cx(
+          'relative flex h-full w-full flex-col overflow-hidden bg-surface pt-[env(safe-area-inset-top)] shadow-overlay outline-none sm:max-w-[720px] sm:rounded-t-panel sm:pt-0',
+          wide && 'xl:max-w-[1080px]',
+          'transition-[opacity,translate] ease-soft will-change-[opacity,translate]',
+          visible ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0',
+        )}
+      >
+        {children}
+      </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -284,7 +326,7 @@ export function Drawer({ open, onClose, labelledBy, children, initialFocus, qa }
         className={cx(
           // Edge to edge, square: the panel reads as one clean sheet beside the darkened page (the line keeps the
           // edge sharp in dark mode).
-          'absolute inset-y-0 start-0 flex w-[min(320px,86vw)] flex-col overflow-y-auto overscroll-contain border-e border-line bg-surface shadow-overlay outline-none',
+          'absolute inset-y-0 start-0 flex w-[min(296px,84vw)] flex-col overflow-y-auto overscroll-contain border-e border-line bg-surface shadow-overlay outline-none',
           'pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] transition-transform ease-soft will-change-transform',
           visible ? 'translate-x-0' : 'ltr:-translate-x-full rtl:translate-x-full',
         )}

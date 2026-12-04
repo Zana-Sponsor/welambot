@@ -51,7 +51,7 @@ export function LegalScreen({ doc }: { doc: 'privacy' | 'terms' }) {
           ))}
         </div>
         <p className="mt-12 border-t border-line pt-6">
-          <Link to={other.to} className="inline-flex min-h-11 items-center text-label text-accent-text hover:underline">
+          <Link to={other.to} className="inline-flex min-h-control items-center text-label text-accent-text hover:underline">
             {other.label}
           </Link>
         </p>

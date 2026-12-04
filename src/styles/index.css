@@ -91,18 +91,28 @@
   --text-display-lg--line-height: 52px;
 
   /*
-   * Corners, soft and from one scale: small marks 6, buttons and fields 12, cards 16, sheets and dialogs 24;
-   * switches, avatars, ✓ marks, chips and badges are round (pill). Every rounded shape uses one of these.
+   * Corners, slightly rounded and from one scale: cards 10px; sheets, dialogs and menus 12px; buttons, fields,
+   * tabs and rows 8px; tags and small marks 6px. Nothing is square and nothing is a pill except what is round by
+   * nature: switches, avatars, ✓ marks and counts. A chat bubble in the reply preview keeps a bubble's corner.
+   * Every shape uses one of these.
    */
   --radius-mark: 6px;
-  --radius-control: 12px;
-  --radius-card: 16px;
-  --radius-panel: 24px;
+  --radius-control: 8px;
+  --radius-card: 10px;
+  --radius-panel: 12px;
   --radius-bubble: 16px;
   --radius-pill: 9999px;
 
   --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --animate-screen-in: screen-in 160ms var(--ease-soft) both;
+  /* A switch's knob: it runs a hair past its place and settles back, as a real one does. */
+  --ease-switch: cubic-bezier(0.3, 1.3, 0.5, 1);
+  /*
+   * A screen opening: it fades in while it slides a short way into place, from the side the reading goes to
+   * (and from the other side when going back; --screen-shift below). It starts a moment late, while a still
+   * copy of the screen before it slides out the other way (components/ScreenFrame.tsx). Filled backwards only:
+   * once in place the screen keeps no transform of its own (one would hold anything fixed inside it).
+   */
+  --animate-screen-in: screen-in 240ms var(--ease-soft) 40ms backwards;
   --animate-toast-in: toast-in 200ms var(--ease-soft) both;
   /* A short pop when something turns on (a like, replies). */
   --animate-pop: pop 320ms var(--ease-soft) both;
@@ -143,7 +153,7 @@
   @keyframes screen-in {
     from {
       opacity: 0;
-      transform: translateY(4px);
+      transform: translateX(var(--screen-shift, 0px));
     }
     to {
       opacity: 1;
@@ -181,18 +191,33 @@
 }
 
 /*
- * One brand colour (the logo blue #0866FF), white surfaces on a pale canvas inside the app, soft corners
- * and light shadows. Components use only these semantic names, so light and dark stay in step.
+ * One brand colour (the logo blue #0866FF), white surfaces on a pale, neutral canvas inside the app, slightly
+ * rounded cards, hairlines and soft shadows. Components use only these semantic names, so light and dark stay
+ * in step.
  */
 :root {
+  /*
+   * Sizes of what is pressed or typed into, by device. A finger (phones, tablets): 40px controls, 44px for a
+   * main action and for rows of a menu, and 16px in fields (iOS zooms into a field with smaller text). A mouse
+   * (from 1024px): 36px controls and rows, 40px main actions, 14px in fields. Read through the theme
+   * (h-control, h-control-lg, h-row, text-field, py-field-y), so every screen follows without its own breakpoints.
+   */
+  --wb-control: 40px;
+  --wb-control-lg: 44px;
+  --wb-row: 44px;
+  --wb-field: 16px;
+  --wb-field-leading: 24px;
+  /* A field of one line's padding above and below its text: (control − line − 2px of border) / 2. */
+  --wb-field-y: 7px;
+
   --c-bg: #ffffff;
   /* The signed-in app's background, so its white cards stand out softly. */
-  --c-canvas: #f5f8fc;
+  --c-canvas: #f6f7f9;
   --c-surface: #ffffff;
-  --c-subtle: #f5f8fc;
+  --c-subtle: #f6f7f9;
   --c-tint: #edf4ff;
-  --c-line: #e3e8ef;
-  --c-line-strong: #cdd5df;
+  --c-line: #e4e7ec;
+  --c-line-strong: #d0d5dd;
   --c-fg: #101828;
   --c-fg-2: #475467;
   --c-fg-3: #5d677a;
@@ -215,21 +240,28 @@
   /* Behind sheets, dialogs and the menu: dark enough that the panel stands clearly apart from the page. */
   --c-scrim: rgb(8 12 20 / 0.6);
   /*
-   * Elevation, in four soft steps, each a tight contact shadow and a wide, faint one pulled in under the
-   * object (a negative spread), so edges stay crisp and nothing glows. Cards rest just above the page; the
-   * recommended package and the plan card lift a little more; sheets, dialogs and menus float above all.
+   * Elevation, in quiet steps. A card rests on the page: a hairline, a 1px contact shadow, a soft haze around it
+   * and a little more under it, so it has depth without weight and blends into the page. A card that opens
+   * something lifts a little more under a pointer; the recommended package and the plan card lift a little more
+   * still; sheets, dialogs and menus float, with a faint outline so their edge stays crisp on any page. An
+   * option card in a form (on a white sheet) sits on a soft line of shadow only.
    */
-  --c-shadow-overlay: 0 24px 48px -12px rgb(16 24 40 / 0.2), 0 4px 12px -4px rgb(16 24 40 / 0.08);
-  --c-shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 6px 20px -8px rgb(16 24 40 / 0.08);
-  --c-shadow-raised: 0 1px 2px rgb(16 24 40 / 0.05), 0 14px 32px -12px rgb(16 24 40 / 0.16);
+  --c-shadow-overlay: 0 16px 40px -12px rgb(16 24 40 / 0.2), 0 4px 12px -4px rgb(16 24 40 / 0.08), 0 0 0 1px rgb(16 24 40 / 0.04);
+  --c-shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 2px 8px -2px rgb(16 24 40 / 0.06), 0 10px 24px -14px rgb(16 24 40 / 0.12);
+  --c-shadow-card-hover: 0 1px 2px rgb(16 24 40 / 0.05), 0 4px 12px -2px rgb(16 24 40 / 0.08), 0 14px 28px -14px rgb(16 24 40 / 0.16);
+  --c-shadow-raised: 0 1px 2px rgb(16 24 40 / 0.05), 0 12px 28px -12px rgb(16 24 40 / 0.18);
+  --c-shadow-row: 0 1px 2px rgb(16 24 40 / 0.04), 0 2px 6px -2px rgb(16 24 40 / 0.08);
   /*
-   * Buttons: an outlined one sits on a 1px contact shadow. A solid one has a hairline of light on top and a soft
-   * shadow of its own colour under it (no dark edge); pressed, it sinks in.
+   * Buttons: an outlined one sits on a 1px contact shadow. A solid one has a hairline of light on top and the
+   * same contact shadow (no glow of its own colour); pressed, it sinks in.
    */
   --c-shadow-button: 0 1px 2px rgb(16 24 40 / 0.05);
-  --c-shadow-button-solid: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 65 203 / 0.18), 0 4px 10px -4px rgb(0 90 238 / 0.38);
-  --c-shadow-button-danger: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(120 20 12 / 0.18), 0 4px 10px -4px rgb(180 35 24 / 0.34);
-  --c-shadow-pressed: inset 0 1px 2px rgb(16 24 40 / 0.16);
+  --c-shadow-button-solid: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1px 2px rgb(16 24 40 / 0.14);
+  --c-shadow-button-danger: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1px 2px rgb(16 24 40 / 0.14);
+  --c-shadow-pressed: inset 0 1px 2px rgb(16 24 40 / 0.14);
+  /* A switch: its track is cut into the surface, its knob stands a little above it. */
+  --c-shadow-switch-track: inset 0 1px 2px rgb(16 24 40 / 0.18);
+  --c-shadow-switch-knob: 0 1px 1px rgb(16 24 40 / 0.14), 0 2px 5px rgb(16 24 40 / 0.22);
   --c-badge: #d92d20;
   /* The logo: Meta blue on light surfaces, white on dark ones, as in the logo kit. */
   --c-logo: #0866ff;
@@ -261,15 +293,31 @@
   --c-switch-off: #7b879a;
   --c-scrim: rgb(0 0 0 / 0.72);
   /* On dark the light is gone: deeper, tighter shadows, and surfaces told apart by their own colour and line. */
-  --c-shadow-overlay: 0 24px 48px -12px rgb(0 0 0 / 0.62), 0 4px 12px -4px rgb(0 0 0 / 0.4);
-  --c-shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px -8px rgb(0 0 0 / 0.32);
-  --c-shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4), 0 14px 32px -12px rgb(0 0 0 / 0.6);
+  --c-shadow-overlay: 0 16px 40px -12px rgb(0 0 0 / 0.62), 0 4px 12px -4px rgb(0 0 0 / 0.4);
+  --c-shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 8px -2px rgb(0 0 0 / 0.3), 0 10px 24px -14px rgb(0 0 0 / 0.5);
+  --c-shadow-card-hover: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 12px -2px rgb(0 0 0 / 0.38), 0 14px 28px -14px rgb(0 0 0 / 0.6);
+  --c-shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 28px -12px rgb(0 0 0 / 0.6);
+  --c-shadow-row: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 6px -2px rgb(0 0 0 / 0.35);
   --c-shadow-button: 0 1px 2px rgb(0 0 0 / 0.3);
-  --c-shadow-button-solid: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 10px -4px rgb(0 90 238 / 0.42);
-  --c-shadow-button-danger: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1px 2px rgb(0 0 0 / 0.4);
+  --c-shadow-button-solid: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 0 0 / 0.4);
+  --c-shadow-button-danger: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 0 0 / 0.4);
   --c-shadow-pressed: inset 0 1px 2px rgb(0 0 0 / 0.4);
+  --c-shadow-switch-track: inset 0 1px 2px rgb(0 0 0 / 0.4);
+  --c-shadow-switch-knob: 0 1px 1px rgb(0 0 0 / 0.3), 0 2px 5px rgb(0 0 0 / 0.45);
   --c-badge: #d92d20;
   --c-logo: #ffffff;
+}
+
+/* A mouse on a wide window: tighter controls (see :root). A tablet held sideways keeps the finger's sizes. */
+@media (min-width: 1024px) and (pointer: fine) {
+  :root {
+    --wb-control: 36px;
+    --wb-control-lg: 40px;
+    --wb-row: 36px;
+    --wb-field: 14px;
+    --wb-field-leading: 22px;
+    --wb-field-y: 6px;
+  }
 }
 
 @theme inline {
@@ -299,11 +347,22 @@
   --color-logo: var(--c-logo);
   --shadow-overlay: var(--c-shadow-overlay);
   --shadow-card: var(--c-shadow-card);
+  --shadow-card-hover: var(--c-shadow-card-hover);
   --shadow-raised: var(--c-shadow-raised);
+  --shadow-row: var(--c-shadow-row);
   --shadow-button: var(--c-shadow-button);
   --shadow-button-solid: var(--c-shadow-button-solid);
   --shadow-button-danger: var(--c-shadow-button-danger);
   --shadow-pressed: var(--c-shadow-pressed);
+  --shadow-switch-track: var(--c-shadow-switch-track);
+  --shadow-switch-knob: var(--c-shadow-switch-knob);
+  /* The device's control sizes (:root): h-control, h-control-lg, h-row, py-field-y and text-field. */
+  --spacing-control: var(--wb-control);
+  --spacing-control-lg: var(--wb-control-lg);
+  --spacing-row: var(--wb-row);
+  --spacing-field-y: var(--wb-field-y);
+  --text-field: var(--wb-field);
+  --text-field--line-height: var(--wb-field-leading);
 }
 
 @layer base {
@@ -315,6 +374,31 @@
 
   html.overlay-open {
     overflow: hidden;
+  }
+
+  /*
+   * Where an opening screen slides in from (the router marks each move on <html>: app/router.tsx). Forward: from
+   * the side the reading goes to; back: from the side it came from. A first load only fades in.
+   */
+  html[data-nav='forward'] {
+    --screen-shift: 12px;
+  }
+
+  html[data-nav='back'],
+  html[dir='rtl'][data-nav='forward'] {
+    --screen-shift: -12px;
+  }
+
+  html[dir='rtl'][data-nav='back'] {
+    --screen-shift: 12px;
+  }
+
+  /* The still copy of a screen that is leaving: nothing in it starts over or answers a tap. */
+  .wb-leaving,
+  .wb-leaving * {
+    animation: none !important;
+    transition: none !important;
+    pointer-events: none !important;
   }
 
   /*
@@ -358,20 +442,6 @@
   /* A paper plane flies the way the text reads. */
   [dir='rtl'] svg[data-icon='send'] {
     transform: scaleX(-1);
-  }
-
-  /*
-   * An empty place's drawing (components/illustrations.tsx) faces the way the text reads; the sign in its badge
-   * (a clock, a lock, a question mark) stays the right way round.
-   */
-  [dir='rtl'] .wb-art {
-    transform: scaleX(-1);
-  }
-
-  [dir='rtl'] .wb-art .wb-art-keep {
-    transform: scaleX(-1);
-    transform-box: fill-box;
-    transform-origin: center;
   }
 
   .no-transitions,
@@ -438,7 +508,7 @@
 /*
  * A button that cannot be used now (components/ui.tsx, buttonClass): quiet, not faded, so its words stay
  * readable: the subtle fill with grey words (a solid one: the line colour). A busy one (aria-busy) keeps its
- * own look and shows the loading orbit. Outside the layers, so these win over the variant's own colours.
+ * own look and shows the loading ring. Outside the layers, so these win over the variant's own colours.
  */
 .wb-solid:disabled:not([aria-busy='true']) {
   background-color: var(--c-line);
@@ -468,6 +538,11 @@
     transition-duration: 1ms !important;
     scroll-behavior: auto !important;
   }
+
+  /* A screen is simply there: without this its late start would still pass, as a blank moment. */
+  .animate-screen-in {
+    animation: none !important;
+  }
 }
 
 @layer components {
@@ -484,54 +559,32 @@
   }
 
   /*
-   * The loading sign (components/Loader.tsx, and index.html while the app starts): the Welambot orbit. A ring
-   * in the brand blue at 14% with a comet going round it once every 0.9 s: its tail fades in from nothing to
-   * a round head in the action blue (the water blue on dark; on a solid button, the button's own text colour).
-   * With reduced motion the ring stays still and the comet only breathes.
+   * The loading sign (components/Loader.tsx, and index.html while the app starts): a thin ring with a quarter of
+   * it drawn in the action blue (the water blue on dark; on a solid button, the button's own text colour),
+   * turning once every 0.8 s. One flat colour, nothing else. With reduced motion it stays still and only breathes.
    */
-  .wb-orbit {
-    --orbit-ink: var(--c-accent);
-    --orbit-track: var(--c-accent);
-    --orbit-track-alpha: 0.14;
-    animation: wb-orbit-turn 0.9s linear infinite;
+  .wb-ring {
+    color: var(--c-accent);
+    animation: wb-ring-turn 0.8s linear infinite;
   }
 
-  .dark .wb-orbit {
-    --orbit-ink: var(--c-icon);
-    --orbit-track: var(--c-icon);
-    --orbit-track-alpha: 0.2;
+  .dark .wb-ring {
+    color: var(--c-icon);
   }
 
-  .wb-orbit.wb-orbit-inverse,
-  .dark .wb-orbit.wb-orbit-inverse {
-    --orbit-ink: currentColor;
-    --orbit-track: currentColor;
-    --orbit-track-alpha: 0.32;
+  .wb-ring.wb-ring-inverse,
+  .dark .wb-ring.wb-ring-inverse {
+    color: inherit;
   }
 
-  .wb-orbit-track {
-    stroke: var(--orbit-track);
-    stroke-opacity: var(--orbit-track-alpha);
+  .wb-ring-track {
+    stroke: currentColor;
+    stroke-opacity: 0.16;
   }
 
-  .wb-orbit-head {
-    fill: var(--orbit-ink);
-  }
-
-  .wb-orbit-stop {
-    stop-color: var(--orbit-ink);
-  }
-
-  .wb-orbit-o0 {
-    stop-opacity: 0;
-  }
-
-  .wb-orbit-o1 {
-    stop-opacity: 0.25;
-  }
-
-  .wb-orbit-o2 {
-    stop-opacity: 1;
+  .wb-ring-arc {
+    stroke: currentColor;
+    stroke-linecap: round;
   }
 
   /*
@@ -564,7 +617,7 @@
 
   /*
    * index.html: the whole window while the app's code downloads on a slow line (shown after 350 ms, so a quick
-   * start never sees it): the Welambot mark in the middle of the orbit. src/lib/boot.ts fades it away.
+   * start never sees it): the Welambot mark in the middle of the loading ring. src/lib/boot.ts fades it away.
    */
   .wb-boot {
     position: fixed;
@@ -590,13 +643,13 @@
   }
 }
 
-@keyframes wb-orbit-turn {
+@keyframes wb-ring-turn {
   to {
     transform: rotate(360deg);
   }
 }
 
-@keyframes wb-orbit-breathe {
+@keyframes wb-ring-breathe {
   50% {
     opacity: 0.4;
   }
@@ -612,11 +665,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wb-orbit {
+  .wb-ring {
     animation: none !important;
   }
 
-  .wb-orbit-comet {
-    animation: wb-orbit-breathe 1.8s ease-in-out infinite !important;
+  .wb-ring-arc {
+    animation: wb-ring-breathe 1.8s ease-in-out infinite !important;
   }
 }

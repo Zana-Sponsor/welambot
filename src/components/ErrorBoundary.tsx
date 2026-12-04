@@ -1,3 +1,4 @@
+import { TriangleAlert } from './icons'
 import { Component, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
 import { EmptyState } from './ui'
@@ -44,7 +45,7 @@ export function SectionError({ onRetry }: { onRetry: () => void }) {
   const { t } = useSettings()
   return (
     <div role="alert" data-qa="section-error">
-      <EmptyState qa="section-error-state" art="error" title={t.errors.title} body={t.errors.body} action={{ label: t.errors.retry, onClick: onRetry, qa: 'section-retry' }} />
+      <EmptyState qa="section-error-state" icon={TriangleAlert} title={t.errors.title} body={t.errors.body} action={{ label: t.errors.retry, onClick: onRetry, qa: 'section-retry' }} />
     </div>
   )
 }
