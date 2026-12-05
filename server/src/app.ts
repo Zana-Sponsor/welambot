@@ -14,6 +14,7 @@ import { type Access, asObject, type Context, DAY, type EventFields, header, HOU
 import type { Logger } from './log.ts'
 import { packageJson } from './packages.ts'
 import { paymentRoutes, type Payments } from './payments.ts'
+import { createPusher, isPushKind, type PushPost, type Pusher, pushRoutes } from './push.ts'
 import { Replier } from './replies.ts'
 import { OrderDesk, shopRoutes } from './shop.ts'
 import { publicDeviceId } from './devices.ts'
@@ -79,6 +80,8 @@ export interface AppOptions {
   fastpay?: Fastpay | null
   /** Picks among reply texts (the tests fix it). */
   random?: () => number
+  /** Sends to the push services (the tests pass a stand-in). */
+  pushPost?: PushPost
 }
 
 export interface App {
@@ -94,6 +97,8 @@ export interface App {
   payments: Payments
   /** The apps' real-time streams (main.ts ends them when the API stops). */
   live: LiveHub
+  /** Notifications on customers' devices (the plan's notices). */
+  push: Pusher
 }
 
 /** Notices that change what the app shows of a page's plan: the app reads its account again. */
@@ -112,7 +117,7 @@ function errorSummary(error: unknown): { message: string; details: Record<string
   return { message: String(error).slice(0, 500), details: {} }
 }
 
-export function createApp({ store, config, log, now = () => new Date(), graph: givenGraph, random, fastpay: givenFastpay }: AppOptions): App {
+export function createApp({ store, config, log, now = () => new Date(), graph: givenGraph, random, fastpay: givenFastpay, pushPost }: AppOptions): App {
   const fastpay = givenFastpay !== undefined ? givenFastpay : config.fastpay ? createFastpay(config.fastpay) : null
   const graph =
     givenGraph !== undefined
@@ -130,8 +135,10 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
   }
   // Real-time: every notice kept is told at once to the open apps of whom it is for (all of them, for a notice to
   // everyone), whoever made it (the plans, the shop, an admin, a special offer); one about a plan makes them read
-  // the account again. The store passed in is this process's own, so its method is wrapped here once.
+  // the account again. The store passed in is this process's own, so its method is wrapped here once. The plan's
+  // own three (active, 5 days left, ended) also go to its owner's devices as notifications, in the background.
   const live = new LiveHub()
+  const push = createPusher({ store, log: log.child({ part: 'push' }), now, subject: config.facebook.siteUrl, post: pushPost })
   const keepNotice = store.createNotice.bind(store)
   store.createNotice = async (notice) => {
     await keepNotice(notice)
@@ -141,6 +148,7 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
     } else if (notice.userId) {
       live.publish(notice.userId, 'notices', notice.pageId ?? null)
       if (ACCOUNT_NOTICES.has(notice.kind)) live.publish(notice.userId, 'account', notice.pageId ?? null)
+      if (isPushKind(notice.kind)) void push.notify(notice)
     }
   }
   /** One lock per buyer (`<page>:<buyer>`) for the replier's sequences and the order desk's questions: two never interleave. */
@@ -384,6 +392,7 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
   })
 
   customerRoutes(kit)
+  pushRoutes(kit, push)
   contentRoutes(kit)
   shopRoutes(kit, desk)
   const facebook = facebookRoutes(kit)
@@ -532,5 +541,5 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
       })
   }
 
-  return { handle, replier, desk, facebook, sweep, payments, live }
+  return { handle, replier, desk, facebook, sweep, payments, live, push }
 }

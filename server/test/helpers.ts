@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { type App, createApp } from '../src/app.ts'
 import type { Graph } from '../src/graph.ts'
 import type { Fastpay } from '../src/fastpay.ts'
+import type { PushPost } from '../src/push.ts'
 import type { Config, FacebookConfig } from '../src/config.ts'
 import { silentLogger } from '../src/log.ts'
 import { startingPackages } from '../src/packages.ts'
@@ -54,6 +55,8 @@ export interface StartOptions {
   opsDir?: string | null
   /** FastPay as the tests stand it in (fake-fastpay.ts); none: paying online is off. */
   fastpay?: Fastpay | null
+  /** The push services as the tests stand them in; none: whatever is sent is answered 201 and dropped. */
+  pushPost?: PushPost
 }
 
 export async function startApp(options: StartOptions = {}): Promise<Running> {
@@ -71,7 +74,16 @@ export async function startApp(options: StartOptions = {}): Promise<Running> {
     opsDir: options.opsDir ?? null,
     fastpay: null,
   }
-  const app = createApp({ store, config, log: silentLogger, now: clock.now, graph: options.graph ?? null, random: options.random, fastpay: options.fastpay ?? null })
+  const app = createApp({
+    store,
+    config,
+    log: silentLogger,
+    now: clock.now,
+    graph: options.graph ?? null,
+    random: options.random,
+    fastpay: options.fastpay ?? null,
+    pushPost: options.pushPost ?? (async () => ({ status: 201 })),
+  })
   const server = createServer(app.handle)
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address() as AddressInfo

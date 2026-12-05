@@ -6,7 +6,7 @@ import { LoaderMark } from '../components/Loader'
 import { buttonClass, CheckBadge, EmptyState, PRESS, ScreenHeader, SectionTitle, Tabs, toast } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
 import { freeOffer, isUnlimited, usePackages } from '../data/catalog'
-import { canBuyFor, planInfo, postsState, selectedPage, startFreePlan, useApp, type FreeResult, type MediaType, type Page, type PlanInfo } from '../data/store'
+import { canBuyFor, planInfo, planShareLeft, postsState, selectedPage, startFreePlan, useApp, wallTime, type FreeResult, type MediaType, type Page, type PlanInfo } from '../data/store'
 import { formatNumber, parseDate, type Messages } from '../i18n'
 import { cx } from '../lib/cx'
 import { useMediaQuery } from '../lib/hooks'
@@ -202,6 +202,82 @@ function NoPlanCard({ page, info, showAction }: { page: Page; info: PlanInfo; sh
   )
 }
 
+/** A day as year/month/day (2026/12/23; Latin digits, as every number in the app). */
+const yearMonthDay = (date: Date) => `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`
+
+/** The ring of the time left: its size and line, in px. */
+const RING = 52
+const RING_LINE = 5
+
+/**
+ * The page's plan on Home, kept to what a glance needs: a ring of the time left (full when the plan begins, empty
+ * once it is over) with the plans' crown in it, the package's name, the day it ends or ended (year/month/day, no
+ * time), and whether it is active. Nothing else to read: the plan's news (active, 5 days left, ended) comes as a
+ * notification. The whole card opens Plans, where a plan is bought or started.
+ */
+export function HomePlan({ info }: { info: PlanInfo }) {
+  const { t } = useSettings()
+  const active = info.status === 'active' || info.status === 'ending'
+  const end = info.endsAtIso ? wallTime(info.endsAtIso) : null
+  const left = active ? planShareLeft(info) : 0
+  const radius = (RING - RING_LINE) / 2
+  const length = 2 * Math.PI * radius
+  return (
+    <Link
+      to="/plans"
+      data-qa="plan-card"
+      data-status={info.status}
+      className={cx('flex items-center gap-3.5 rounded-card border border-line bg-surface p-4 shadow-card hover:border-line-strong', PRESS)}
+    >
+      {/* From the top, the way the page reads (anticlockwise in Kurdish and Arabic); empty without a running plan. */}
+      <span
+        role="progressbar"
+        data-qa="plan-progress"
+        data-tone={active ? 'good' : 'neutral'}
+        aria-label={t.plan.timeLeft}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(left * 100)}
+        aria-valuetext={active ? t.plan.ending(Math.max(0, info.daysLeft)) : t.plan.inactive}
+        className="relative inline-flex size-13 shrink-0 items-center justify-center"
+      >
+        <svg width={RING} height={RING} viewBox={`0 0 ${RING} ${RING}`} aria-hidden="true" className="absolute inset-0 -rotate-90 rtl:-scale-y-100">
+          <circle cx={RING / 2} cy={RING / 2} r={radius} fill="none" strokeWidth={RING_LINE} className="stroke-line" />
+          {left > 0 && (
+            <circle
+              cx={RING / 2}
+              cy={RING / 2}
+              r={radius}
+              fill="none"
+              strokeWidth={RING_LINE}
+              strokeLinecap="round"
+              strokeDasharray={`${left * length} ${length}`}
+              className="stroke-accent"
+            />
+          )}
+        </svg>
+        <Crown size={18} className={active ? 'text-accent-text' : 'text-fg-3'} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p data-qa="plan-name" className="break-words text-title-sm text-fg">
+          {info.pkg ? t.packages[info.pkg.id] : t.plan.none}
+        </p>
+        {end ? (
+          <p data-qa="plan-ends" className="mt-0.5 text-caption text-fg-2">
+            {active ? t.plan.validUntil(yearMonthDay(end)) : t.plan.endedOn(yearMonthDay(end))}
+          </p>
+        ) : (
+          <p className="mt-0.5 text-caption text-fg-2">{t.plan.title}</p>
+        )}
+      </div>
+      <span data-qa="plan-status" data-tone={active ? 'good' : 'neutral'} className={cx('inline-flex shrink-0 items-center gap-1.5 text-label', active ? 'text-accent-text' : 'text-fg-3')}>
+        <span aria-hidden="true" className={cx('size-2 shrink-0 rounded-pill', active ? 'bg-accent' : 'bg-fg-3')} />
+        {active ? t.plan.active : t.plan.inactive}
+      </span>
+    </Link>
+  )
+}
+
 export function sortNewest<T extends { date: string; id: string }>(list: T[]): T[] {
   return [...list].sort((a, b) => (a.date === b.date ? a.id.localeCompare(b.id) : b.date.localeCompare(a.date)))
 }
@@ -245,7 +321,7 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
         }
       />
       {__LIVE__ && <Reconnect page={page} />}
-      <PlanCard page={page} info={info} />
+      <HomePlan info={info} />
       <section aria-labelledby="latest-title" className="mt-5">
         <SectionTitle
           id="latest-title"

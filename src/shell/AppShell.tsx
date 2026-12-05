@@ -6,7 +6,8 @@ import { Bell, Menu } from '../components/icons'
 import { Drawer, Modal, Popover } from '../components/Overlay'
 import { IconButton, toast, Toaster } from '../components/ui'
 import { pausedScreen, refreshCatalog, usePackages } from '../data/catalog'
-import { clearSyncError, selectedPage, useApp } from '../data/store'
+import { onPushOpen, syncPush } from '../data/push'
+import { clearSyncError, selectedPage, selectPage, useApp } from '../data/store'
 import type { Messages } from '../i18n'
 import { liveText } from '../i18n/live'
 import { useIsDesktop, useScrolled } from '../lib/hooks'
@@ -519,8 +520,41 @@ export function AppShell() {
       {content}
       <Toaster />
       {__LIVE__ && <SyncMessages />}
+      {__LIVE__ && app.session && <PushBridge />}
     </>
   )
+}
+
+/**
+ * Live, signed in: notifications on this device kept in step with the server (this sign-in, the app's language),
+ * and a notification's tap: to its page and its screen (the app was open: the service worker says so; it was
+ * not: it opens with `page=…` in the address, which goes once read).
+ */
+function PushBridge() {
+  const { lang } = useSettings()
+  const { status } = useApp()
+  const { navigate } = useRouterActions()
+  useEffect(() => {
+    if (status === 'ready') void syncPush(lang)
+  }, [status, lang])
+  useEffect(() => {
+    if (status !== 'ready') return
+    const url = new URL(window.location.href)
+    const page = url.searchParams.get('page')
+    if (!page) return
+    url.searchParams.delete('page')
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+    selectPage(page)
+  }, [status])
+  useEffect(
+    () =>
+      onPushOpen(({ url, page }) => {
+        if (page) selectPage(page)
+        navigate(url)
+      }),
+    [navigate],
+  )
+  return null
 }
 
 /**

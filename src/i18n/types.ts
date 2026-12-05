@@ -61,6 +61,18 @@ export interface Messages {
     /** Under it: what will appear there. */
     emptyBody: string
     planEnding: (page: string, days: number) => string
+    /** Under it (the server's notice, 5 days before): until when the plan runs, its date and time (`at`). */
+    planEndingBody: (when: string) => string
+    /** A date and its time, as notices say them ("23ی کانوونی یەکەمی 2026، کاتژمێر 14:30"). */
+    at: (date: string, time: string) => string
+    /** The bell's switch: the plan's news as notifications on this device; why it cannot be on; what changed. */
+    pushTitle: string
+    pushBody: string
+    pushBlocked: string
+    pushInstall: string
+    pushOnToast: string
+    pushOffToast: string
+    pushFailed: string
     newReplies: (count: number, page: string) => string
     newDevice: string
     /** The server's notices about a page's plan: a title, then a sentence with the facts. */
@@ -85,6 +97,11 @@ export interface Messages {
   plan: {
     title: string
     active: string
+    /** The Home card's state without a running plan (none, or it has ended). */
+    inactive: string
+    /** Under the plan's name on Home: until when it runs, or when it ended (the day only, year/month/day). */
+    validUntil: (date: string) => string
+    endedOn: (date: string) => string
     /** "23 days left", for page lists. */
     ending: N
     /** The status when 3 days or fewer are left. */

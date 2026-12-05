@@ -108,6 +108,11 @@ export interface PagePlan {
    * it runs (and for plans saved before this was kept: the next sweep finishes them).
    */
   closedAt: Date | null
+  /**
+   * The end its owner was told was 5 days away (plan_ending), so it is told once; a plan that ends at another
+   * time (renewed, refunded, a new plan) is told again for that end. Absent until then.
+   */
+  endingNoticeFor?: Date | null
 }
 
 /** A Facebook page or Instagram account a customer runs Welambot on. */
@@ -227,19 +232,21 @@ export interface SpecialOffer {
  * app about one page (its plan, or a buyer's new order: `shop_order`), and the customer's app words them in the
  * customer's language from `data`.
  */
-export const NOTICE_KINDS = ['message', 'plan_active', 'order_cancelled', 'plan_ended', 'special_offer', 'shop_order'] as const
+export const NOTICE_KINDS = ['message', 'plan_active', 'plan_ending', 'order_cancelled', 'plan_ended', 'special_offer', 'shop_order'] as const
 export type NoticeKind = (typeof NOTICE_KINDS)[number]
 
 /** The facts a notice from the app is worded from. */
 export interface NoticeData {
   packageId?: PackageId
-  /** When the plan ends (plan_active); until when the offer lasts (special_offer). */
+  /** When the plan ends (plan_active, plan_ending); until when the offer lasts (special_offer). */
   endsAt?: string
   /** The special price (special_offer), and the admin's words with it (may be empty). */
   price?: number
   note?: string
   /** How many posts stopped answering (plan_ended). */
   posts?: number
+  /** Whole days left when it was sent (plan_ending: 5, or fewer if the server was off when the plan got there). */
+  days?: number
   /** The page's name when the notice was made (shown if the page is no longer in the customer's list). */
   pageName?: string
   /** A buyer's new order (shop_order): which, its code, what, and the buyer's first name. */
@@ -247,6 +254,38 @@ export interface NoticeData {
   code?: string
   product?: string
   buyer?: string
+}
+
+/** The languages a push notification is worded in: the app's own, as it was on the device. */
+export const PUSH_LANGS = ['ckb', 'ar', 'en'] as const
+export type PushLang = (typeof PUSH_LANGS)[number]
+
+/**
+ * A browser that asked for notifications on a signed-in device (Web Push): the plan's notices (active, 5 days
+ * left, ended) reach it as notifications. It belongs to that device's session: once the device signs out, or
+ * its session ends, nothing more is sent to it (and it is forgotten).
+ */
+export interface PushSubscription {
+  /** The push service's address for this browser (its id). */
+  endpoint: string
+  userId: string
+  sessionId: string
+  /** The browser's keys for encrypting what is sent to it (base64url). */
+  p256dh: string
+  auth: string
+  /** The app's language on the device, for the notification's words. */
+  lang: PushLang
+  createdAt: Date
+  updatedAt: Date
+}
+
+/** The key pair this server signs its push messages with (VAPID, P-256): made once, kept with the data. */
+export interface PushKeys {
+  /** The public key as browsers take it (the uncompressed point, base64url). */
+  publicKey: string
+  /** The private key (PKCS #8, PEM). */
+  privateKey: string
+  createdAt: Date
 }
 
 /** A message to every customer, or to one. */

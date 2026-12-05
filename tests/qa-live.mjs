@@ -7,7 +7,7 @@
 // like a page; an order is paid with FastPay (stood in for) in its app, by its QR and on its website, and
 // refunded from the console; a sign-in error is explained; signing out ends it. Run after the production build:
 // node tests/qa-live.mjs
-import { createHmac, randomBytes } from 'node:crypto'
+import { createDecipheriv, createECDH, createHmac, hkdfSync, randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { deflateSync } from 'node:zlib'
@@ -206,7 +206,7 @@ async function main() {
     group('Live app: Facebook sign-in, posts, replies, orders')
     let pageId = ''
 
-    await step('Sign-in through Facebook and back; the free plan started with one tap', async () => {
+    await step('Sign-in through Facebook and back; the free plan started with one tap (on Plans)', async () => {
       const { context, page, log, db } = await openPage({ width: 390, route: '/login', api, waitFor: '[data-qa=login]' })
       await standInFacebook(context)
       await page.click('[data-qa=facebook-login]')
@@ -218,13 +218,24 @@ async function main() {
         plan: document.querySelector('[data-qa=plan-card]')?.innerText ?? '',
       }))
       check('Back from Facebook signed in, on Home, with the page chosen (it is the only one)', home.title.includes('شیلان') && home.page.includes('شیلان شۆپ'), JSON.stringify(home).slice(0, 160))
-      check('The new page has no plan yet, and the free plan is the main button', home.plan.includes('بێ پلان') && (await page.locator('[data-qa=start-free]').count()) === 1, home.plan.replace(/\s+/g, ' ').slice(0, 80))
+      check('The new page has no plan yet: Home says so (inactive), with nothing to press there', home.plan.includes('بێ پلان') && home.plan.includes('ناچالاک') && (await page.locator('[data-qa=start-free]').count()) === 0, home.plan.replace(/\s+/g, ' ').slice(0, 80))
       check('The server asked the page to send its comments', graph.calls.some(([name, id]) => name === 'subscribePage' && id === PAGE_FB))
-      await page.click('[data-qa=start-free]')
-      await page.waitForFunction(() => document.querySelector('[data-qa=plan-card]')?.dataset.status === 'active', null, { timeout: 8000 })
+      // The card opens Plans, where the free plan is the first choice and starts with one tap.
+      await page.click('[data-qa=plan-card]')
+      await page.waitForURL('**/plans')
+      await page.click('[data-qa=package-option][data-package=free]')
+      await page.click('[data-qa=buy]')
+      await page.locator('[data-qa=plans-running]').waitFor({ timeout: 8000 })
       const stored = await api.store.findPageByExternalId('facebook', PAGE_FB)
       pageId = stored?.id ?? ''
-      check('One tap: the server starts the free plan (30 days), once for this page', stored?.plan?.packageId === 'free' && Boolean(stored?.freeTrialAt) && Math.round((stored.plan.endsAt - stored.plan.startsAt) / DAY) === 30 && (await page.locator('[data-qa=start-free]').count()) === 0)
+      check('One tap: the server starts the free plan (30 days), once for this page', stored?.plan?.packageId === 'free' && Boolean(stored?.freeTrialAt) && Math.round((stored.plan.endsAt - stored.plan.startsAt) / DAY) === 30)
+      await page.goto(`${ctx.BASE}/home`)
+      await page.waitForFunction(() => document.querySelector('[data-qa=plan-card]')?.dataset.status === 'active', null, { timeout: 8000 })
+      // The end as the server keeps it (the moment it started, 30 days on): its day in Erbil, as year/month/day.
+      const erbil = new Date((stored?.plan?.endsAt.getTime() ?? 0) + 3 * 60 * 60 * 1000)
+      const endDay = `${erbil.getUTCFullYear()}/${String(erbil.getUTCMonth() + 1).padStart(2, '0')}/${String(erbil.getUTCDate()).padStart(2, '0')}`
+      const planCard = (await page.locator('[data-qa=plan-card]').innerText()).replace(/\s+/g, ' ')
+      check('Home: the free plan, active, until the server’s own end (its day in Erbil, year/month/day; no time)', planCard.includes('بێبەرامبەر') && planCard.includes('چالاک') && planCard.includes(`کارایە تا ${endDay}`) && !planCard.includes('کاتژمێر'), planCard)
 
       await page.locator('[data-qa=post-card]').first().waitFor()
       // The post's own picture (the card's first picture is the page's, beside its name).
@@ -412,6 +423,113 @@ async function main() {
       await page.goto(`${ctx.BASE}/home`)
       await page.waitForURL(/\/login\?next=/)
       check('Signed out, the app screens ask to sign in again', true)
+      await context.close()
+    })
+
+    await step('Notifications on this device: on from the bell; the plan’s news reaches it, encrypted for it; off again, and on signing out', async () => {
+      // The browser's side of Web Push, stood in for (a headless browser reaches no push service): a subscription
+      // with a real key pair, so what the server sends can be read here as the browser would.
+      const device = createECDH('prime256v1')
+      device.generateKeys()
+      const secret = randomBytes(16)
+      const { context, page, log } = await openPage({ width: 390, route: '/login', api, waitFor: '[data-qa=login]' })
+      await context.addInitScript(
+        ({ p256dh, auth }) => {
+          // The person says yes when asked (the headless browser has notifications switched off).
+          Object.defineProperty(Notification, 'permission', { get: () => 'granted', configurable: true })
+          Notification.requestPermission = async () => 'granted'
+          // Kept across reloads, as a browser keeps its subscription.
+          const endpoint = 'https://fcm.googleapis.com/fcm/send/qa-device'
+          const made = () => {
+            const kept = localStorage.getItem('qa.push')
+            if (!kept) return null
+            const applicationServerKey = Uint8Array.from(atob(kept), (char) => char.charCodeAt(0)).buffer
+            return {
+              endpoint,
+              options: { applicationServerKey, userVisibleOnly: true },
+              toJSON: () => ({ endpoint, expirationTime: null, keys: { p256dh, auth } }),
+              unsubscribe: async () => (localStorage.removeItem('qa.push'), true),
+            }
+          }
+          PushManager.prototype.getSubscription = async () => made()
+          PushManager.prototype.subscribe = async (options) => {
+            localStorage.setItem('qa.push', btoa(String.fromCharCode(...new Uint8Array(options.applicationServerKey))))
+            return made()
+          }
+        },
+        { p256dh: device.getPublicKey().toString('base64url'), auth: secret.toString('base64url') },
+      )
+      await standInFacebook(context)
+      await page.click('[data-qa=facebook-login]')
+      await page.waitForURL(`${ctx.BASE}/home`)
+      await page.locator('[data-qa=plan-card]').waitFor()
+      const owner = (await api.store.findPage(pageId))?.ownerId ?? ''
+      await page.click('[data-qa=bell]')
+      await waitOpen(page, 'notifications')
+      await page.locator('[data-qa=push-row][data-state=off]').waitFor({ timeout: 8000 })
+      await page.click('[data-qa=push-switch]')
+      await page.locator('[data-qa=push-row][data-state=on]').waitFor({ timeout: 8000 })
+      const [kept] = await api.store.listPushSubscriptions(owner)
+      check('One tap: the browser subscribes with the server’s key, and the server keeps it for this signed-in device, in Kurdish', kept?.endpoint === 'https://fcm.googleapis.com/fcm/send/qa-device' && kept.lang === 'ckb' && Boolean(kept.sessionId), JSON.stringify(kept && { lang: kept.lang }))
+
+      // A plan notice: the bell, and this device.
+      const plan = (await api.store.findPage(pageId))?.plan
+      const before = api.pushes.length
+      await api.store.createNotice({ id: 'ntc_qa_push', audience: 'user', userId: owner, kind: 'plan_active', pageId, data: { packageId: plan?.packageId, endsAt: plan?.endsAt.toISOString(), pageName: 'شیلان شۆپ' }, title: '', body: '', createdAt: new Date(), createdBy: 'system' })
+      for (let tries = 0; tries < 40 && api.pushes.length === before; tries += 1) await new Promise((resolve) => setTimeout(resolve, 100))
+      const sent = api.pushes.at(-1)
+      let payload = null
+      try {
+        const body = sent.body
+        const serverKey = body.subarray(21, 21 + body[20])
+        const sealed = body.subarray(21 + body[20])
+        const ikm = Buffer.from(hkdfSync('sha256', device.computeSecret(serverKey), secret, Buffer.concat([Buffer.from('WebPush: info\0'), device.getPublicKey(), serverKey]), 32))
+        const key = Buffer.from(hkdfSync('sha256', ikm, body.subarray(0, 16), Buffer.from('Content-Encoding: aes128gcm\0'), 16))
+        const nonce = Buffer.from(hkdfSync('sha256', ikm, body.subarray(0, 16), Buffer.from('Content-Encoding: nonce\0'), 12))
+        const decipher = createDecipheriv('aes-128-gcm', key, nonce)
+        decipher.setAuthTag(sealed.subarray(sealed.length - 16))
+        const plain = Buffer.concat([decipher.update(sealed.subarray(0, sealed.length - 16)), decipher.final()])
+        payload = JSON.parse(plain.subarray(0, plain.lastIndexOf(2)).toString())
+      } catch {
+        payload = null
+      }
+      const erbil = new Date((plan?.endsAt.getTime() ?? 0) + 3 * 60 * 60 * 1000)
+      const clock = `${String(erbil.getUTCHours()).padStart(2, '0')}:${String(erbil.getUTCMinutes()).padStart(2, '0')}`
+      const pkgName = { free: 'بێبەرامبەر', basic: 'یەک مانگ', pro: 'پرۆ', pro2: 'دوو مانگ', pro3: 'سێ مانگ' }[plan?.packageId ?? 'free']
+      check(
+        'The server sends it to the device’s push service, signed (VAPID) and encrypted for it: the bell’s words, the end’s date and time, and where a tap goes',
+        api.pushes.length === before + 1 &&
+          sent?.url === 'https://fcm.googleapis.com/fcm/send/qa-device' &&
+          /^vapid t=/.test(sent?.headers.Authorization ?? '') &&
+          payload?.title === 'پلانەکەت چالاک کرا' &&
+          payload.body.includes(pkgName) &&
+          payload.body.includes('شیلان شۆپ') &&
+          payload.body.includes(`کاتژمێر ${clock}`) &&
+          payload.url === '/home' &&
+          payload.page === pageId &&
+          payload.dir === 'rtl',
+        JSON.stringify(payload).slice(0, 220),
+      )
+      const fresh = page.locator('[data-qa=notification]', { hasText: 'پلانەکەت چالاک کرا' }).first()
+      await fresh.waitFor({ timeout: 8000 })
+      const bell = (await fresh.innerText()).replace(/\s+/g, ' ')
+      check('…and the bell has it at once, with the same words', bell.includes('پلانەکەت چالاک کرا') && bell.includes(`کاتژمێر ${clock}`), bell.slice(0, 160))
+
+      await page.click('[data-qa=push-switch]')
+      await page.locator('[data-qa=push-row][data-state=off]').waitFor({ timeout: 8000 })
+      check('Off again: the server forgets this device', (await api.store.listPushSubscriptions(owner)).length === 0)
+      await page.click('[data-qa=push-switch]')
+      await page.locator('[data-qa=push-row][data-state=on]').waitFor({ timeout: 8000 })
+      await page.keyboard.press('Escape')
+      await waitClosed(page, 'notifications')
+      await page.goto(`${ctx.BASE}/profile`)
+      await page.click('[data-qa=logout]')
+      await waitOpen(page, 'confirm')
+      await page.click('[data-qa=confirm-yes]')
+      await page.locator('[data-qa=landing]').waitFor()
+      check('Signing out turns them off on this device (the next account here turns them on for itself)', (await api.store.listPushSubscriptions(owner)).length === 0)
+      const bad = unexpected(log)
+      check('Notifications: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
       await context.close()
     })
 
@@ -627,7 +745,13 @@ async function main() {
       check('It is in the page list, with Instagram’s mark on its picture', (await option.count()) === 1 && (await option.locator('[data-qa=platform-badge][data-platform=instagram]').count()) === 1)
       await option.click()
       await waitClosed(page, 'pages')
-      await page.locator('[data-qa=start-free]').click()
+      // Its free plan, started on Plans (Home's card leads there).
+      await page.click('[data-qa=plan-card]')
+      await page.waitForURL('**/plans')
+      await page.click('[data-qa=package-option][data-package=free]')
+      await page.click('[data-qa=buy]')
+      await page.locator('[data-qa=plans-running]').waitFor({ timeout: 8000 })
+      await page.goto(`${ctx.BASE}/home`)
       await page.waitForFunction(() => document.querySelector('[data-qa=plan-card]')?.dataset.status === 'active', null, { timeout: 8000 })
       await page.locator('[data-qa=post-card]').first().waitFor()
       const cards = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => ({ id: c.dataset.post, like: Boolean(c.querySelector('[data-qa=auto-like]')) })))

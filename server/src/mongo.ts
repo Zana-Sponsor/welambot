@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { MongoClient, MongoServerError, type Collection, type Db, type Filter, type UpdateFilter } from 'mongodb'
 import type { Logger } from './log.ts'
 import { type StoredTemplate, withParts } from './answers.ts'
@@ -42,6 +43,8 @@ import type {
   PageStatus,
   Platform,
   PostSetting,
+  PushKeys,
+  PushSubscription,
   ReplyJob,
   ReplyStatRow,
   Role,
@@ -107,6 +110,20 @@ const toReceipt = (doc: ShopReceiptDoc): ShopReceipt => {
 }
 interface SettingsDoc extends AppSettings {
   _id: 'app'
+}
+
+/** The push keys sit beside the app's settings, in a record of their own. */
+interface PushKeysDoc extends PushKeys {
+  _id: 'push'
+}
+
+/** A push subscription is kept under a hash of its endpoint (a long address), the endpoint itself beside it. */
+type PushSubscriptionDoc = PushSubscription & { _id: string }
+const pushId = (endpoint: string) => createHash('sha256').update(endpoint).digest('hex')
+const toPushSubscription = (doc: PushSubscriptionDoc): PushSubscription => {
+  const { _id, ...subscription } = doc
+  void _id
+  return subscription
 }
 
 function fromDoc<T extends { id: string }>(doc: Doc<T>): T {
@@ -237,6 +254,8 @@ export class MongoStore implements Store {
   private readonly orderOffers: Collection<OrderOfferDoc>
   private readonly shopOrders: Collection<ShopOrderDoc>
   private readonly shopReceipts: Collection<ShopReceiptDoc>
+  private readonly pushSubscriptions: Collection<PushSubscriptionDoc>
+  private readonly pushKeys: Collection<PushKeysDoc>
 
   constructor(client: MongoClient) {
     this.client = client
@@ -260,6 +279,8 @@ export class MongoStore implements Store {
     this.orderOffers = this.db.collection<OrderOfferDoc>('order_offers')
     this.shopOrders = this.db.collection<ShopOrderDoc>('shop_orders')
     this.shopReceipts = this.db.collection<ShopReceiptDoc>('shop_receipts')
+    this.pushSubscriptions = this.db.collection<PushSubscriptionDoc>('push_subscriptions')
+    this.pushKeys = this.db.collection<PushKeysDoc>('settings')
   }
 
   /** Indexes (unique e-mails, records that remove themselves after a while) and the starting packages. */
@@ -273,6 +294,7 @@ export class MongoStore implements Store {
     await this.pages.createIndex({ createdAt: -1 })
     await this.pages.createIndex({ ownerId: 1 })
     await this.pages.createIndex({ 'plan.endsAt': 1 })
+    await this.pushSubscriptions.createIndex({ userId: 1 })
     await this.orders.createIndex({ createdAt: -1 })
     await this.orders.createIndex({ status: 1, paidAt: 1 })
     await this.orders.createIndex({ userId: 1 })
@@ -545,6 +567,16 @@ export class MongoStore implements Store {
     return docs.map((doc) => toPage(doc))
   }
 
+  async listEndingPlans(after: Date, until: Date, limit: number): Promise<Page[]> {
+    // Told already of this very end: left out (an absent `endingNoticeFor` is never equal to the end).
+    const docs = await this.pages
+      .find(where<PageDoc>({ 'plan.endsAt': { $gt: after, $lte: until }, 'plan.closedAt': null, $expr: { $ne: ['$plan.endingNoticeFor', '$plan.endsAt'] } }))
+      .sort({ 'plan.endsAt': 1 })
+      .limit(limit)
+      .toArray()
+    return docs.map((doc) => toPage(doc))
+  }
+
   // ---------------------------------------------------------------- orders
   async createOrder(order: Order): Promise<void> {
     await this.orders.insertOne(toDoc(order))
@@ -664,6 +696,39 @@ export class MongoStore implements Store {
 
   async saveAppSettings(settings: AppSettings): Promise<void> {
     await this.settings.updateOne({ _id: 'app' }, { $set: settings }, { upsert: true })
+  }
+
+  // ---------------------------------------------------------------- notifications on devices
+  async savePushSubscription(subscription: PushSubscription): Promise<void> {
+    // Upserted under the filter's _id.
+    await this.pushSubscriptions.replaceOne({ _id: pushId(subscription.endpoint) }, { ...subscription }, { upsert: true })
+  }
+
+  async listPushSubscriptions(userId: string): Promise<PushSubscription[]> {
+    const docs = await this.pushSubscriptions.find({ userId }).limit(50).toArray()
+    return docs.map(toPushSubscription)
+  }
+
+  async deletePushSubscription(endpoint: string): Promise<boolean> {
+    return (await this.pushSubscriptions.deleteOne({ _id: pushId(endpoint) })).deletedCount === 1
+  }
+
+  async deletePushSubscriptionsOf(userId: string): Promise<number> {
+    return (await this.pushSubscriptions.deleteMany({ userId })).deletedCount
+  }
+
+  async getPushKeys(): Promise<PushKeys | null> {
+    const doc = await this.pushKeys.findOne({ _id: 'push' })
+    if (!doc) return null
+    const { _id, ...keys } = doc
+    void _id
+    return keys
+  }
+
+  async savePushKeys(keys: PushKeys): Promise<PushKeys> {
+    // Inserted only if there are none: two starts at once keep the same keys.
+    await this.pushKeys.updateOne({ _id: 'push' }, { $setOnInsert: keys }, { upsert: true })
+    return (await this.getPushKeys()) ?? keys
   }
 
   // ---------------------------------------------------------------- logs

@@ -11,6 +11,7 @@ import {
   seedTemplates,
   type Notice,
   type Page,
+  type PagePlan,
   type Post,
   type Purchase,
   type SpecialOffer,
@@ -129,7 +130,7 @@ const EMPTY: AppState = {
 
 /** As the server does when a plan ends: a page without a running plan has its posts off (each keeps its template). */
 function stopEnded(pages: readonly Page[], posts: Post[]): Post[] {
-  const ended = new Set(pages.filter((page) => !page.plan || daysUntil(page.plan.endsAt) < 0).map((page) => page.id))
+  const ended = new Set(pages.filter((page) => !page.plan || planOver(page.plan)).map((page) => page.id))
   return posts.some((post) => post.active && ended.has(post.pageId)) ? posts.map((post) => (post.active && ended.has(post.pageId) ? { ...post, active: false } : post)) : posts
 }
 
@@ -296,6 +297,9 @@ export interface PlanInfo {
   pkg: Package | null
   daysLeft: number
   endsAt: string | null
+  /** The moments the plan started and ends (ISO); null without a plan. */
+  startsAtIso: string | null
+  endsAtIso: string | null
   limit: number
   used: number
 }
@@ -313,8 +317,47 @@ function todayIso(): string {
   const today = new Date()
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
 }
+/**
+ * A moment as the date and time a customer reads: Erbil's (live: the server counts plans there, whatever the
+ * device's time zone), this device's in the demo; for the formatters, which read a date's own fields.
+ */
+export function wallTime(iso: string): Date {
+  const at = new Date(iso)
+  if (!__LIVE__) return at
+  const erbil = new Date(at.getTime() + ERBIL_OFFSET_MS)
+  return new Date(erbil.getUTCFullYear(), erbil.getUTCMonth(), erbil.getUTCDate(), erbil.getUTCHours(), erbil.getUTCMinutes())
+}
+
 export function daysUntil(iso: string): number {
   return Math.round((parseDate(iso).getTime() - parseDate(todayIso()).getTime()) / DAY_MS)
+}
+
+/**
+ * The moment a plan ends: the server's own (live, and the demo's plans), or for a plan known only by its last
+ * day, that day's last minute.
+ */
+export function planEndMoment(plan: PagePlan): number {
+  return plan.endsAtIso ? Date.parse(plan.endsAtIso) : parseDate(plan.endsAt).getTime() + DAY_MS - 60_000
+}
+
+/** The moment a plan started: as kept, or its package's length before its end. */
+function planStartMoment(plan: PagePlan, pkg: Package | null): number {
+  if (plan.startsAtIso) return Date.parse(plan.startsAtIso)
+  const days = pkg?.free ? (pkg.days ?? 30) : (pkg?.months ?? 1) * 30
+  return planEndMoment(plan) - days * DAY_MS
+}
+
+/** Whether a plan has ended: at its very moment, as the server ends it (replies stop then), not at midnight. */
+export function planOver(plan: PagePlan, now = Date.now()): boolean {
+  return planEndMoment(plan) <= now
+}
+
+/** How much of a running plan's time is left, from 1 (just begun) to 0 (over). */
+export function planShareLeft(info: PlanInfo, now = Date.now()): number {
+  if (!info.startsAtIso || !info.endsAtIso || info.status === 'expired' || info.status === 'none') return 0
+  const start = Date.parse(info.startsAtIso)
+  const end = Date.parse(info.endsAtIso)
+  return end > start ? Math.min(1, Math.max(0, (end - now) / (end - start))) : 0
 }
 
 /** Whether a page's posts are here yet (always, in the demo). */
@@ -339,11 +382,20 @@ export function activeCount(s: AppState, pageId: string): number {
 
 export function planInfo(s: AppState, page: Page | undefined): PlanInfo {
   const used = page ? activeCount(s, page.id) : 0
-  if (!page?.plan) return { status: 'none', pkg: null, daysLeft: 0, endsAt: null, limit: 0, used }
+  if (!page?.plan) return { status: 'none', pkg: null, daysLeft: 0, endsAt: null, startsAtIso: null, endsAtIso: null, limit: 0, used }
   const pkg = findPackage(page.plan.packageId) ?? null
   const daysLeft = daysUntil(page.plan.endsAt)
-  const status: PlanStatus = daysLeft < 0 ? 'expired' : daysLeft <= 3 ? 'ending' : 'active'
-  return { status, pkg, daysLeft, endsAt: page.plan.endsAt, limit: status === 'expired' ? 0 : (page.plan.postLimit ?? pkg?.postLimit ?? 0), used }
+  const status: PlanStatus = planOver(page.plan) ? 'expired' : daysLeft <= 3 ? 'ending' : 'active'
+  return {
+    status,
+    pkg,
+    daysLeft,
+    endsAt: page.plan.endsAt,
+    startsAtIso: new Date(planStartMoment(page.plan, pkg)).toISOString(),
+    endsAtIso: new Date(planEndMoment(page.plan)).toISOString(),
+    limit: status === 'expired' ? 0 : (page.plan.postLimit ?? pkg?.postLimit ?? 0),
+    used,
+  }
 }
 
 export function selectedPage(s: AppState): Page | undefined {
@@ -355,7 +407,7 @@ export function selectedPage(s: AppState): Page | undefined {
  * Nothing is renewed or replaced early.
  */
 export function canBuyFor(page: Page): boolean {
-  return !page.plan || daysUntil(page.plan.endsAt) < 0
+  return !page.plan || planOver(page.plan)
 }
 
 /** The page's special offer while it lasts (an admin sent it; it is used once). */
@@ -400,7 +452,9 @@ export async function startFreePlan(pageId: string): Promise<FreeResult> {
     const code = await live.startFree(pageId)
     return code === null ? 'ok' : code === 'free_used' ? 'used' : code === 'free_off' ? 'off' : code === 'has_plan' ? 'hasPlan' : 'failed'
   }
-  update({ pages: state.pages.map((p) => (p.id === pageId ? { ...p, plan: { packageId: offer.id, endsAt: isoInDays(offer.days), postLimit: offer.postLimit }, freeUsed: true } : p)) })
+  const now = Date.now()
+  const moments = { startsAtIso: new Date(now).toISOString(), endsAtIso: new Date(now + offer.days * DAY_MS).toISOString() }
+  update({ pages: state.pages.map((p) => (p.id === pageId ? { ...p, plan: { packageId: offer.id, endsAt: isoInDays(offer.days), ...moments, postLimit: offer.postLimit }, freeUsed: true } : p)) })
   return 'ok'
 }
 
@@ -408,7 +462,7 @@ export async function startFreePlan(pageId: string): Promise<FreeResult> {
 export function hasActivePaidPlan(page: Page): boolean {
   if (!page.plan) return false
   const pkg = findPackage(page.plan.packageId)
-  return Boolean(pkg && !pkg.free && daysUntil(page.plan.endsAt) >= 0)
+  return Boolean(pkg && !pkg.free && !planOver(page.plan))
 }
 
 /* ------------------------------------------------------------------ actions */
@@ -656,8 +710,17 @@ export function buyPackage(packageId: PackageId, pageId: string): Purchase | nul
   if (!pkg || !onSale(pkg) || !page || !canBuyWith(state, page, pkg)) return null
   const offer = offerFor(state, pageId)
   const special = specialPriceOf(offer, pkg)
-  // A new plan starts today; one bought with the special offer while a plan runs goes on the end of it.
-  const endsAt = !canBuyFor(page) && page.plan ? isoOf(addMonths(parseDate(page.plan.endsAt), pkg.months)) : isoInDays(pkg.months * 30)
+  // A new plan starts now; one bought with the special offer while a plan runs goes on the end of it (at the
+  // time of day it ends, as the server adds months).
+  const running = !canBuyFor(page) && page.plan ? page.plan : null
+  const endsAt = running ? isoOf(addMonths(parseDate(running.endsAt), pkg.months)) : isoInDays(pkg.months * 30)
+  const end = new Date(running ? planEndMoment(running) : Date.now() + pkg.months * 30 * DAY_MS)
+  if (running) {
+    const time = [end.getHours(), end.getMinutes(), end.getSeconds(), end.getMilliseconds()] as const
+    end.setTime(addMonths(end, pkg.months).getTime())
+    end.setHours(...time)
+  }
+  const moments = { startsAtIso: running?.startsAtIso ?? new Date(running ? planStartMoment(running, findPackage(running.packageId) ?? null) : Date.now()).toISOString(), endsAtIso: end.toISOString() }
   // The price paid: the special offer's, or the offer price while an offer runs.
   const now = new Date().toISOString()
   const purchase: Purchase = {
@@ -673,7 +736,7 @@ export function buyPackage(packageId: PackageId, pageId: string): Purchase | nul
     ...(special !== null ? { special: true } : {}),
   }
   update({
-    pages: state.pages.map((p) => (p.id === pageId ? { ...p, plan: { packageId, endsAt } } : p)),
+    pages: state.pages.map((p) => (p.id === pageId ? { ...p, plan: { packageId, endsAt, ...moments } } : p)),
     purchases: [purchase, ...state.purchases],
     // Used: no longer offered.
     offers: special !== null ? state.offers.filter((item) => item.id !== offer?.id) : state.offers,
