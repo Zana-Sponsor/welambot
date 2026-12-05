@@ -56,7 +56,7 @@ const plans = lazyScreen(() => import('../screens/Plans').then((module) => modul
 const stats = lazyScreen(() => import('../screens/Stats').then((module) => module.StatsScreen))
 const profile = lazyScreen(() => import('../screens/Profile').then((module) => module.ProfileScreen))
 const orders = lazyScreen(() => import('../screens/Orders').then((module) => module.OrdersScreen))
-/** The template editor (its screen is in the first download; the form, with its questions and order form, is not). */
+/** The template editor (its screen is in the first download; the form, with its message builder, is not). */
 const editor = { fetch: loadEditor, ready: editorReady }
 // The maintenance notice, fetched only when an admin has paused a screen or closed the app.
 const pausedNotice = lazyScreen(() => import('../screens/Paused').then((module) => module.PausedNotice))

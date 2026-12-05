@@ -34,7 +34,6 @@ import {
   ImagePlus as ImagePlusLucide,
   Info as InfoLucide,
   KeyRound as KeyRoundLucide,
-  Languages as LanguagesLucide,
   LayoutDashboard as LayoutDashboardLucide,
   LayoutTemplate as LayoutTemplateLucide,
   LogIn as LogInLucide,
@@ -147,7 +146,6 @@ export const Heart = /* @__PURE__ */ createIcon('heart', [["path",{"d":"M19 14c1
 export const HeartActive = /* @__PURE__ */ createIcon('heart-active', [["path",{"d":"M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z","fill":"currentColor"}]])
 export const Clock = /* @__PURE__ */ fromLucide(ClockLucide, 'clock')
 export const LogIn = /* @__PURE__ */ fromLucide(LogInLucide, 'log-in')
-export const Languages = /* @__PURE__ */ fromLucide(LanguagesLucide, 'languages')
 export const Shuffle = /* @__PURE__ */ fromLucide(ShuffleLucide, 'shuffle')
 export const ArrowLeftRight = /* @__PURE__ */ fromLucide(ArrowLeftRightLucide, 'arrow-left-right')
 export const Flag = /* @__PURE__ */ fromLucide(FlagLucide, 'flag')

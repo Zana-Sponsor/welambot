@@ -230,7 +230,6 @@ export const ar: Messages = {
     addReply: 'إضافة نص',
     removeReply: (n) => `حذف النص ${n}`,
     count: (n, max) => `${n} من ${max}`,
-    optionsTitle: 'مع كل رد',
     tag: 'الإشارة إلى صاحب التعليق',
     tagHint: 'يُكتب اسم صاحب التعليق في بداية الرد.',
     dm: 'إرسال رسالة خاصة',
@@ -269,10 +268,7 @@ export const ar: Messages = {
       messageTitle: 'رسالة خاصة',
       messagePlaceholder: 'مثال: مرحبًا! هذا السعر وطريقة الطلب…',
       picture: 'إرسال صورة',
-      more: 'خيارات إضافية',
       nameHint: 'إذا تُرك فارغًا، يُسمّى بأول رد.',
-      builder: 'منشئ الرسالة',
-      builderHint: 'صوت، بطاقات المنتجات وترتيب الأجزاء.',
     },
   },
   plans: {

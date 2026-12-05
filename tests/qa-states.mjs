@@ -42,7 +42,7 @@ const PLACES = [
   { name: 'reels', route: '/reels', qa: 'empty-state', icon: 'clapperboard', prepare: noReels },
   { name: 'templates', route: '/templates', qa: 'empty-state', icon: 'layout-template', prepare: emptied, to: '/templates/new' },
   { name: 'template missing', route: '/templates/zzz', qa: 'empty-state', icon: 'layout-template', to: '/templates' },
-  { name: 'orders', route: '/orders', qa: 'empty-state', icon: 'shopping-bag', prepare: emptied, to: '/templates' },
+  { name: 'orders', route: '/orders', qa: 'empty-state', icon: 'shopping-bag', prepare: emptied },
   { name: 'orders of a status', route: '/orders/cancelled', qa: 'empty-state', icon: 'shopping-bag', to: '/orders' },
   { name: 'statistics', route: '/stats', pageId: 'p3', qa: 'empty-state', icon: 'chart-column', to: '/posts' },
   { name: 'purchases', route: '/plans/history', pageId: 'p3', qa: 'empty-state', icon: 'receipt', to: '/plans' },

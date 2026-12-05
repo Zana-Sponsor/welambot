@@ -519,7 +519,7 @@ export function OrdersScreen({ filter }: { filter: OrderFilter }) {
       {nothing && !paid ? (
         <PlanLock qa="orders-lock" title={w.freeTitle} body={w.freeBody} action={w.freeAction} />
       ) : nothing ? (
-        <EmptyState icon={ShoppingBag} title={w.emptyTitle} body={w.emptyBody} action={{ label: w.emptyAction, to: '/templates', qa: 'orders-setup' }} />
+        <EmptyState icon={ShoppingBag} title={w.emptyTitle} body={w.emptyBody} />
       ) : (
         <>
           <nav aria-label={t.nav.orders} data-qa="order-filters" className="-mx-4 mb-4 overflow-x-auto px-4 [scrollbar-width:none] lg:mx-0 lg:px-0">

@@ -208,7 +208,6 @@ export const en: Messages = {
     addReply: 'Add a reply',
     removeReply: (n) => `Remove reply ${n}`,
     count: (n, max) => `${n} of ${max}`,
-    optionsTitle: 'With each reply',
     tag: 'Tag the commenter',
     tagHint: 'The commenter’s name is written at the start of the reply.',
     dm: 'Send a private message',
@@ -247,10 +246,7 @@ export const en: Messages = {
       messageTitle: 'Private message',
       messagePlaceholder: 'For example: Hello! Here are the price and how to order…',
       picture: 'Send a picture',
-      more: 'More options',
       nameHint: 'Left empty, it is named after the first reply.',
-      builder: 'Message builder',
-      builderHint: 'Voice, product cards and the order of parts.',
     },
   },
   plans: {
