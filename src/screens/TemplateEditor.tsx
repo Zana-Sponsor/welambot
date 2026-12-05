@@ -278,7 +278,8 @@ export function TemplateEditor({ initial, onSaved, onCancel, layout }: EditorPro
   const filledReplies = replies.filter((r) => r.trim()).length
   const firstReply = replies.find((r) => r.trim()) ?? ''
   const bytes = messageBytes(message.text)
-  const textArea = (invalid: boolean, tall = false) => cx(inputClass(invalid), tall ? 'max-h-72 min-h-16' : 'max-h-60 min-h-control', 'resize-none py-field-y [field-sizing:content]')
+  // A block, so no line's room is left under it: every part of the form is the same 16px from the next.
+  const textArea = (invalid: boolean, tall = false) => cx(inputClass(invalid), tall ? 'max-h-72 min-h-16' : 'max-h-60 min-h-control', 'block resize-none py-field-y [field-sizing:content]')
   const replyMissing = Boolean(errors.reply) && !(replies[0] ?? '').trim()
 
   const actions = (
@@ -298,19 +299,26 @@ export function TemplateEditor({ initial, onSaved, onCancel, layout }: EditorPro
       <div data-qa="template-body" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className={cx('p-4', sheet && 'sm:p-6', beside && 'grid grid-cols-[minmax(0,1fr)_340px] items-start gap-8')}>
           <div data-qa="template-fields" className="flex min-w-0 flex-col gap-4">
-            {/* First the name the list shows; left empty, the template is named after its first reply. */}
-            <Field label={t.editor.name} hint={s.nameHint}>
-              {({ id, describedBy }) => (
-                <input
-                  id={id}
-                  aria-describedby={describedBy}
-                  data-qa="template-name"
-                  value={name}
-                  maxLength={NAME_MAX}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={nameFromReply(firstReply) || t.editor.namePlaceholder}
-                  className={cx(inputClass(false), 'h-control')}
-                />
+            {/* First the name the list shows, as a label and its box like the reply's under it. Left empty, the
+                template is named after its first reply: its box shows that name while empty, and a screen reader
+                says so (no line of its own, so the form keeps one even rhythm). */}
+            <Field label={t.editor.name}>
+              {({ id }) => (
+                <>
+                  <input
+                    id={id}
+                    aria-describedby={`${id}-note`}
+                    data-qa="template-name"
+                    value={name}
+                    maxLength={NAME_MAX}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder={nameFromReply(firstReply) || t.editor.namePlaceholder}
+                    className={cx(inputClass(false), 'h-control')}
+                  />
+                  <span id={`${id}-note`} data-qa="template-name-note" className="sr-only">
+                    {s.nameHint}
+                  </span>
+                </>
               )}
             </Field>
 
