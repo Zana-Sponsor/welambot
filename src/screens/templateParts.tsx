@@ -7,8 +7,8 @@ import type { EditorProps } from './TemplateEditor'
 
 /*
  * What the rest of the app needs of the template editor, without the editor itself: its code (with the
- * questions and the order form) is a download of its own, fetched ahead (the Templates screen, a post's reply
- * panel, the app's idle time) so it opens at once.
+ * message builder) is a download of its own, fetched ahead (the Templates screen, a post's reply panel, the
+ * app's idle time) so it opens at once.
  */
 
 /** What a template does, in short parts: how many replies, and which extras are on (a template card's chips). */

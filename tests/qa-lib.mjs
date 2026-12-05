@@ -327,7 +327,7 @@ export async function openPage({
   api,
   /** The browser as a phone says it is (an Android phone, say); none: the headless browser's own. */
   userAgent,
-  /** The template editor: 'full' (More options and the preview open, the message builder on) or 'plain' (a first visit). */
+  /** The template editor: 'full' (the preview open) or 'plain' (a first visit: the preview closed). */
   editor = 'full',
 } = {}) {
   const mobile = width < 1024
@@ -345,9 +345,9 @@ export async function openPage({
     ({ lang, theme, editor }) => {
       if (sessionStorage.getItem('qa-seeded')) return
       localStorage.setItem('welambot.settings', JSON.stringify({ lang, theme, sidebarCollapsed: false }))
-      // The template editor as a device that uses all of it left it: "More options" and the preview open and
-      // the message builder on. `editor: 'plain'`: as a first visit finds it, a reply and its rows to tick.
-      if (editor !== 'plain') localStorage.setItem('welambot.editor', JSON.stringify({ more: true, builder: true, preview: true }))
+      // The template editor as a device that looks at the preview left it: the preview open. `editor: 'plain'`:
+      // as a first visit finds it, the preview closed.
+      if (editor !== 'plain') localStorage.setItem('welambot.editor', JSON.stringify({ preview: true }))
       sessionStorage.setItem('qa-seeded', '1')
     },
     { lang, theme, editor },
@@ -481,7 +481,7 @@ export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 
   // a scheduled post's clock, the sign-in mark (until the official Facebook file is added), FAQ chevrons
   'clock', 'log-in', 'chevron-down',
   // one icon per landing feature, so each reads at a glance
-  'shuffle', 'flag', 'arrow-left-right', 'languages',
+  'shuffle', 'flag', 'arrow-left-right',
   // each package's badge (solid: gift, star, crown, gem), and the posts-at-once line of its features
   'gift', 'star', 'crown', 'gem', 'file-text',
   // statistics: one icon per figure, and the note on private messages; a paused screen's mark; the order
@@ -493,9 +493,8 @@ export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 
   'hourglass',
   // Profile: the kind of each signed-in device, signing one out, clearing the cache, stopping every post
   'smartphone', 'tablet', 'monitor', 'log-out', 'brush-cleaning', 'circle-pause',
-  // the template editor's paid parts (questions, the order form, the plans' lock); Orders (its empty states, a
-  // buyer's city, the Excel download)
-  'message-circle-question', 'clipboard-list', 'lock', 'shopping-bag', 'map-pin', 'download',
+  // the plans' lock; Orders (its empty states, a buyer's city, the Excel download)
+  'lock', 'shopping-bag', 'map-pin', 'download',
   // the message composer: recording and playing a voice, moving a part, uploading a file, copying a product
   'mic', 'pause', 'square', 'arrow-up', 'arrow-down', 'upload', 'trash-2', 'copy',
   // a template card's two actions: edit (and delete, the composer's trash-2)
