@@ -55,7 +55,7 @@ async function main(): Promise<void> {
   const sweep = () => {
     app.sweep
       .run()
-      .then((result) => (result.closed || result.media) && log.info('plans.closed', { ...result }))
+      .then((result) => (result.closed || result.reminded || result.media) && log.info('plans.closed', { ...result }))
       .catch((error: unknown) => log.error('plans.sweep_failed', { error }))
   }
   setTimeout(sweep, 30_000).unref()

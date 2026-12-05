@@ -1,7 +1,8 @@
+import { useState } from 'react'
 import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
-import { CheckBadge, EmptyState, toast } from '../components/ui'
+import { CheckBadge, EmptyState, Switch, toast } from '../components/ui'
 import { Bell, Plus, X } from '../components/icons'
 import { PageAvatar } from '../components/PageAvatar'
 import {
@@ -13,8 +14,10 @@ import {
   selectPage,
   startSignIn,
   useApp,
+  wallTime,
   type Notice,
 } from '../data/store'
+import { turnPushOff, turnPushOn, usePushState } from '../data/push'
 import { formatNumber, parseDate, type Messages } from '../i18n'
 import { cx } from '../lib/cx'
 import { planLine } from '../lib/plan'
@@ -116,18 +119,30 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
   )
 }
 
+/** A moment from the server as notices write it: its date and its time (Erbil's). */
+function dateAt(iso: string, t: Messages): string {
+  const when = wallTime(iso)
+  return t.notifications.at(t.formatDate(when), `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`)
+}
+
 /** A notice's first line (its title), and for some a sentence under it. */
 function describe(notice: Notice, t: Messages, pageName: string, planEnds: string | undefined): { title: string; body?: string } {
   const pkg = notice.packageId ? t.packages[notice.packageId] : ''
   switch (notice.kind) {
     case 'planEnding':
+      // The server's (5 days before): the days left then, and the end's date and time. The demo's: the days left now.
+      if (notice.endsAtIso) return { title: t.notifications.planEnding(pageName, notice.days ?? 5), body: t.notifications.planEndingBody(dateAt(notice.endsAtIso, t)) }
       return { title: t.notifications.planEnding(pageName, Math.max(0, planEnds ? daysUntil(planEnds) : 0)) }
     case 'replies':
       return { title: t.notifications.newReplies(notice.count ?? 0, pageName) }
     case 'message':
       return { title: notice.title ?? '', body: notice.body }
     case 'planActive':
-      return { title: t.notifications.planActive, body: t.notifications.planActiveBody(pkg, pageName, notice.endsAt ? t.formatDate(parseDate(notice.endsAt.slice(0, 10))) : '') }
+      // Until its day and time (the server's own moment), or its day.
+      return {
+        title: t.notifications.planActive,
+        body: t.notifications.planActiveBody(pkg, pageName, notice.endsAtIso ? dateAt(notice.endsAtIso, t) : notice.endsAt ? t.formatDate(parseDate(notice.endsAt.slice(0, 10))) : ''),
+      }
     case 'orderCancelled':
       return { title: t.notifications.orderCancelled, body: t.notifications.orderCancelledBody(pkg, pageName) }
     case 'planEnded':
@@ -174,6 +189,53 @@ function timeAgo(minutes: number, t: Messages): string {
   return t.notifications.daysAgo(Math.floor(minutes / (24 * 60)))
 }
 
+/**
+ * The plan's news as notifications on this device (active, 5 days left, ended): a switch, the browser asking
+ * first. Where it cannot be on, why (blocked in the browser; an iPhone's Safari, until Welambot is on the Home
+ * Screen); where the browser has no notifications at all, nothing.
+ */
+function PushRow() {
+  const { t, lang } = useSettings()
+  const state = usePushState()
+  const [busy, setBusy] = useState(false)
+  if (state === 'unsupported') return null
+  const on = state === 'on'
+  const note = state === 'blocked' ? t.notifications.pushBlocked : state === 'install' ? t.notifications.pushInstall : t.notifications.pushBody
+  return (
+    <div data-qa="push-row" data-state={state} className="flex min-h-row shrink-0 items-center gap-3 border-t border-line px-4 py-2.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-label text-fg">{t.notifications.pushTitle}</p>
+        <p className="mt-0.5 text-caption text-fg-2">{note}</p>
+      </div>
+      {(state === 'on' || state === 'off') && (
+        <Switch
+          checked={on}
+          disabled={busy}
+          label={t.notifications.pushTitle}
+          qa="push-switch"
+          onChange={async () => {
+            if (busy) return
+            setBusy(true)
+            if (on) {
+              await turnPushOff()
+              setBusy(false)
+              toast(t.notifications.pushOffToast)
+              return
+            }
+            // The browser asks straight away, within the tap (an iPhone allows the question only then).
+            const result = await turnPushOn(lang)
+            setBusy(false)
+            // Dismissed (the question closed unanswered): nothing to say.
+            if (result === 'on') toast(t.notifications.pushOnToast)
+            else if (result === 'blocked') toast(t.notifications.pushBlocked)
+            else if (result === 'failed') toast(t.notifications.pushFailed)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
 export function NotificationsList({ onClose }: { onClose?: () => void }) {
   const { t } = useSettings()
   const app = useApp()
@@ -193,6 +255,7 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
         )}
         {onClose && <CloseButton onClose={onClose} label={t.common.close} />}
       </div>
+      <PushRow />
       {app.notices.length === 0 ? (
         <EmptyState qa="notifications-empty" icon={Bell} title={t.notifications.empty} body={t.notifications.emptyBody} frame="none" compact heading="h3" className="pb-10" />
       ) : (

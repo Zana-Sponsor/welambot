@@ -5,15 +5,17 @@ import type { Notice, NoticeData, NoticeKind, Page } from './types.ts'
 
 /*
  * The app's own notices to a customer about one page's plan: it is active (an order was marked paid, or an
- * admin gave or moved a plan to it), an order was turned down, or the plan ended. (A special offer's notice
- * is made in special-offers.ts.) The customer's app words them in its own language from the kind and the data;
- * the Kurdish title and body are only for an app too old to know the kind.
+ * admin gave or moved a plan to it), it ends in 5 days, an order was turned down, or the plan ended. (A special
+ * offer's notice is made in special-offers.ts.) The customer's app words them in its own language from the kind
+ * and the data; the Kurdish title and body are only for an app too old to know the kind. The plan's three
+ * (active, 5 days left, ended) also go to the owner's devices as notifications (push.ts).
  */
 
 export type PlanNoticeKind = Exclude<NoticeKind, 'message' | 'special_offer' | 'shop_order'>
 
 const FALLBACK: Record<PlanNoticeKind, { title: string; body: (page: string) => string }> = {
   plan_active: { title: 'پلانەکەت چالاک کرا', body: (page) => `پلانی ${page} چالاک کرا.` },
+  plan_ending: { title: 'پلانەکەت بەم زووانە بەسەردەچێت', body: (page) => `پلانی ${page} 5 ڕۆژی ماوە.` },
   order_cancelled: { title: 'داواکارییەکەت ڕەتکرایەوە', body: (page) => `داواکاریی پلانی ${page} ڕەتکرایەوە.` },
   plan_ended: { title: 'پلانەکەت کۆتایی هات', body: (page) => `پلانی ${page} کۆتایی هات و وەڵامدانەوەی پۆستەکانی ڕاگیرا.` },
 }

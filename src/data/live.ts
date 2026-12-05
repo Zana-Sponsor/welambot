@@ -1,6 +1,7 @@
 import { ApiError, apiCall, apiUpload, API_URL } from './api'
 import { isPackageId, type PackageId } from './catalog'
 import type { Notice, OrderForm, Page, Post, Purchase, SpecialOffer, Template, TemplateMedia } from './demo'
+import { turnPushOff } from './push'
 import { normalizeTemplate, type RawTemplate } from './template'
 import type { AppState } from './store'
 
@@ -25,7 +26,7 @@ interface ApiPage {
   url: string | null
   picture: string | null
   status: 'active' | 'blocked'
-  plan: { packageId: string; postLimit: number; endsAt: string; running: boolean } | null
+  plan: { packageId: string; postLimit: number; startsAt?: string; endsAt: string; running: boolean } | null
   /** The page has had its free plan (started once per page). */
   freeUsed?: boolean
   connected: boolean
@@ -60,7 +61,7 @@ interface ApiNotice {
   /** 'message': an admin's words; the others are about a page's plan and are worded here. */
   kind?: string
   pageId?: string | null
-  data?: { packageId?: string; endsAt?: string; posts?: number; pageName?: string; price?: number; note?: string; orderId?: string; code?: string; product?: string; buyer?: string }
+  data?: { packageId?: string; endsAt?: string; posts?: number; days?: number; pageName?: string; price?: number; note?: string; orderId?: string; code?: string; product?: string; buyer?: string }
   title: string
   body: string
   createdAt: string
@@ -124,7 +125,11 @@ function toPage(page: ApiPage): Page {
     name: page.name,
     handle: page.handle,
     picture: page.picture ?? undefined,
-    plan: page.plan && packageId ? { packageId, endsAt: erbilDay(page.plan.endsAt), postLimit: page.plan.postLimit } : null,
+    // Its last day in Erbil, and the moments it started and ends (it ends at the time of day it began).
+    plan:
+      page.plan && packageId
+        ? { packageId, endsAt: erbilDay(page.plan.endsAt), endsAtIso: page.plan.endsAt, ...(page.plan.startsAt ? { startsAtIso: page.plan.startsAt } : {}), postLimit: page.plan.postLimit }
+        : null,
     // A server that does not say: as if it had been used (no button that would be refused).
     freeUsed: page.freeUsed ?? true,
     connected: page.connected && page.status === 'active',
@@ -198,7 +203,14 @@ function readIds(): Set<string> {
 }
 
 /** The server's notice kinds about a page (its plan, a buyer's order), as the app names them. */
-const PAGE_NOTICES: Record<string, Notice['kind']> = { plan_active: 'planActive', order_cancelled: 'orderCancelled', plan_ended: 'planEnded', special_offer: 'specialOffer', shop_order: 'newOrder' }
+const PAGE_NOTICES: Record<string, Notice['kind']> = {
+  plan_active: 'planActive',
+  plan_ending: 'planEnding',
+  order_cancelled: 'orderCancelled',
+  plan_ended: 'planEnded',
+  special_offer: 'specialOffer',
+  shop_order: 'newOrder',
+}
 
 function toNotices(notices: ApiNotice[], read: Set<string>): Notice[] {
   return notices.map((notice) => {
@@ -211,7 +223,8 @@ function toNotices(notices: ApiNotice[], read: Set<string>): Notice[] {
       kind,
       ...(notice.pageId ? { pageId: notice.pageId } : {}),
       ...(isPackageId(data.packageId) ? { packageId: data.packageId } : {}),
-      ...(data.endsAt ? { endsAt: erbilDay(data.endsAt) } : {}),
+      ...(data.endsAt ? { endsAt: erbilDay(data.endsAt), endsAtIso: data.endsAt } : {}),
+      ...(typeof data.days === 'number' ? { days: data.days } : {}),
       ...(typeof data.posts === 'number' ? { count: data.posts } : {}),
       ...(data.pageName ? { pageName: data.pageName } : {}),
       ...(typeof data.price === 'number' ? { price: data.price } : {}),
@@ -649,6 +662,8 @@ export function createLive(host: LiveHost) {
       window.location.assign(`${API_URL}/v1/auth/instagram/start?next=${encodeURIComponent(next)}`)
     },
     async signOut() {
+      // Notifications stop on this device first (the next account here turns them on for itself).
+      await turnPushOff()
       await apiCall('/v1/auth/logout', { method: 'POST' }).catch(() => undefined)
     },
   }

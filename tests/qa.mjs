@@ -796,23 +796,29 @@ async function homeFlows() {
     check('Welcome back with the person’s name', h1.includes('ئاراس'), h1)
     const plan = await page.evaluate(() => {
       const card = document.querySelector('[data-qa=plan-card]')
-      const until = [...(card.querySelector('[data-qa=plan-days]')?.parentElement.querySelectorAll('dd') ?? [])].pop()
+      const ends = card.querySelector('[data-qa=plan-ends]')
       return {
-        text: card.innerText,
+        href: card.getAttribute('href'),
+        name: card.querySelector('[data-qa=plan-name]')?.innerText,
         status: card.querySelector('[data-qa=plan-status]')?.innerText,
-        tick: Boolean(card.querySelector('[data-qa=plan-status] [data-qa=check]')),
-        usage: card.querySelector('[data-qa=plan-usage]')?.innerText,
-        until: until?.innerText.trim(),
-        untilLines: until ? Math.round(until.getBoundingClientRect().height / parseFloat(getComputedStyle(until).lineHeight)) : 0,
+        tone: card.querySelector('[data-qa=plan-status]')?.dataset.tone,
+        left: Number(card.querySelector('[data-qa=plan-progress]')?.getAttribute('aria-valuenow') ?? -1),
+        ends: ends?.innerText.trim(),
+        endsLines: ends ? Math.round(ends.getBoundingClientRect().height / parseFloat(getComputedStyle(ends).lineHeight)) : 0,
+        lines: card.querySelectorAll('p').length,
+        ring: Boolean(card.querySelector('[data-qa=plan-progress] svg circle')),
       }
     })
-    // 7 live posts are on, plus one scheduled post that is on (it holds its place for when it goes live).
-    // The one-month plan has no limit on posts: the count, and "unlimited" under it. The end date is the day
-    // and the month (no year while it is near), so it stays on one line of a phone.
+    // The one-month plan, 23 of its 30 days left (the ring about three quarters full), ending 23 days from today:
+    // the card says only that (the plan, the day it ends, as year/month/day; no time), nothing to read or press
+    // beyond it, and opens Plans.
+    const day = new Date()
+    day.setDate(day.getDate() + 23)
+    const ends = `${day.getFullYear()}/${String(day.getMonth() + 1).padStart(2, '0')}/${String(day.getDate()).padStart(2, '0')}`
     check(
-      'Plan card: plan, ✓ status, end date (day and month, on one line) and active posts (unlimited)',
-      plan.tick && plan.text.includes('یەک مانگ') && plan.usage === '8' && plan.text.includes('بێ سنوور') && /^تا \d{1,2}ی \S+/.test(plan.until ?? '') && !/20\d\d/.test(plan.until ?? '') && plan.untilLines === 1,
-      `${plan.status} · ${plan.usage} · ${plan.until} (${plan.untilLines})`,
+      'Plan card: a ring of the time left, the plan, “active”, the end date (year/month/day, no time) on one line; it opens Plans',
+      plan.ring && plan.name === 'یەک مانگ' && plan.status === 'چالاک' && plan.tone === 'good' && plan.left > 70 && plan.left < 85 && plan.ends === `کارایە تا ${ends}` && plan.endsLines === 1 && plan.lines === 2 && plan.href === '/plans',
+      `${plan.name} · ${plan.status} · ${plan.left}% · ${plan.ends} (${plan.endsLines}) · ${plan.href}`,
     )
     const latestPosts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.post))
     check('Latest shows published posts only (scheduled ones wait in Posts)', latestPosts.length === 3 && latestPosts.every((id) => /^p1-post-\d+$/.test(id)), latestPosts.join(', '))
@@ -830,12 +836,18 @@ async function homeFlows() {
     await page.waitForURL(/\/home$/)
 
     const card = (id) => `[data-qa=post-card][data-post="${id}"]`
-    const usage = () => text(page, '[data-qa=plan-usage]')
+    // The posts in use are counted on Plans' card (Home's keeps to the plan itself).
+    const usage = async () => {
+      await go(page, '/plans', '[data-qa=plan-usage]')
+      const value = await text(page, '[data-qa=plan-usage]')
+      await go(page, '/home', `${card('p1-post-1')}`)
+      return value
+    }
     const before = await usage()
     const offMs = await tapTime(page, () => page.click(`${card('p1-post-1')} [data-qa=post-switch]`), { attr: [`${card('p1-post-1')} [data-qa=post-switch]`, 'aria-checked', 'false'] })
     const off = await page.evaluate((sel) => ({ active: document.querySelector(sel).dataset.active, tick: Boolean(document.querySelector(`${sel} header [data-qa=check]`)) }), card('p1-post-1'))
     const after = await usage()
-    check('One tap turns a post off: ✓ goes, the plan count drops', off.active === 'false' && !off.tick && before !== after, `${before} → ${after}`)
+    check('One tap turns a post off: ✓ goes, the plan count drops', off.active === 'false' && !off.tick && before === '8' && after === '7', `${before} → ${after}`)
     timing('…and responds within 100 ms', offMs <= 100, `${offMs} ms`)
     await page.click(`${card('p1-post-1')} [data-qa=post-switch]`)
     check('One tap turns it back on (it has a template)', (await page.getAttribute(card('p1-post-1'), 'data-active')) === 'true')
@@ -918,40 +930,54 @@ async function homeFlows() {
 
   await step('A page without a plan', async () => {
     const { context, page } = await openPage({ width: 390, route: '/home', session: true, pageId: 'p3' })
-    const status = await page.evaluate(() => ({
-      status: document.querySelector('[data-qa=plan-status]').innerText,
-      free: document.querySelector('[data-qa=start-free]')?.className ?? '',
-      buy: document.querySelector('[data-qa=plan-action]')?.className ?? '',
-      note: document.querySelector('[data-qa=plan-note]').innerText,
-    }))
+    const status = await page.evaluate(() => {
+      const card = document.querySelector('[data-qa=plan-card]')
+      return {
+        text: card.innerText.replace(/\s+/g, ' '),
+        tone: card.querySelector('[data-qa=plan-status]')?.dataset.tone,
+        left: card.querySelector('[data-qa=plan-progress]')?.getAttribute('aria-valuenow'),
+        ends: card.querySelectorAll('[data-qa=plan-ends]').length,
+        lines: card.querySelectorAll('p').length,
+        actions: card.querySelectorAll('button, a').length + document.querySelectorAll('[data-qa=start-free], [data-qa=plan-action], [data-qa=plan-note]').length,
+      }
+    })
     check(
-      'No plan: the status says so, in the formal sentence; a new page starts the free plan (the main button) or buys one',
-      status.status.includes('پلان') && status.note.startsWith('بۆ ئەوەی وەڵامدانەوە چالاک بکەیت') && status.free.includes('bg-accent') && status.buy.length > 0 && !status.buy.includes('bg-accent'),
-      `${status.status} · ${status.note}`,
+      'No plan: “no plan”, inactive, an empty ring; no end date, no notice text and no buttons on Home',
+      status.text.includes('بێ پلان') && status.text.includes('ناچالاک') && status.tone === 'neutral' && status.left === '0' && status.ends === 0 && status.lines === 2 && status.actions === 0,
+      `${status.text} · ${status.left}%`,
     )
     await page.click('[data-qa=post-card] >> nth=0 >> [data-qa=post-switch]')
     const toast = await page.locator('[data-qa=toast]').last().innerText()
     const on = await page.getAttribute('[data-qa=post-card] >> nth=0', 'data-active')
     check('Turning a post on without a plan explains why and keeps it off', on === 'false' && toast.length > 0, toast)
-    await page.click('[data-qa=start-free]')
-    await page.waitForFunction(() => document.querySelector('[data-qa=plan-card]')?.dataset.status === 'active')
-    const started = await page.evaluate(() => ({ toast: [...document.querySelectorAll('[data-qa=toast]')].at(-1)?.innerText ?? '', plan: document.querySelector('[data-qa=plan-card]').innerText, free: document.querySelectorAll('[data-qa=start-free]').length }))
-    check('One tap starts the free plan for the days an admin set (30): the card shows it running', started.plan.includes('بێبەرامبەر') && started.plan.includes('30') && started.free === 0 && started.toast.includes('بێبەرامبەر'), `${started.toast} · ${started.plan.replace(/\s+/g, ' ').slice(0, 80)}`)
+    await page.click('[data-qa=plan-card]')
+    await page.waitForURL('**/plans')
+    await page.click('[data-qa=package-option][data-package=free]')
+    await page.click('[data-qa=buy]')
+    await page.locator('[data-qa=plans-running]').waitFor()
+    const toastFree = await page.locator('[data-qa=toast]').last().innerText()
+    await go(page, '/home', '[data-qa=plan-card]')
+    const started = await page.evaluate(() => ({
+      status: document.querySelector('[data-qa=plan-card]').dataset.status,
+      plan: document.querySelector('[data-qa=plan-card]').innerText.replace(/\s+/g, ' '),
+      left: Number(document.querySelector('[data-qa=plan-progress]').getAttribute('aria-valuenow')),
+    }))
+    check(
+      'The card opens Plans, where the free plan starts with one tap (30 days); Home then shows it active, the ring full, its end date',
+      started.status === 'active' && started.plan.includes('بێبەرامبەر') && started.plan.includes('چالاک') && started.left >= 99 && /کارایە تا 20\d\d\/\d\d\/\d\d/.test(started.plan) && !started.plan.includes('کاتژمێر') && toastFree.includes('بێبەرامبەر'),
+      `${toastFree} · ${started.plan} · ${started.left}%`,
+    )
     await page.reload()
     await page.locator('[data-qa=plan-card]').waitFor()
-    check('…kept after a reload; the page cannot start it again', (await page.getAttribute('[data-qa=plan-card]', 'data-status')) === 'active' && (await count(page, '[data-qa=start-free]')) === 0)
+    check('…kept after a reload', (await page.getAttribute('[data-qa=plan-card]', 'data-status')) === 'active')
     await context.close()
   })
 
   await step('The free plan follows the admin: switched off, a new page only buys', async () => {
     const rows = DEFAULT_ROWS.map((row) => (row.id === 'free' ? { ...row, enabled: false } : row))
-    const { context, page } = await openPage({ width: 390, route: '/home', session: true, pageId: 'p3', db: { rows } })
-    await page.locator('[data-qa=plan-action]').waitFor()
-    const state = await page.evaluate(() => ({ free: document.querySelectorAll('[data-qa=start-free]').length, buy: document.querySelector('[data-qa=plan-action]').className }))
-    check('No free button, and buying is the main button again', state.free === 0 && state.buy.includes('bg-accent'), JSON.stringify(state))
-    await go(page, '/plans', '[data-qa=plans-screen]')
+    const { context, page } = await openPage({ width: 390, route: '/plans', session: true, pageId: 'p3', db: { rows }, waitFor: '[data-qa=package-option]' })
     const ids = await page.evaluate(() => [...document.querySelectorAll('[data-qa=package-option]')].map((b) => b.dataset.package))
-    check('Plans lists only the paid packages on sale (1, 2 and 3 months)', ids.join() === 'basic,pro2,pro3', ids.join())
+    check('Plans lists only the paid packages on sale (1, 2 and 3 months): no free plan to start', ids.join() === 'basic,pro2,pro3', ids.join())
     await context.close()
   })
 }
@@ -1032,15 +1058,13 @@ async function pageSwitching() {
     timing('…within 150 ms', ms <= 150, `${ms} ms`)
     await go(page, '/home', '[data-qa=home]')
     const status = await page.evaluate(() => ({
-      status: document.querySelector('[data-qa=plan-status]').innerText,
-      cls: document.querySelector('[data-qa=plan-status]').className,
-      days: document.querySelector('[data-qa=plan-days]')?.innerText ?? '',
-      note: document.querySelector('[data-qa=plan-note]')?.innerText ?? '',
+      text: document.querySelector('[data-qa=plan-card]').innerText.replace(/\s+/g, ' '),
+      left: Number(document.querySelector('[data-qa=plan-progress]').getAttribute('aria-valuenow')),
     }))
     check(
-      'Home shows the new page’s plan (free month, ending soon, in amber: 3 days left and what happens next)',
-      status.cls.includes('text-warn') && /3/.test(status.days) && status.note.length > 0,
-      `${status.status} · ${status.days} · ${status.note}`,
+      'Home shows the new page’s plan (the free month, active, 3 of its 30 days left: a short ring, its end date; no warning)',
+      status.text.includes('بێبەرامبەر') && status.text.includes('چالاک') && status.left > 5 && status.left < 15 && /کارایە تا 20\d\d\/\d\d\/\d\d/.test(status.text) && !status.text.includes('کاتژمێر') && !status.text.includes('کۆتایی'),
+      `${status.text} · ${status.left}%`,
     )
     await page.click('[data-qa=home-page-switch]')
     await waitOpen(page, 'pages')
@@ -2522,6 +2546,46 @@ async function notificationFlows() {
       await context.close()
     })
   }
+
+  await step('The plan’s news as notifications on this device: a switch at the top of the bell panel', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/home', session: true })
+    await page.click('[data-qa=bell]')
+    await waitOpen(page, 'notifications')
+    const row = () =>
+      page.evaluate(() => {
+        const box = document.querySelector('[data-qa=notifications] [data-qa=push-row]')
+        const list = document.querySelector('[data-qa=notifications] [data-qa=notification]')
+        return {
+          state: box?.dataset.state,
+          text: box?.innerText.replace(/\s+/g, ' ') ?? '',
+          checked: box?.querySelector('[data-qa=push-switch]')?.getAttribute('aria-checked'),
+          label: box?.querySelector('[data-qa=push-switch]')?.getAttribute('aria-label') ?? '',
+          // Above the list: the row comes first.
+          first: Boolean(box && list && box.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING),
+        }
+      })
+    const off = await row()
+    check(
+      'Off at first: what it sends (active, 5 days left, ended), a switch named for it, above the notices',
+      off.state === 'off' && off.checked === 'false' && off.text.includes('5 ڕۆژ') && off.label === 'ئاگادارکردنەوە لەسەر ئەم ئامێرە' && off.first,
+      off.text,
+    )
+    await page.click('[data-qa=push-switch]')
+    const toastOn = await toastText(page)
+    const on = await row()
+    check('One tap turns them on, and says so', on.state === 'on' && on.checked === 'true' && toastOn.includes('چالاک کرا'), toastOn)
+    await page.reload()
+    await page.locator('[data-qa=home]').waitFor()
+    await page.click('[data-qa=bell]')
+    await waitOpen(page, 'notifications')
+    check('…kept on this device', (await row()).checked === 'true')
+    await page.click('[data-qa=push-switch]')
+    const toastOff = await toastText(page)
+    check('One tap turns them off again', (await row()).checked === 'false' && toastOff.includes('ناچالاک'), toastOff)
+    const bad = unexpected(log)
+    check('Notification switch: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
 
   await step('A new order’s notice opens that page’s orders', async () => {
     const { context, page, log } = await openPage({ width: 390, route: '/home', session: true, pageId: 'p2' })

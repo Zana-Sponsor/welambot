@@ -69,6 +69,15 @@ export const ar: Messages = {
     empty: 'لا توجد إشعارات',
     emptyBody: 'تظهر الإشعارات الجديدة هنا.',
     planEnding: (page, n) => `تنتهي خطة ${page} خلال ${days(n)}`,
+    planEndingBody: (when) => `سارية حتى ${when}.`,
+    at: (date, time) => `${date}، الساعة ${time}`,
+    pushTitle: 'الإشعارات على هذا الجهاز',
+    pushBody: 'عند تفعيل خطتك، وقبل انتهائها بخمسة أيام، وعند انتهائها.',
+    pushBlocked: 'الإشعارات موقوفة في إعدادات المتصفح.',
+    pushInstall: 'لتلقي الإشعارات على iPhone، أضف Welambot إلى الشاشة الرئيسية.',
+    pushOnToast: 'تم تفعيل الإشعارات',
+    pushOffToast: 'تم إيقاف الإشعارات',
+    pushFailed: 'تعذّر تفعيل الإشعارات؛ حاول مرة أخرى.',
     newReplies: (count, page) =>
       plural(count, {
         one: `تم إرسال ردّ على ${page}`,
@@ -97,6 +106,9 @@ export const ar: Messages = {
   plan: {
     title: 'خطة الصفحة',
     active: 'فعّالة',
+    inactive: 'غير فعّالة',
+    validUntil: (date) => `سارية حتى ${date}`,
+    endedOn: (date) => `انتهت في ${date}`,
     ending: (n) => (n === 0 ? 'تنتهي اليوم' : `متبقٍّ ${days(n)}`),
     endingSoon: 'تنتهي قريبًا',
     expired: 'منتهية',

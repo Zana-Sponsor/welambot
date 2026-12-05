@@ -21,6 +21,8 @@ import type {
   PaymentMethod,
   Platform,
   PostSetting,
+  PushKeys,
+  PushSubscription,
   ReplyJob,
   ReplyStatRow,
   Role,
@@ -184,6 +186,11 @@ export interface Store {
   countPages(filter: { status?: PageStatus; plan?: PlanState; now: Date }): Promise<number>
   /** Pages whose plan has ended and was not finished yet (see PagePlan.closedAt), oldest end first. */
   listEndedPlans(now: Date, limit: number): Promise<Page[]>
+  /**
+   * Pages whose running plan ends after `after` and by `until`, whose owner was not yet told of that end (see
+   * PagePlan.endingNoticeFor), soonest end first.
+   */
+  listEndingPlans(after: Date, until: Date, limit: number): Promise<Page[]>
 
   createOrder(order: Order): Promise<void>
   findOrder(id: string): Promise<Order | null>
@@ -223,6 +230,17 @@ export interface Store {
 
   getAppSettings(): Promise<AppSettings>
   saveAppSettings(settings: AppSettings): Promise<void>
+
+  // Notifications on customers' devices (see types.ts)
+  /** Adds the browser's subscription, or replaces the one with its endpoint (signed in again, or by someone else). */
+  savePushSubscription(subscription: PushSubscription): Promise<void>
+  listPushSubscriptions(userId: string): Promise<PushSubscription[]>
+  /** Whether there was one. */
+  deletePushSubscription(endpoint: string): Promise<boolean>
+  deletePushSubscriptionsOf(userId: string): Promise<number>
+  getPushKeys(): Promise<PushKeys | null>
+  /** Keeps the keys unless some are kept already; returns the ones kept (the first made, whoever made them). */
+  savePushKeys(keys: PushKeys): Promise<PushKeys>
 
   addEvent(event: LogEvent): Promise<void>
   /** Newest first. */
@@ -396,6 +414,8 @@ export class MemoryStore implements Store {
   private readonly events: LogEvent[] = []
   private readonly audit: AuditEntry[] = []
   private settings: AppSettings = copy(OPEN_APP)
+  private readonly pushSubscriptions = new Map<string, PushSubscription>()
+  private pushKeys: PushKeys | null = null
   /** Makes `ping` fail, to test what happens when the database is down. */
   down = false
 
@@ -567,6 +587,14 @@ export class MemoryStore implements Store {
       .map(copy)
   }
 
+  async listEndingPlans(after: Date, until: Date, limit: number): Promise<Page[]> {
+    return [...this.pages.values()]
+      .filter((page) => page.plan && page.plan.endsAt > after && page.plan.endsAt <= until && !page.plan.closedAt && page.plan.endingNoticeFor?.getTime() !== page.plan.endsAt.getTime())
+      .sort((a, b) => (a.plan as PagePlan).endsAt.getTime() - (b.plan as PagePlan).endsAt.getTime())
+      .slice(0, limit)
+      .map(copy)
+  }
+
   // ---------------------------------------------------------------- orders
   async createOrder(order: Order): Promise<void> {
     if (this.orders.has(order.id)) throw new ConflictError('id')
@@ -681,6 +709,36 @@ export class MemoryStore implements Store {
 
   async saveAppSettings(settings: AppSettings): Promise<void> {
     this.settings = copy(settings)
+  }
+
+  // ---------------------------------------------------------------- notifications on devices
+  async savePushSubscription(subscription: PushSubscription): Promise<void> {
+    this.pushSubscriptions.set(subscription.endpoint, copy(subscription))
+  }
+
+  async listPushSubscriptions(userId: string): Promise<PushSubscription[]> {
+    return [...this.pushSubscriptions.values()].filter((item) => item.userId === userId).map(copy)
+  }
+
+  async deletePushSubscription(endpoint: string): Promise<boolean> {
+    return this.pushSubscriptions.delete(endpoint)
+  }
+
+  async deletePushSubscriptionsOf(userId: string): Promise<number> {
+    let deleted = 0
+    for (const [endpoint, item] of this.pushSubscriptions) {
+      if (item.userId === userId && this.pushSubscriptions.delete(endpoint)) deleted += 1
+    }
+    return deleted
+  }
+
+  async getPushKeys(): Promise<PushKeys | null> {
+    return this.pushKeys ? copy(this.pushKeys) : null
+  }
+
+  async savePushKeys(keys: PushKeys): Promise<PushKeys> {
+    this.pushKeys ??= copy(keys)
+    return copy(this.pushKeys)
   }
 
   // ---------------------------------------------------------------- logs

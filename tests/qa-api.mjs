@@ -160,7 +160,13 @@ export async function startRealApi({ facebook = {}, graph = null, opsDir = null,
     fastpay: null,
   }
   // `fastpay`: FastPay stood in for (server/test/fake-fastpay.ts); none: paying online is off.
-  const app = createApp({ store, config, log: silentLogger, graph, random: () => 0, fastpay })
+  // The push services stood in for: what the server sends to a device is kept here (`pushes`), never sent out.
+  const pushes = []
+  const pushPost = async (url, init) => {
+    pushes.push({ url, headers: init.headers, body: init.body })
+    return { status: 201 }
+  }
+  const app = createApp({ store, config, log: silentLogger, graph, random: () => 0, fastpay, pushPost })
   const server = createServer(app.handle)
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${server.address().port}`
@@ -274,6 +280,7 @@ export async function startRealApi({ facebook = {}, graph = null, opsDir = null,
     base,
     app,
     attach,
+    pushes,
     close: () =>
       new Promise((resolve) => {
         server.closeAllConnections()

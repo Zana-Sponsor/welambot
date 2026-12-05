@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { describe, test } from 'node:test'
 import { silentLogger } from '../src/log.ts'
 import { ConflictError, MemoryStore } from '../src/store.ts'
-import type { Order, ReplyJob, ReplyStatRow, ShopOrder } from '../src/types.ts'
+import type { Order, Page, PagePlan, ReplyJob, ReplyStatRow, ShopOrder } from '../src/types.ts'
 
 /*
  * The MongoDB store against a real MongoDB (CI starts one: MONGO_TEST_URL), for what the in-memory store
@@ -590,6 +590,54 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       const coded = await store.findShopOrder('so_9')
       assert.match(coded?.code ?? '', /^[2-9A-HJ-NP-Z]{6}$/)
       assert.deepEqual(coded?.pending, [])
+    } finally {
+      await store.dropDatabaseForTests()
+      await store.close()
+    }
+  })
+
+  test('plans 5 days from their end are found until their owner is told (again for a new end); push subscriptions and keys are kept', async () => {
+    const { connectMongo } = await import('../src/mongo.ts')
+    const name = `welambot_test_${randomBytes(4).toString('hex')}`
+    const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
+    try {
+      const now = new Date('2026-11-28T10:00:00Z')
+      const day = 24 * 60 * 60 * 1000
+      const plan = (endsIn: number): PagePlan => ({ packageId: 'basic', postLimit: 10, startsAt: new Date(now.getTime() - 20 * day), endsAt: new Date(now.getTime() + endsIn * day), orderId: null, source: 'admin', closedAt: null })
+      const page = (id: string, pagePlan: PagePlan): Page => ({ id, ownerId: 'usr_1', platform: 'facebook', externalId: null, name: id, url: null, status: 'active', plan: pagePlan, freeTrialAt: null, createdAt: now, updatedAt: now })
+      // Saved as before the field existed (none at all), and one already told of its end.
+      await store.createPage(page('pg_soon', plan(3)))
+      await store.createPage(page('pg_later', plan(9)))
+      await store.createPage(page('pg_past', plan(-1)))
+      const told = plan(4)
+      await store.createPage(page('pg_told', { ...told, endingNoticeFor: told.endsAt }))
+      const until = new Date(now.getTime() + 5 * day)
+      assert.deepEqual((await store.listEndingPlans(now, until, 10)).map((item) => item.id), ['pg_soon'])
+      const soon = (await store.findPage('pg_soon'))?.plan as PagePlan
+      await store.updatePage('pg_soon', { plan: { ...soon, endingNoticeFor: soon.endsAt } }, now)
+      assert.deepEqual(await store.listEndingPlans(now, until, 10), [])
+      // Its end moved: found again, for the new end.
+      await store.updatePage('pg_soon', { plan: { ...soon, endingNoticeFor: soon.endsAt, endsAt: new Date(now.getTime() + 4 * day) } }, now)
+      assert.deepEqual((await store.listEndingPlans(now, until, 10)).map((item) => item.id), ['pg_soon'])
+
+      // One record per browser (its endpoint, a long address), replaced when it subscribes again.
+      const subscription = { endpoint: `https://fcm.googleapis.com/fcm/send/${'x'.repeat(600)}`, userId: 'usr_1', sessionId: 's1', p256dh: 'key', auth: 'secret', lang: 'ckb' as const, createdAt: now, updatedAt: now }
+      await store.savePushSubscription(subscription)
+      await store.savePushSubscription({ ...subscription, sessionId: 's2', lang: 'en' })
+      assert.deepEqual(await store.listPushSubscriptions('usr_1'), [{ ...subscription, sessionId: 's2', lang: 'en' }])
+      assert.deepEqual(await store.listPushSubscriptions('usr_2'), [])
+      assert.equal(await store.deletePushSubscription(subscription.endpoint), true)
+      assert.equal(await store.deletePushSubscription(subscription.endpoint), false)
+      await store.savePushSubscription(subscription)
+      assert.equal(await store.deletePushSubscriptionsOf('usr_1'), 1)
+      // The keys: kept once, whoever saves first; beside the app's settings, which stay as they were.
+      const settings = await store.getAppSettings()
+      assert.equal(await store.getPushKeys(), null)
+      const first = { publicKey: 'public-1', privateKey: 'private-1', createdAt: now }
+      assert.deepEqual(await store.savePushKeys(first), first)
+      assert.deepEqual(await store.savePushKeys({ publicKey: 'public-2', privateKey: 'private-2', createdAt: now }), first)
+      assert.deepEqual(await store.getPushKeys(), first)
+      assert.deepEqual(await store.getAppSettings(), settings)
     } finally {
       await store.dropDatabaseForTests()
       await store.close()

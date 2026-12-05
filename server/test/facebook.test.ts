@@ -395,12 +395,12 @@ describe('plans that end', () => {
   test('when a plan ends its posts switch off (each keeps its template) and the owner is told, once', async () => {
     const { me, pageId, templateId } = await readyToReply()
     assert.equal(await app.store.countActivePosts(pageId), 1)
-    assert.deepEqual(await app.app.sweep.run(), { closed: 0, posts: 0, media: 0 }, 'nothing while the plan runs')
+    assert.deepEqual(await app.app.sweep.run(), { closed: 0, reminded: 0, posts: 0, media: 0 }, 'nothing while the plan runs')
     // The plan ends in an hour.
     const page = await app.store.findPage(pageId)
     await app.store.updatePage(pageId, { plan: { ...(page?.plan as NonNullable<typeof page>['plan'] & object), endsAt: new Date(app.clock.now().getTime() + 60 * 60 * 1000) } }, app.clock.now())
     app.clock.advance(2 * 60 * 60 * 1000)
-    assert.deepEqual(await app.app.sweep.run(), { closed: 1, posts: 1, media: 0 })
+    assert.deepEqual(await app.app.sweep.run(), { closed: 1, reminded: 0, posts: 1, media: 0 })
     assert.equal(await app.store.countActivePosts(pageId), 0)
     const post = (await me.get(`/v1/my/pages/${pageId}/posts`)).body.posts[0]
     assert.equal(post.active, false)
@@ -410,14 +410,14 @@ describe('plans that end', () => {
     assert.equal(notices[0].pageId, pageId)
     assert.deepEqual(notices[0].data, { packageId: 'free', posts: 1, pageName: 'Shilan Shop' })
     assert.ok((await app.store.findPage(pageId))?.plan?.closedAt, 'the plan is marked finished')
-    assert.deepEqual(await app.app.sweep.run(), { closed: 0, posts: 0, media: 0 }, 'once')
+    assert.deepEqual(await app.app.sweep.run(), { closed: 0, reminded: 0, posts: 0, media: 0 }, 'once')
   })
 
   test('a plan that ended long ago is finished quietly (its posts off, no notice)', async () => {
     const { me, pageId } = await readyToReply()
     const page = await app.store.findPage(pageId)
     await app.store.updatePage(pageId, { plan: { ...(page?.plan as NonNullable<typeof page>['plan'] & object), endsAt: new Date(app.clock.now().getTime() - 20 * 86_400_000) } }, app.clock.now())
-    assert.deepEqual(await app.app.sweep.run(), { closed: 1, posts: 1, media: 0 })
+    assert.deepEqual(await app.app.sweep.run(), { closed: 1, reminded: 0, posts: 1, media: 0 })
     assert.equal((await me.get('/v1/my/state')).body.notices.length, 0)
   })
 })

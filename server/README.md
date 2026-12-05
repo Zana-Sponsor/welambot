@@ -35,6 +35,24 @@ at its special offer's price if the page has one for that package; paid online w
 marks it paid), `POST /v1/my/orders/:id/pay`, `…/check` and `…/cancel`. `GET /v1/my/state` also lists their pages' special
 offers while they last, and whether orders can be paid online (`payments.fastpay`).
 
+## Notifications on customers' devices (Web Push)
+
+A page's plan tells its owner three things, in the bell: it is active (an order paid, a plan given or moved to it),
+it ends in 5 days (`plan_ending`, sent by the plans' run every 5 minutes, once for each end: a plan renewed or cut
+short is told again for its new end; a plan given for 5 days or fewer is not, its notice that it is active already
+said when it ends), and it has ended. The same three also go, as notifications, to the devices where the owner
+turned them on (the bell's switch in the app): `GET /v1/push/key` (the public key to subscribe with),
+`PUT /v1/my/push` (the browser's subscription, with the app's language for the words) and `DELETE /v1/my/push`.
+
+Standard Web Push with Node's own crypto, no package (`src/push.ts`): each message is signed with the server's key
+pair (VAPID, RFC 8292), made the first time it is needed and kept in the database (`settings`, beside the app's
+settings, so backups keep it), and encrypted for that one browser (RFC 8291), so the push service carries it
+without reading it. Only the push services browsers use are sent to (Google's, Apple's, Mozilla's, Microsoft's).
+A subscription belongs to the signed-in device it was made on: once it signs out, or its session ends, nothing more
+goes to it and it is forgotten, as is one the push service no longer knows (404 or 410). The words are those of
+the app's bell, in Kurdish, Arabic or English (`src/push-words.ts`), dates and times in Erbil time. Nothing to set:
+no secret, no setting.
+
 ## Paying online (FastPay)
 
 With the `FASTPAY_STORE_ID` and `FASTPAY_STORE_PASSWORD` secrets set, customers pay their orders online with

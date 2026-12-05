@@ -501,6 +501,8 @@ export function facebookRoutes(kit: Kit): FacebookApi {
       await store.deleteMediaOf(user.id)
       await store.deleteShopOrdersOf(user.id)
       await store.deleteNotices({ userId: user.id, kind: 'shop_order' })
+      // Notifications on their devices stop (their sessions end below too).
+      await store.deletePushSubscriptionsOf(user.id)
       await store.updateUser(user.id, { name: '' }, context.now)
       await store.deleteUserSessions(user.id)
       await audit(context, null, 'facebook.data_deleted', user.id, { code, pages: pages.length })

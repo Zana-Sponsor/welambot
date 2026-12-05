@@ -9,6 +9,12 @@ export interface PagePlan {
   packageId: PackageId
   /** Last day of the plan, YYYY-MM-DD. */
   endsAt: string
+  /**
+   * The moments it started and ends (ISO), as the server keeps them: a plan ends at the time of day it began.
+   * A plan without them (made before they were kept) counts from its days, as if it ended with its last day.
+   */
+  startsAtIso?: string
+  endsAtIso?: string
   /** Posts that may answer at once, as bought (the package's limit when not given). */
   postLimit?: number
 }
@@ -240,9 +246,10 @@ export interface SpecialOffer {
 }
 
 /**
- * planEnding, replies, device: worked out on this device. message: an admin's words. planActive,
- * orderCancelled, planEnded: the server's notices about a page's plan; specialOffer: a special offer an admin
- * sent the page. These are worded here in the app's language.
+ * replies, device: worked out on this device. message: an admin's words. planActive, planEnding (5 days before
+ * the end), orderCancelled, planEnded: the server's notices about a page's plan (the demo works planEnding out
+ * on this device); specialOffer: a special offer an admin sent the page. These are worded here in the app's
+ * language.
  */
 export type NoticeKind = 'planEnding' | 'replies' | 'device' | 'message' | 'planActive' | 'orderCancelled' | 'planEnded' | 'specialOffer' | 'newOrder'
 
@@ -262,6 +269,10 @@ export interface Notice {
    */
   packageId?: PackageId
   endsAt?: string
+  /** The server's own moment for that end (ISO): its time as well as its day (planActive, planEnding). */
+  endsAtIso?: string
+  /** Whole days left when the server sent it (planEnding). */
+  days?: number
   /** A special offer's price and the admin's words with it. */
   price?: number
   note?: string
@@ -282,14 +293,25 @@ export function isoInDays(days: number): string {
   return `${date.getFullYear()}-${month}-${day}`
 }
 
+/** A moment some days from today at a time of this device's day (ISO), for the demo's plans. */
+export function momentInDays(days: number, hours = 14, minutes = 30): string {
+  const date = new Date()
+  date.setHours(hours, minutes, 0, 0)
+  date.setDate(date.getDate() + days)
+  return date.toISOString()
+}
+
+/** A demo plan's moments: it began `length` days before it ends, `left` days from today, at half past two. */
+const moments = (left: number, length: number) => ({ startsAtIso: momentInDays(left - length), endsAtIso: momentInDays(left) })
+
 export function seedPages(): Page[] {
   return [
-    { id: 'p1', name: 'دوکانی ئاراس', handle: 'aras.shop', plan: { packageId: 'basic', endsAt: isoInDays(23) }, freeUsed: true },
-    { id: 'p2', name: 'کافێی ڕووناک', handle: 'roonak.cafe', plan: { packageId: 'free', endsAt: isoInDays(3) }, freeUsed: true },
+    { id: 'p1', name: 'دوکانی ئاراس', handle: 'aras.shop', plan: { packageId: 'basic', endsAt: isoInDays(23), ...moments(23, 30) }, freeUsed: true },
+    { id: 'p2', name: 'کافێی ڕووناک', handle: 'roonak.cafe', plan: { packageId: 'free', endsAt: isoInDays(3), ...moments(3, 30) }, freeUsed: true },
     // A new page: no plan yet, and its free plan not started.
     { id: 'p3', name: 'جوانکاری لانا', handle: 'lana.beauty', plan: null, freeUsed: false },
     // An Instagram account, managed like a page.
-    { id: 'p4', name: 'ئارێز ستایل', handle: 'areez.style', platform: 'instagram', plan: { packageId: 'basic', endsAt: isoInDays(12) }, freeUsed: true },
+    { id: 'p4', name: 'ئارێز ستایل', handle: 'areez.style', platform: 'instagram', plan: { packageId: 'basic', endsAt: isoInDays(12), ...moments(12, 30) }, freeUsed: true },
   ]
 }
 
