@@ -280,10 +280,11 @@ const stay = () => undefined
 
 /**
  * A form that takes the whole screen on a phone; on a wider screen, a tall sheet standing on the bottom edge
- * under a strip of the darkened page. It rises a little as it fades in (and sinks a little as it fades out), so
- * it reads as coming up from the bottom without sweeping across the whole screen. Modal like every panel, but
- * the darkened page around it does not close it: a long form is not lost to a stray tap. Its close button,
- * Back and Escape do. `wide`: room for a second column (the live preview) beside the form on a large screen.
+ * under a strip of the darkened page, as wide as a form reads well (600px), centred. It rises a little as it
+ * fades in (and sinks a little as it fades out), so it reads as coming up from the bottom without sweeping
+ * across the whole screen. Modal like every panel, but the darkened page around it does not close it: a long
+ * form is not lost to a stray tap. Its close button, Back and Escape do. `wide`: room for a second column (the
+ * live preview) beside the form on a large screen.
  */
 export function FormSheet({ open, onClose, labelledBy, children, initialFocus, qa, wide = false }: BaseProps & { wide?: boolean }) {
   const { mounted, visible } = usePresence(open, FORM_SHEET_OUT_MS, true)
@@ -298,7 +299,7 @@ export function FormSheet({ open, onClose, labelledBy, children, initialFocus, q
         ref={panelRef}
         {...panelProps(open, visible, labelledBy, qa, duration)}
         className={cx(
-          'relative flex h-full w-full flex-col overflow-hidden bg-surface pt-[env(safe-area-inset-top)] shadow-overlay outline-none sm:max-w-[720px] sm:rounded-t-panel sm:pt-0',
+          'relative flex h-full w-full flex-col overflow-hidden bg-surface pt-[env(safe-area-inset-top)] shadow-overlay outline-none sm:max-w-[600px] sm:rounded-t-panel sm:pt-0',
           wide && 'xl:max-w-[1080px]',
           'transition-[opacity,translate] ease-soft will-change-[opacity,translate]',
           visible ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0',

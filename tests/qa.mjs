@@ -1141,15 +1141,24 @@ async function templateFlows() {
         gaps: [...new Set(rows.slice(1).map((el, i) => Math.round(box(el.parentElement).top - box(rows[i].parentElement).bottom)))],
         soft: { radius: getComputedStyle(row).borderTopLeftRadius, fill: getComputedStyle(row).backgroundColor, line: getComputedStyle(row).borderTopWidth, shadow: getComputedStyle(row).boxShadow !== 'none' },
         fields: form.querySelectorAll('textarea, input:not([type=file]):not([type=checkbox])').length,
-        // The name comes first: the form's first field, above the reply, its label shown and, under it, that it
-        // may be left empty.
+        // The name comes first: the form's first field, above the reply, its label shown; that it may be left
+        // empty is told to a screen reader, with no line of its own on the screen.
         name: name && {
           first: form.querySelector('textarea, input:not([type=file]):not([type=checkbox])') === name,
           above: box(name).bottom <= box(form.querySelector('[data-qa=reply-text]')).top,
           label: label && box(label).height > 0 ? label.textContent.trim() : '',
           hint: hint?.textContent.trim() ?? '',
+          hintShown: hint ? box(hint).height > 1 && box(hint).width > 1 : null,
           value: name.value,
         },
+        // One even rhythm, edge to edge: the name's box, the reply's label, the reply's box, the first card, each
+        // 16px from the next (no room left under a text box).
+        rhythm: (() => {
+          const reply = form.querySelector('[data-qa=reply-text]')
+          const replyLabel = reply?.labels?.[0]
+          if (!name || !reply || !replyLabel) return null
+          return [box(replyLabel).top - box(name).bottom, box(row).top - box(reply).bottom].map(Math.round)
+        })(),
         switches: form.querySelectorAll('[role=switch]').length,
         // Nothing of what was taken out: "More options", the message builder, Arabic replies, questions, the order form.
         removed: ['more-options', 'more-toggle', 'builder-switch', 'arabic-switch', 'topics-section', 'order-section', 'paid-lock', 'composer'].filter((qa) => document.querySelector(`[data-qa=${qa}]`)),
@@ -1164,10 +1173,11 @@ async function templateFlows() {
       JSON.stringify(first).slice(0, 300),
     )
     check(
-      'The template’s name is the form’s first field, above the reply: its label shown, empty, and the line under it says a name left empty comes from the first reply',
-      Boolean(first.name?.first && first.name.above) && first.name.label === 'ناوی قاڵب' && first.name.value === '' && first.name.hint === 'بەتاڵ بێت، بە یەکەم وەڵام ناو دەنرێت.',
+      'The template’s name is the form’s first field, above the reply: its label shown, empty; a screen reader is told a name left empty comes from the first reply (no extra line on the screen)',
+      Boolean(first.name?.first && first.name.above) && first.name.label === 'ناوی قاڵب' && first.name.value === '' && first.name.hint === 'بەتاڵ بێت، بە یەکەم وەڵام ناو دەنرێت.' && first.name.hintShown === false,
       JSON.stringify(first.name),
     )
+    check('One even rhythm: the name’s box, the reply, and the first card are each 16px from the next, as the cards are', first.rhythm?.join() === '16,16', JSON.stringify(first.rhythm))
     check('Every option card has the same soft shape (52px tall, the form’s width, 16px apart, 8px corners, a hairline on the subtle fill, a soft shadow under it)', first.heights.join() === '52' && first.widths.length === 1 && first.gaps.join() === '16' && first.soft.radius === '8px' && first.soft.fill === 'rgb(246, 247, 249)' && first.soft.line === '1px' && first.soft.shadow, JSON.stringify({ heights: first.heights, gaps: first.gaps, widths: first.widths, soft: first.soft }))
     check('The form ends with Save and Back, each its full width on a phone, Save first; there is no second Save in the title row', first.buttons.stacked && first.buttons.same && first.buttons.wide && first.buttons.submits === 1, JSON.stringify(first.buttons))
     await page.click('[data-qa=template-save]')
@@ -1390,6 +1400,27 @@ async function templateFlows() {
     const bad = unexpected(log)
     check('Template cards and the sheet: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
     await context.close()
+
+    // A tablet: the sheet as wide as a form reads well, centred; its title, its form and its Save on one edge.
+    const tablet = await openPage({ width: 768, height: 1024, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+    await tablet.page.click('[data-qa=template-new]')
+    await waitOpen(tablet.page, 'template-sheet')
+    await tablet.page.waitForTimeout(450)
+    const mid = await tablet.page.evaluate(() => {
+      const panel = document.querySelector('[role=dialog][data-qa=template-sheet]')
+      const r = panel.getBoundingClientRect()
+      const layer = panel.parentElement.getBoundingClientRect()
+      const rtl = getComputedStyle(panel).direction === 'rtl'
+      const start = (el) => Math.round(rtl ? el.getBoundingClientRect().right : el.getBoundingClientRect().left)
+      return {
+        width: Math.round(r.width),
+        top: Math.round(r.top),
+        centred: Math.abs((r.left + r.right) / 2 - (layer.left + layer.right) / 2) < 2,
+        edges: [document.getElementById(panel.getAttribute('aria-labelledby')), panel.querySelector('[data-qa=template-fields]'), panel.querySelector('[data-qa=template-save]')].map(start),
+      }
+    })
+    check('On a tablet the sheet is as wide as a form reads well (600px), centred, standing on the bottom edge; its title, its form and its Save line up on one edge', mid.width === 600 && mid.top === 24 && mid.centred && new Set(mid.edges).size === 1, JSON.stringify(mid))
+    await tablet.context.close()
 
     const desk = await openPage({ width: 1440, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
     await desk.page.click('[data-qa=template-card][data-template=t1] [data-qa=template-edit]')
