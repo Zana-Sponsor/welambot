@@ -1,17 +1,15 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
-import { Check, ChevronDown, Languages, Plus, Send, X, type IconComponent } from '../components/icons'
+import { Check, ChevronDown, Plus, X } from '../components/icons'
 import { buttonClass, Field, inputClass, Switch } from '../components/ui'
 import { hasActivePaidPlan, saveTemplate, useApp, type OrderForm, type ReplyBlock, type Template } from '../data/store'
 import { composerText } from '../i18n/composer'
-import { shopText } from '../i18n/shop'
 import { cx } from '../lib/cx'
 import { useMediaQuery } from '../lib/hooks'
-import { checkComposer, cleanComposer, composerOf, hasComposerErrors, IMAGES_MAX, MESSAGE_BYTES, messageBytes, NO_ERRORS, type ComposerState } from './compose'
+import { CARD_TEXT_MAX, cardLength, checkComposer, cleanComposer, composerOf, hasComposerErrors, IMAGES_MAX, MESSAGE_BYTES, messageBytes, NO_ERRORS, type ComposerState } from './compose'
 import { Composer } from './Composer'
 import { PictureGrid } from './PictureGrid'
 import { ReplyPreview } from './ReplyPreview'
-import { ArabicFields, checkExtras, cleanOrder, cleanTopics, type ExtraErrors, type FormTopic, hasErrors, OrderSection, PaidLock, toFormTopic, TopicsSection } from './TemplateExtras'
 
 export const MAX_REPLIES = 10
 /** A template's name: as long as the server takes; one made from a reply is cut shorter, at a word's end. */
@@ -19,31 +17,23 @@ const NAME_MAX = 60
 const AUTO_NAME_MAX = 40
 
 type ErrorKey = 'reply'
-const NO_EXTRA_ERRORS: ExtraErrors = { topics: {}, order: {} }
 
 /*
- * What this device last chose in the editor: whether "More options" and the preview are open, and whether the
- * private message is made with the builder (its parts in order) instead of the two plain rows. A new template
- * opens the way the last one was left; nothing is kept when the browser has no storage.
+ * What this device last chose in the editor: whether the preview is open. A new template opens the way the last
+ * one was left; nothing is kept when the browser has no storage.
  */
 const EDITOR_KEY = 'welambot.editor'
-interface EditorChoice {
-  more: boolean
-  builder: boolean
-  preview: boolean
-}
-function editorChoice(): EditorChoice {
+function previewChoice(): boolean {
   try {
     const data: unknown = JSON.parse(window.localStorage.getItem(EDITOR_KEY) ?? 'null')
-    const record = data && typeof data === 'object' ? (data as Record<string, unknown>) : {}
-    return { more: record.more === true, builder: record.builder === true, preview: record.preview === true }
+    return Boolean(data && typeof data === 'object' && (data as Record<string, unknown>).preview === true)
   } catch {
-    return { more: false, builder: false, preview: false }
+    return false
   }
 }
-function keepEditorChoice(choice: Partial<EditorChoice>) {
+function keepPreviewChoice(preview: boolean) {
   try {
-    window.localStorage.setItem(EDITOR_KEY, JSON.stringify({ ...editorChoice(), ...choice }))
+    window.localStorage.setItem(EDITOR_KEY, JSON.stringify({ preview }))
   } catch {
     // Private mode or full storage: the choice still applies to this form.
   }
@@ -59,12 +49,24 @@ export function nameFromReply(reply: string): string {
   return `${(space > AUTO_NAME_MAX / 2 ? cut.slice(0, space) : cut).trim()}…`
 }
 
-/** The parts of a message the two plain fields cannot hold: they belong to the builder. */
-const needsBuilder = (state: ComposerState, template: Template | undefined): boolean =>
-  state.blocks.some((block) => block === 'voice' || block === 'products') || Boolean(template?.headline || template?.moreButton)
-
 /** The blocks the two plain rows stand for: the words when "send a private message" is ticked, the pictures when "send a picture" is. */
 const plainBlocks = (message: boolean, picture: boolean): ReplyBlock[] => [...(message ? (['text'] as const) : []), ...(picture ? (['images'] as const) : [])]
+
+/**
+ * A message the two plain rows cannot hold as it is: a voice or product cards, its parts in another order (the
+ * pictures first, say), or the card's title or button words. Only the builder keeps those.
+ */
+function needsBuilder(state: ComposerState, template: Template | undefined): boolean {
+  const plain = plainBlocks(state.blocks.includes('text'), state.blocks.includes('images'))
+  return state.blocks.length !== plain.length || state.blocks.some((block, index) => block !== plain[index]) || Boolean(template?.headline || template?.moreButton)
+}
+
+/**
+ * The template's order form, which is no longer set up here: kept as the template has it. One that takes each
+ * product card's name and price is turned off once the message has no cards left, as it would have nothing to
+ * sell (the server takes no form like that).
+ */
+const keptOrder = (order: OrderForm | null, hasCards: boolean): OrderForm | null => (order?.on && !order.product.trim() && !hasCards ? { ...order, on: false } : order)
 
 /**
  * A soft option card of the form, one shape for every option: the light fill on the white sheet, a hairline,
@@ -119,7 +121,7 @@ function OpenRow({ qa, toggleQa, label, open, onToggle, flush = false, children 
 
 /**
  * The private message as the builder makes it, as one of the form's option cards: its title and switch, then its
- * parts (More options turns the builder on).
+ * parts (only for a template whose message the plain rows cannot hold).
  */
 function Block({ title, hint, aside, qa, children }: { title: string; hint?: string; aside?: ReactNode; qa: string; children: ReactNode }) {
   const id = useId()
@@ -139,60 +141,6 @@ function Block({ title, hint, aside, qa, children }: { title: string; hint?: str
   )
 }
 
-/** A titled part of "More options". Parts are separated by a line, not boxed, so they read as one list. */
-function FormSection({ title, hint, aside, children }: { title: string; hint?: string; aside?: ReactNode; children: ReactNode }) {
-  const id = useId()
-  return (
-    <section aria-labelledby={id} className="border-b border-line py-5 first:pt-0 last:border-b-0 last:pb-0">
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 id={id} className="text-label text-fg">
-            {title}
-          </h3>
-          {hint && <p className="mt-0.5 text-caption text-fg-3">{hint}</p>}
-        </div>
-        {aside}
-      </div>
-      {children}
-    </section>
-  )
-}
-
-/** One extra that goes with the reply: what it does and its switch. Its settings open below when on. */
-function OptionRow({
-  icon: Icon,
-  title,
-  hint,
-  checked,
-  onChange,
-  disabled,
-  qa,
-  children,
-}: {
-  icon: IconComponent
-  title: string
-  hint: string
-  checked: boolean
-  onChange: () => void
-  disabled?: boolean
-  qa: string
-  children?: ReactNode
-}) {
-  return (
-    <li className="py-3">
-      <div className="flex items-center gap-3">
-        <Icon size={18} className="shrink-0 text-icon" />
-        <div className="min-w-0 flex-1">
-          <p className="text-label text-fg">{title}</p>
-          <p className="text-caption text-fg-3">{hint}</p>
-        </div>
-        <Switch checked={checked} onChange={onChange} label={title} disabled={disabled} qa={qa} />
-      </div>
-      {checked && children && <div className="mt-3 ps-[30px]">{children}</div>}
-    </li>
-  )
-}
-
 export interface EditorProps {
   initial?: Template
   onSaved: (template: Template) => void
@@ -206,22 +154,23 @@ export interface EditorProps {
 }
 
 /**
- * A template, as one short, soft form: the reply under the comment, then a row to tick for each thing it can do
- * besides (tag the commenter, several wordings of the reply so each one differs, a private message, a picture);
- * a ticked row opens what it needs, inside the row. That is all a template needs, and the form ends with Save
- * and Back. Two more rows open on request: "More options" (the template's name, which is otherwise taken from
- * its first reply, Arabic replies, the message builder with voice, products and the order of the message's
- * parts: Composer.tsx, and, on a paid plan, answers by question and the order form: TemplateExtras.tsx) and the
- * live preview of what the customer gets (on a wide screen it stands beside the form instead). A template that
- * already uses the builder's parts opens with it.
+ * A template, as one short, soft form: its name (left empty, it is named after its first reply), the reply under
+ * the comment, then a row to tick for each thing it can do besides (tag the commenter, several wordings of the
+ * reply so each one differs, a private message, a picture); a ticked row opens what it needs, inside the row. One
+ * more row opens the live preview of what the customer gets (on a wide screen it stands beside the form instead).
+ * The form ends with Save and Back.
+ *
+ * Arabic replies, answers by question and the order form are not set up here: a template that has them keeps them
+ * as they are when it is saved. The message builder (a voice, product cards, the parts in any order: Composer.tsx)
+ * is not offered either; it opens only for a template whose message already has what the plain rows cannot hold,
+ * so that stays to be seen, changed or taken out.
  */
 export function TemplateEditor({ initial, onSaved, onCancel, layout }: EditorProps) {
   const { t, lang } = useSettings()
   const app = useApp()
-  const w = shopText[lang]
   const c = composerText[lang]
   const s = t.editor.simple
-  // The paid plans' parts: open to an account with a running paid plan on one of its pages.
+  // The paid plans' parts of the builder (voice, product cards): open to an account with a running paid plan.
   const paid = app.pages.some(hasActivePaidPlan)
   const [name, setName] = useState(initial?.name ?? '')
   const [replies, setReplies] = useState<string[]>(initial?.replies.length ? initial.replies : [''])
@@ -229,15 +178,8 @@ export function TemplateEditor({ initial, onSaved, onCancel, layout }: EditorPro
   const [dm, setDm] = useState(initial?.dm ?? false)
   /** The private message: its parts in order, and what each holds (a part taken out keeps what it held). */
   const [message, setMessage] = useState<ComposerState>(() => composerOf(initial))
-  const [repliesAr, setRepliesAr] = useState<string[]>(initial?.repliesAr ?? [])
-  const [topics, setTopics] = useState<FormTopic[]>(() => (initial?.topics ?? []).map(toFormTopic))
-  const [order, setOrder] = useState<OrderForm | null>(initial?.order ?? null)
-  // Arabic is on when the template has some.
-  const [arabic, setArabic] = useState(() => Boolean(initial?.repliesAr?.length || initial?.dmTextAr || initial?.voice?.mediaAr || initial?.products.some((product) => product.nameAr || product.lineAr) || initial?.topics?.some((topic) => topic.repliesAr.length || topic.messageAr || topic.voice?.mediaAr)))
-  // The builder: for a message with a voice or products (it cannot be written in the plain fields), or when
-  // this device last used it. "More options": open when the template uses something that is in there.
-  const [builder, setBuilder] = useState(() => needsBuilder(composerOf(initial), initial) || editorChoice().builder)
-  const [more, setMore] = useState(() => builder || editorChoice().more || Boolean(initial && (initial.repliesAr?.length || initial.topics?.length || initial.order?.on)))
+  // The builder: only for a message the plain rows cannot hold; it stays while the form is open.
+  const [builder] = useState(() => needsBuilder(composerOf(initial), initial))
   // The two plain rows: ticked when the template sends that part (a new template sends neither yet).
   const [wantMessage, setWantMessage] = useState(() => Boolean(initial?.dm) && composerOf(initial).text.trim().length > 0)
   const [wantPicture, setWantPicture] = useState(() => Boolean(initial?.dm) && composerOf(initial).images.length > 0)
@@ -245,10 +187,8 @@ export function TemplateEditor({ initial, onSaved, onCancel, layout }: EditorPro
   // opens, as this device left it.
   const sheet = layout === 'sheet'
   const beside = useMediaQuery('(min-width: 1280px)') && sheet
-  const [preview, setPreview] = useState(() => editorChoice().preview)
-  const [openTopic, setOpenTopic] = useState<string | null>(null)
+  const [preview, setPreview] = useState(previewChoice)
   const [openProduct, setOpenProduct] = useState<string | null>(null)
-  const [extraErrors, setExtraErrors] = useState<ExtraErrors>(NO_EXTRA_ERRORS)
   const [errors, setErrors] = useState<Partial<Record<ErrorKey, string>>>({})
   /** A save was tried: from then on the message's problems follow what the owner fixes. */
   const [tried, setTried] = useState(false)
@@ -262,10 +202,10 @@ export function TemplateEditor({ initial, onSaved, onCancel, layout }: EditorPro
   // the pictures of the rows that are ticked (neither ticked: no private message).
   const sent: ComposerState = builder ? message : { ...message, blocks: plainBlocks(wantMessage, wantPicture) }
   const sends = builder ? dm : sent.blocks.length > 0
-  const messageErrors = sends && tried ? checkComposer(sent, arabic, c.errors) : NO_ERRORS
-  // With products in the message, the order form takes each card's own product and price.
-  const hasProducts = sends && sent.blocks.includes('products') && sent.products.length > 0
-  const locked = builder && needsBuilder(message, undefined)
+  // Arabic is not written here, so the message is checked without it.
+  const messageErrors = sends && tried ? checkComposer(sent, false, c.errors) : NO_ERRORS
+  // With product cards in the message, an order form takes each card's own product and price.
+  const order = keptOrder(initial?.order ?? null, sends && sent.blocks.includes('products') && sent.products.length > 0)
 
   const validate = (): Partial<Record<ErrorKey, string>> => {
     const next: Partial<Record<ErrorKey, string>> = {}
@@ -276,33 +216,32 @@ export function TemplateEditor({ initial, onSaved, onCancel, layout }: EditorPro
   const submit = (event: FormEvent) => {
     event.preventDefault()
     const found = validate()
-    const asked = sends ? checkComposer(sent, arabic, c.errors) : NO_ERRORS
-    const extra = checkExtras(topics, order, arabic, w, c.errors, hasProducts)
+    const asked = sends ? checkComposer(sent, false, c.errors) : NO_ERRORS
     setErrors(found)
-    setExtraErrors(extra)
     setTried(true)
-    if (Object.keys(found).length > 0 || hasComposerErrors(asked) || hasErrors(extra)) {
-      // A product or a question with a problem opens, so its field can take the focus.
+    if (Object.keys(found).length > 0 || hasComposerErrors(asked)) {
+      // A product with a problem opens, so its field can take the focus.
       const brokenProduct = sent.products.find((product) => asked.product[product.id])?.id ?? null
       if (brokenProduct && Object.keys(found).length === 0) setOpenProduct(brokenProduct)
-      const broken = Object.keys(found).length > 0 || hasComposerErrors(asked) ? null : (topics.find((topic) => extra.topics[topic.id])?.id ?? null)
-      if (broken) setOpenTopic(broken)
-      // A problem in "More options" (a question, the order form) is shown, not left behind its closed row.
-      if (hasErrors(extra)) setMore(true)
       requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
       return
     }
-    const kept = cleanComposer(sent, sends, arabic)
+    // What the message already has in Arabic (its words, a recording, the cards' names and lines) stays with the
+    // part it belongs to; a card's Arabic line that no longer fits beside a new price is left out.
+    const kept = cleanComposer(sent, sends, true)
+    const products = kept.products.map((product) => (cardLength(product.price, product.lineAr) > CARD_TEXT_MAX ? { ...product, lineAr: '' } : product))
     const texts = replies.map((r) => r.trim()).filter(Boolean)
     const saved = saveTemplate({
       id: initial?.id,
       name: name.trim() || nameFromReply(texts[0] ?? ''),
       replies: texts,
-      repliesAr: arabic ? repliesAr.map((r) => r.trim()).filter(Boolean) : [],
+      // Not set up here: kept as the template has them.
+      repliesAr: initial?.repliesAr ?? [],
       tag,
       ...kept,
-      topics: cleanTopics(topics, arabic),
-      order: cleanOrder(order),
+      products,
+      topics: initial?.topics ?? [],
+      order,
     })
     onSaved(saved)
   }
@@ -331,28 +270,9 @@ export function TemplateEditor({ initial, onSaved, onCancel, layout }: EditorPro
     if (back.length === 0) requestAnimationFrame(() => replyRefs.current[1]?.focus())
   }
 
-  const toggleMore = () => {
-    keepEditorChoice({ more: !more })
-    setMore(!more)
-  }
   const togglePreview = () => {
-    keepEditorChoice({ preview: !preview })
+    keepPreviewChoice(!preview)
     setPreview(!preview)
-  }
-  const toggleBuilder = () => {
-    if (locked) return
-    if (!builder) {
-      // The builder starts from what the plain rows hold; with neither ticked, from a text, ready to write.
-      const blocks = plainBlocks(wantMessage, wantPicture)
-      setMessage((current) => ({ ...current, blocks: blocks.length > 0 ? blocks : ['text'] }))
-      setDm(blocks.length > 0)
-    } else {
-      // Back to the plain rows: each is ticked when the built message sends that part.
-      setWantMessage(dm && message.blocks.includes('text') && message.text.trim().length > 0)
-      setWantPicture(dm && message.blocks.includes('images') && message.images.length > 0)
-    }
-    keepEditorChoice({ builder: !builder })
-    setBuilder(!builder)
   }
 
   const filledReplies = replies.filter((r) => r.trim()).length
@@ -378,6 +298,22 @@ export function TemplateEditor({ initial, onSaved, onCancel, layout }: EditorPro
       <div data-qa="template-body" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className={cx('p-4', sheet && 'sm:p-6', beside && 'grid grid-cols-[minmax(0,1fr)_340px] items-start gap-8')}>
           <div data-qa="template-fields" className="flex min-w-0 flex-col gap-4">
+            {/* First the name the list shows; left empty, the template is named after its first reply. */}
+            <Field label={t.editor.name} hint={s.nameHint}>
+              {({ id, describedBy }) => (
+                <input
+                  id={id}
+                  aria-describedby={describedBy}
+                  data-qa="template-name"
+                  value={name}
+                  maxLength={NAME_MAX}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={nameFromReply(firstReply) || t.editor.namePlaceholder}
+                  className={cx(inputClass(false), 'h-control')}
+                />
+              )}
+            </Field>
+
             {/* The one thing every template has: the reply under the comment. */}
             <div data-qa="reply-field">
               <label htmlFor={replyId} className="mb-1.5 block text-label text-fg">
@@ -476,7 +412,7 @@ export function TemplateEditor({ initial, onSaved, onCancel, layout }: EditorPro
                 }
               >
                 {dm ? (
-                  <Composer mode="message" state={message} onChange={(update) => setMessage(update)} arabic={arabic} paid={paid} order={order} errors={messageErrors} openProduct={openProduct} setOpenProduct={setOpenProduct} />
+                  <Composer mode="message" state={message} onChange={(update) => setMessage(update)} arabic={false} paid={paid} order={order} errors={messageErrors} openProduct={openProduct} setOpenProduct={setOpenProduct} />
                 ) : (
                   <p className="text-label text-fg-3">{t.editor.dmHint}</p>
                 )}
@@ -505,51 +441,6 @@ export function TemplateEditor({ initial, onSaved, onCancel, layout }: EditorPro
                 </CheckRow>
               </>
             )}
-
-            {/* Everything a template can do besides: closed until asked for. */}
-            <OpenRow qa="more-options" toggleQa="more-toggle" label={s.more} open={more} onToggle={toggleMore}>
-              <FormSection title={t.editor.name} hint={s.nameHint}>
-                <Field label={t.editor.name} hideLabel>
-                  {({ id, describedBy, invalid }) => (
-                    <input
-                      id={id}
-                      aria-describedby={describedBy}
-                      aria-invalid={invalid}
-                      data-qa="template-name"
-                      value={name}
-                      maxLength={NAME_MAX}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder={nameFromReply(firstReply) || t.editor.namePlaceholder}
-                      className={cx(inputClass(invalid), 'h-control')}
-                    />
-                  )}
-                </Field>
-              </FormSection>
-
-              <FormSection title={t.editor.optionsTitle}>
-                <ul className="-my-3 divide-y divide-line">
-                  {/* The message made of parts in order: a voice, product cards, a headline (the paid plans' parts
-                      show what a plan adds). On while the message has a voice or products. */}
-                  <OptionRow icon={Send} title={s.builder} hint={s.builderHint} checked={builder} onChange={toggleBuilder} disabled={locked} qa="builder-switch" />
-                  {/* Arabic comments get Arabic replies (paid plans). */}
-                  {paid && (
-                    <OptionRow icon={Languages} title={w.arabic} hint={w.arabicHint} checked={arabic} onChange={() => setArabic((v) => !v)} qa="arabic-switch">
-                      <ArabicFields replies={repliesAr} setReplies={setRepliesAr} />
-                    </OptionRow>
-                  )}
-                </ul>
-              </FormSection>
-
-              {/* The paid plans' parts; an account without one sees what they add. */}
-              {paid ? (
-                <>
-                  <TopicsSection topics={topics} setTopics={setTopics} arabic={arabic} errors={extraErrors.topics} open={openTopic} setOpen={setOpenTopic} />
-                  <OrderSection order={order} setOrder={setOrder} errors={extraErrors.order} hasProducts={hasProducts} />
-                </>
-              ) : (
-                <PaidLock />
-              )}
-            </OpenRow>
 
             {/* What the customer gets, live: a card that opens where the preview has no room beside the form. */}
             {!beside && (

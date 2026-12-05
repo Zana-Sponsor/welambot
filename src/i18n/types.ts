@@ -219,7 +219,6 @@ export interface Messages {
     addReply: string
     removeReply: N
     count: (n: number, max: number) => string
-    optionsTitle: string
     tag: string
     tagHint: string
     dm: string
@@ -255,7 +254,7 @@ export interface Messages {
     sampleComment: string
     previewEmpty: string
     previewDm: (name: string) => string
-    /** The editor's form in plain, short words: the reply, the rows to tick, and "More options". */
+    /** The editor's form in plain, short words: the name, the reply and the rows to tick. */
     simple: {
       replyTitle: string
       replyPlaceholder: string
@@ -267,10 +266,7 @@ export interface Messages {
       messagePlaceholder: string
       /** The row that sends pictures with the private message. */
       picture: string
-      more: string
       nameHint: string
-      builder: string
-      builderHint: string
     }
   }
   /** Only what the landing page's prices need; the rest of the Plans screen's words load with it (i18n/plans.ts). */

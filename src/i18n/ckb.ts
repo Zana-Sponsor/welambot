@@ -231,7 +231,6 @@ export const ckb: Messages = {
     addReply: 'زیادکردنی دەق',
     removeReply: (n) => `سڕینەوەی دەقی ${n}`,
     count: (n, max) => `${n} لە ${max}`,
-    optionsTitle: 'لەگەڵ وەڵامەکەدا',
     tag: 'تاگکردنی خاوەن کۆمێنت',
     tagHint: 'ناوی خاوەن کۆمێنت لە سەرەتای وەڵامەکەدا دەنووسرێت.',
     dm: 'ناردنی نامەی تایبەت',
@@ -270,10 +269,7 @@ export const ckb: Messages = {
       messageTitle: 'نامەی تایبەت',
       messagePlaceholder: 'نموونە: سڵاو! ئەمە نرخ و شێوازی داواکردنە…',
       picture: 'ناردنی وێنە',
-      more: 'ڕێکخستنی زیاتر',
       nameHint: 'بەتاڵ بێت، بە یەکەم وەڵام ناو دەنرێت.',
-      builder: 'دروستکەری نامە',
-      builderHint: 'دەنگ، کارتی بەرهەم و ڕیزی بەشەکان.',
     },
   },
   plans: {

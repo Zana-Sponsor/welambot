@@ -238,11 +238,11 @@ async function main() {
       await page.click('[data-qa=new-template]')
       await page.fill(`${dialog('reply')} [data-qa=template-name]`, 'بەخێرهاتن')
       await page.fill(`${dialog('reply')} [data-qa=reply-text]`, 'سوپاس، نرخەکەمان بۆ ناردیت')
-      await page.click(`${dialog('reply')} [data-qa=dm-switch]`)
-      await page.fill(`${dialog('reply')} [data-qa=dm-text]`, 'نرخی ئەم جلە ٢٥ هەزار دینارە.')
-      // The free plan has text and pictures: the ready layout “text and pictures”; its pictures are made JPEGs in
-      // the browser, sent to the server and shown at once.
-      await page.click(`${dialog('reply')} [data-qa=preset][data-preset=textPictures]`)
+      // The private message and a picture, each a row to tick; the pictures are made JPEGs in the browser, sent to
+      // the server and shown at once.
+      await page.click(`${dialog('reply')} [data-qa=message-switch]`)
+      await page.fill(`${dialog('reply')} [data-qa=message-text]`, 'نرخی ئەم جلە ٢٥ هەزار دینارە.')
+      await page.click(`${dialog('reply')} [data-qa=picture-switch]`)
       await page.setInputFiles(`${dialog('reply')} [data-qa=picture-input]`, [
         { name: 'red.png', mimeType: 'image/png', buffer: solidPng(96, [220, 40, 60]) },
         { name: 'blue.png', mimeType: 'image/png', buffer: solidPng(80, [30, 90, 220]) },
@@ -250,11 +250,8 @@ async function main() {
       await page.waitForFunction(() => document.querySelectorAll('[data-qa=picture-item]').length === 2 && document.querySelectorAll('[data-qa=picture-uploading]').length === 0, null, { timeout: 10000 })
       const shown = await page.evaluate(() => [...document.querySelectorAll('[data-qa=picture-item] [data-qa=picture] img:not([data-qa=picture-mark])')].map((img) => img.getAttribute('src')))
       check('Live, pictures go to the server and show from their address there', shown.length === 2 && shown.every((src) => /^https:\/\/api\.welambot\.com\/v1\/media\/[A-Za-z0-9_-]{22}\.jpg$/.test(src ?? '')), JSON.stringify(shown))
-      check('The button that brings them has its words ready (they can be changed)', (await page.getAttribute(`${dialog('reply')} [data-qa=more-button]`, 'placeholder')) === 'وێنەکان ببینە')
-      check('The preview shows the message’s button, then the pictures after the tap', (await page.locator(`${dialog('reply')} [data-qa=preview-button]`).first().innerText()).includes('وێنەکان ببینە'))
-      check('The free plan locks voice and products behind the plan card, not behind an error', (await page.locator(`${dialog('reply')} [data-qa=block-add][data-block=voice]`).count()) === 1 && (await page.locator(`${dialog('reply')} [data-qa=composer-lock]`).count()) === 0)
-      await page.click(`${dialog('reply')} [data-qa=block-add][data-block=voice]`)
-      check('…a tap on one opens the plan lock card, with the way to the plans', (await page.locator(`${dialog('reply')} [data-qa=composer-lock]`).count()) === 1 && (await page.locator(`${dialog('reply')} [data-qa=block][data-block=voice]`).count()) === 0)
+      check('The preview shows the message with the button that brings them (its ready words), then the pictures after the tap', (await page.locator(`${dialog('reply')} [data-qa=preview-button]`).first().innerText()).includes('وێنەکان ببینە'))
+      check('The free plan has the whole form: nothing in it is locked', (await page.locator(`${dialog('reply')} [data-qa=composer-lock], ${dialog('reply')} [data-qa=paid-lock]`).count()) === 0)
       await page.click(`${dialog('reply')} [data-qa=template-save]`)
       await page.locator(`${dialog('reply')} [data-qa=template-option]`).first().waitFor()
       await page.click('[data-qa=reply-save]')
@@ -439,30 +436,33 @@ async function main() {
       // Home's own requests (the packages, the posts) finish before the page is left, so none is cut off.
       await page.locator('[data-qa=home]').waitFor()
       await page.waitForLoadState('networkidle')
+      // The price, answered by itself, and the order form for a winter coat: the template has them from an earlier
+      // app (the editor no longer sets them up), as the server keeps them.
+      const owner = (await api.store.findPage(pageId))?.ownerId ?? ''
+      const [made] = await api.store.listTemplates(owner)
+      const { presetWords } = await import('../server/src/words.ts')
+      await api.store.saveTemplate({
+        ...made,
+        topics: [{ id: 't_c0a7c0a7', kind: 'price', name: '', words: presetWords('price'), replies: ['سڵاو بەڕێز، نرخەکەمان لە نامەی تایبەت بۆ ناردیت 🌷'], repliesAr: [], blocks: ['text'], message: 'نرخی قاپووتەکە 25,000 دینارە.', messageAr: '', voice: null, images: [] }],
+        order: { on: true, category: 'clothing', words: presetWords('order'), product: 'قاپووتی زستانە', price: '25,000 دینار', fields: ['size', 'color', 'quantity', 'notes'], models: [], sizes: ['S', 'M', 'L', 'XL', 'XXL'], ages: [], colors: [], flavors: [], weights: [], dates: [], cities: ['هەولێر', 'سلێمانی', 'دهۆک', 'کەرکووک'] },
+        updatedAt: new Date(),
+      })
       await page.goto(`${ctx.BASE}/templates`)
       await page.locator('[data-qa=template-card]').first().waitFor()
       await page.click('[data-qa=template-card] a >> nth=0')
-      await page.locator('[data-qa=topics-section]').waitFor({ timeout: 10000 })
-      // The price, answered by itself; the order form on, for a winter coat.
-      await page.click('[data-qa=topic-add]')
-      await page.click('[data-qa=topic-kind][data-kind=price]')
-      await page.fill('[data-qa=topic][data-kind=price] [data-qa=dm-text]', 'نرخی قاپووتەکە 25,000 دینارە.')
-      await page.click('[data-qa=order-switch]')
-      await page.fill('[data-qa=order-product]', 'قاپووتی زستانە')
-      await page.fill('[data-qa=order-price]', '25,000 دینار')
+      await page.locator('[data-qa=template-form]').waitFor({ timeout: 10000 })
+      check('The template opens as the plain form: nothing of the question or the order form to set', (await page.locator('[data-qa=topics-section], [data-qa=order-section], [data-qa=more-options]').count()) === 0)
+      // A new name, saved: the server takes the template back with its question and its order form as they were.
+      await page.fill('[data-qa=template-name]', 'بەخێرهاتن و نرخ')
+      const put = page.waitForResponse((response) => response.url().endsWith(`/v1/my/templates/${made?.id}`) && response.request().method() === 'PUT')
       await page.click('[data-qa=template-save]')
-      // Saved: its sheet closes over the list.
+      check('…the server takes the save', (await put).status() === 200)
       await page.locator('[role=dialog][data-qa=template-sheet]').waitFor({ state: 'detached' })
-      const owner = (await api.store.findPage(pageId))?.ownerId ?? ''
-      let template = null
-      for (let i = 0; i < 50 && !template?.order; i++) {
-        await page.waitForTimeout(100)
-        template = (await api.store.listTemplates(owner))[0]
-      }
+      const template = await api.store.findTemplate(made?.id ?? '')
       check(
-        'The server keeps the template’s price question and its order form (clothing: size, colour, how many, a note)',
-        template?.topics?.[0]?.kind === 'price' && template.topics[0].message === 'نرخی قاپووتەکە 25,000 دینارە.' && template.order?.on === true && template.order.product === 'قاپووتی زستانە' && template.order.fields.join() === 'size,color,quantity,notes' && template.order.cities.includes('هەولێر'),
-        JSON.stringify({ topics: template?.topics?.map((t) => t.kind), order: template?.order && { product: template.order.product, fields: template.order.fields } }),
+        'The server keeps the new name, and the price question and the order form as they were (clothing: size, colour, how many, a note)',
+        template?.name === 'بەخێرهاتن و نرخ' && template.topics?.[0]?.kind === 'price' && template.topics[0].message === 'نرخی قاپووتەکە 25,000 دینارە.' && template.order?.on === true && template.order.product === 'قاپووتی زستانە' && template.order.fields.join() === 'size,color,quantity,notes' && template.order.cities.includes('هەولێر'),
+        JSON.stringify({ name: template?.name, topics: template?.topics?.map((t) => t.kind), order: template?.order && { product: template.order.product, fields: template.order.fields } }),
       )
       // The post answers with it.
       const setting = await api.store.findPostSetting(pageId, `${PAGE_FB}_9001`)
@@ -677,15 +677,58 @@ async function main() {
       await page.locator('[data-qa=home]').waitFor()
       await page.waitForLoadState('networkidle')
 
-      // ---- the owner makes the template: products first, then the text, then a voice recording
-      await page.goto(`${ctx.BASE}/templates/new`)
-      await page.locator('[data-qa=template-form]').waitFor()
+      // ---- the owner's template, made with the message builder before: its first product (two pictures) and the
+      // order form for shoes (its sizes are asked; each product may have its own). The builder opens for it (a new
+      // template no longer has one): the owner adds the text, then a voice recording, then four more products.
+      const owner = (await api.store.findPage(pageId))?.ownerId ?? ''
+      // Its pictures are JPEGs, as the app makes every picture in the browser before it sends it.
+      const kept = async (size, [r, g, b]) => {
+        const made = await page.evaluate(
+          ({ size, colour }) => {
+            const canvas = document.createElement('canvas')
+            canvas.width = size
+            canvas.height = size
+            const paint = canvas.getContext('2d')
+            paint.fillStyle = colour
+            paint.fillRect(0, 0, size, size)
+            return canvas.toDataURL('image/jpeg', 0.9).split(',')[1]
+          },
+          { size, colour: `rgb(${r}, ${g}, ${b})` },
+        )
+        const data = Buffer.from(made, 'base64')
+        const id = `${randomBytes(16).toString('base64url')}.jpg`
+        await api.store.addMedia({ id, ownerId: owner, type: 'image/jpeg', size: data.length, width: size, height: size, seconds: 0, data, createdAt: new Date() })
+        return id
+      }
+      const { presetWords } = await import('../server/src/words.ts')
+      const builtId = `tpl_${randomBytes(12).toString('hex')}`
+      await api.store.saveTemplate({
+        id: builtId,
+        ownerId: owner,
+        name: '',
+        replies: ['سوپاس'],
+        repliesAr: [],
+        tag: true,
+        dm: true,
+        dmText: '',
+        dmTextAr: '',
+        blocks: ['products'],
+        headline: '',
+        moreButton: '',
+        voice: null,
+        images: [],
+        products: [{ id: 'pr_5a0e0001', name: 'پێڵاوی 1', nameAr: '', price: '21,000 دینار', line: '', lineAr: '', images: [await kept(120, [220, 40, 60]), await kept(90, [200, 90, 40])], sizes: [], colors: [], inStock: true }],
+        topics: [],
+        order: { on: true, category: 'shoes', words: presetWords('order'), product: '', price: '', fields: ['size', 'color', 'quantity', 'notes'], models: [], sizes: ['37', '38', '39', '40', '41', '42', '43', '44'], ages: [], colors: [], flavors: [], weights: [], dates: [], cities: ['هەولێر', 'سلێمانی', 'دهۆک', 'کەرکووک'] },
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      await page.goto(`${ctx.BASE}/templates/${builtId}`)
+      await page.locator('[data-qa=template-form][data-builder=true] [data-qa=composer]').waitFor({ timeout: 10000 })
       await page.fill('[data-qa=template-name]', 'پێڵاوی زستان')
       await page.fill('[data-qa=reply-text]', 'سوپاس، جۆرەکانمان بۆ ناردیت')
-      await page.click('[data-qa=dm-switch]')
-      await page.click('[data-qa=block-add][data-block=products]')
+      await page.click('[data-qa=block-add][data-block=text]')
       await page.click('[data-qa=block-add][data-block=voice]')
-      await page.click('[data-qa=block][data-block=products] [data-qa=block-up]')
       check('The parts are in the owner’s order: products, text, voice (a paid plan: nothing locked)', (await page.getAttribute('[data-qa=blocks]', 'data-blocks')) === 'products,text,voice' && (await page.locator('[data-qa=composer-lock]').count()) === 0)
       await page.fill('[data-qa=dm-text]', 'کۆکراوەی نوێی پێڵاوی زستان گەیشت')
       await page.click('[data-qa=voice-record]')
@@ -694,24 +737,12 @@ async function main() {
       await page.locator('[data-qa=voice-slot][data-state=ready]').waitFor({ timeout: 15000 })
       const recorded = await page.evaluate(() => document.querySelector('[data-qa=voice-time]')?.textContent ?? '')
       check('The voice is recorded in the browser (the fake microphone), kept on the server and ready to play', /^0:00 \/ 0:0[1-3]$/.test(recorded.trim()), recorded)
-      // The order form, for shoes: its sizes are asked, and each product may have its own.
-      await page.click('[data-qa=order-switch]')
-      // Turning the form on opens the kinds of shop; the owner picks shoes.
-      if ((await page.getAttribute('[data-qa=order-category-change]', 'aria-expanded')) !== 'true') await page.click('[data-qa=order-category-change]')
-      await page.click('[data-qa=order-category][data-category=shoes]')
-      for (let i = 1; i <= 5; i++) {
+      for (let i = 2; i <= 5; i++) {
         await page.click('[data-qa=product-add]')
         const open = page.locator('[data-qa=product][data-state=open]')
         await open.locator('[data-qa=product-name]').fill(`پێڵاوی ${i}`)
         await open.locator('[data-qa=product-price]').fill(`${i + 20},000 دینار`)
-        await open.locator('[data-qa=picture-input]').setInputFiles(
-          i === 1
-            ? [
-                { name: 'a.png', mimeType: 'image/png', buffer: solidPng(120, [220, 40, 60]) },
-                { name: 'b.png', mimeType: 'image/png', buffer: solidPng(90, [200, 90, 40]) },
-              ]
-            : [{ name: `p${i}.png`, mimeType: 'image/png', buffer: solidPng(100 + i, [30 + i * 30, 90, 220 - i * 20]) }],
-        )
+        await open.locator('[data-qa=picture-input]').setInputFiles([{ name: `p${i}.png`, mimeType: 'image/png', buffer: solidPng(100 + i, [30 + i * 30, 90, 220 - i * 20]) }])
         await page.waitForFunction(() => document.querySelectorAll('[data-qa=product][data-state=open] [data-qa=picture-uploading]').length === 0 && document.querySelectorAll('[data-qa=product][data-state=open] [data-qa=picture-item]').length > 0, null, { timeout: 10000 })
         if (i === 2) {
           for (const size of ['38', '39', '40']) {
@@ -722,8 +753,7 @@ async function main() {
       }
       check('Five products, each with its name, price and picture (the first with two)', (await page.locator('[data-qa=product]').count()) === 5)
       await page.click('[data-qa=template-save]')
-      await page.locator('[data-qa=templates-screen]').waitFor({ timeout: 15000 })
-      const owner = (await api.store.findPage(pageId))?.ownerId ?? ''
+      await page.locator('[role=dialog][data-qa=template-sheet]').waitFor({ state: 'detached', timeout: 15000 })
       let made = null
       for (let i = 0; i < 80 && !made; i++) {
         await page.waitForTimeout(100)
