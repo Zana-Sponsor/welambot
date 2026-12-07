@@ -1,10 +1,10 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { ArrowLeftRight, CalendarPlus, ChevronRight, Clock, Info, Receipt, Send, Tag, Wallet } from '../components/icons'
+import { ArrowLeftRight, CalendarPlus, Check, Clock, Info, Receipt, Send, Tag, Wallet } from '../components/icons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
-import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, Pill, RadioMark, ScreenHeader, Tabs, toast } from '../components/ui'
-import { findPackage, freeOffer, onSale, packageSaving, paidPackages, priceOf, saleOf, TELEGRAM_URL, usePackages, type Package, type PackageId } from '../data/catalog'
+import { buttonClass, CARD_PRESS, CheckBadge, EmptyNote, EmptyState, Pill, ScreenHeader, Tabs, toast } from '../components/ui'
+import { findPackage, freeOffer, isUnlimited, onSale, packageSaving, paidPackages, priceOf, saleOf, TELEGRAM_URL, usePackages, type Package, type PackageId } from '../data/catalog'
 import {
   activateFreePlan,
   addMonths,
@@ -27,20 +27,22 @@ import {
   type PlanInfo,
   type Purchase,
   type SpecialOffer,
+  wallTime,
 } from '../data/store'
 import { formatNumber, parseDate } from '../i18n'
+import { EMPTY } from '../i18n/empty'
 import { liveText } from '../i18n/live'
 import { plansText, type PurchaseStatus } from '../i18n/plans'
 import { profileText } from '../i18n/profile'
 import { CancelOrderButton, FastpayPanel, FastpayResult, PendingOrder } from './LiveBits'
 import { cx } from '../lib/cx'
-import { freeMessage, PlanCard } from './Home'
+import { freeMessage, yearMonthDay } from './Home'
 import { TransferPanel } from './TransferPanel'
-import { badgeOf, lengthOf, limitText, limitValue, PackageBadge, PackageIcon, PackageIncludes, PackageTag, perMonthText, perPeriod, WasPrice, type BadgeKind } from './packages'
+import { badgeOf, lengthOf, limitText, limitValue, PackageBadge, PackageIcon, PackageTag, perMonthText, perPeriod, WasPrice, type BadgeKind } from './packages'
 
 /**
- * Plans for the selected page. While its plan runs: the plan and a short note, nothing to buy (a new
- * package is chosen once it ends). Without a running plan: the packages as cards to choose from, and right
+ * Plans for the selected page. While its plan runs: its plan card, nothing to buy (a new package is chosen once
+ * it ends). Without a running plan: the packages as cards to choose from, and right
  * under them the one button to the order summary (/plans/checkout/<package>). History: this page's purchases,
  * each opening its own summary (/plans/history/<order>). Nothing stays pinned while the page scrolls.
  *
@@ -105,42 +107,73 @@ export function PlansScreen({ tab, checkout, receipt }: { tab: 'packages' | 'his
 }
 
 /**
- * The plan runs: show it, and say when a new package can be chosen. With an admin's offer, its card instead:
- * it can be taken now, and its months go on the end of the plan.
+ * The page's plan, as one plain card: its state in English in every language ("Active" while it runs, its last
+ * days too; "Expired" once it has ended), then two facts side by side: the day it ends (or ended), as
+ * year/month/day, and how many posts it lets reply ("Unlimited"). Nothing else: no package name, no notes, no
+ * colour but the state's small dot. 20px inside; the state's 28px tag, 16px above the facts; each fact a 12px
+ * label over its 18px value. A page that has never had a plan has no card: the packages are the screen.
+ */
+function PlanStatus({ page, info }: { page: Page; info: PlanInfo }) {
+  const { lang } = useSettings()
+  const w = plansText[lang]
+  if (info.status === 'none' || !info.endsAtIso) return null
+  const running = info.status === 'active' || info.status === 'ending'
+  // What the plan lets reply: what it was given, else its package's (an expired plan keeps saying what it had; one
+  // whose package is no longer known says nothing of its posts).
+  const capacity = page.plan?.postLimit ?? info.pkg?.postLimit ?? (running ? info.limit : null)
+  return (
+    <section data-qa="plan-card" data-status={info.status} aria-label={w.plans.current(page.name)} className="rounded-card border border-line bg-surface p-5 shadow-card">
+      <span
+        data-qa="plan-status"
+        data-tone={running ? 'good' : 'bad'}
+        lang="en"
+        dir="ltr"
+        className="inline-flex h-7 items-center gap-2 rounded-mark bg-subtle px-2.5 text-label text-fg"
+      >
+        <span aria-hidden="true" data-round="" className={cx('size-2 shrink-0 rounded-pill', running ? 'bg-accent' : 'bg-danger')} />
+        {running ? 'Active' : 'Expired'}
+      </span>
+      <dl className="mt-4 grid grid-cols-2 gap-4">
+        <div>
+          <dt className="text-caption text-fg-3">{running ? w.plans.validUntil : w.plans.expiredOn}</dt>
+          <dd data-qa="plan-ends" className="mt-0.5 text-title-sm text-fg tabular-nums">
+            <bdi dir="ltr">{yearMonthDay(wallTime(info.endsAtIso))}</bdi>
+          </dd>
+        </div>
+        {capacity !== null && (
+          <div>
+            <dt className="text-caption text-fg-3">{w.plans.posts}</dt>
+            <dd data-qa="plan-posts" lang={isUnlimited(capacity) ? 'en' : undefined} className="mt-0.5 text-title-sm text-fg tabular-nums">
+              {isUnlimited(capacity) ? 'Unlimited' : formatNumber(capacity)}
+            </dd>
+          </div>
+        )}
+      </dl>
+    </section>
+  )
+}
+
+/**
+ * The plan runs: its card and, for a paid plan, the way to move it to another page, as one quiet button 12px under
+ * it (across a phone, its own width from 640px). With an admin's offer, its card follows (it can be taken now; its
+ * months go on the end of the plan).
  */
 function PlanRunning({ page, info, offer }: { page: Page; info: PlanInfo; offer: SpecialOffer | null }) {
-  const { t, lang } = useSettings()
-  const w = plansText[lang]
+  const { lang } = useSettings()
   const { openOverlay } = useRouterActions()
   const offered = offer?.packageId ? findPackage(offer.packageId) : undefined
+  const movable = hasActivePaidPlan(page)
   return (
     <div className="mt-5 flex flex-col gap-3">
-      <section aria-label={w.plans.current(page.name)}>
-        <PlanCard page={page} info={info} showAction={false} />
-      </section>
-      {offer && offered ? (
-        <SpecialOfferCard page={page} offer={offer} pkg={offered} />
-      ) : (
-        <div data-qa="plans-running" role="note" className="flex items-start gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
-          <span aria-hidden="true" className="inline-flex size-control shrink-0 items-center justify-center rounded-control bg-tint">
-            <Clock size={22} className="text-icon" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-label text-fg">{w.plans.runningTitle}</p>
-            <p className="mt-0.5 text-label text-fg-2">{info.endsAt ? w.plans.runningBody(t.formatDate(parseDate(info.endsAt))) : ''}</p>
-          </div>
-        </div>
+      <PlanStatus page={page} info={info} />
+      {/* A paid plan can move to another page of the account (the free plan stays where it is). */}
+      {movable && (
+        <button type="button" data-qa="transfer-open" onClick={() => openOverlay('transfer')} className={buttonClass('secondary', 'w-full sm:w-auto sm:self-start')}>
+          <ArrowLeftRight size={16} className="text-icon" />
+          {profileText[lang].profile.transferTitle}
+        </button>
       )}
-      {/* A paid plan can move to another page of the account (the free plan stays where it is): one button, no
-          card, across a phone, its own width from 640px. */}
-      {hasActivePaidPlan(page) && (
-        <div className="mt-1">
-          <button type="button" data-qa="transfer-open" onClick={() => openOverlay('transfer')} className={buttonClass('secondary', 'w-full sm:w-auto')}>
-            <ArrowLeftRight size={16} className="text-icon" />
-            {profileText[lang].profile.transferTitle}
-          </button>
-        </div>
-      )}
+      {offer && offered && <SpecialOfferCard page={page} offer={offer} pkg={offered} />}
     </div>
   )
 }
@@ -351,19 +384,20 @@ function SpecialOfferCard({ page, offer, pkg }: { page: Page; offer: SpecialOffe
   )
 }
 
+/** A package as an offer counts it here: its offer's price (an admin's, or the weekly one), the usual one crossed out. */
+const asShown = (pkg: Package, special: number | null): Package => (special !== null ? { ...pkg, salePrice: special, saleEndsAt: null } : pkg)
+
 /**
- * A package as a card to choose: its sign, its name with its badge (best package, lowest price, an admin's
- * offer) over its posts and length, the choice mark at the end; under a hairline, its price large with its
- * period, and at the line's end the usual price crossed out and how much off during an offer, or what a longer
- * package saves; under the price, what a month comes to. Every card keeps that line's room, so all are one height.
+ * A package as a tile to choose, side by side with the others: its badge on the tile's top edge (best package,
+ * lowest price, an admin's offer), its name, its price with the currency after it; during an offer the usual price
+ * crossed out; what a month comes to (a longer package), or the free plan's days. The chosen tile is blue-framed and
+ * tinted, its ✓ on the bottom edge (opposite the badge). Tiles of a row are one height.
  */
-function PackageOption({ pkg, badge, selected, special = null, onSelect }: { pkg: Package; badge: BadgeKind | null; selected: boolean; special?: number | null; onSelect: () => void }) {
+function PackageTile({ pkg, badge, selected, special = null, onSelect }: { pkg: Package; badge: BadgeKind | null; selected: boolean; special?: number | null; onSelect: () => void }) {
   const { t } = useSettings()
-  // An offer for the page (an admin's, or the weekly one) counts as an offer here: its price, the usual one crossed out.
-  const shown = special !== null ? { ...pkg, salePrice: special, saleEndsAt: null } : pkg
+  const shown = asShown(pkg, special)
   const sale = saleOf(shown)
   const monthly = perMonthText(t, shown)
-  const saving = sale ? 0 : packageSaving(pkg)
   return (
     <button
       type="button"
@@ -373,54 +407,96 @@ function PackageOption({ pkg, badge, selected, special = null, onSelect }: { pkg
       data-package={pkg.id}
       onClick={onSelect}
       className={cx(
-        'block w-full rounded-card border bg-surface px-4 py-3.5 text-start sm:px-5',
+        'relative flex min-w-0 flex-col items-center rounded-card border px-2 pb-3.5 pt-5 text-center',
         CARD_PRESS,
-        // The chosen one: a 2px blue frame (1px border + 1px ring inside), so nothing shifts when it moves; it lifts a little.
-        selected ? 'border-accent shadow-raised ring-1 ring-inset ring-accent' : 'border-line shadow-card hover:border-line-strong active:bg-subtle',
+        // The chosen one: a 2px blue frame (1px border + 1px ring inside), so nothing shifts when it moves.
+        selected ? 'border-accent bg-tint ring-1 ring-inset ring-accent' : 'border-line bg-surface shadow-card hover:border-line-strong active:bg-subtle',
       )}
     >
-      <span className="flex items-center gap-3">
-        {/* The sign gives way on the narrowest phones, so a name and its badge keep one line. */}
-        <PackageIcon pkg={{ ...pkg, recommended: selected || undefined }} size={44} className="max-[359px]:hidden" />
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-title-sm text-fg">{t.packages[pkg.id]}</span>
-            {badge && <PackageBadge kind={badge} t={t} small />}
-          </span>
-          <span className="block text-caption text-fg-3">
-            {limitText(t, pkg.postLimit)} · {lengthOf(t, pkg)}
-          </span>
+      {badge && <PackageBadge kind={badge} t={t} small className="absolute inset-x-0 -top-3 mx-auto w-fit" />}
+      {/* The ✓ hangs on the bottom edge, ringed in the page's colour so the frame stops short of it. */}
+      {selected && (
+        <span data-round="" className="absolute inset-x-0 -bottom-[9px] mx-auto flex w-fit rounded-pill ring-2 ring-canvas">
+          <CheckBadge size={18} qa="selected" />
         </span>
-        <RadioMark selected={selected} />
-      </span>
-      <span className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-line pt-2.5">
-        <span className="flex items-baseline gap-x-1">
-          <span data-qa="option-price" className="text-display-sm text-fg tabular-nums">
-            {formatNumber(priceOf(shown))}
-          </span>
-          <span className="text-label text-fg-2">{perPeriod(t, pkg)}</span>
+      )}
+      <span className="text-label text-fg">{t.packages[pkg.id]}</span>
+      <span className="mt-1.5 flex flex-wrap items-baseline justify-center gap-x-1">
+        <span data-qa="option-price" className="text-title-sm text-fg tabular-nums">
+          {formatNumber(priceOf(shown))}
         </span>
-        {sale ? (
-          <span className="flex items-center gap-2">
-            <WasPrice pkg={shown} t={t} className="text-caption" />
-            <Pill tone="accent">{t.packages.sale(sale.percent)}</Pill>
-          </span>
-        ) : saving > 0 ? (
-          <Pill tone="tint">{t.packages.save(t.common.price(formatNumber(saving)))}</Pill>
-        ) : null}
+        <span className="text-caption text-fg-2">{t.common.currency}</span>
       </span>
-      {/* What a month comes to (a longer package); the one-month package keeps the line's room. */}
-      <span data-qa={monthly ? 'per-month' : undefined} className="block min-h-[18px] text-caption text-accent-text tabular-nums">
-        {monthly ?? ''}
+      {sale && <WasPrice pkg={shown} t={t} className="mt-0.5 text-caption" />}
+      <span data-qa={monthly ? 'per-month' : undefined} className={cx('mt-1 block min-h-[18px] text-caption tabular-nums', monthly ? 'text-accent-text' : 'text-fg-2')}>
+        {monthly ?? (pkg.free ? lengthOf(t, pkg) : '')}
       </span>
     </button>
   )
 }
 
 /**
- * No plan running: the weekly offer's card when there is one, the page's card, the packages to choose from (the
- * recommended one, or the one picked on the landing page or offered by an admin, chosen at first), the button
- * that opens the order summary right under them, and what every package includes.
+ * The chosen package, said in full under the tiles: its name and its offer (or what it saves), its price large with
+ * its period and, during an offer, the usual price crossed out; what a month comes to; then what it gives (its
+ * posts, its length), each line with a ✓.
+ */
+function PackageSummary({ pkg, special = null }: { pkg: Package; special?: number | null }) {
+  const { t } = useSettings()
+  const shown = asShown(pkg, special)
+  const sale = saleOf(shown)
+  const saving = sale ? 0 : packageSaving(pkg)
+  const monthly = perMonthText(t, shown)
+  return (
+    <section data-qa="package-summary" data-package={pkg.id} aria-labelledby="package-summary-title" className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
+      <div className="flex items-center justify-between gap-3">
+        <h3 id="package-summary-title" className="min-w-0 text-title-sm text-fg">
+          {t.packages[pkg.id]}
+        </h3>
+        {sale ? <Pill tone="accent">{t.packages.sale(sale.percent)}</Pill> : saving > 0 ? <Pill tone="tint">{t.packages.save(t.common.price(formatNumber(saving)))}</Pill> : null}
+      </div>
+      <p className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span className="text-display text-fg tabular-nums">{formatNumber(priceOf(shown))}</span>
+        <span className="text-label text-fg-2">{perPeriod(t, pkg)}</span>
+        {sale && <WasPrice pkg={shown} t={t} />}
+      </p>
+      {monthly && <p className="text-label text-accent-text tabular-nums">{monthly}</p>}
+      <ul className="mt-4 flex flex-col gap-2.5 border-t border-line pt-4">
+        {[limitText(t, pkg.postLimit), lengthOf(t, pkg)].map((line) => (
+          <li key={line} className="flex items-center gap-2.5 text-label text-fg">
+            <Check size={18} className="shrink-0 text-icon" />
+            {line}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** What every package gives, said once under the button: a short title, then each line with a ✓ (two columns from 640px). */
+function Included() {
+  const { t } = useSettings()
+  return (
+    <section data-qa="plans-includes" aria-labelledby="plans-includes-title" className="mt-2 border-t border-line pt-5">
+      <h3 id="plans-includes-title" className="text-label text-fg">
+        {t.packages.includes}
+      </h3>
+      <ul className="mt-3 grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
+        {[t.packages.worksOn, ...t.packages.features].map((line) => (
+          <li key={line} className="flex items-center gap-2.5 text-label text-fg-2">
+            <Check size={16} className="shrink-0 text-icon" />
+            {line}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/**
+ * No plan running: the weekly offer's card when there is one, the page's plan card (the one that has ended; none
+ * if it never had one), an admin's offer, then the packages as tiles side by side (the recommended one, or the one picked on the
+ * landing page or offered by an admin, chosen at first; four make two rows of two on a phone), the chosen one said
+ * in full under them, the button that opens its order summary right under that, and what every package includes.
  */
 function ChoosePackage({ page, info, offer, onOfferEnd }: { page: Page; info: PlanInfo; offer: SpecialOffer | null; onOfferEnd: () => void }) {
   const { t, lang } = useSettings()
@@ -465,24 +541,29 @@ function ChoosePackage({ page, info, offer, onOfferEnd }: { page: Page; info: Pl
     toast(freeMessage(t, result, pages))
   }
 
+  const chosenSpecial = chosen ? specialPriceOf(offer, chosen) : null
   return (
     <div className="mt-5 flex flex-col gap-5">
       {weekly && <WeeklyOfferCard offer={weekly} extendsTo={extendsTo} onEnd={onOfferEnd} />}
-      <section aria-label={w.plans.current(page.name)}>
-        <PlanCard page={page} info={info} showAction={false} />
-      </section>
+      <PlanStatus page={page} info={info} />
       {offer && offered && <SpecialOfferCard page={page} offer={offer} pkg={offered} />}
       <section aria-labelledby="packages-title">
-        <h2 id="packages-title" className="mb-2.5 text-body text-fg">
+        <h2 id="packages-title" className="text-title-sm text-fg">
           {w.plans.choose}
         </h2>
         {/* A first visit waits for the prices. */}
-        {status === 'loading' && <ScreenLoader label={t.common.loading} className="rounded-card border border-line bg-surface py-10 shadow-card" />}
-        <div hidden={status === 'loading'} role="radiogroup" aria-labelledby="packages-title" className="flex flex-col gap-2.5">
+        {status === 'loading' && <ScreenLoader label={t.common.loading} className="mt-3 rounded-card border border-line bg-surface py-10 shadow-card" />}
+        {/* Room over the tiles for the badges on their top edge. */}
+        <div
+          hidden={status === 'loading'}
+          role="radiogroup"
+          aria-labelledby="packages-title"
+          className={cx('mt-3 grid gap-2.5 pt-3', options.length >= 4 ? 'grid-cols-2 sm:grid-cols-4' : options.length === 3 ? 'grid-cols-3' : options.length === 2 ? 'grid-cols-2' : 'grid-cols-1')}
+        >
           {options.map((pkg) => {
             const special = specialPriceOf(offer, pkg)
             return (
-              <PackageOption
+              <PackageTile
                 key={pkg.id}
                 pkg={pkg}
                 // An admin's offer marks its package; the weekly one is on every package (its price says so).
@@ -494,7 +575,13 @@ function ChoosePackage({ page, info, offer, onOfferEnd }: { page: Page; info: Pl
             )
           })}
         </div>
-        {/* In the flow, right under the choice: it scrolls with the list, never pinned over it. */}
+        {/* 20px under the tiles: room for the chosen one's ✓ on its bottom edge. */}
+        {chosen && status !== 'loading' && (
+          <div className="mt-5">
+            <PackageSummary pkg={chosen} special={chosenSpecial} />
+          </div>
+        )}
+        {/* In the flow, right under the chosen package: it scrolls with the page, never pinned over it. */}
         <button
           type="button"
           hidden={status === 'loading'}
@@ -522,7 +609,7 @@ function ChoosePackage({ page, info, offer, onOfferEnd }: { page: Page; info: Pl
           )}
         </button>
       </section>
-      <PackageIncludes t={t} />
+      <Included />
     </div>
   )
 }
@@ -555,56 +642,57 @@ function History({ purchases }: { purchases: Purchase[] }) {
   const { t, lang } = useSettings()
   const w = plansText[lang]
   if (purchases.length === 0) {
-    return (
-      <div className="mt-5">
-        <EmptyState icon={Receipt} title={w.history.empty} body={w.history.emptyBody} action={{ label: w.history.emptyAction, to: '/plans', qa: 'history-packages' }} />
-      </div>
-    )
+    return <EmptyNote qa="history-empty" text={EMPTY.purchases} className="mt-5" />
   }
   const paid = purchases.filter((purchase) => statusOf(purchase) === 'paid')
+  const figure = 'rounded-card border border-line bg-surface p-4 shadow-card'
   return (
-    <div className="mt-5 flex flex-col gap-4">
-      <dl data-qa="history-summary" className="grid grid-cols-2 rounded-card border border-line bg-surface shadow-card">
-        <div className="p-4">
+    <div className="mt-5 flex flex-col gap-5">
+      {/* The two figures, each a tile of its own: how many purchases, and what was paid in all. */}
+      <dl data-qa="history-summary" className="grid grid-cols-2 gap-3">
+        <div className={figure}>
           <dt className="text-caption text-fg-3">{w.history.count}</dt>
-          <dd className="mt-1 text-title-sm text-fg tabular-nums">{formatNumber(purchases.length)}</dd>
+          <dd className="mt-1 text-title text-fg tabular-nums">{formatNumber(purchases.length)}</dd>
         </div>
-        <div className="border-s border-line p-4">
+        <div className={figure}>
           <dt className="text-caption text-fg-3">{w.history.total}</dt>
-          <dd className="mt-1 text-title-sm text-fg tabular-nums">
+          <dd className="mt-1 text-title text-fg tabular-nums">
             <bdi>{t.common.price(formatNumber(paid.reduce((sum, purchase) => sum + purchase.amount, 0)))}</bdi>
           </dd>
         </div>
       </dl>
-      <ul data-qa="history" className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
-        {purchases.map((purchase) => {
-          const pkg = findPackage(purchase.packageId)
+      {/* A timeline, newest first: a blue dot for each purchase on a line down the start side, and beside it the
+          purchase as a card (its day over its package; its price over its state), which opens its summary. */}
+      <ol data-qa="history" className="flex flex-col gap-3">
+        {purchases.map((purchase, index) => {
           const name = t.packages[purchase.packageId]
           return (
-            <li key={purchase.id}>
+            <li key={purchase.id} className="relative ps-7">
+              {/* The dot's middle on the middle of the card's first line (its 1px edge, 14px in, half the 18px line:
+                  24px down); the line runs from it to the next dot's, 12px of gap and 24px further on. */}
+              {index < purchases.length - 1 && <span aria-hidden="true" className="absolute -bottom-[36px] start-[5px] top-[24px] w-0.5 bg-line" />}
+              <span aria-hidden="true" data-round="" className="absolute start-0 top-[18px] size-3 rounded-pill bg-accent ring-4 ring-tint" />
               <Link
                 to={`/plans/history/${purchase.id}`}
                 data-qa="history-row"
                 aria-label={w.history.open(name)}
-                className={cx('flex min-h-[72px] items-center gap-3 px-4 py-3 hover:bg-subtle active:bg-tint', CARD_PRESS)}
+                className={cx('flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-3.5 shadow-card hover:border-line-strong active:bg-subtle', CARD_PRESS)}
               >
-                {pkg && <PackageIcon pkg={pkg} size={40} />}
                 <span className="min-w-0 flex-1">
-                  <span className="block break-words text-label text-fg">{name}</span>
                   <span className="block text-caption text-fg-3">{t.formatDate(parseDate(purchase.date))}</span>
+                  <span className="mt-0.5 block break-words text-body text-fg">{name}</span>
                 </span>
-                <span className="flex flex-col items-end gap-1">
-                  <span className="text-label text-fg tabular-nums">
+                <span className="flex flex-col items-end gap-1.5">
+                  <span className="text-body text-fg tabular-nums">
                     <bdi>{t.common.price(formatNumber(purchase.amount))}</bdi>
                   </span>
                   <StatusPill status={statusOf(purchase)} />
                 </span>
-                <ChevronRight size={18} className="shrink-0 text-icon rtl:rotate-180" />
               </Link>
             </li>
           )
         })}
-      </ul>
+      </ol>
     </div>
   )
 }

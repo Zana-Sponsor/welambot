@@ -888,7 +888,7 @@ export async function adminLayout() {
         note(name, 'sizes only from the type scale', offScale.length === 0, label, offScale.map((k) => `${k} ${a.typeScale[k].sample[0]}`).join('; '))
         note(name, 'one font family (Rabar; for Kurdish and Arabic with their letters drawn higher, to the middle)', a.families.length === 1 && a.families[0] === RABAR[lang], label, a.families.join(', '))
         note(name, 'corners from the radius scale', a.rounded.length === 0, label, a.rounded.slice(0, 2).join('; '))
-        note(name, 'buttons of one shape: the control height, 8px corners, 16px sides, at least 96px wide, 16px icons', a.buttons.length === 0, label, a.buttons.slice(0, 2).join('; '))
+        note(name, 'buttons of one shape: the control height, 10px corners, 16px sides, at least 96px wide, 16px icons', a.buttons.length === 0, label, a.buttons.slice(0, 2).join('; '))
         note(name, 'colours only from the palette', a.offPalette.length === 0, label, a.offPalette.slice(0, 2).join('; '))
         note(name, 'icons: allowed ones, water blue (status icons in their status colour), stroke 2', a.icons.misplaced.length === 0 && a.icons.offColor.length === 0 && a.icons.offStroke === 0, label, [...a.icons.misplaced, ...a.icons.offColor].slice(0, 2).join('; ') + (a.icons.offStroke ? ` ${a.icons.offStroke} off stroke` : ''))
         note(name, 'one h1; main, header and navigation landmarks', a.headings === 1 && a.landmarks.main === 1 && a.landmarks.header >= 1 && (mobile || a.landmarks.nav >= 1), label, `h1=${a.headings} main=${a.landmarks.main} header=${a.landmarks.header} nav=${a.landmarks.nav}`)

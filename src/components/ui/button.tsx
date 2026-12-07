@@ -10,11 +10,11 @@ import { cn } from '../../lib/utils'
  */
 
 /**
- * The press, for buttons: a slight shrink that comes at once (75 ms) and eases back (150 ms). No movement for
- * people who ask for less motion.
+ * The press, for buttons: a slight shrink that comes at once (75 ms) and eases smoothly back (200 ms), colours
+ * fading over the same 200 ms. No movement for people who ask for less motion.
  */
 export const PRESS =
-  'transition-[transform,background-color,color,border-color,box-shadow,opacity] duration-150 ease-soft active:scale-[0.98] active:duration-75 motion-reduce:active:scale-100'
+  'transition-[transform,background-color,color,border-color,box-shadow,opacity] duration-200 ease-soft active:scale-[0.98] active:duration-75 motion-reduce:active:scale-100'
 
 /**
  * The press for large tappable cards (a package, a page in a list): the colour answers, nothing moves, so a
@@ -23,20 +23,21 @@ export const PRESS =
 export const CARD_PRESS = 'transition-[background-color,border-color,box-shadow] duration-150 ease-soft active:duration-75'
 
 /*
- * Every button in the app has one shape: as tall as the device's controls (index.css --wb-control: 40px under a
- * finger, 36px under a mouse, the height of a text field beside it), 8px corners, 16px of room either side of its
- * words and never narrower than 96px, so a short label ("New template") is not a stubby block. An icon in it is
- * 16px, 8px from the words. Only the colour says what kind it is: primary solid blue, secondary white in a
- * frame, danger the same with red words (mark it data-tone="bad" so its icon is red too), ghost words alone,
- * destructive solid red (the confirm of a destructive dialog). Shadows are a 1px contact shadow (index.css
- * --shadow-button*), with a hairline of light on solid ones and an inset when pressed. A button that cannot be
+ * Every button in the app has one shape, soft and in proportion: as tall as the device's controls (index.css
+ * --wb-control: 40px under a finger, 36px under a mouse, the height of a text field beside it), 10px corners (a
+ * little softer than the field's 8), 16px of room either side of its words and never narrower than 96px, so a
+ * short label ("New template") is not a stubby block. An icon in it is 16px, 8px from the words. Only the colour
+ * says what kind it is: primary solid blue, secondary white in a light hairline frame, danger the same with red
+ * words (mark it data-tone="bad" so its icon is red too), ghost words alone, destructive solid red (the confirm
+ * of a destructive dialog). Shadows are a light 1px contact shadow (index.css --shadow-button*), with a faint
+ * hairline of light on solid ones and a soft inset when pressed. A button that cannot be
  * used now is drawn quiet, in the subtle fill with grey words (not faded, so it stays readable as itself); one
  * that is busy keeps its colours, shows the loading ring, and takes no second tap. `icon` is a square button
  * holding only an icon.
  */
 export const buttonVariants = cva(
   [
-    'inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-control text-label [&_svg]:size-4 [&_svg]:shrink-0',
+    'inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-button text-label [&_svg]:size-4 [&_svg]:shrink-0',
     PRESS,
     'disabled:pointer-events-none disabled:shadow-none aria-busy:pointer-events-none aria-busy:cursor-progress',
   ],
@@ -44,9 +45,9 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         primary: 'wb-solid bg-accent text-on-accent shadow-button-solid hover:bg-accent-hover active:bg-accent-press active:shadow-pressed',
-        secondary: 'wb-quiet border border-line-strong bg-surface text-fg shadow-button hover:bg-subtle active:bg-tint active:shadow-pressed',
+        secondary: 'wb-quiet border border-line bg-surface text-fg shadow-button hover:bg-subtle active:bg-tint active:shadow-pressed',
         ghost: 'wb-ghost text-accent-text hover:bg-tint active:bg-tint',
-        danger: 'wb-quiet border border-line-strong bg-surface text-danger shadow-button hover:bg-danger-tint active:bg-danger-tint active:shadow-pressed',
+        danger: 'wb-quiet border border-line bg-surface text-danger shadow-button hover:bg-danger-tint active:bg-danger-tint active:shadow-pressed',
         destructive: 'wb-solid bg-danger text-bg shadow-button-danger hover:opacity-90 active:opacity-90 active:shadow-pressed',
       },
       size: {

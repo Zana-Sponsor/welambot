@@ -1,71 +1,18 @@
 import { useMemo, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { ChevronDown, Clapperboard, Clock, Crown, FileText, Hourglass, Sparkles } from '../components/icons'
+import { ChevronDown, Crown, Sparkles } from '../components/icons'
 import { LoaderMark } from '../components/Loader'
-import { buttonClass, CheckBadge, EmptyState, PlanBadge, PRESS, ScreenHeader, SectionTitle, Tabs, toast } from '../components/ui'
+import { buttonClass, EmptyNote, PlanBadge, PRESS, ScreenHeader, SectionTitle, Tabs, toast } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
-import { freeOffer, isUnlimited, usePackages } from '../data/catalog'
-import { activateFreePlan, canActivateFree, freeEligible, planInfo, planKind, planShareLeft, postsState, selectedPage, useApp, wallTime, type FreeResult, type MediaType, type Page, type PlanInfo } from '../data/store'
-import { formatNumber, parseDate, type Messages } from '../i18n'
+import { freeOffer, usePackages } from '../data/catalog'
+import { activateFreePlan, canActivateFree, freeEligible, planInfo, planKind, planShareLeft, postsState, selectedPage, useApp, wallTime, type FreeResult, type MediaType, type PlanInfo } from '../data/store'
+import type { Messages } from '../i18n'
+import { EMPTY } from '../i18n/empty'
 import { cx } from '../lib/cx'
 import { useMediaQuery } from '../lib/hooks'
 import { PostsWaiting, Reconnect } from './LiveBits'
-import { PackageIcon } from './packages'
 import { PostCard } from './PostCard'
-
-/** The plan's state in a few words: blue with a ✓ while it runs, amber when it is about to end, red once it has. */
-export function StatusBadge({ info }: { info: PlanInfo }) {
-  const { t } = useSettings()
-  if (info.status === 'active') {
-    return (
-      <span data-qa="plan-status" data-tone="good" className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-mark bg-tint pe-2 ps-1.5 text-caption text-accent-text">
-        <CheckBadge size={14} />
-        {t.plan.active}
-      </span>
-    )
-  }
-  const ending = info.status === 'ending'
-  return (
-    <span
-      data-qa="plan-status"
-      data-tone={ending ? 'warn' : 'bad'}
-      className={cx('inline-flex h-6 shrink-0 items-center gap-1.5 rounded-mark px-2 text-caption', ending ? 'bg-warn-tint text-warn' : 'bg-danger-tint text-danger')}
-    >
-      {ending && <Clock size={14} className="shrink-0 text-warn" />}
-      {ending ? t.plan.endingSoon : info.status === 'expired' ? t.plan.expired : t.plan.none}
-    </span>
-  )
-}
-
-/** A slim bar that fills from the start edge. `value` runs from 0 to 1; amber when time is nearly up. */
-function Meter({ value, tone = 'accent' }: { value: number; tone?: 'accent' | 'warn' }) {
-  const percent = Math.round(Math.min(1, Math.max(0, value)) * 1000) / 10
-  return (
-    <span aria-hidden="true" data-tone={tone === 'warn' ? 'warn' : undefined} className="block h-1.5 overflow-hidden rounded-pill bg-line">
-      <span className={cx('block h-full origin-left animate-grow rtl:origin-right', tone === 'warn' ? 'bg-warn' : 'bg-accent')} style={{ width: `${percent}%` }} />
-    </span>
-  )
-}
-
-/**
- * One of the plan's two figures: a label, the number, its bar, and a line under it. No bar (`meter` null, posts
- * without a limit): its room stays, so the two figures stay level.
- */
-function PlanFigure({ label, value, meter, foot, qa, tone, className }: { label: string; value: string; meter: number | null; foot: string; qa: string; tone?: 'accent' | 'warn'; className?: string }) {
-  return (
-    <div className={cx('min-w-0 p-4', className)}>
-      <dt className="text-caption text-fg-2">{label}</dt>
-      <dd data-qa={qa} className="mt-1 text-title-sm text-fg tabular-nums">
-        {value}
-      </dd>
-      <dd aria-hidden={meter === null || undefined} className="mt-3 h-1.5">
-        {meter !== null && <Meter value={meter} tone={tone} />}
-      </dd>
-      <dd className="mt-2 text-caption text-fg-3">{foot}</dd>
-    </div>
-  )
-}
 
 /** What starting the free plan came to, in a sentence (`pages`: how many it was started on). */
 export function freeMessage(t: Messages, result: FreeResult, pages: number): string {
@@ -94,129 +41,8 @@ export function useActivateFree() {
   return { busy, activate }
 }
 
-/** The free plan's button, on its own (Plans' card of a page without a plan). */
-function StartFree() {
-  const { t } = useSettings()
-  const { busy, activate } = useActivateFree()
-  return (
-    <button type="button" data-qa="start-free" aria-busy={busy} onClick={() => void activate()} className={buttonClass('primary', 'w-full sm:w-auto sm:min-w-56')}>
-      {busy && <LoaderMark size={16} inverse />}
-      {busy ? t.plan.startingFree : t.plan.startFree}
-    </button>
-  )
-}
-
-/**
- * The page's plan at a glance, the same card in light and dark: the package's badge and name with its state,
- * then the two figures that matter side by side (days left, posts in use), each with a bar. Nothing to press
- * while it runs, as nothing can be bought until it ends. No plan, or an ended one: the same card says so and
- * offers the one action (`showAction`).
- */
-export function PlanCard({ page, info, showAction = true }: { page: Page; info: PlanInfo; showAction?: boolean }) {
-  const { t } = useSettings()
-  const running = (info.status === 'active' || info.status === 'ending') && info.pkg && info.endsAt
-
-  if (running && info.pkg && info.endsAt) {
-    const period = Math.max(1, info.pkg.months * 30)
-    const ending = info.status === 'ending'
-    const unlimited = isUnlimited(info.limit)
-    return (
-      <section data-qa="plan-card" data-status={info.status} className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
-        {/* The sign, the name and the state on one line, all three on its middle. */}
-        <div className="flex items-center gap-3">
-          <PackageIcon pkg={info.pkg} size={40} />
-          <div className="min-w-0 flex-1">
-            <p className="break-words text-caption text-fg-3">
-              {t.plan.title} · <bdi>{page.name}</bdi>
-            </p>
-            <p className="text-title-sm text-fg">{t.packages[info.pkg.id]}</p>
-          </div>
-          <StatusBadge info={info} />
-        </div>
-        <dl className="mt-4 grid grid-cols-2 rounded-control border border-line">
-          <PlanFigure
-            label={t.plan.timeLeft}
-            value={info.daysLeft === 0 ? t.plan.today : t.plan.days(info.daysLeft)}
-            meter={info.daysLeft / period}
-            // The day alone while it is near enough to be unmistakable; with its year when it is most of a year away.
-            foot={t.plan.until(info.daysLeft <= 300 ? t.formatDay(parseDate(info.endsAt)) : t.formatDate(parseDate(info.endsAt)))}
-            qa="plan-days"
-            tone={ending ? 'warn' : 'accent'}
-          />
-          {/* Posts without a limit: how many reply now, and "Unlimited" under it. */}
-          <PlanFigure
-            label={t.plan.activePosts}
-            value={unlimited ? formatNumber(info.used) : t.common.usage(formatNumber(info.used), formatNumber(info.limit))}
-            meter={unlimited ? null : info.limit > 0 ? info.used / info.limit : 0}
-            foot={unlimited ? t.packages.unlimitedShort : t.plan.postsLeft(Math.max(0, info.limit - info.used))}
-            qa="plan-usage"
-            className="border-s border-line"
-          />
-        </dl>
-        {/* The last days: when it ends and what then stops, with the hourglass; calm, not an alarm. */}
-        {ending && (
-          <div data-qa="plan-note" data-tone="warn" className="mt-3 flex items-center gap-3 rounded-control border border-line bg-subtle p-3">
-            <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-control bg-warn-tint">
-              <Hourglass size={20} className="text-warn" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-label text-fg">{t.plan.endsOn(info.daysLeft === 0 ? null : t.formatDay(parseDate(info.endsAt)))}</p>
-              <p className="text-caption text-fg-2">{t.plan.endingText}</p>
-            </div>
-          </div>
-        )}
-      </section>
-    )
-  }
-
-  return <NoPlanCard page={page} info={info} showAction={showAction} />
-}
-
-/**
- * No plan, or an ended one: the page and its state beside the sign; under them, across the card, what to do
- * (in lines of even length); then the actions: the free plan first while this page can start it, then buying.
- */
-function NoPlanCard({ page, info, showAction }: { page: Page; info: PlanInfo; showAction: boolean }) {
-  const { t } = useSettings()
-  const app = useApp()
-  const { packages } = usePackages()
-  const expired = info.status === 'expired'
-  const free = showAction && Boolean(freeOffer(packages)) && canActivateFree(app) && freeEligible(page)
-  return (
-    <section data-qa="plan-card" data-status={info.status} className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
-      <div className="flex items-center gap-3">
-        <span aria-hidden="true" data-tone={expired ? 'bad' : 'neutral'} className={cx('inline-flex size-control shrink-0 items-center justify-center rounded-control', expired ? 'bg-danger-tint' : 'bg-tint')}>
-          <Crown size={20} className={expired ? 'text-danger' : 'text-icon'} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="break-words text-caption text-fg-3">
-            {t.plan.title} · <bdi>{page.name}</bdi>
-          </p>
-          <p data-qa="plan-status" className="text-title-sm text-fg">
-            {expired && info.pkg ? `${t.packages[info.pkg.id]} · ${t.plan.expired}` : t.plan.none}
-          </p>
-        </div>
-      </div>
-      {/* What to do: on Plans, with no plan yet, the packages right under it say it already. */}
-      {(expired || showAction) && (
-        <p data-qa="plan-note" className="mt-3 text-balance text-label text-fg-2">
-          {expired ? t.plan.expiredText : t.plan.noneText}
-        </p>
-      )}
-      {showAction && (
-        <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-          {free && <StartFree />}
-          <Link to="/plans" data-qa="plan-action" className={buttonClass(free ? 'secondary' : 'primary', 'w-full sm:w-auto sm:min-w-56')}>
-            {t.plan.buy}
-          </Link>
-        </div>
-      )}
-    </section>
-  )
-}
-
 /** A day as year/month/day (2026/12/23; Latin digits, as every number in the app). */
-const yearMonthDay = (date: Date) => `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`
+export const yearMonthDay = (date: Date) => `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`
 
 /** The ring of the time left: its size and line, in px. */
 const RING = 52
@@ -353,7 +179,6 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
   const { packages } = usePackages()
   const offer = freeOffer(packages)
   const free = offer && page && canActivateFree(app) && freeEligible(page) ? offer : null
-  const templateNames = useMemo(() => new Map(app.templates.map((tpl) => [tpl.id, tpl.name])), [app.templates])
   const latest = useMemo(
     // Published only: scheduled posts wait in Posts and Reels until they go live.
     () => (page ? sortNewest(app.posts.filter((p) => p.pageId === page.id && p.type === tab && !p.scheduledAt)).slice(0, count) : []),
@@ -407,20 +232,14 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
         >
           {__LIVE__ && postsState(app, page.id) !== 'ready' ? (
             <div className="mt-4">
-              <PostsWaiting state={postsState(app, page.id) as 'loading' | 'error'} pageId={page.id} instagram={page.platform === 'instagram'} />
+              <PostsWaiting state={postsState(app, page.id) as 'loading' | 'error'} pageId={page.id} compact />
             </div>
           ) : latest.length === 0 ? (
-            <EmptyState
-              icon={tab === 'post' ? FileText : Clapperboard}
-              title={tab === 'post' ? t.media.emptyPosts : t.media.emptyReels}
-              body={tab === 'post' ? t.media.emptyPostsBody : t.media.emptyReelsBody}
-              compact
-              className="mt-4"
-            />
+            <EmptyNote text={tab === 'post' ? EMPTY.posts : EMPTY.reels} compact className="mt-4" />
           ) : (
             <div className="mt-4 grid items-start gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
               {latest.map((post) => (
-                <PostCard key={post.id} post={post} page={page} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} canLike={page?.canLike !== false} />
+                <PostCard key={post.id} post={post} page={page} canLike={page?.canLike !== false} />
               ))}
             </div>
           )}

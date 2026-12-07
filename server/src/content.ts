@@ -48,6 +48,8 @@ const BODY_LIMIT = 32 * 1024
 const TEMPLATE_BODY_LIMIT = 256 * 1024
 const POSTS_FRESH_MS = 60_000
 const POSTS_READ = 50
+/** A reel's video address is asked again after this long (Meta's addresses work for some hours). */
+const VIDEO_FRESH_MS = 30 * 60_000
 const TEMPLATES_MAX = 50
 const REPLIES_MAX = 20
 const TEXT_MAX = 1000
@@ -114,6 +116,7 @@ export function contentRoutes(kit: Kit): void {
   const uploads = new RateLimiter(60, 10 * MINUTE)
   /** Each page's latest posts from Facebook or Instagram, for a minute (opening the app twice reads Meta once). */
   const postsCache = new Map<string, { at: number; posts: GraphPost[] }>()
+  const videoCache = new Map<string, { at: number; url: string | null }>()
 
   /** The key the free plan's marks are made with (free.ts). */
   const freeKey = freeMarkKey(facebook.tokenKey)
@@ -335,6 +338,42 @@ export function contentRoutes(kit: Kit): void {
     const seen = new Set(posts.map((post) => post.id))
     for (const setting of settings) if (setting.active && !seen.has(setting.postId)) list.push(postJson(null, setting))
     return { status: 200, body: { posts: list } }
+  })
+
+  // A reel's (or a video post's) file, to watch it in the app: Meta's address for it, asked when the reel is opened
+  // (it works for a while, so it is not kept with the post) and remembered half an hour. Only this page's own posts.
+  route('GET', '/v1/my/pages/:id/posts/:postId/video', 'customer', async (context) => {
+    const page = await ownPage(context)
+    const postId = context.params.postId ?? ''
+    const wellFormed = page.platform === 'instagram' ? /^\d{3,40}$/.test(postId) : Boolean(page.externalId) && postId.startsWith(`${page.externalId}_`) && /^\d+_\d+$/.test(postId)
+    if (!page.externalId || !wellFormed) throw new HttpError(404, 'not_found', { field: 'postId' })
+    const key = `${page.id}:${postId}`
+    let known = videoCache.get(key)
+    if (!known || Date.now() - known.at > VIDEO_FRESH_MS) {
+      // Instagram's ids do not name their account: the post must be among this account's own.
+      if (page.platform === 'instagram') {
+        const posts = await latestPosts(page, false).catch(() => [] as GraphPost[])
+        if (!posts.some((post) => post.id === postId) && !(await store.findPostSetting(page.id, postId))) throw new HttpError(404, 'not_found', { field: 'postId' })
+      }
+      const graph = kit.graph
+      const link = await store.findPageLink(page.id)
+      const token = pageToken(facebook.tokenKey, link)
+      if (!graph || !token) throw new HttpError(409, 'page_not_connected')
+      try {
+        known = { at: Date.now(), url: await graph.video(postId, token, page.platform) }
+      } catch (error) {
+        if (error instanceof GraphError && error.tokenGone && link) {
+          await store.savePageLink({ ...link, token: null, problem: 'token_gone', updatedAt: new Date() })
+          throw new HttpError(409, 'page_not_connected')
+        }
+        if (error instanceof GraphError) throw new HttpError(502, 'facebook_error', { extra: { code: error.code } })
+        throw error
+      }
+      if (videoCache.size > 500) videoCache.clear()
+      videoCache.set(key, known)
+    }
+    if (!known.url) throw new HttpError(404, 'no_video')
+    return { status: 200, body: { url: known.url } }
   })
 
   route('PUT', '/v1/my/pages/:id/posts/:postId', 'customer', async (context) => {

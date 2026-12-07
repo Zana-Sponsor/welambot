@@ -91,21 +91,27 @@
   --text-display-lg--line-height: 52px;
 
   /*
-   * Corners, slightly rounded and from one scale: cards 10px; sheets, dialogs and menus 12px; buttons, fields,
-   * tabs and rows 8px; tags and small marks 6px. Nothing is square and nothing is a pill except what is round by
-   * nature: switches, avatars, ✓ marks and counts. A chat bubble in the reply preview keeps a bubble's corner.
-   * Every shape uses one of these.
+   * Corners, slightly rounded and from one scale: cards 10px, and buttons too (a little softer than the fields
+   * beside them); sheets, dialogs and menus 12px; fields, tabs and rows 8px; tags and small marks 6px. Nothing is
+   * square and nothing is a pill except what is round by nature: switches, avatars, ✓ marks and counts. A chat
+   * bubble in the reply preview keeps a bubble's corner. Every shape uses one of these.
    */
   --radius-mark: 6px;
   --radius-control: 8px;
+  --radius-button: 10px;
   --radius-card: 10px;
   --radius-panel: 12px;
   --radius-bubble: 16px;
   --radius-pill: 9999px;
 
   --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
-  /* A switch's knob: it runs a hair past its place and settles back, as a real one does. */
-  --ease-switch: cubic-bezier(0.3, 1.3, 0.5, 1);
+  /*
+   * A sheet or the side menu: it leaves its edge briskly and eases long into place, as a sheet on a phone does
+   * (the same curve shuts it).
+   */
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  /* A switch's knob: it slides across and eases gently into its place, with no bounce. */
+  --ease-switch: cubic-bezier(0.32, 0.72, 0, 1);
   /*
    * A screen that opens with no move before it (the first one, or after signing in): it fades in while it slides a
    * short way into place (--screen-shift below). Moves between screens slide whole pages instead, as the FastPay
@@ -251,16 +257,16 @@
   --c-shadow-raised: 0 1px 2px rgb(16 24 40 / 0.05), 0 12px 28px -12px rgb(16 24 40 / 0.18);
   --c-shadow-row: 0 1px 2px rgb(16 24 40 / 0.04), 0 2px 6px -2px rgb(16 24 40 / 0.08);
   /*
-   * Buttons: an outlined one sits on a 1px contact shadow. A solid one has a hairline of light on top and the
-   * same contact shadow (no glow of its own colour); pressed, it sinks in.
+   * Buttons, softly: an outlined one sits on a 1px contact shadow. A solid one has a faint hairline of light on
+   * top and a light contact shadow (no glow of its own colour); pressed, it sinks in a little.
    */
   --c-shadow-button: 0 1px 2px rgb(16 24 40 / 0.05);
-  --c-shadow-button-solid: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1px 2px rgb(16 24 40 / 0.14);
-  --c-shadow-button-danger: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1px 2px rgb(16 24 40 / 0.14);
-  --c-shadow-pressed: inset 0 1px 2px rgb(16 24 40 / 0.14);
-  /* A switch: its track is cut into the surface, its knob stands a little above it. */
-  --c-shadow-switch-track: inset 0 1px 2px rgb(16 24 40 / 0.18);
-  --c-shadow-switch-knob: 0 1px 1px rgb(16 24 40 / 0.14), 0 2px 5px rgb(16 24 40 / 0.22);
+  --c-shadow-button-solid: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(16 24 40 / 0.1);
+  --c-shadow-button-danger: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(16 24 40 / 0.1);
+  --c-shadow-pressed: inset 0 1px 2px rgb(16 24 40 / 0.1);
+  /* A switch: its track lies almost flat in the surface, its knob rests on a soft, close shadow. */
+  --c-shadow-switch-track: inset 0 1px 1px rgb(16 24 40 / 0.08);
+  --c-shadow-switch-knob: 0 1px 2px rgb(16 24 40 / 0.14), 0 1px 1px rgb(16 24 40 / 0.06);
   --c-badge: #d92d20;
   /* The logo: Meta blue on light surfaces, white on dark ones, as in the logo kit. */
   --c-logo: #0866ff;
@@ -298,11 +304,11 @@
   --c-shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 28px -12px rgb(0 0 0 / 0.6);
   --c-shadow-row: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 6px -2px rgb(0 0 0 / 0.35);
   --c-shadow-button: 0 1px 2px rgb(0 0 0 / 0.3);
-  --c-shadow-button-solid: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 0 0 / 0.4);
-  --c-shadow-button-danger: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 0 0 / 0.4);
-  --c-shadow-pressed: inset 0 1px 2px rgb(0 0 0 / 0.4);
-  --c-shadow-switch-track: inset 0 1px 2px rgb(0 0 0 / 0.4);
-  --c-shadow-switch-knob: 0 1px 1px rgb(0 0 0 / 0.3), 0 2px 5px rgb(0 0 0 / 0.45);
+  --c-shadow-button-solid: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.32);
+  --c-shadow-button-danger: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.32);
+  --c-shadow-pressed: inset 0 1px 2px rgb(0 0 0 / 0.3);
+  --c-shadow-switch-track: inset 0 1px 1px rgb(0 0 0 / 0.24);
+  --c-shadow-switch-knob: 0 1px 2px rgb(0 0 0 / 0.36), 0 1px 1px rgb(0 0 0 / 0.18);
   --c-badge: #d92d20;
   --c-logo: #ffffff;
 }

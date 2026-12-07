@@ -1,6 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useRef, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type Ref, type TextareaHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from '../../app/router'
+import { EMPTY } from '../../i18n/empty'
 import { cx } from '../../lib/cx'
 import { CROWN, PACKAGE_GLYPHS } from '../glyphs'
 import { ArrowLeft, Check, type IconComponent } from '../icons'
@@ -31,7 +32,7 @@ export function IconButton({ label, icon: Icon, iconClassName, badge, className,
       ref={ref}
       type="button"
       aria-label={label}
-      className={cx('relative inline-flex size-control shrink-0 items-center justify-center rounded-control text-fg hover:bg-subtle active:bg-tint', PRESS, className)}
+      className={cx('relative inline-flex size-control shrink-0 items-center justify-center rounded-button text-fg hover:bg-subtle active:bg-tint', PRESS, className)}
       {...rest}
     >
       <Icon size={20} className={cx('text-icon', iconClassName)} />
@@ -405,6 +406,28 @@ export function Segmented<T extends string>({
 
 /* ------------------------------------------------------------------ empty states */
 
+/**
+ * A section or a filter with nothing to show, or a list that could not load: one short plain line (i18n/empty:
+ * English in every language), centred where the list would be, 16px in the second grey. No icon, no heading,
+ * no frame, no way out but one: a list that could not load keeps a quiet "Try again" 16px under it. 64px above
+ * and under it on a screen; `compact` (inside a panel, or a section of a screen) 40px. A polite status, so a
+ * filter that turns up nothing is also said to people who listen to the screen.
+ */
+export function EmptyNote({ text, retry, compact = false, qa = 'empty-note', className }: { text: string; retry?: { onClick: () => void; qa: string }; compact?: boolean; qa?: string; className?: string }) {
+  return (
+    <div data-qa={qa} role="status" className={cx('flex flex-col items-center px-4 text-center', compact ? 'py-10' : 'py-16', className)}>
+      <p lang="en" dir="ltr" className="text-body text-fg-2">
+        {text}
+      </p>
+      {retry && (
+        <Button variant="secondary" lang="en" dir="ltr" onClick={retry.onClick} data-qa={retry.qa} className="mt-4">
+          {EMPTY.retry}
+        </Button>
+      )}
+    </div>
+  )
+}
+
 export interface EmptyAction {
   label: string
   /** A screen to go to, or what the button does. */
@@ -414,13 +437,14 @@ export interface EmptyAction {
 }
 
 /**
- * Every place with nothing to show (empty, not found, failed to load, or opened by a plan) has the same plain
- * shape: one small outlined icon for what belongs there, a short heading, one short line on what fills it, and
- * at most one action, always the same quiet (outlined) button. No drawings and no stack of texts: only the icon
- * and the few words change. A 40 px tile, then 16 / 4 / 20 px steps; the text column stops at 44 characters.
- * `frame`: a card of its own on a screen; `inset` inside a form (no shadow, the subtle fill); `none` inside a
- * panel or a card that is already there. `actions`: where a place needs more than the one button (a screen that
- * is only this: choosing a page, a page not found), its buttons in the same row.
+ * A place that is not there (a page, template or purchase not found), a part that failed, or one a plan opens has
+ * one plain shape (an empty section or filter says so with EmptyNote instead): one icon for what belongs there on
+ * a soft blue tile, a short heading, one short line on what fills it, and at most one action, always the same
+ * quiet (outlined) button. No drawings and no stack of texts: only the icon and the few words change. A 48 px tile (12 px corners, a 24 px icon) and an 18 px heading; `compact`
+ * (inside a panel): a 40 px tile and a 16 px heading. Then 16 / 4 / 20 px steps; the text column stops at 44
+ * characters. `frame`: a card of its own on a screen; `inset` inside a form (no shadow, the subtle fill); `none`
+ * inside a panel or a card that is already there. `actions`: where a place needs more than the one button (a
+ * screen that is only this: choosing a page, a page not found), its buttons in the same row.
  */
 export function EmptyState({
   icon: Icon,
@@ -461,10 +485,10 @@ export function EmptyState({
         className,
       )}
     >
-      <span aria-hidden="true" data-qa="empty-mark" className={cx('flex shrink-0 items-center justify-center rounded-control border border-line bg-surface shadow-button', compact ? 'size-9' : 'size-10')}>
-        <Icon size={compact ? 18 : 20} className="text-icon" />
+      <span aria-hidden="true" data-qa="empty-mark" className={cx('flex shrink-0 items-center justify-center bg-tint', compact ? 'size-10 rounded-card' : 'size-12 rounded-panel')}>
+        <Icon size={compact ? 20 : 24} className="text-icon" />
       </span>
-      <Heading id={id} className={cx('mt-4 max-w-[34ch] text-balance text-body text-fg', heading === 'h1' && 'outline-none')} tabIndex={heading === 'h1' ? -1 : undefined}>
+      <Heading id={id} className={cx('mt-4 max-w-[34ch] text-balance text-fg', compact ? 'text-body' : 'text-title-sm', heading === 'h1' && 'outline-none')} tabIndex={heading === 'h1' ? -1 : undefined}>
         {title}
       </Heading>
       {body && <p className="mt-1 max-w-[44ch] text-balance text-label text-fg-2">{body}</p>}

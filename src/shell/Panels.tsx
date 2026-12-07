@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
-import { CheckBadge, EmptyState, PlanBadge, Switch, toast } from '../components/ui'
-import { Bell, Plus, X } from '../components/icons'
+import { CheckBadge, EmptyNote, PlanBadge, Switch, toast } from '../components/ui'
+import { Plus, X } from '../components/icons'
 import { PageAvatar } from '../components/PageAvatar'
 import {
   connectInstagram,
@@ -20,6 +20,7 @@ import {
 } from '../data/store'
 import { turnPushOff, turnPushOn, usePushState } from '../data/push'
 import { formatNumber, parseDate, type Messages } from '../i18n'
+import { EMPTY } from '../i18n/empty'
 import { cx } from '../lib/cx'
 import { planLine } from '../lib/plan'
 
@@ -204,7 +205,8 @@ function PushRow() {
   const on = state === 'on'
   const note = state === 'blocked' ? t.notifications.pushBlocked : state === 'install' ? t.notifications.pushInstall : t.notifications.pushBody
   return (
-    <div data-qa="push-row" data-state={state} className="flex min-h-row shrink-0 items-center gap-3 border-t border-line px-4 py-2.5">
+    // A setting, not a notice: a small card of its own above the list (the words, then the switch); no icons.
+    <div data-qa="push-row" data-state={state} className="mx-4 mb-3 flex shrink-0 items-center gap-3 rounded-card border border-line bg-subtle px-4 py-3">
       <div className="min-w-0 flex-1">
         <p className="text-label text-fg">{t.notifications.pushTitle}</p>
         <p className="mt-0.5 text-caption text-fg-2">{note}</p>
@@ -246,8 +248,8 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-13 shrink-0 items-center gap-2 pe-1.5 ps-4">
-        <h2 id={NOTIFICATIONS_TITLE_ID} className="min-w-0 flex-1 truncate text-body text-fg">
+      <div className="flex min-h-14 shrink-0 items-center gap-2 pe-1.5 ps-4">
+        <h2 id={NOTIFICATIONS_TITLE_ID} className="min-w-0 flex-1 truncate text-title-sm text-fg">
           {t.notifications.title}
         </h2>
         {unread > 0 && (
@@ -259,7 +261,7 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
       </div>
       <PushRow />
       {app.notices.length === 0 ? (
-        <EmptyState qa="notifications-empty" icon={Bell} title={t.notifications.empty} body={t.notifications.emptyBody} frame="none" compact heading="h3" className="pb-10" />
+        <EmptyNote qa="notifications-empty" text={EMPTY.notifications} compact />
       ) : (
         <ul className="flex min-h-0 flex-col overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
           {app.notices.map((notice) => {
@@ -269,24 +271,27 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
             const to = targetOf(notice)
             return (
               <li key={notice.id} className="border-t border-line">
+                {/* Words only, no icons: its title (16px), its sentence (14px, grey) and when (12px). Unread: the row
+                    tinted, the time blue and a dot on the title's line. */}
                 <button
                   type="button"
                   data-qa="notification"
+                  data-read={notice.read}
                   onClick={() => {
                     markNoticeRead(notice.id)
                     if (page && page.id !== app.selectedPageId) selectPage(page.id)
                     if (to) navigate(to)
                   }}
-                  className="flex w-full items-start gap-3 px-4 py-3 text-start transition-colors duration-100 hover:bg-subtle"
+                  className={cx('flex w-full items-start gap-3 px-4 py-3.5 text-start transition-colors duration-100', notice.read ? 'hover:bg-subtle' : 'bg-tint')}
                 >
                   <span className="min-w-0 flex-1">
-                    <span className={cx('block text-label', notice.read ? 'text-fg-2' : 'text-fg')}>{text.title}</span>
+                    <span className="block text-body text-fg">{text.title}</span>
                     {text.body && <span className="mt-0.5 block whitespace-pre-line text-label text-fg-2">{text.body}</span>}
-                    <span className="mt-0.5 block text-caption text-fg-3">{timeAgo(notice.minutesAgo, t)}</span>
+                    <span className={cx('mt-1 block text-caption', notice.read ? 'text-fg-3' : 'text-accent-text')}>{timeAgo(notice.minutesAgo, t)}</span>
                   </span>
-                  {/* Unread: a round 8px dot on the title line's middle, where its letters' ink is. */}
+                  {/* Unread: a round 10px dot on the title line's middle, where its letters' ink is. */}
                   {!notice.read && (
-                    <span data-round="" className="mt-[7px] size-2 shrink-0 rounded-pill bg-accent">
+                    <span data-round="" className="mt-[7px] size-2.5 shrink-0 rounded-pill bg-accent">
                       <span className="sr-only">{t.notifications.unread}</span>
                     </span>
                   )}

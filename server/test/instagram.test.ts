@@ -464,6 +464,17 @@ describe('Instagram posts and replies', () => {
     assert.equal((await me.put(`/v1/my/pages/${pageId}/posts/${IG_REEL}`, { autoLike: false })).status, 200)
   })
 
+  test('a reel’s video from Instagram; a photo has none, and a post that is not the account’s is not found', async () => {
+    const { me, pageId } = await instagramReady()
+    const reel = await me.get(`/v1/my/pages/${pageId}/posts/${IG_REEL}/video`)
+    assert.equal(reel.status, 200, JSON.stringify(reel.body))
+    assert.equal(reel.body.url, 'https://scontent.cdninstagram.com/v/r1.mp4')
+    assert.equal(graph.named('video')[0]?.args[2], 'instagram')
+    assert.equal((await me.get(`/v1/my/pages/${pageId}/posts/${IG_MEDIA}/video`)).body.error, 'no_video', 'a photo')
+    assert.equal((await me.get(`/v1/my/pages/${pageId}/posts/17999999999999999/video`)).status, 404, 'not among the account’s posts')
+    assert.equal((await me.get(`/v1/my/pages/${pageId}/posts/${PAGE_FB}_5001/video`)).status, 404, 'a Facebook id')
+  })
+
   test('a new comment: a reply that mentions them by @username, a like and the private message, from the account', async () => {
     await instagramReady()
     await notify(igComment('18000000000000011'))

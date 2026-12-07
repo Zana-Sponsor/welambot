@@ -86,6 +86,15 @@ export class FakeGraph implements Graph {
     this.record('posts', pageId, token, limit)
     return this.postList
   }
+  /** Each post's or reel's video file (none: it has no video). */
+  videos = new Map<string, string>([
+    [`${PAGE_FB}_5002`, 'https://video.xx.fbcdn.net/v/5002.mp4'],
+    [IG_REEL, 'https://scontent.cdninstagram.com/v/r1.mp4'],
+  ])
+  async video(postId: string, token: string, platform: MetaPlatform) {
+    this.record('video', postId, token, platform)
+    return this.videos.get(postId) ?? null
+  }
   async reply(commentId: string, token: string, message: string) {
     this.record('reply', commentId, token, message)
     return `${commentId}_r`

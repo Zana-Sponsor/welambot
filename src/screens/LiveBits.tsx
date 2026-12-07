@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
-import { Clock, ExternalLink, FileText, RefreshCw, Wallet, X } from '../components/icons'
+import { Clock, ExternalLink, RefreshCw, Wallet, X } from '../components/icons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
-import { buttonClass, CheckBadge, EmptyState, type ButtonVariant } from '../components/ui'
+import { buttonClass, CheckBadge, EmptyNote, type ButtonVariant } from '../components/ui'
 import { cx } from '../lib/cx'
 import { TELEGRAM_URL } from '../data/catalog'
 import { checkPayment, connectInstagram, payInApp, payOnline, reloadPosts, startSignIn, useApp, type Page, type Purchase } from '../data/store'
 import { formatNumber, parseDate } from '../i18n'
+import { EMPTY } from '../i18n/empty'
 import { liveText } from '../i18n/live'
 
 /*
@@ -18,9 +19,8 @@ import { liveText } from '../i18n/live'
  */
 
 /** In place of the post list while it comes from Facebook or Instagram, or when it could not be read. */
-export function PostsWaiting({ state, pageId, instagram = false }: { state: 'loading' | 'error'; pageId: string; instagram?: boolean }) {
-  const { t, lang } = useSettings()
-  const l = liveText[lang]
+export function PostsWaiting({ state, pageId, compact = false }: { state: 'loading' | 'error'; pageId: string; compact?: boolean }) {
+  const { t } = useSettings()
   if (state === 'loading') {
     return (
       <div data-qa="posts-loading" className="py-10">
@@ -28,14 +28,7 @@ export function PostsWaiting({ state, pageId, instagram = false }: { state: 'loa
       </div>
     )
   }
-  return (
-    <EmptyState
-      icon={FileText}
-      title={instagram ? l.postsFailedInstagram : l.postsFailed}
-      body={l.postsFailedBody}
-      action={{ label: l.retry, onClick: () => reloadPosts(pageId), qa: 'posts-retry' }}
-    />
-  )
+  return <EmptyNote qa="posts-failed" text={EMPTY.postsFailed} retry={{ onClick: () => reloadPosts(pageId), qa: 'posts-retry' }} compact={compact} />
 }
 
 /**

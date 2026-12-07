@@ -99,6 +99,21 @@ const go = async (page, route, wait) => {
 }
 const text = (page, selector) => page.locator(selector).first().innerText()
 const count = (page, selector) => page.locator(selector).count()
+/** The Plans screen's plan card as drawn: its state, the day it ends and its posts (empty strings without one). */
+const planCard = (page) =>
+  page.evaluate(() => {
+    const card = document.querySelector('section[data-qa=plan-card]')
+    const read = (qa) => card?.querySelector(`[data-qa=${qa}]`)?.innerText.trim() ?? ''
+    return { status: read('plan-status'), ends: read('plan-ends'), posts: read('plan-posts') }
+  })
+/** A day as the app writes it: year/month/day. */
+const YMD = /^20\d\d\/\d\d\/\d\d$/
+/** Whole days from today to a year/month/day (the browser and these checks share the machine's clock and zone). */
+const daysTo = (ymd) => {
+  const [y, m, d] = ymd.trim().split('/').map(Number)
+  const now = new Date()
+  return Math.round((new Date(y, m - 1, d) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000)
+}
 const toastText = async (page) => {
   await page.locator('[data-qa=toast]').last().waitFor({ timeout: 3000 })
   return page.locator('[data-qa=toast]').last().innerText()
@@ -349,7 +364,7 @@ async function layoutMatrix() {
       note(s, 'sizes only from the type scale', offScale.length === 0, label, offScale.map((k) => `${k} ${a.typeScale[k].sample[0]}`).join('; '))
       note(s, 'one font family (Rabar; for Kurdish and Arabic with their letters drawn higher, to the middle)', a.families.length === 1 && a.families[0] === RABAR[lang], label, a.families.join(', '))
       note(s, 'corners from the radius scale (6, 8, 10, 12 px, a bubble or a pill)', a.rounded.length === 0, label, a.rounded.slice(0, 2).join('; '))
-      note(s, 'buttons of one shape: the control height, 8px corners, 16px sides, at least 96px wide, 16px icons', a.buttons.length === 0, label, a.buttons.slice(0, 2).join('; '))
+      note(s, 'buttons of one shape: the control height, 10px corners, 16px sides, at least 96px wide, 16px icons', a.buttons.length === 0, label, a.buttons.slice(0, 2).join('; '))
       note(s, 'colours only from the palette (one blue)', a.offPalette.length === 0, label, a.offPalette.slice(0, 2).join('; '))
       note(
         s,
@@ -404,18 +419,29 @@ async function layoutMatrix() {
       }
       if (s === 'home' || s === 'posts' || s === 'reels') {
         const marks = await page.evaluate(() =>
-          [...document.querySelectorAll('[data-qa=post-card]')].map((c) => ({
-            active: c.dataset.active === 'true',
-            scheduled: c.dataset.scheduled === 'true',
-            tick: Boolean(c.querySelector('header [data-qa=check]')),
-            clock: Boolean(c.querySelector('header svg[data-icon=clock]')),
-            on: c.querySelector('[role=switch]')?.getAttribute('aria-checked') === 'true',
-          })),
+          [...document.querySelectorAll('[data-qa=post-card]')].map((c) => {
+            const state = c.querySelector('[data-qa=post-state]')
+            return {
+              active: c.dataset.active === 'true',
+              on: c.querySelector('[role=switch]')?.getAttribute('aria-checked') === 'true',
+              colour: state ? getComputedStyle(state).color : '',
+              marks: state ? state.querySelectorAll('svg, [data-qa=check]').length + c.querySelectorAll('header [data-qa=check]').length : -1,
+              words: c.querySelectorAll('[data-qa=post-caption], [data-qa=post-template]').length,
+            }
+          }),
         )
+        const grey = await page.evaluate(() => {
+          const probe = document.createElement('span')
+          probe.className = 'text-fg-3'
+          document.body.append(probe)
+          const colour = getComputedStyle(probe).color
+          probe.remove()
+          return colour
+        })
         note(
           s,
-          'active cards show ✓ and an on switch; inactive ones neither; scheduled ones show a clock',
-          marks.length > 0 && marks.every((m) => m.active === m.on && (m.scheduled ? m.clock && !m.tick : m.active === m.tick)),
+          'every card: its state and date in one grey line, on or off alike (no tick, no clock, no blue), the switch saying which; no words, no template line',
+          marks.length > 0 && marks.every((m) => m.active === m.on && m.colour === grey && m.marks === 0 && m.words === 0),
           label,
           JSON.stringify(marks.slice(0, 3)),
         )
@@ -424,7 +450,7 @@ async function layoutMatrix() {
         const cdp = await context.newCDPSession(page)
         await cdp.send('DOM.enable')
         await cdp.send('CSS.enable')
-        for (const sel of ['#screen-title', '[data-qa=plan-card] p', '[data-qa=post-card] p[dir=auto]', '[data-qa=reply-button]']) {
+        for (const sel of ['#screen-title', '[data-qa=plan-card] p', '[data-qa=post-card] header p', '[data-qa=reply-button]']) {
           const used = await renderedFont(cdp, sel)
           const ok = /^Rabar(?! \(system\))/.test(used) && !used.includes('+')
           ;(FONTS_PRESENT ? check : warnIf)(`Rendered font for ${sel} is Rabar`, ok, used)
@@ -899,55 +925,8 @@ async function homeFlows() {
     )
     const latestPosts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.post))
     check('Latest shows published posts only (scheduled ones wait in Posts)', latestPosts.length === 3 && latestPosts.every((id) => /^p1-post-\d+$/.test(id)), latestPosts.join(', '))
-    // Home ends with the landing page's own footer (one component): About Welambot, the policies, Facebook, the
-    // address, the rights and the language, across the screen below the content, its words lined up with Home's.
-    const footer = await page.evaluate(() => {
-      const el = document.querySelector('[data-qa=site-footer]')
-      const main = document.getElementById('main')
-      if (!el || !main) return null
-      const m = main.getBoundingClientRect()
-      const ms = getComputedStyle(main)
-      const gridEl = el.querySelector('.grid')
-      const gs = getComputedStyle(gridEl)
-      const g = gridEl.getBoundingClientRect()
-      // The words' edges: the grid's own box less its padding.
-      const grid = { left: g.left + parseFloat(gs.paddingLeft), right: g.right - parseFloat(gs.paddingRight) }
-      return {
-        afterMain: main.nextElementSibling === el && !main.contains(el),
-        // Named About Welambot for screen readers only; its only sentence is the rights line, as on the landing page.
-        heading: (() => {
-          const h = el.querySelector('#about-title')
-          return h ? { text: h.textContent.trim(), shown: h.getBoundingClientRect().height > 1 } : null
-        })(),
-        sentences: el.querySelectorAll('p').length,
-        policies: [...el.querySelectorAll('a[href^="/"]')].map((a) => a.getAttribute('href')).join(),
-        social: el.querySelectorAll('[data-qa=about-social]').length,
-        address: el.querySelector('[data-qa=about-address]')?.textContent.trim() ?? '',
-        language: el.querySelectorAll('[data-qa=language-select]').length,
-        rights: el.querySelector('p.text-caption')?.textContent.trim() ?? '',
-        fill: getComputedStyle(el).backgroundColor,
-        // Its words start and end where Home's do (the main column less its padding).
-        edges: Math.abs(grid.left - (m.left + parseFloat(ms.paddingLeft))) <= 1 && Math.abs(grid.right - (m.right - parseFloat(ms.paddingRight))) <= 1,
-        last: Math.abs(el.getBoundingClientRect().bottom + window.scrollY - document.documentElement.scrollHeight) <= 1,
-      }
-    })
-    check(
-      'Home ends with the landing page’s footer: the policies, Facebook, the address, the rights and the language (no About sentences), below the content and lined up with it',
-      footer !== null &&
-        footer.afterMain &&
-        footer.heading?.text === 'دەربارەی Welambot' &&
-        !footer.heading.shown &&
-        footer.sentences === 1 &&
-        footer.policies === '/privacy,/terms,/terms#refunds' &&
-        footer.social === 1 &&
-        footer.address.length > 0 &&
-        footer.language === 1 &&
-        footer.rights.includes('Welambot') &&
-        footer.fill === 'rgb(246, 247, 249)' &&
-        footer.edges &&
-        footer.last,
-      JSON.stringify(footer),
-    )
+    // The app has no footer: Home ends with its own content (the landing page keeps the footer, with the policies).
+    check('Home in the app ends with its content: no About footer', (await count(page, '[data-qa=site-footer]')) === 0)
     await page.click('[data-qa=home-tabs] [data-value=reel]')
     await page.waitForURL('**/home/reels')
     const reels = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.post))
@@ -955,7 +934,7 @@ async function homeFlows() {
     await page.click('[data-qa=see-all]')
     await page.waitForURL('**/reels')
     check('“See all” opens the matching section', (await count(page, '[data-qa=reels-screen]')) === 1)
-    check('Only Home ends with the footer: Reels does not', (await count(page, '[data-qa=site-footer]')) === 0)
+    check('No screen of the app ends with the footer: Reels neither', (await count(page, '[data-qa=site-footer]')) === 0)
     await page.goBack()
     await page.waitForURL('**/home/reels')
     check('Back returns to the reels tab', (await page.getAttribute('[data-qa=home-tabs] [data-value=reel]', 'aria-selected')) === 'true')
@@ -965,16 +944,16 @@ async function homeFlows() {
     const card = (id) => `[data-qa=post-card][data-post="${id}"]`
     // The posts in use are counted on Plans' card (Home's keeps to the plan itself).
     const usage = async () => {
-      await go(page, '/plans', '[data-qa=plan-usage]')
-      const value = await text(page, '[data-qa=plan-usage]')
+      await go(page, '/posts', '[data-qa=media-usage]')
+      const value = (await text(page, '[data-qa=media-usage]')).replace(/\D/g, '')
       await go(page, '/home', `${card('p1-post-1')}`)
       return value
     }
     const before = await usage()
     const offMs = await tapTime(page, () => page.click(`${card('p1-post-1')} [data-qa=post-switch]`), { attr: [`${card('p1-post-1')} [data-qa=post-switch]`, 'aria-checked', 'false'] })
-    const off = await page.evaluate((sel) => ({ active: document.querySelector(sel).dataset.active, tick: Boolean(document.querySelector(`${sel} header [data-qa=check]`)) }), card('p1-post-1'))
+    const off = await page.evaluate((sel) => ({ active: document.querySelector(sel).dataset.active, state: document.querySelector(`${sel} [data-qa=post-state]`).innerText }), card('p1-post-1'))
     const after = await usage()
-    check('One tap turns a post off: ✓ goes, the plan count drops', off.active === 'false' && !off.tick && before === '8' && after === '7', `${before} → ${after}`)
+    check('One tap turns a post off: its state says so, the plan count drops', off.active === 'false' && off.state.includes('ناچالاک') && before === '8' && after === '7', `${off.state} · ${before} → ${after}`)
     timing('…and responds within 100 ms', offMs <= 100, `${offMs} ms`)
     await page.click(`${card('p1-post-1')} [data-qa=post-switch]`)
     check('One tap turns it back on (it has a template)', (await page.getAttribute(card('p1-post-1'), 'data-active')) === 'true')
@@ -993,8 +972,8 @@ async function homeFlows() {
     await waitClosed(page, 'reply')
     const toast = await page.locator('[data-qa=toast]').last().innerText()
     const on = await page.getAttribute(card('p1-post-3'), 'data-active')
-    const line = await text(page, `${card('p1-post-3')} [data-qa=post-template]`)
-    check('“Save and turn on”: the post is on, uses the template, and a message confirms it', on === 'true' && line.includes('بەخێرهاتن') && toast.length > 0, `${toast} · ${line}`)
+    const used = await page.getAttribute(card('p1-post-3'), 'data-template')
+    check('“Save and turn on”: the post is on, uses the template, and a message confirms it', on === 'true' && used === 't1' && toast.length > 0, `${toast} · ${used}`)
 
     const like = `${card('p1-post-3')} [data-qa=auto-like]`
     await page.click(like)
@@ -1030,7 +1009,7 @@ async function homeFlows() {
     await page.click(`${dialog('reply')} [data-template=t2]`)
     await page.click('[data-qa=reply-save]')
     await waitClosed(page, 'reply')
-    check('Changing the template updates the card', (await text(page, `${card('p1-post-1')} [data-qa=post-template]`)).includes('نرخ'))
+    check('Changing the template applies it to the post', (await page.getAttribute(card('p1-post-1'), 'data-template')) === 't2')
     check('Focus returns to the Replies button', (await overlayState(page)).focus === 'reply-button')
 
     await page.click(`${card('p1-post-2')} [data-qa=reply-button]`)
@@ -1040,41 +1019,19 @@ async function homeFlows() {
     await page.fill(`${dialog('reply')} [data-qa=reply-text]`, 'Thanks for your comment')
     await page.click(`${dialog('reply')} [data-qa=template-save]`)
     await page.locator(`${dialog('reply')} [data-qa=template-option]`).first().waitFor()
-    const newOne = await page.evaluate(() => [...document.querySelectorAll('[data-qa=reply] [data-qa=template-option]')].map((b) => ({ name: b.innerText.split('\n')[0], checked: b.getAttribute('aria-checked') })))
+    const newOne = await page.evaluate(() => [...document.querySelectorAll('[data-qa=reply] [data-qa=template-option]')].map((b) => ({ id: b.dataset.template, name: b.innerText.split('\n')[0], checked: b.getAttribute('aria-checked') })))
     check('A template made inside the panel is added and ticked', newOne[0]?.name === 'QA template' && newOne[0].checked === 'true', JSON.stringify(newOne[0]))
     await page.click('[data-qa=reply-save]')
     await waitClosed(page, 'reply')
-    check('…and saving applies it to the post', (await text(page, `${card('p1-post-2')} [data-qa=post-template]`)).includes('QA template'))
+    check('…and saving applies it to the post', Boolean(newOne[0]?.id) && (await page.getAttribute(card('p1-post-2'), 'data-template')) === newOne[0].id, newOne[0]?.id)
 
     await page.reload()
     await page.locator('[data-qa=home]').waitFor()
-    const kept = await page.evaluate(() => ({ on: document.querySelector('[data-post="p1-post-3"]').dataset.active, line: document.querySelector('[data-post="p1-post-2"] [data-qa=post-template]').textContent }))
-    check('Changes are kept after reload', kept.on === 'true' && kept.line.includes('QA template'), JSON.stringify(kept))
+    const kept = await page.evaluate(() => ({ on: document.querySelector('[data-post="p1-post-3"]').dataset.active, template: document.querySelector('[data-post="p1-post-2"]').dataset.template }))
+    check('Changes are kept after reload', kept.on === 'true' && kept.template === newOne[0]?.id, JSON.stringify(kept))
     const bad = unexpected(log)
     check('Home: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
     await context.close()
-  })
-
-  await step('Home’s footer on a screen taller than Home: at the bottom, no strip of page under it', async () => {
-    for (const width of [1280, 1600]) {
-      const { context, page } = await openPage({ width, height: 2000, route: '/home', session: true })
-      const at = await page.evaluate(() => {
-        const footer = document.querySelector('[data-qa=site-footer]')
-        const main = document.getElementById('main')
-        const ms = getComputedStyle(main)
-        const m = main.getBoundingClientRect()
-        const gridEl = footer.querySelector('.grid')
-        const gs = getComputedStyle(gridEl)
-        const g = gridEl.getBoundingClientRect()
-        return {
-          gap: Math.round(window.innerHeight - footer.getBoundingClientRect().bottom),
-          start: Math.round(g.left + parseFloat(gs.paddingLeft) - (m.left + parseFloat(ms.paddingLeft))),
-          end: Math.round(m.right - parseFloat(ms.paddingRight) - (g.right - parseFloat(gs.paddingRight))),
-        }
-      })
-      check(`On a ${width} × 2000 computer screen, Home’s footer sits at its bottom edge, its words lined up with Home’s`, Math.abs(at.gap) <= 1 && Math.abs(at.start) <= 1 && Math.abs(at.end) <= 1, JSON.stringify(at))
-      await context.close()
-    }
   })
 
   await step('A page without a plan, on an account that has had the free plan', async () => {
@@ -1332,7 +1289,7 @@ async function postsAndReels() {
       JSON.stringify({ moving, lines }),
     )
     const ready = scheduled.find((c) => c.id === 'p1-post-s1')
-    check('A scheduled post shows when it goes live, and one that is on says its replies start then', Boolean(ready) && /\d{2}:\d{2}/.test(ready.text) && ready.on === 'true' && ready.text.includes('دوای بڵاوبوونەوە'), ready?.text.replace(/\s+/g, ' ').slice(0, 90))
+    check('A scheduled post says so and when it goes live (one that is on keeps its switch on)', Boolean(ready) && /\d{2}:\d{2}/.test(ready.text) && ready.text.includes('خشتەکراو') && ready.on === 'true', ready?.text.replace(/\s+/g, ' ').slice(0, 90))
     await page.fill('[data-qa=media-search]', 'کۆکراوەی زستان')
     await page.click('[data-qa=media-filter] [data-value=all]')
     await page.waitForURL(/\/posts$/)
@@ -1342,7 +1299,7 @@ async function postsAndReels() {
     const found = await ids()
     check('Search finds a post by its words', found.length === 1 && found[0] === 'p1-post-2', found.join(','))
     await page.fill('[data-qa=media-search]', 'zzzz')
-    check('No match shows a clear empty message', (await count(page, '[data-qa=empty-state]')) === 1)
+    check('No match says so in one plain line', (await text(page, '[data-qa=empty-note]')) === 'No results')
     await go(page, '/reels', '[data-qa=reels-screen]')
     const reels = await ids()
     check('Reels shows only this page’s reels', reels.length === 5 && reels.every((id) => id.startsWith('p1-reel-')), reels.join(','))
@@ -1354,6 +1311,103 @@ async function postsAndReels() {
     check('Opening a filter’s address directly shows that filter', direct.tab === 'scheduled' && direct.ids.join() === 'p1-reel-s1', JSON.stringify(direct))
     await go(page, '/posts/filter/nothing', '[data-qa=not-found]')
     check('An unknown filter address shows “not found”', (await count(page, '[data-qa=not-found]')) === 1)
+    await context.close()
+  })
+
+  await step('A post’s words and its template are not on its card, however long: its header (page, state and date), its picture and the post’s own buttons; a long page name on one line, nothing spilling', async () => {
+    for (const width of [390, 1024]) {
+      const { context, page } = await openPage({ width, route: '/posts', session: true, waitFor: '[data-qa=posts-screen]' })
+      const caption = `https://example.com/${'x'.repeat(140)} ${'جلی زستانەی نوێ گەیشت، سەیری بکە و نرخەکەی بپرسە. '.repeat(10)}`
+      await page.evaluate((caption) => {
+        const key = 'welambot.demo.v5'
+        const data = JSON.parse(localStorage.getItem(key))
+        data.posts.find((p) => p.id === 'p1-post-1').caption = caption
+        data.pages.find((p) => p.id === 'p1').name = 'دوکانی ئاراس بۆ جل و بەرگی ژنان و منداڵان و پێڵاو و جانتا'
+        localStorage.setItem(key, JSON.stringify(data))
+      }, caption)
+      await page.reload()
+      await page.locator('[data-qa=post-card][data-post="p1-post-1"]').waitFor()
+      const cards = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-qa=post-card]')].slice(0, 4).map((card) => {
+          const name = card.querySelector('header p')
+          const header = card.querySelector('header').getBoundingClientRect()
+          return {
+            id: card.dataset.post,
+            header: Math.round(header.height),
+            name: Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)),
+            text: card.innerText,
+            spill: card.scrollWidth > card.clientWidth + 1,
+          }
+        }),
+      )
+      const long = cards.find((card) => card.id === 'p1-post-1')
+      const named = await page.getAttribute('[data-qa=post-card][data-post="p1-post-1"] [data-qa=post-switch]', 'aria-label')
+      check(
+        `${width}px: no words and no template on the cards (the words still name the switch for screen readers); every header one height (66px), the long page name on one line, nothing spilling`,
+        Boolean(long) &&
+          cards.every((card) => !card.text.includes('جلی زستانە') && !card.text.includes('example.com') && !card.text.includes('قاڵب') && card.header === 66 && card.name === 1 && !card.spill) &&
+          Boolean(named?.includes('example.com')),
+        JSON.stringify(cards.map((card) => ({ ...card, text: card.text.length }))),
+      )
+      await context.close()
+    }
+  })
+
+  await step('A reel’s picture plays it: across the window, on black, playing at once; Escape, its close button and Back close it, the reel stopped', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/reels', session: true, waitFor: '[data-qa=reels-screen]' })
+    const button = await page.evaluate(() => {
+      const b = document.querySelector('[data-qa=post-card] [data-qa=reel-play]')
+      const r = b?.getBoundingClientRect()
+      const mark = b?.querySelector('[data-round]')?.getBoundingClientRect()
+      return { label: b?.getAttribute('aria-label') ?? '', popup: b?.getAttribute('aria-haspopup'), h: Math.round(r?.height ?? 0), mark: Math.round(mark?.width ?? 0) }
+    })
+    check('A reel’s picture is a button that says it plays the reel, its play mark 48px in its middle', button.label.startsWith('سەیرکردنی ڕیڵەکە') && button.popup === 'dialog' && button.h >= 200 && button.mark === 48, JSON.stringify(button))
+    const open = async () => {
+      await page.click('[data-qa=reel-play] >> nth=0')
+      await waitOpen(page, 'reel')
+      return page
+        .waitForFunction(() => (document.querySelector('[data-qa=reel-video]')?.currentTime ?? 0) > 0, null, { timeout: 6000 })
+        .then(() => true)
+        .catch(() => false)
+    }
+    const playing = await open()
+    const view = await page.evaluate(() => {
+      const panel = document.querySelector('[role=dialog][data-qa=reel]')
+      const video = panel?.querySelector('[data-qa=reel-video]')
+      const r = panel?.getBoundingClientRect()
+      return {
+        full: Boolean(r) && Math.round(r.width) === innerWidth && Math.round(r.height) === innerHeight,
+        fill: panel ? getComputedStyle(panel).backgroundColor : '',
+        src: video?.getAttribute('src') ?? '',
+        controls: video?.controls ?? false,
+        inline: video?.playsInline ?? false,
+        focus: document.activeElement?.dataset.qa ?? null,
+        title: document.getElementById(panel?.getAttribute('aria-labelledby') ?? '')?.textContent ?? '',
+      }
+    })
+    check(
+      '…across the window on black, the reel playing with its own controls (inline on a phone), named by its words, the focus on its close button',
+      playing && view.full && view.fill === 'rgb(0, 0, 0)' && view.src.endsWith('/media/hero-ckb.mp4') && view.controls && view.inline && view.focus === 'panel-close' && view.title.length > 0,
+      JSON.stringify({ playing, ...view }),
+    )
+    const stops = async (close) => {
+      await page.evaluate(() => {
+        const video = document.querySelector('[data-qa=reel-video]')
+        window.__qaReel = video
+      })
+      await close()
+      const paused = await page.evaluate(() => window.__qaReel?.paused ?? true)
+      await waitClosed(page, 'reel')
+      return paused && new URL(page.url()).pathname === '/reels'
+    }
+    const escape = await stops(() => page.keyboard.press('Escape'))
+    await open()
+    const closeButton = await stops(() => page.click(`${dialog('reel')} [data-qa=panel-close]`))
+    await open()
+    const back = await stops(() => page.evaluate(() => history.back()))
+    check('Escape, its close button and Back each close it, the reel stopped at once, back on Reels', escape && closeButton && back, JSON.stringify({ escape, closeButton, back }))
+    const bad = unexpected(log)
+    check('Watching reels: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
     await context.close()
   })
 
@@ -1390,7 +1444,7 @@ async function postsAndReels() {
     check('At the top of the screen there is no button (out of sight and out of reach)', top.state === 'hidden' && top.inert === true && top.opacity === '0', JSON.stringify(top))
     await wheel(250, 10)
     const down = await state()
-    check('Going down, well down the screen: still none', down.state === 'hidden' && down.y > 1500, JSON.stringify(down))
+    check('Going down, well down the screen (over 1000px): still none', down.state === 'hidden' && down.y > 1000, JSON.stringify(down))
     await wheel(-120, 2)
     const up = await state()
     check(
@@ -2148,17 +2202,103 @@ async function planFlows() {
   group('Plans, packages and purchase history')
   await step('A running plan: nothing to buy until it ends', async () => {
     const { context, page } = await openPage({ width: 390, route: '/plans', session: true, waitFor: '[data-qa=plans-screen]' })
-    const state = await page.evaluate(() => ({
-      note: document.querySelector('[data-qa=plans-running]')?.innerText ?? '',
-      options: document.querySelectorAll('[data-qa=package-option]').length,
-      buy: document.querySelectorAll('[data-qa=buy]').length,
-      plan: document.querySelector('[data-qa=plan-card]')?.innerText ?? '',
-    }))
-    check('One month runs on this page: the plan and a note with the end date; no packages and no buy button', state.note.includes('2026') && state.options === 0 && state.buy === 0 && state.plan.includes('یەک مانگ'), state.note.replace(/\s+/g, ' '))
+    const state = { ...(await planCard(page)), options: await count(page, '[data-qa=package-option]'), buy: await count(page, '[data-qa=buy]') }
+    check(
+      'One month runs on this page: one plain card (“Active”, the day it ends as year/month/day, “Unlimited” posts); no packages and no buy button',
+      state.status === 'Active' && YMD.test(state.ends) && daysTo(state.ends) > 0 && state.posts === 'Unlimited' && state.options === 0 && state.buy === 0,
+      JSON.stringify(state),
+    )
     await page.click('[data-qa=plans-tabs] [data-value=history]')
     await page.waitForURL('**/plans/history')
     check('Purchase history is still there', (await count(page, '[data-qa=history-row]')) === 2)
     await context.close()
+  })
+
+  await step('The plan card: one plain card, its state in English in every language (“Active”, “Expired”), the day it ends as year/month/day and its posts; nothing else, no blue', async () => {
+    const LABELS = { ckb: ['کارایە تا', 'بەسەرچوو لە', 'پۆستەکان'], ar: ['سارية حتى', 'انتهت في', 'المنشورات'], en: ['Valid until', 'Expired on', 'Posts'] }
+    const drawn = (page) =>
+      page.evaluate(() => {
+        const card = document.querySelector('section[data-qa=plan-card]')
+        if (!card) return null
+        const tag = card.querySelector('[data-qa=plan-status]')
+        const list = card.querySelector('dl')
+        const probe = document.createElement('div')
+        probe.className = 'bg-surface'
+        document.body.append(probe)
+        const surface = getComputedStyle(probe).backgroundColor
+        probe.remove()
+        const [t, l] = [tag, list].map((el) => el.getBoundingClientRect())
+        const s = getComputedStyle(card)
+        return {
+          status: tag.innerText.trim(),
+          lang: tag.getAttribute('lang'),
+          tag: Math.round(t.height),
+          inside: [s.paddingTop, s.paddingInlineStart].join(' '),
+          gap: Math.round(l.top - t.bottom),
+          plain: s.backgroundColor === surface && s.borderTopWidth === '1px',
+          labels: [...card.querySelectorAll('dt')].map((dt) => [dt.innerText.trim(), getComputedStyle(dt).fontSize]),
+          values: [...card.querySelectorAll('dd')].map((dd) => [dd.innerText.trim(), getComputedStyle(dd).fontSize]),
+          columns: getComputedStyle(list).gridTemplateColumns.split(' ').length,
+          words: card.innerText.split('\n').map((line) => line.trim()).filter(Boolean).length,
+          name: card.getAttribute('aria-label'),
+        }
+      })
+    for (const lang of LANGS) {
+      const { context, page } = await openPage({ width: 390, lang, route: '/plans', session: true, waitFor: 'section[data-qa=plan-card]' })
+      const on = await drawn(page)
+      check(
+        `${lang}: “Active” (English, a 28px tag), 16px over two facts side by side: “${LABELS[lang][0]}” over the day as year/month/day, “${LABELS[lang][2]}” over “Unlimited” (12px labels, 18px values); 20px inside, white, a hairline; those five words only`,
+        on !== null &&
+          on.status === 'Active' &&
+          on.lang === 'en' &&
+          on.tag === 28 &&
+          on.gap === 16 &&
+          on.inside === '20px 20px' &&
+          on.plain &&
+          on.columns === 2 &&
+          on.labels[0][0] === LABELS[lang][0] &&
+          on.labels[1][0] === LABELS[lang][2] &&
+          on.labels.every(([, size]) => size === '12px') &&
+          YMD.test(on.values[0][0]) &&
+          on.values[1][0] === 'Unlimited' &&
+          on.values.every(([, size]) => size === '18px') &&
+          on.words === 5 &&
+          Boolean(on.name),
+        JSON.stringify(on),
+      )
+      // The plan ended ten days ago: “Expired”, the day it ended, and the packages under it.
+      await page.evaluate(() => {
+        const key = 'welambot.demo.v5'
+        const data = JSON.parse(localStorage.getItem(key))
+        const plan = data.pages.find((p) => p.id === 'p1').plan
+        const ended = new Date(Date.now() - 10 * 86400000)
+        plan.endsAt = `${ended.getFullYear()}-${String(ended.getMonth() + 1).padStart(2, '0')}-${String(ended.getDate()).padStart(2, '0')}`
+        plan.endsAtIso = ended.toISOString()
+        localStorage.setItem(key, JSON.stringify(data))
+      })
+      await page.reload()
+      await page.locator('section[data-qa=plan-card][data-status=expired]').waitFor()
+      const off = await drawn(page)
+      const options = await count(page, '[data-qa=package-option]')
+      check(
+        `${lang}: an ended plan says “Expired” (English), “${LABELS[lang][1]}” over the day it ended (10 days ago), its posts; the packages under it`,
+        off !== null && off.status === 'Expired' && off.lang === 'en' && off.labels[0][0] === LABELS[lang][1] && daysTo(off.values[0][0]) === -10 && off.words === 5 && options > 0,
+        JSON.stringify(off),
+      )
+      if (lang === 'ckb') {
+        await go(page, '/plans', '[data-qa=plans-screen]')
+        await page.evaluate(() => {
+          const key = 'welambot.demo.v5'
+          const data = JSON.parse(localStorage.getItem(key))
+          data.selectedPageId = 'p3'
+          localStorage.setItem(key, JSON.stringify(data))
+        })
+        await page.reload()
+        await page.locator('[data-qa=package-option]').first().waitFor()
+        check('A page that never had a plan: no plan card, the packages straight away', (await count(page, '[data-qa=plan-card]')) === 0)
+      }
+      await context.close()
+    }
   })
 
   await step('Buy and history (a page without a plan)', async () => {
@@ -2170,10 +2310,18 @@ async function planFlows() {
       radios.map((r) => r.id).join() === 'basic,pro2,pro3' && radios.find((r) => r.checked === 'true')?.id === 'pro3',
       JSON.stringify(radios.map(({ id, checked }) => [id, checked])),
     )
-    check('Every paid package: unlimited posts and reels', radios.filter((r) => r.id !== 'free').every((r) => r.text.includes('پۆست و ڕیڵی بێ سنوور')), radios.map((r) => r.text).join(' | '))
+    const chosenSummary = await page.evaluate(() => {
+      const box = document.querySelector('[data-qa=package-summary]')
+      return { id: box?.dataset.package ?? '', text: box?.innerText.replace(/\s+/g, ' ') ?? '', checks: box?.querySelectorAll('li svg[data-icon=check]').length ?? 0 }
+    })
+    check(
+      'The chosen package said in full under the tiles: its price large, unlimited posts and reels, its 3 months, each line with a ✓',
+      chosenSummary.id === 'pro3' && chosenSummary.text.includes('35,000') && chosenSummary.text.includes('پۆست و ڕیڵی بێ سنوور') && chosenSummary.text.includes('3 مانگ') && chosenSummary.checks === 2,
+      JSON.stringify(chosenSummary),
+    )
     // The 3 months is the best package and also the lowest price a month: one badge, "best package".
     check('Badges as the world’s apps show them: “best package” on the 3 months', radios.map((r) => r.badge).join() === ',,best', radios.map((r) => r.badge).join())
-    check('Every row the same height', new Set(radios.map((r) => r.height)).size === 1, radios.map((r) => r.height).join(' '))
+    check('Every tile the same height', new Set(radios.map((r) => r.height)).size === 1, radios.map((r) => r.height).join(' '))
     const perMonth = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-qa=package-option]')].map((b) => [b.dataset.package, b.querySelector('[data-qa=per-month]')?.textContent ?? ''])))
     check(
       'The 2 and 3 months say what a month comes to (to the nearest hundred): 12,500 and 11,700',
@@ -2186,16 +2334,21 @@ async function planFlows() {
     const buy = await page.evaluate(() => {
       const button = document.querySelector('[data-qa=buy]')
       const r = button.getBoundingClientRect()
-      const list = document.querySelector('[role=radiogroup][aria-labelledby=packages-title]').getBoundingClientRect()
+      const summary = document.querySelector('[data-qa=package-summary]').getBoundingClientRect()
+      const tiles = document.querySelector('[role=radiogroup][aria-labelledby=packages-title]').getBoundingClientRect()
       let pinned = false
       for (let el = button; el; el = el.parentElement) pinned ||= ['sticky', 'fixed'].includes(getComputedStyle(el).position)
-      return { bottom: Math.round(r.bottom), gap: Math.round(r.top - list.bottom), pinned }
+      return { bottom: Math.round(r.bottom), gap: Math.round(r.top - summary.bottom), summaryGap: Math.round(summary.top - tiles.bottom), pinned }
     })
-    check('Phones: the button sits right under the packages, in the flow (not pinned), in view without scrolling', !buy.pinned && buy.gap >= 8 && buy.gap <= 24 && buy.bottom <= 844, JSON.stringify(buy))
+    check(
+      'Phones: the chosen package’s summary 20px under the tiles, the button 16px under it, in the flow (not pinned), in view without scrolling',
+      !buy.pinned && buy.summaryGap === 20 && buy.gap === 16 && buy.bottom <= 844,
+      JSON.stringify(buy),
+    )
     check('This page has no purchases yet: its history is empty (each page keeps its own)', await (async () => {
       await page.click('[data-qa=plans-tabs] [data-value=history]')
       await page.waitForURL('**/plans/history')
-      const empty = await count(page, '[data-qa=empty-state]')
+      const empty = await count(page, '[data-qa=history-empty]')
       await page.click('[data-qa=plans-tabs] [data-value=packages]')
       await page.waitForURL(/\/plans$/)
       await page.click('[data-qa=package-option][data-package=basic]')
@@ -2233,12 +2386,8 @@ async function planFlows() {
     await page.waitForURL('**/plans/history')
     await page.click('[data-qa=plans-tabs] [data-value=packages]')
     await page.waitForURL(/\/plans$/)
-    const after = await page.evaluate(() => ({
-      plan: document.querySelector('[data-qa=plan-card]')?.innerText ?? '',
-      running: Boolean(document.querySelector('[data-qa=plans-running]')),
-      buy: document.querySelectorAll('[data-qa=buy]').length,
-    }))
-    check('After paying: one month runs, and the screen now says a new plan waits for this one to end', after.plan.includes('یەک مانگ') && after.running && after.buy === 0, after.plan.replace(/\s+/g, ' ').slice(0, 80))
+    const after = { ...(await planCard(page)), buy: await count(page, '[data-qa=buy]') }
+    check('After paying: the plan runs (“Active”, ending a month from now), and nothing to buy until it ends', after.status === 'Active' && daysTo(after.ends) >= 27 && daysTo(after.ends) <= 32 && after.buy === 0, JSON.stringify(after))
     await go(page, '/plans/checkout/pro3', '[data-qa=plans-screen]')
     check('A page whose plan runs cannot open an order summary: back to Plans', new URL(page.url()).pathname === '/plans')
     await context.close()
@@ -2263,15 +2412,21 @@ async function planFlows() {
     check('A new account’s page: the free plan first, then 1, 2 and 3 months; the best package (3 months) is chosen', radios.join() === 'free:false,basic:false,pro2:false,pro3:true', radios.join())
     await page.click('[data-qa=package-option][data-package=free]')
     const row = (await text(page, '[data-qa=package-option][data-package=free]')).replace(/\s+/g, ' ')
+    const said = (await text(page, '[data-qa=package-summary]')).replace(/\s+/g, ' ')
     const button = await text(page, '[data-qa=buy]')
-    check('The free plan’s row: its posts and its 30 days; the button starts it (no order summary)', row.includes('10') && row.includes('30') && button.includes('بێبەرامبەر'), `${row} · ${button}`)
-    await page.click('[data-qa=buy]')
-    await page.locator('[data-qa=plans-running]').waitFor()
-    const toasts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=toast]')].map((t) => t.innerText))
     check(
-      'Started: the plan runs on this page, and nothing else to choose until it ends; it is on for the account’s other page without a plan too',
-      (await text(page, '[data-qa=plan-card]')).includes('بێبەرامبەر') && (await count(page, '[data-qa=package-option]')) === 0 && new URL(page.url()).pathname === '/plans' && toasts.some((t) => t.includes('بۆ 2 پەیجەکەت')),
-      JSON.stringify(toasts),
+      'The free plan’s tile (its 30 days) and its summary (its 10 posts, its 30 days); the button starts it (no order summary)',
+      row.includes('30') && said.includes('10') && said.includes('30') && button.includes('بێبەرامبەر'),
+      `${row} · ${said} · ${button}`,
+    )
+    await page.click('[data-qa=buy]')
+    await page.locator('[data-qa=plan-card][data-status=active]').waitFor()
+    const toasts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=toast]')].map((t) => t.innerText))
+    const started = await planCard(page)
+    check(
+      'Started: the plan runs on this page (“Active” for its 30 days, its 10 posts), and nothing else to choose until it ends; it is on for the account’s other page without a plan too',
+      started.status === 'Active' && daysTo(started.ends) >= 29 && daysTo(started.ends) <= 31 && started.posts === '10' && (await count(page, '[data-qa=package-option]')) === 0 && new URL(page.url()).pathname === '/plans' && toasts.some((t) => t.includes('بۆ 2 پەیجەکەت')),
+      `${JSON.stringify(started)} ${JSON.stringify(toasts)}`,
     )
     await page.waitForTimeout(400)
     const plans = await page.evaluate(() => JSON.parse(localStorage.getItem('welambot.demo.v5')).pages.map((p) => `${p.id}:${p.plan?.packageId ?? '-'}`))
@@ -2292,11 +2447,11 @@ async function planFlows() {
       }
     })
     check(
-      'The 3 months at 28,000 (35,000 crossed out, 20% off), 9,300 a month, until when, and its months on the end of the plan; no “wait for the plan to end” note',
-      card.pkg === 'pro3' && card.price === '28,000' && card.text.includes('35,000') && card.text.includes('20%') && card.month === 'مانگانە 9,300 د.ع' && card.extend.length > 0 && (await count(page, '[data-qa=plans-running]')) === 0,
+      'The 3 months at 28,000 (35,000 crossed out, 20% off), 9,300 a month, until when, and its months on the end of the plan',
+      card.pkg === 'pro3' && card.price === '28,000' && card.text.includes('35,000') && card.text.includes('20%') && card.month === 'مانگانە 9,300 د.ع' && card.extend.length > 0,
       card.text.slice(0, 200),
     )
-    const daysBefore = Number((await text(page, '[data-qa=plan-days]')).replace(/\D/g, ''))
+    const daysBefore = daysTo(await text(page, '[data-qa=plan-ends]'))
     await page.click('[data-qa=special-offer-take]')
     await page.waitForURL('**/plans/checkout/pro3')
     await page.locator('[data-qa=checkout]').waitFor()
@@ -2318,12 +2473,12 @@ async function planFlows() {
     await page.click('[data-qa=back]')
     await page.waitForURL(/\/plans/)
     await go(page, '/plans', '[data-qa=plan-card]')
-    const daysAfter = Number((await text(page, '[data-qa=plan-days]')).replace(/\D/g, ''))
-    const plan = (await text(page, '[data-qa=plan-card]')).replace(/\s+/g, ' ')
+    const daysAfter = daysTo(await text(page, '[data-qa=plan-ends]'))
+    const plan = await page.evaluate(() => JSON.parse(localStorage.getItem('welambot.demo.v5')).pages.find((p) => p.id === 'p4')?.plan?.packageId)
     check(
-      'Used: no offer any more; the plan is now the 3 months, its days added on the end',
-      (await count(page, '[data-qa=special-offer]')) === 0 && plan.includes('سێ مانگ') && daysAfter >= daysBefore + 88 && daysAfter <= daysBefore + 93,
-      `${daysBefore} → ${daysAfter} · ${plan.slice(0, 60)}`,
+      'Used: no offer any more; the plan is now the 3 months, its days added on the end (the card’s date ~3 months later)',
+      (await count(page, '[data-qa=special-offer]')) === 0 && plan === 'pro3' && daysAfter >= daysBefore + 88 && daysAfter <= daysBefore + 93,
+      `${daysBefore} → ${daysAfter} · ${plan}`,
     )
     await context.close()
   })
@@ -2551,8 +2706,8 @@ async function statsFlows() {
 
   await step('Statistics for a page with nothing answering yet', async () => {
     const { context, page } = await openPage({ width: 390, route: '/stats', session: true, pageId: 'p3', waitFor: '[data-qa=stats-empty]' })
-    const link = await page.getAttribute('[data-qa=stats-empty] a', 'href')
-    check('No comments yet: it says so, with the way to turn a post on', link === '/posts' && (await count(page, '[data-qa=stats-figures]')) === 0, link)
+    const note = await text(page, '[data-qa=stats-empty]')
+    check('No comments yet: it says so in one plain line, and no figures', note === 'No statistics yet' && (await count(page, '[data-qa=stats-figures]')) === 0, note)
     await context.close()
   })
 }
@@ -3223,15 +3378,22 @@ async function profileFlows() {
     await context.close()
   })
 
-  await step('Plan transfer (from Plans: one button under the running paid plan)', async () => {
+  await step('Plan transfer (from Plans: one button at the running paid plan’s foot)', async () => {
     const { context, page } = await openPage({ width: 390, route: '/plans', session: true, waitFor: '[data-qa=transfer-open]' })
     const button = await page.evaluate(() => {
       const b = document.querySelector('[data-qa=transfer-open]')
       const r = b.getBoundingClientRect()
-      const running = document.querySelector('[data-qa=plans-running]').getBoundingClientRect()
-      return { card: Boolean(b.closest('.shadow-card')), across: Math.abs(r.width - running.width) <= 0.5, below: Math.round(r.top - running.bottom), icon: b.querySelector('svg')?.dataset.icon, text: b.innerText.trim() }
+      const c = document.querySelector('[data-qa=plan-card]').getBoundingClientRect()
+      return {
+        inside: Boolean(b.closest('[data-qa=plan-card]')),
+        // Across a phone, as wide as the card; 12px under it.
+        across: Math.abs(r.width - c.width) <= 1,
+        under: Math.round(r.top - c.bottom),
+        icon: b.querySelector('svg')?.dataset.icon,
+        text: b.innerText.trim(),
+      }
     })
-    check('A button of its own (no card), across a phone, 16px under the plan’s note, with its arrows', !button.card && button.across && button.below === 16 && button.icon === 'arrow-left-right' && button.text === 'گواستنەوەی پلان', JSON.stringify(button))
+    check('Its own quiet button 12px under the plan card (not inside it): across a phone, with its arrows', !button.inside && button.across && button.under === 12 && button.icon === 'arrow-left-right' && button.text === 'گواستنەوەی پلان', JSON.stringify(button))
     await page.click('[data-qa=transfer-open]')
     await waitOpen(page, 'transfer')
     const targets = await page.evaluate(() => [...document.querySelectorAll('[data-qa=transfer-target]')].map((b) => ({ id: b.dataset.page, disabled: b.disabled, checked: b.getAttribute('aria-checked') })))
@@ -3257,7 +3419,7 @@ async function profileFlows() {
   })
 
   await step('Free plan cannot be moved', async () => {
-    const { context, page } = await openPage({ width: 390, route: '/plans', session: true, pageId: 'p2', waitFor: '[data-qa=plans-running]' })
+    const { context, page } = await openPage({ width: 390, route: '/plans', session: true, pageId: 'p2', waitFor: '[data-qa=plan-card]' })
     check('Free plan: Plans has no button to move it', (await count(page, '[data-qa=transfer-open]')) === 0)
     await context.close()
   })
@@ -3339,8 +3501,8 @@ async function notificationFlows() {
       // Plans is a download of its own: its card appears once that has arrived.
       await page.locator('[data-qa=plan-card]').waitFor()
       const s = await overlayState(page)
-      const name = await page.evaluate(() => document.querySelector('[data-qa=plan-card]').innerText)
-      check(`${width}px: a plan notice opens that page’s plans and closes the panel`, clean(s) && name.includes('ڕووناک'), name.replace(/\s+/g, ' ').slice(0, 60))
+      const name = (await page.getAttribute('[data-qa=plan-card]', 'aria-label')) ?? ''
+      check(`${width}px: a plan notice opens that page’s plans (its card named after the page) and closes the panel`, clean(s) && name.includes('ڕووناک'), name)
       await context.close()
     })
   }
@@ -3394,7 +3556,8 @@ async function menuAndSidebar() {
       const { context, page } = await openPage({ width: 390, lang, route: '/home', session: true })
       await page.click('[data-qa=menu-button]')
       await waitOpen(page, 'menu')
-      await page.waitForTimeout(300)
+      // The menu slides in over 320 ms (components/Overlay.tsx): measured once it is in place.
+      await page.waitForTimeout(400)
       const info = await page.evaluate(() => {
         const panel = document.querySelector('[data-qa=menu]')
         const r = panel.getBoundingClientRect()
@@ -3543,6 +3706,7 @@ async function panelBehaviour() {
     { qa: 'notifications', route: '/home', open: (p) => p.click('[data-qa=bell]'), trigger: 'bell' },
     { qa: 'reply', route: '/home', open: (p) => p.click('[data-qa=reply-button] >> nth=0'), trigger: 'reply-button' },
     { qa: 'transfer', route: '/plans', open: (p) => p.click('[data-qa=transfer-open]'), trigger: 'transfer-open' },
+    { qa: 'reel', route: '/reels', open: (p) => p.click('[data-qa=reel-play] >> nth=0'), trigger: 'reel-play', ways: ['Escape', 'close button', 'back button'] },
     { qa: 'confirm', route: '/profile', open: (p) => p.click('[data-qa=logout]'), trigger: 'logout' },
     { qa: 'leave', route: '/profile', open: (p) => p.click('[data-qa=delete-account]'), trigger: 'delete-account', ways: ['Escape', 'back arrow', 'back button'] },
     { qa: 'setting', route: '/profile', open: (p) => p.click('[data-qa=language-open]'), trigger: 'language-open', ways: (width) => (width >= 1024 ? ['Escape', 'tap outside', 'back button'] : ['Escape', 'close button', 'tap outside', 'back button']) },

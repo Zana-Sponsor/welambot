@@ -17,16 +17,14 @@ export interface PlansMessages {
     choose: string
     /** The button under the package list that opens the order summary. */
     next: string
-    /** While a plan runs nothing can be bought: the note in place of the packages. */
-    runningTitle: string
-    runningBody: (date: string) => string
+    /** The plan card's labels: over the day it ends (while it runs), the day it ended, and its posts. */
+    validUntil: string
+    expiredOn: string
+    posts: string
     /** A multi-month package: what one month comes to. */
     perMonth: (price: string) => string
   }
   history: {
-    empty: string
-    emptyBody: string
-    emptyAction: string
     /** The summary over the page's purchases. */
     count: string
     total: string
@@ -101,14 +99,12 @@ const ckb: PlansMessages = {
     current: (page) => `پلانی ئێستای ${page}`,
     choose: 'هەڵبژاردنی پاکێج',
     next: 'بەردەوامبوون',
-    runningTitle: 'پلانەکەت چالاکە',
-    runningBody: (date) => `دەتوانیت لە ${date} بەشداری پلانێکی نوێ بکەیت.`,
+    validUntil: 'کارایە تا',
+    expiredOn: 'بەسەرچوو لە',
+    posts: 'پۆستەکان',
     perMonth: (price) => `${price} بۆ هەر مانگێک`,
   },
   history: {
-    empty: 'هێشتا هیچ کڕینێک نییە',
-    emptyBody: 'کڕینەکانی ئەم پەیجە لێرە دەردەکەون.',
-    emptyAction: 'بینینی پاکێجەکان',
     count: 'کڕینەکان',
     total: 'کۆی پارەدراو',
     open: (name) => `پوختەی کڕینی ${name}`,
@@ -169,14 +165,12 @@ const ar: PlansMessages = {
     current: (page) => `الخطة الحالية لـ ${page}`,
     choose: 'اختيار الباقة',
     next: 'متابعة',
-    runningTitle: 'خطتك فعّالة',
-    runningBody: (date) => `يمكنك الاشتراك في خطة جديدة في ${date}.`,
+    validUntil: 'سارية حتى',
+    expiredOn: 'انتهت في',
+    posts: 'المنشورات',
     perMonth: (price) => `${price} لكل شهر`,
   },
   history: {
-    empty: 'لا توجد مشتريات بعد',
-    emptyBody: 'تظهر مشتريات هذه الصفحة هنا.',
-    emptyAction: 'عرض الباقات',
     count: 'المشتريات',
     total: 'إجمالي المدفوع',
     open: (name) => `ملخص شراء ${name}`,
@@ -237,14 +231,12 @@ const en: PlansMessages = {
     current: (page) => `${page}’s current plan`,
     choose: 'Choose a package',
     next: 'Continue',
-    runningTitle: 'Your plan is active',
-    runningBody: (date) => `You can subscribe to a new plan on ${date}.`,
+    validUntil: 'Valid until',
+    expiredOn: 'Expired on',
+    posts: 'Posts',
     perMonth: (price) => `${price} per month`,
   },
   history: {
-    empty: 'No purchases yet',
-    emptyBody: 'This page’s purchases show up here.',
-    emptyAction: 'See packages',
     count: 'Purchases',
     total: 'Total paid',
     open: (name) => `Purchase summary: ${name}`,

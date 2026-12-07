@@ -389,6 +389,25 @@ describe('posts and templates', () => {
     assert.equal(graph.named('posts').length, 1)
   })
 
+  test('a reel’s video: Facebook’s address for it, asked once in a while; a post without one, or another page’s, is not found', async () => {
+    const { me, pageId } = await readyToReply()
+    const reel = await me.get(`/v1/my/pages/${pageId}/posts/${PAGE_FB}_5002/video`)
+    assert.equal(reel.status, 200, JSON.stringify(reel.body))
+    assert.equal(reel.body.url, 'https://video.xx.fbcdn.net/v/5002.mp4')
+    const asked = graph.named('video')
+    assert.equal(asked.length, 1)
+    assert.equal(asked[0]?.args[0], `${PAGE_FB}_5002`)
+    assert.equal(asked[0]?.args[2], 'facebook')
+    // Remembered for a while: Facebook is asked once.
+    assert.equal((await me.get(`/v1/my/pages/${pageId}/posts/${PAGE_FB}_5002/video`)).body.url, 'https://video.xx.fbcdn.net/v/5002.mp4')
+    assert.equal(graph.named('video').length, 1)
+    assert.equal((await me.get(`/v1/my/pages/${pageId}/posts/${POST}/video`)).body.error, 'no_video', 'a post without a video')
+    assert.equal((await me.get(`/v1/my/pages/${pageId}/posts/999_1/video`)).status, 404, 'a post of another page')
+    assert.equal((await me.get(`/v1/my/pages/pg_nope/posts/${PAGE_FB}_5002/video`)).status, 404, 'another page')
+    graph.fail('video', new GraphError(500, 2, null, 'down'))
+    assert.equal((await me.get(`/v1/my/pages/${pageId}/posts/${PAGE_FB}_5003/video`)).body.error, 'facebook_error')
+  })
+
   test('switching a post on needs a template, a running plan and a free place; someone else’s page or post is not found', async () => {
     const { session } = await signInWithFacebook()
     const me = as(session)

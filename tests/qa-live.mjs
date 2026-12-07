@@ -10,12 +10,12 @@
 // refunded from the console; a sign-in error is explained; signing out ends it. Run after the production build:
 // node tests/qa-live.mjs
 import { createDecipheriv, createECDH, createHmac, hkdfSync, randomBytes } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { chromium } from 'playwright'
 import { QA_ADMIN, redirectPage, startRealApi } from './qa-api.mjs'
-import { check, ctx, dialog, group, OUT, openPage, results, settle, SHOTS, startServer, step, unexpected, waitClosed, waitOpen } from './qa-lib.mjs'
+import { check, ctx, dialog, group, OUT, openPage, results, ROOT, settle, SHOTS, startServer, step, unexpected, waitClosed, waitOpen } from './qa-lib.mjs'
 
 const SECRET = 'qa-live-app-secret'
 const PAGE_FB = '777001'
@@ -87,6 +87,11 @@ class FakeGraph {
       { id: `${PAGE_FB}_9003`, message: 'پێڵاوی نوێ', createdAt: day(3), image: null, link: null, reel: false },
       { id: `${PAGE_FB}_9004`, message: 'ڕیڵێکی کورت', createdAt: day(4), image: null, link: 'https://www.facebook.com/reel/9004', reel: true },
     ]
+  }
+  /** A reel's video file on Facebook's video server (the posts have none). */
+  async video(postId, _token, platform) {
+    this.calls.push(['video', postId, platform])
+    return postId === `${PAGE_FB}_9004` ? 'https://video.qa.fbcdn.net/9004.mp4' : null
   }
   async reply(commentId, _token, message) {
     this.calls.push(['reply', commentId, message])
@@ -484,6 +489,36 @@ async function main() {
       await page.goto(`${ctx.BASE}/home`)
       await page.waitForURL(/\/login\?next=/)
       check('Signed out, the app screens ask to sign in again', true)
+      await context.close()
+    })
+
+    await step('A reel, watched in the app: its video asked of Facebook when it opens, played across the window from Facebook’s video server; Back closes it', async () => {
+      const { context, page, log } = await openPage({ width: 390, route: '/login', api, waitFor: '[data-qa=login]' })
+      await standInFacebook(context)
+      // Facebook's video server, stood in by one of the site's own recordings (the security policy lets it play).
+      const file = readFileSync(path.join(ROOT, 'public/media/hero-ckb.mp4'))
+      await context.route('https://video.qa.fbcdn.net/**', (route) => route.fulfill({ status: 200, contentType: 'video/mp4', body: file }))
+      await page.click('[data-qa=facebook-login]')
+      await page.waitForURL(`${ctx.BASE}/home`)
+      await page.goto(`${ctx.BASE}/reels`)
+      await page.locator('[data-qa=reel-play]').first().waitFor({ timeout: 8000 })
+      await page.click('[data-qa=reel-play] >> nth=0')
+      await waitOpen(page, 'reel')
+      const played = await page
+        .waitForFunction(() => (document.querySelector('[data-qa=reel-video]')?.currentTime ?? 0) > 0, null, { timeout: 8000 })
+        .then(() => true)
+        .catch(() => false)
+      const seen = await page.evaluate(() => ({ src: document.querySelector('[data-qa=reel-video]')?.getAttribute('src') ?? null, state: document.querySelector('[data-qa=reel-stage]')?.dataset.state ?? null }))
+      check(
+        'Its picture opens it: the server asks Facebook for the reel’s video, and it plays across the window',
+        played && seen.src === 'https://video.qa.fbcdn.net/9004.mp4' && seen.state === 'ready' && graph.calls.some(([name, id, platform]) => name === 'video' && id === `${PAGE_FB}_9004` && platform === 'facebook'),
+        JSON.stringify({ played, ...seen }),
+      )
+      await page.goBack()
+      await waitClosed(page, 'reel')
+      check('Back closes it, on Reels', new URL(page.url()).pathname === '/reels' && (await page.locator('[data-qa=reels-screen]').count()) === 1)
+      const bad = unexpected(log)
+      check('Watching a reel: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
       await context.close()
     })
 
@@ -1179,7 +1214,9 @@ async function main() {
         'Signed up again with the same Facebook account: a new account, and Home does not offer the free plan',
         Boolean(again) && again?.id !== before?.id && (await page.locator('[data-qa=free-offer]').count()) === 0 && (await page.getAttribute('[data-qa=plan-card]', 'data-status')) === 'none',
       )
-      const bad = unexpected(log)
+      // This step leaves screens while they load (signed out, sent home, signed in again): the browser cancels the
+      // prices it was reading then, which is not a failure.
+      const bad = unexpected(log, [/\/v1\/packages: net::ERR_ABORTED/])
       check('Deleting the account: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
       await context.close()
     })

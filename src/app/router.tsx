@@ -17,7 +17,7 @@ import {
  * phone's back button closes an open panel before it leaves the screen, as in native apps.
  */
 
-export type OverlayName = 'menu' | 'notifications' | 'pages' | 'reply' | 'confirm' | 'transfer' | 'deleteAccount' | 'setting'
+export type OverlayName = 'menu' | 'notifications' | 'pages' | 'reply' | 'confirm' | 'transfer' | 'deleteAccount' | 'setting' | 'reel'
 
 export interface Overlay {
   name: OverlayName

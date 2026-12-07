@@ -21,7 +21,6 @@ export interface Messages {
     loadMore: string
     done: string
     undo: string
-    usage: (used: string, limit: string) => string
     price: (amount: string) => string
     /** The currency on its own, for prices shown as a large number with a small currency. */
     currency: string
@@ -57,9 +56,6 @@ export interface Messages {
     title: string
     open: N
     markAllRead: string
-    empty: string
-    /** Under it: what will appear there. */
-    emptyBody: string
     planEnding: (page: string, days: number) => string
     /** Under it (the server's notice, 5 days before): until when the plan runs, its date and time (`at`). */
     planEndingBody: (when: string) => string
@@ -104,24 +100,12 @@ export interface Messages {
     endedOn: (date: string) => string
     /** "23 days left", for page lists. */
     ending: N
-    /** The status when 3 days or fewer are left. */
-    endingSoon: string
     expired: string
     none: string
     timeLeft: string
     days: N
-    today: string
-    until: (date: string) => string
-    activePosts: string
-    /** Under the posts in use on the plan card: how many more can be turned on. */
-    postsLeft: N
     viewPlans: string
     buy: string
-    noneText: string
-    endingText: string
-    /** A plan's last days: the day auto-reply stops (null: today). */
-    endsOn: (date: string | null) => string
-    expiredText: string
     /** Starts the free plan on all the account's pages (once per Facebook account, while an admin offers it), and while it starts. */
     startFree: string
     startingFree: string
@@ -165,17 +149,17 @@ export interface Messages {
   card: {
     active: string
     inactive: string
-    /** Shown with the template of a scheduled post that is on. */
-    startsOnPublish: string
     toggle: string
     autoLike: string
     reply: string
     /** The way to the post itself on Facebook (Instagram's is menu.openInstagram). */
     openFacebook: string
-    /** The word before the template's chip on a post ("Template"). */
-    templateLabel: string
-    noTemplate: string
     reel: string
+    /** A reel's picture is a button: it plays the reel. */
+    watchReel: string
+    /** The reel player, while the reel's video is fetched, and when it cannot play. */
+    reelLoading: string
+    reelFailed: string
   }
   toast: {
     activated: string
@@ -210,16 +194,6 @@ export interface Messages {
     searchReels: string
     /** Posts' one button that turns every post and reel of the page off. */
     turnOffAll: string
-    emptyPosts: string
-    emptyReels: string
-    /** Under them: what will appear there. */
-    emptyPostsBody: string
-    emptyReelsBody: string
-    noResults: string
-    noResultsBody: string
-    clearSearch: string
-    /** A status filter with nothing in it (no word searched). */
-    noneInFilter: string
   }
   reply: {
     title: string
@@ -227,12 +201,11 @@ export interface Messages {
     newTemplate: string
     needTemplate: string
     saveAndActivate: string
-    noTemplates: string
     manage: string
   }
   /** A template in the list: its replies, its extras, its questions (paid plans), where it is used. */
   summary: { replies: N; tag: string; dm: string; voice: string; images: N; topics: N; usedBy: N }
-  templates: { title: string; new: string; empty: string; emptyHint: string }
+  templates: { title: string; new: string }
   editor: {
     newTitle: string
     editTitle: string

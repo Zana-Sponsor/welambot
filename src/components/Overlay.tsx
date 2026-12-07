@@ -20,7 +20,9 @@ import { X } from './icons'
  */
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])'
-const SHEET_MS = 240
+/** A sheet or the side menu opens in this long and shuts a little faster. */
+const SHEET_IN_MS = 320
+const SHEET_OUT_MS = 240
 const POPOVER_MS = 140
 
 function focusableIn(panel: HTMLElement): HTMLElement[] {
@@ -163,7 +165,7 @@ function panelProps(open: boolean, visible: boolean, labelledBy: string, qa: str
 
 /** Bottom sheet for phones. The handle can be dragged down to close it. */
 export function Sheet({ open, onClose, labelledBy, children, initialFocus, qa }: BaseProps) {
-  const { mounted, visible } = usePresence(open, SHEET_MS)
+  const { mounted, visible } = usePresence(open, SHEET_OUT_MS)
   const panelRef = useRef<HTMLDivElement>(null)
   useModal(open && mounted, panelRef, onClose, initialFocus)
 
@@ -204,15 +206,16 @@ export function Sheet({ open, onClose, labelledBy, children, initialFocus, qa }:
   }
 
   if (!mounted) return null
+  const duration = visible ? SHEET_IN_MS : SHEET_OUT_MS
   return createPortal(
     <div className={cx('fixed inset-0 z-50', !open && 'pointer-events-none')}>
-      <Backdrop visible={visible} onClose={onClose} duration={SHEET_MS} />
+      <Backdrop visible={visible} onClose={onClose} duration={duration} />
       <div
         ref={panelRef}
-        {...panelProps(open, visible, labelledBy, qa, SHEET_MS)}
+        {...panelProps(open, visible, labelledBy, qa, duration)}
         className={cx(
           'absolute inset-x-0 bottom-0 mx-auto flex max-h-[90dvh] w-full max-w-[640px] flex-col overflow-hidden rounded-t-panel bg-surface shadow-overlay outline-none',
-          'transition-transform ease-soft will-change-transform',
+          'transition-transform ease-sheet will-change-transform',
           visible ? 'translate-y-0' : 'translate-y-full',
         )}
       >
@@ -310,23 +313,56 @@ export function FormSheet({ open, onClose, labelledBy, children, initialFocus, q
   )
 }
 
-/** Side menu for phones. It slides in from the start edge, so it mirrors with the language. */
-export function Drawer({ open, onClose, labelledBy, children, initialFocus, qa }: BaseProps) {
-  const { mounted, visible } = usePresence(open, SHEET_MS)
+const VIEWER_IN_MS = 220
+const VIEWER_OUT_MS = 180
+
+/**
+ * A video (a reel) across the whole window, on black, on phones and computers alike: it fades in as it grows a
+ * hair into place, and fades out the same way. Modal like every panel: Escape, Back and its own close button
+ * close it; there is no page around it to tap.
+ */
+export function Lightbox({ open, onClose, labelledBy, children, initialFocus, qa }: BaseProps) {
+  const { mounted, visible } = usePresence(open, VIEWER_OUT_MS)
   const panelRef = useRef<HTMLDivElement>(null)
   useModal(open && mounted, panelRef, onClose, initialFocus)
   if (!mounted) return null
+  const duration = visible ? VIEWER_IN_MS : VIEWER_OUT_MS
   return createPortal(
     <div className={cx('fixed inset-0 z-50', !open && 'pointer-events-none')}>
-      <Backdrop visible={visible} onClose={onClose} duration={SHEET_MS} />
       <div
         ref={panelRef}
-        {...panelProps(open, visible, labelledBy, qa, SHEET_MS)}
+        {...panelProps(open, visible, labelledBy, qa, duration)}
+        className={cx(
+          'absolute inset-0 flex flex-col overflow-hidden bg-black outline-none',
+          'transition-[opacity,transform] ease-soft will-change-[opacity,transform]',
+          visible ? 'scale-100 opacity-100' : 'scale-[0.98] opacity-0',
+        )}
+      >
+        {children}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+/** Side menu for phones. It slides in from the start edge, so it mirrors with the language. */
+export function Drawer({ open, onClose, labelledBy, children, initialFocus, qa }: BaseProps) {
+  const { mounted, visible } = usePresence(open, SHEET_OUT_MS)
+  const panelRef = useRef<HTMLDivElement>(null)
+  useModal(open && mounted, panelRef, onClose, initialFocus)
+  if (!mounted) return null
+  const duration = visible ? SHEET_IN_MS : SHEET_OUT_MS
+  return createPortal(
+    <div className={cx('fixed inset-0 z-50', !open && 'pointer-events-none')}>
+      <Backdrop visible={visible} onClose={onClose} duration={duration} />
+      <div
+        ref={panelRef}
+        {...panelProps(open, visible, labelledBy, qa, duration)}
         className={cx(
           // Edge to edge, square: the panel reads as one clean sheet beside the darkened page (the line keeps the
           // edge sharp in dark mode).
           'absolute inset-y-0 start-0 flex w-[min(296px,84vw)] flex-col overflow-y-auto overscroll-contain border-e border-line bg-surface shadow-overlay outline-none',
-          'pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] transition-transform ease-soft will-change-transform',
+          'pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] transition-transform ease-sheet will-change-transform',
           visible ? 'translate-x-0' : 'ltr:-translate-x-full rtl:translate-x-full',
         )}
       >

@@ -13,10 +13,6 @@ export interface LiveMessages {
   noPages: string
   noPagesBody: string
   connectPages: string
-  postsFailed: string
-  /** Under it (Facebook or Instagram). */
-  postsFailedBody: string
-  retry: string
   notConnected: string
   notConnectedBody: string
   reconnect: string
@@ -28,7 +24,6 @@ export interface LiveMessages {
   noCommentsBody: string
   /** Back from Meta's Unified Login: what became of connecting Instagram (instagram=… in the address). */
   instagram: Record<string, string>
-  postsFailedInstagram: string
   checkoutNote: string
   order: string
   ordering: string
@@ -118,9 +113,6 @@ const ckb: LiveMessages = {
   noPages: 'هیچ پەیجێک نەبەسترایەوە',
   noPagesBody: 'دووبارە بچۆ ژوورەوە و پەیجەکانت هەڵبژێرە.',
   connectPages: 'بەستنەوەی پەیجەکان',
-  postsFailed: 'پۆستەکان نەخوێندرانەوە',
-  postsFailedBody: 'زۆرجار کاتییە؛ کەمێکی تر هەوڵ بدەرەوە.',
-  retry: 'دووبارە هەوڵدانەوە',
   notConnected: 'ئەم پەیجە بە Welambot نەبەستراوەتەوە',
   notConnectedBody: 'دووبارە بە فەیسبووک بچۆ ژوورەوە و ڕێگە بەم پەیجە بدە.',
   reconnect: 'دووبارە بەستنەوە',
@@ -138,7 +130,6 @@ const ckb: LiveMessages = {
     closed: 'Welambot ئێستا داخراوە. کەمێکی تر هەوڵ بدەوە.',
     too_many_requests: 'هەوڵی زۆر درا. چەند خولەکێک چاوەڕێ بکە.',
   },
-  postsFailedInstagram: 'پۆستەکان نەخوێندرانەوە',
   checkoutNote: 'دوای ناردن، تیمی Welambot بۆ پارەدان پەیوەندیت پێوە دەکات.',
   order: 'ناردنی داواکاری',
   ordering: 'دەنێردرێت…',
@@ -224,9 +215,6 @@ const ar: LiveMessages = {
   noPages: 'لم تصل أي صفحة مع تسجيل دخولك',
   noPagesBody: 'سجّل الدخول مجددًا واختر صفحاتك.',
   connectPages: 'ربط الصفحات',
-  postsFailed: 'تعذّرت قراءة المنشورات',
-  postsFailedBody: 'غالبًا مؤقت؛ حاول بعد قليل.',
-  retry: 'إعادة',
   notConnected: 'هذه الصفحة غير مربوطة بـ Welambot',
   notConnectedBody: 'سجّل الدخول بفيسبوك مجددًا واسمح بهذه الصفحة.',
   reconnect: 'إعادة الربط',
@@ -244,7 +232,6 @@ const ar: LiveMessages = {
     closed: 'Welambot مغلق الآن. حاول بعد قليل.',
     too_many_requests: 'محاولات كثيرة. انتظر بضع دقائق.',
   },
-  postsFailedInstagram: 'تعذّرت قراءة المنشورات',
   checkoutNote: 'بعد الإرسال يتواصل معك فريق Welambot للدفع.',
   order: 'إرسال الطلب',
   ordering: 'جارٍ الإرسال…',
@@ -330,9 +317,6 @@ const en: LiveMessages = {
   noPages: 'No page came with your sign-in',
   noPagesBody: 'Sign in again and choose your pages.',
   connectPages: 'Connect pages',
-  postsFailed: "Couldn't read the posts",
-  postsFailedBody: 'Usually brief; try again in a moment.',
-  retry: 'Try again',
   notConnected: "This page isn't connected to Welambot",
   notConnectedBody: 'Sign in with Facebook again and allow this page.',
   reconnect: 'Connect again',
@@ -350,7 +334,6 @@ const en: LiveMessages = {
     closed: 'Welambot is closed right now. Try again soon.',
     too_many_requests: 'Too many tries. Wait a few minutes.',
   },
-  postsFailedInstagram: "Couldn't read the posts",
   checkoutNote: "After you send it, Welambot's team contacts you about payment.",
   order: 'Send the order',
   ordering: 'Sending…',

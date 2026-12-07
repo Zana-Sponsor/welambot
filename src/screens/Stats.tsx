@@ -1,13 +1,14 @@
 import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { DayChart } from '../components/DayChart'
-import { ChartColumn, Info, MessageCircle, MessagesSquare, Send, ThumbsUp, type IconComponent } from '../components/icons'
+import { Info, MessageCircle, MessagesSquare, Send, ThumbsUp, type IconComponent } from '../components/icons'
 import { ScreenLoader } from '../components/Loader'
 import { MediaArt } from '../components/MediaArt'
-import { EmptyState, ScreenHeader, Tabs } from '../components/ui'
+import { EmptyNote, ScreenHeader, Tabs } from '../components/ui'
 import { selectedPage, useApp, type Post, type Template } from '../data/store'
 import { topicKey, useStats, type PageStats, type StatCounts, type StatsPeriod } from '../data/stats'
 import { formatNumber } from '../i18n'
+import { EMPTY } from '../i18n/empty'
 import { statsText } from '../i18n/stats'
 import { cx } from '../lib/cx'
 
@@ -112,7 +113,7 @@ function TopPosts({ stats, posts, templates }: { stats: PageStats; posts: readon
                 <MediaArt type={post?.type ?? 'post'} label={post?.caption ?? w.post} src={post?.image} thumb />
               </div>
               <div className="min-w-0 flex-1">
-                <p dir="auto" className="line-clamp-2 text-start text-label text-fg">
+                <p dir="auto" className="line-clamp-2 text-start text-label text-fg [overflow-wrap:anywhere]">
                   {post?.caption || w.post}
                 </p>
                 {/* What this post's comments asked most. */}
@@ -195,19 +196,9 @@ export function StatsScreen({ period }: { period: StatsPeriod }) {
 
   let body
   if (!stats && status === 'loading') body = <ScreenLoader label={t.common.loading} className="mt-5 rounded-card border border-line bg-surface py-16 shadow-card" />
-  else if (!stats) {
-    body = (
-      <div className="mt-5">
-        <EmptyState icon={ChartColumn} title={w.failed} body={w.failedBody} action={{ label: w.retry, onClick: retry, qa: 'stats-retry' }} />
-      </div>
-    )
-  } else if (stats.totals.comments === 0) {
-    body = (
-      <div data-qa="stats-empty" className="mt-5">
-        <EmptyState icon={ChartColumn} title={w.emptyTitle} body={w.emptyBody} action={{ label: w.emptyAction, to: '/posts' }} />
-      </div>
-    )
-  } else body = <StatsBody stats={stats} />
+  else if (!stats) body = <EmptyNote qa="stats-failed" text={EMPTY.statsFailed} retry={{ onClick: retry, qa: 'stats-retry' }} className="mt-5" />
+  else if (stats.totals.comments === 0) body = <EmptyNote qa="stats-empty" text={EMPTY.stats} className="mt-5" />
+  else body = <StatsBody stats={stats} />
 
   return (
     <div data-qa="stats-screen" data-period={period}>

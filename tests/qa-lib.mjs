@@ -650,8 +650,8 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
     })
     .map(describe)
 
-  // Corners from one scale (index.css --radius-*): 6 px (tags and small marks), 8 px (buttons, fields, rows),
-  // 10 px (cards), 12 px (sheets, dialogs, menus), 16 px (a chat bubble in the reply preview) or a pill.
+  // Corners from one scale (index.css --radius-*): 6 px (tags and small marks), 8 px (fields, rows), 10 px
+  // (cards and buttons), 12 px (sheets, dialogs, menus), 16 px (a chat bubble in the reply preview) or a pill.
   // Anything else is off-scale.
   const RADII = [6, 8, 10, 12, 16]
   const rounded = []
@@ -702,7 +702,7 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
   const solidBadge = (s) => s.dataset.style === 'solid' && Boolean(s.closest('[data-qa=package-icon], [data-qa=plan-badge]'))
   const offStroke = icons.filter((s) => s.getAttribute('stroke-width') !== '2' && !solidBadge(s) && !(s.dataset.icon === 'check' && s.closest('[data-qa=check], [data-qa=selected]'))).length
 
-  // Buttons have one shape everywhere (components/ui/button.tsx): as tall as the device's controls, 8px corners,
+  // Buttons have one shape everywhere (components/ui/button.tsx): as tall as the device's controls, 10px corners,
   // 16px either side of the words and at least 96px wide (a square when it holds an icon alone), its icons 16px.
   const control = parseFloat(style(document.documentElement).getPropertyValue('--wb-control'))
   const offButtons = []
@@ -714,7 +714,7 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
     const iconSizes = [...el.querySelectorAll('svg')].filter((svg) => !invisible(svg)).map((svg) => Math.round(svg.getBoundingClientRect().width))
     const wrong = [
       Math.abs(r.height - control) > 0.5 && `height ${Math.round(r.height)}`,
-      s.borderTopLeftRadius !== '8px' && `corners ${s.borderTopLeftRadius}`,
+      s.borderTopLeftRadius !== '10px' && `corners ${s.borderTopLeftRadius}`,
       !square && (s.paddingInlineStart !== '16px' || s.paddingInlineEnd !== '16px') && `sides ${s.paddingInlineStart}/${s.paddingInlineEnd}`,
       !square && r.width < 95.5 && `width ${Math.round(r.width)}`,
       iconSizes.some((size) => size !== 16) && `icons ${iconSizes.join('/')}`,

@@ -164,6 +164,11 @@ export interface Graph {
   /** Points the app's notifications for an object ('page', 'instagram') at `callbackUrl` (the app side of the webhook). */
   subscribeApp(callbackUrl: string, verifyToken: string, object: 'page' | 'instagram', fields: readonly string[]): Promise<void>
   posts(pageId: string, pageToken: string, limit: number): Promise<GraphPost[]>
+  /**
+   * A post's or reel's video file, to watch it in the app: Facebook's (or Instagram's) address for it, which works
+   * for a while; null when it has no video.
+   */
+  video(postId: string, token: string, platform: MetaPlatform): Promise<string | null>
   /** Answers a comment in public; returns the new comment's id. */
   reply(commentId: string, pageToken: string, message: string): Promise<string>
   like(commentId: string, pageToken: string): Promise<void>
@@ -397,6 +402,27 @@ export function createGraph(settings: GraphSettings, doFetch: Fetch = fetch): Gr
         })
       }
       return posts
+    },
+
+    async video(postId, token, platform) {
+      const https = (value: unknown): string | null => (typeof value === 'string' && /^https:\/\//.test(value) ? value : null)
+      if (platform === 'instagram') {
+        // A video's (or a reel's) media_url is the file itself.
+        const media = await call<{ media_type?: unknown; media_url?: unknown }>('GET', `/${encodeURIComponent(postId)}`, { token, query: { fields: 'media_type,media_url' } })
+        return media.media_type === 'VIDEO' ? https(media.media_url) : null
+      }
+      // A Facebook post's attachment: a video's file is its media's source; failing that, the video it points at.
+      const post = await call<{ attachments?: { data?: { media?: { source?: unknown }; target?: { id?: unknown } }[] } }>('GET', `/${encodeURIComponent(postId)}`, {
+        token,
+        query: { fields: 'attachments{media,type,target}' },
+      })
+      const first = post.attachments?.data?.[0]
+      const source = https(first?.media?.source)
+      if (source) return source
+      const target = first?.target?.id
+      if (typeof target !== 'string' || !/^\d{1,40}$/.test(target)) return null
+      const video = await call<{ source?: unknown }>('GET', `/${encodeURIComponent(target)}`, { token, query: { fields: 'source' } })
+      return https(video.source)
     },
 
     async reply(commentId, pageToken, message) {

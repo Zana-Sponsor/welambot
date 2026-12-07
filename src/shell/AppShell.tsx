@@ -24,12 +24,12 @@ import { bootActive, bootDone, holdBoot } from '../lib/boot'
 import { PublicHeader } from './PublicHeader'
 import { pausableOf } from './nav'
 import { ReplyPanel } from '../screens/ReplyPanel'
+import { ReelPlayer } from '../screens/ReelPlayer'
 import { TemplatesScreen } from '../screens/Templates'
 import { editorReady, loadEditor } from '../screens/templateParts'
 import { ConfirmPanel } from './ConfirmPanel'
 import { NOTIFICATIONS_TITLE_ID, NotificationsList, PAGES_TITLE_ID, PagesList } from './Panels'
 import { SidebarContent } from './Sidebar'
-import { SiteFooter } from './SiteFooter'
 
 // The legal texts and the price panel are separate downloads, loaded when opened.
 const LegalScreen = lazy(() => import('../screens/Legal').then((module) => ({ default: module.LegalScreen })))
@@ -340,6 +340,7 @@ function AppPanels({
       )}
 
       <ReplyPanel />
+      <ReelPlayer />
       <ConfirmPanel />
     </>
   )
@@ -366,8 +367,8 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
   const paused = pausedName ? pausedScreen(status, pausedName) : null
 
   return (
-    // A column the height of the screen at least, so the footer Home ends with sits at the bottom even when there
-    // is little above it. Clipped sideways: a screen sliding in from the side (ScreenFrame) never widens the page.
+    // A column the height of the screen at least. Clipped sideways: a screen sliding in from the side (ScreenFrame)
+    // never widens the page.
     <div className="flex min-h-dvh flex-col overflow-x-clip bg-canvas lg:ps-[248px]">
       <SkipLink />
       {isDesktop && (
@@ -393,8 +394,6 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
           </Suspense>
         </ErrorBoundary>
       </main>
-      {/* Home ends with the landing page's footer: About Welambot, the policies, social media, the address, the language. */}
-      {shown.route.name === 'home' && !paused && <SiteFooter app />}
       {/* The way back to the top of a long screen; each screen starts without it. */}
       <ScrollTop key={`${screenKey(shown.route, shown.path)}|${shown.pageId}`} />
       <AppPanels isDesktop={isDesktop} switcherRef={switcherRef} bellRef={bellRef} />

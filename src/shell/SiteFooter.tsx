@@ -17,18 +17,16 @@ function AboutGroup({ title, children }: { title: string; children: ReactNode })
 }
 
 /*
- * The footer that closes the landing page and, in the app, Home: the policies, where to follow Welambot, and the
- * address, in three even columns (two on phones, the address under them); below them the rights and the language.
- * Its columns follow its own width (a container query), so beside the app's side menu it lays out as on a page that
- * wide. Its name, About Welambot, is for screen readers (and the landing page's "About" link leads here). No logo or
- * name shown (the bar above carries them) and no extra icons; Telegram and the phone are in the landing page's
- * Contact, so they are not repeated. `app`: as wide as the app's screens (1040px, the edges of their content),
- * instead of the landing page's 1200px.
+ * The footer that closes the landing page (the app itself has none): the policies, where to follow Welambot, and
+ * the address, in three even columns (two on phones, the address under them); below them the rights and the
+ * language. Its columns follow its own width (a container query). Its name, About Welambot, is for screen readers
+ * (and the landing page's "About" link leads here). No logo or name shown (the bar above carries them) and no extra
+ * icons; Telegram and the phone are in the landing page's Contact, so they are not repeated.
  */
-export function SiteFooter({ id, app = false, className }: { id?: string; app?: boolean; className?: string }) {
+export function SiteFooter({ id, className }: { id?: string; className?: string }) {
   const { t } = useSettings()
   const [facebook] = t.landing.platforms
-  const width = cx('mx-auto px-4 lg:px-8', app ? 'max-w-[1040px]' : 'max-w-[1200px]')
+  const width = 'mx-auto max-w-[1200px] px-4 lg:px-8'
   return (
     <footer id={id} aria-labelledby="about-title" data-qa="site-footer" className={cx('@container border-t border-line bg-subtle', className)}>
       <h2 id="about-title" className="sr-only">

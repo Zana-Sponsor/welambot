@@ -26,12 +26,7 @@ export interface StatsMessages {
   replies: (count: string) => string
   post: string
   emptyTitle: string
-  emptyBody: string
-  emptyAction: string
   messageNote: string
-  failed: string
-  failedBody: string
-  retry: string
   /** What the comments asked (the templates' questions). */
   askedTitle: string
   askedHint: string
@@ -60,12 +55,7 @@ const ckb: StatsMessages = {
   replies: (count) => `${count} وەڵام`,
   post: 'پۆست',
   emptyTitle: 'هێشتا هیچ ئامارێک نییە',
-  emptyBody: 'دوای چالاککردنی وەڵامدانەوە دەردەکەون.',
-  emptyAction: 'بینینی پۆستەکان',
   messageNote: 'نامەی تایبەت تەنها بۆ پرۆفایلی کەسی دەچێت، یەک جار بۆ هەر کۆمێنتێک.',
-  failed: 'ئامارەکان بار نەبوون',
-  failedBody: 'پەیوەندی ئینتەرنێتەکەت بپشکنە.',
-  retry: 'دووبارە هەوڵبدەوە',
   askedTitle: 'کۆمێنتەکان لەسەر چی بوون',
   askedHint: 'بەپێی پرسیارەکانی قاڵبەکانت',
   topics: { price: 'نرخ', address: 'ناونیشان', delivery: 'گەیاندن', phone: 'ژمارەی پەیوەندی', hours: 'کاتی کار', size: 'قەبارە و ڕەنگ', custom: 'پرسیاری تایبەت' },
@@ -92,12 +82,7 @@ const ar: StatsMessages = {
   replies: (count) => `الردود: ${count}`,
   post: 'منشور',
   emptyTitle: 'لا توجد إحصاءات بعد',
-  emptyBody: 'تظهر بعد تفعيل الرد التلقائي.',
-  emptyAction: 'عرض المنشورات',
   messageNote: 'تُرسل الرسالة الخاصة للحسابات الشخصية فقط، مرة لكل تعليق.',
-  failed: 'تعذّر تحميل الإحصاءات',
-  failedBody: 'تحقّق من اتصالك بالإنترنت.',
-  retry: 'إعادة المحاولة',
   askedTitle: 'عمّ سألت التعليقات',
   askedHint: 'حسب أسئلة قوالبك',
   topics: { price: 'السعر', address: 'العنوان', delivery: 'التوصيل', phone: 'رقم التواصل', hours: 'أوقات الدوام', size: 'القياس واللون', custom: 'سؤال خاص' },
@@ -124,12 +109,7 @@ const en: StatsMessages = {
   replies: (count) => `${count} replies`,
   post: 'Post',
   emptyTitle: 'No statistics yet',
-  emptyBody: 'They appear once replies are turned on.',
-  emptyAction: 'View posts',
   messageNote: 'Private messages go only to personal profiles, once per comment.',
-  failed: 'The statistics could not load',
-  failedBody: 'Check your internet connection.',
-  retry: 'Try again',
   askedTitle: 'What comments asked about',
   askedHint: 'By your templates’ questions',
   topics: { price: 'Price', address: 'Address', delivery: 'Delivery', phone: 'Contact number', hours: 'Opening hours', size: 'Size and colour', custom: 'Your own question' },

@@ -4,8 +4,9 @@ import { useSettings } from '../app/settings'
 import { ArrowLeft, Plus } from '../components/icons'
 import { MediaArt } from '../components/MediaArt'
 import { Modal, PanelHeader } from '../components/Overlay'
-import { buttonClass, RadioMark, toast } from '../components/ui'
+import { buttonClass, EmptyNote, RadioMark, toast } from '../components/ui'
 import { assignTemplate, useApp, useFreezableApp, type Post } from '../data/store'
+import { EMPTY } from '../i18n/empty'
 import { cx } from '../lib/cx'
 import { loadEditor, TemplateEditor, templateSummary } from './templateParts'
 
@@ -72,7 +73,7 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
           <div aria-hidden="true" className="w-12 shrink-0 overflow-hidden rounded-mark">
             <MediaArt type={post.type} label={post.caption} thumb src={post.image} />
           </div>
-          <p dir="auto" className="line-clamp-2 min-w-0 flex-1 text-start text-label text-fg-2">
+          <p dir="auto" className="line-clamp-2 min-w-0 flex-1 text-start text-label text-fg-2 [overflow-wrap:anywhere]">
             {post.caption}
           </p>
         </div>
@@ -83,7 +84,7 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
         {/* The templates and "new template" as one rounded group. */}
         <div className="overflow-hidden rounded-control border border-line">
           {app.templates.length === 0 ? (
-            <p className="px-4 py-6 text-center text-label text-fg-2">{t.reply.noTemplates}</p>
+            <EmptyNote qa="reply-templates-empty" text={EMPTY.templates} compact />
           ) : (
             <div role="radiogroup" aria-labelledby="reply-choose" className="divide-y divide-line">
               {app.templates.map((template) => {

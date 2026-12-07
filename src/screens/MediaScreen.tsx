@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { mediaPath, useRouterActions, type MediaFilter } from '../app/router'
 import { useSettings } from '../app/settings'
-import { Clapperboard, FileText, Search } from '../components/icons'
-import { buttonClass, EmptyState, inputClass, ScreenHeader, Tabs, toast } from '../components/ui'
+import { buttonClass, EmptyNote, inputClass, ScreenHeader, Tabs, toast } from '../components/ui'
 import { activeCount, deactivateAll, planInfo, postsState, restoreActive, selectedPage, useApp, type MediaType, type Post } from '../data/store'
 import { isUnlimited } from '../data/catalog'
 import { formatNumber } from '../i18n'
+import { EMPTY } from '../i18n/empty'
 import { cx } from '../lib/cx'
 import { sortNewest } from './Home'
 import { PostsWaiting, Reconnect } from './LiveBits'
@@ -56,7 +56,6 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
   const [shown, setShown] = useState(PAGE_SIZE)
   useEffect(() => setShown(PAGE_SIZE), [filter])
   const info = planInfo(app, page)
-  const templateNames = useMemo(() => new Map(app.templates.map((tpl) => [tpl.id, tpl.name])), [app.templates])
 
   const all = useMemo(() => (page ? sortNewest(app.posts.filter((p) => p.pageId === page.id && p.type === type)) : []), [app.posts, page, type])
   const items = useMemo(() => {
@@ -74,7 +73,9 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
         sub={
           // What is on, then (Posts, while something is) the way to turn it all off.
           <span className="flex flex-wrap items-center gap-x-1.5">
-            <span className="tabular-nums">{isUnlimited(info.limit) ? t.media.usageUnlimited(formatNumber(info.used)) : t.media.usage(formatNumber(info.used), formatNumber(info.limit))}</span>
+            <span data-qa="media-usage" className="tabular-nums">
+              {isUnlimited(info.limit) ? t.media.usageUnlimited(formatNumber(info.used)) : t.media.usage(formatNumber(info.used), formatNumber(info.limit))}
+            </span>
             {type === 'post' && activeCount(app, page.id) > 0 && (
               <>
                 <span aria-hidden="true">·</span>
@@ -112,39 +113,18 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
       >
         <div className="mt-4">
           {__LIVE__ && loading !== 'ready' ? (
-            <PostsWaiting state={loading} pageId={page.id} instagram={page.platform === 'instagram'} />
+            <PostsWaiting state={loading} pageId={page.id} />
           ) : all.length === 0 ? (
-            <EmptyState
-              icon={type === 'post' ? FileText : Clapperboard}
-              title={type === 'post' ? t.media.emptyPosts : t.media.emptyReels}
-              body={type === 'post' ? t.media.emptyPostsBody : t.media.emptyReelsBody}
-            />
+            <EmptyNote text={type === 'post' ? EMPTY.posts : EMPTY.reels} />
           ) : items.length === 0 && query.trim() ? (
-            <EmptyState
-              icon={Search}
-              title={t.media.noResults}
-              body={t.media.noResultsBody}
-              action={{
-                label: t.media.clearSearch,
-                onClick: () => {
-                  setQuery('')
-                  search.current?.focus()
-                },
-                qa: 'search-clear',
-              }}
-            />
-          ) : items.length === 0 ? (
-            // Nothing with this status (no word searched): the way back to all of them.
-            <EmptyState
-              icon={type === 'post' ? FileText : Clapperboard}
-              title={t.media.noResults}
-              body={t.media.noneInFilter}
-              action={{ label: t.common.seeAll, onClick: () => navigate(mediaPath(type, 'all'), { replace: true }), qa: 'filter-clear' }}
-            />
+            <EmptyNote text={EMPTY.results} />
+          ) : items.length === 0 && filter !== 'all' ? (
+            // Nothing with this status (no word searched): which status is empty, in one line.
+            <EmptyNote text={EMPTY.status[type][filter]} />
           ) : (
             <div className="grid items-start gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
               {items.slice(0, shown).map((post) => (
-                <PostCard key={post.id} post={post} page={page} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} canLike={page?.canLike !== false} />
+                <PostCard key={post.id} post={post} page={page} canLike={page?.canLike !== false} />
               ))}
             </div>
           )}

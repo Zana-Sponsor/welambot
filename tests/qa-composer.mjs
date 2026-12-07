@@ -120,7 +120,7 @@ const lockRight = (l) =>
   l.gaps.artTitle === 16 &&
   l.gaps.titleBody === 4 &&
   l.gaps.bodyButton === 20 &&
-  JSON.stringify(l.sizes) === '[16,14]' &&
+  JSON.stringify(l.sizes) === '[18,14]' &&
   l.href === '/plans' &&
   !l.primary
 
@@ -213,7 +213,11 @@ export async function composerStatic() {
   check('Permissions-Policy lets this site (and only it) use the microphone', /(^|,\s*)microphone=\(self\)(,|$)/.test(permissions), permissions)
   check('…and keeps the camera, location, payment and the rest shut', ['camera', 'geolocation', 'payment', 'usb'].every((name) => new RegExp(`${name}=\\(\\)`).test(permissions)), permissions)
   const media = (/media-src ([^;]+)(;|$)/.exec(csp)?.[1] ?? '').trim().split(/\s+/).sort()
-  check('Content-Security-Policy: sound plays from the site, from a recording in the page (blob:) and from the API, nothing else', JSON.stringify(media) === JSON.stringify(["'self'", 'blob:', 'https://api.welambot.com'].sort()), media.join(' '))
+  check(
+    'Content-Security-Policy: sound and video play from the site, from a recording in the page (blob:), from the API and (a reel, watched in the app) from Facebook’s and Instagram’s video servers, nothing else',
+    JSON.stringify(media) === JSON.stringify(["'self'", 'blob:', 'https://api.welambot.com', 'https://*.fbcdn.net', 'https://*.cdninstagram.com'].sort()),
+    media.join(' '),
+  )
   check('…the recorder’s worklet is the site’s own file (script-src stays on the site: no unsafe-inline, no unsafe-eval)', /script-src[^;]*'self'/.test(csp) && !/unsafe-(inline|eval)/.test(csp))
 
   const html = readFileSync(path.join(DIST, 'index.html'), 'utf8')

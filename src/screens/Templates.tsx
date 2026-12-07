@@ -3,8 +3,9 @@ import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { FormSheet, PanelHeader } from '../components/Overlay'
 import { LayoutTemplate, Pencil, Plus, Trash2 } from '../components/icons'
-import { buttonClass, EmptyState, ScreenHeader, toast } from '../components/ui'
+import { buttonClass, EmptyNote, EmptyState, ScreenHeader, toast } from '../components/ui'
 import { useApp, type Template } from '../data/store'
+import { EMPTY } from '../i18n/empty'
 import { loadEditor, TemplateEditor, templateSummaryParts } from './templateParts'
 
 const SHEET_TITLE = 'template-sheet-title'
@@ -35,7 +36,7 @@ export function TemplatesScreen({ editing = null }: { editing?: string | null })
         }
       />
       {app.templates.length === 0 ? (
-        <EmptyState icon={LayoutTemplate} title={t.templates.empty} body={t.templates.emptyHint} action={{ label: t.templates.new, to: '/templates/new', qa: 'templates-empty-new' }} />
+        <EmptyNote qa="templates-empty" text={EMPTY.templates} />
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
           {app.templates.map((template) => (
