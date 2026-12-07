@@ -213,15 +213,30 @@ function update(next: Partial<AppState>) {
   listeners.forEach((listener) => listener())
 }
 
+/** Out of view this long, the live account is read again on coming back. */
+const AWAY_MS = 60_000
+
 const live = __LIVE__ ? createLive({ get: () => state, set: update }) : null
 if (live) {
   void live.boot()
-  // While the app is open and in view: the notices, once a minute and on coming back.
+  // While the app is open and in view: the notices, once a minute and on coming back. Back after a minute or more
+  // out of view (the real-time line has closed by then, and a phone may keep the app asleep far longer): all the
+  // account shows (its pages and plans, purchases, offers and notices) again, as opening the app afresh would.
   const beat = () => {
     if (document.visibilityState === 'visible') void live.pulse()
   }
   window.setInterval(beat, 60_000)
-  document.addEventListener('visibilitychange', beat)
+  let hiddenAt = 0
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now()
+      return
+    }
+    const away = hiddenAt > 0 && Date.now() - hiddenAt >= AWAY_MS
+    hiddenAt = 0
+    if (away) void live.refreshAccount()
+    else beat()
+  })
 
   // Real time (data/realtime.ts, a download of its own): while someone is signed in, the server says at once what
   // changed, and the app asks for it then instead of waiting for the minute.

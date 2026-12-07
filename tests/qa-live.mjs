@@ -421,6 +421,11 @@ async function main() {
       // running: its card counts down in Plans, every package 10% off, and the server prices the order with it.
       for (const waiting of await api.store.listOrders({ limit: 10, pageId, status: 'pending' })) await api.store.updateOrder(waiting.id, { status: 'cancelled' }, new Date())
       await api.store.updatePage(pageId, { plan: { packageId: 'basic', postLimit: 1_000_000, startsAt: new Date(Date.now() - 40 * DAY), endsAt: new Date(Date.now() - DAY), orderId: null, source: 'admin', closedAt: new Date() } }, new Date())
+      await page.goto(`${ctx.BASE}/plans`)
+      await until('[data-qa=plans-screen]', 'Plans, the plan ended')
+      const noneYet = (await page.locator('[data-qa=weekly-offer]').count()) === 0
+      // Written straight to the database, the offer reaches the open app by no real-time line: only by the app
+      // reading the account again when it comes back after a minute away.
       const { weeklyOfferNotice, WEEKLY_LASTS_MS } = await import('../server/src/special-offers.ts')
       const weeklyPage = await api.store.findPage(pageId)
       const weekly = { id: 'spo_qa_weekly', pageId, userId: weeklyPage.ownerId, packageId: null, price: null, percent: 10, note: '', endsAt: new Date(Date.now() + WEEKLY_LASTS_MS), status: 'open', orderId: null, noticeId: null, createdAt: new Date(), createdBy: 'system', updatedAt: new Date() }
@@ -428,8 +433,23 @@ async function main() {
       weekly.noticeId = weeklyNote.id
       await api.store.createSpecialOffer(weekly)
       await api.store.createNotice(weeklyNote)
-      await page.goto(`${ctx.BASE}/plans`)
-      await until('[data-qa=weekly-offer]', 'the weekly offer')
+      // The phone puts the app away for over a minute, then brings it back (the same page, not reloaded).
+      await page.evaluate(() => {
+        window.__qaKept = true
+        const real = Date.now
+        const show = (state) => {
+          Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => state === 'hidden' })
+          document.dispatchEvent(new Event('visibilitychange'))
+        }
+        show('hidden')
+        Date.now = () => real.call(Date) + 61_000
+        show('visible')
+        Date.now = real
+      })
+      await until('[data-qa=weekly-offer]', 'the weekly offer, on coming back')
+      const kept = await page.evaluate(() => window.__qaKept === true)
+      check('Back after a minute away, the app reads the account again: the weekly offer sent meanwhile shows in Plans, without a reload', noneYet && kept, JSON.stringify({ noneYet, kept }))
       const weeklyCard = await page.evaluate(() => ({
         title: document.querySelector('[data-qa=weekly-offer] h2')?.textContent ?? '',
         hours: document.querySelector('[data-qa=countdown-hours]')?.textContent ?? '',

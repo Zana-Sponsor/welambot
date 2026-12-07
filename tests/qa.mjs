@@ -4208,6 +4208,55 @@ async function resilience() {
     await context.close()
   })
 
+  await step('A new version, deployed while the app is kept open', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+    const running = await page.evaluate(() => document.querySelector('script[type="module"][src]')?.getAttribute('src') ?? '')
+    // The site now names another app script in index.html, as after a deploy; the page's own loads still get the real one.
+    let reads = 0
+    await page.route(`${BASE()}/`, async (route) => {
+      if (route.request().resourceType() !== 'fetch') return route.continue()
+      reads += 1
+      const response = await route.fetch()
+      await route.fulfill({ response, body: (await response.text()).replace(running, '/assets/index-qa-new-version.js') })
+    })
+    // The phone puts the app away and brings it back (no reload of its own).
+    const awayAndBack = () =>
+      page.evaluate(async () => {
+        for (const state of ['hidden', 'visible']) {
+          Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => state === 'hidden' })
+          document.dispatchEvent(new Event('visibilitychange'))
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+      })
+    // Something being written (the template editor open): it waits.
+    await page.click('[data-qa=template-new]')
+    await page.locator('[data-qa=template-form]').waitFor()
+    await page.evaluate(() => {
+      window.__qaKept = true
+    })
+    await awayAndBack()
+    await page.waitForTimeout(1200)
+    const kept = await page.evaluate(() => window.__qaKept === true && Boolean(document.querySelector('[data-qa=template-form]')))
+    check('Coming back to an app kept open, it reads index.html again; a new version found while a window is open waits (nothing written is lost)', running.startsWith('/assets/') && reads === 1 && kept, JSON.stringify({ running, reads, kept }))
+    // Nothing open any more: coming back now loads the new version at once (no second check needed).
+    await page.keyboard.press('Escape')
+    await page.locator('[data-qa=template-form]').waitFor({ state: 'detached' })
+    const reloaded = page.waitForEvent('load', { timeout: 8000 }).then(
+      () => true,
+      () => false,
+    )
+    await awayAndBack().catch(() => {})
+    const loaded = await reloaded
+    await page.unroute(`${BASE()}/`)
+    await page.locator('[data-qa=templates-screen]').waitFor()
+    const fresh = await page.evaluate(() => window.__qaKept === undefined)
+    check('…and as soon as nothing is open, coming back reloads it, on the same screen', loaded && fresh && reads === 1 && new URL(page.url()).pathname === '/templates', JSON.stringify({ loaded, fresh, reads, path: new URL(page.url()).pathname }))
+    const bad = unexpected(log)
+    check('…with no errors', bad.errors.length === 0, bad.errors.slice(0, 2).join(' | '))
+    await context.close()
+  })
+
   await step('Offline after loading', async () => {
     const { context, page, log } = await openPage({ width: 390, route: '/home', session: true })
     await context.setOffline(true)
