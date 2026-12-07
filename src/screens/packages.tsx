@@ -32,8 +32,8 @@ export function PackageIcon({ pkg, className, size = 48 }: { pkg: Package; class
   )
 }
 
-/** A list with a small blue dot before each line, the dot level with the line's middle. `quiet`: grey dots. */
-export function DotList({ items, className, strongFirst = false, quiet = false }: { items: string[]; className?: string; strongFirst?: boolean; quiet?: boolean }) {
+/** A list with a small blue dot before each line, the dot level with the line's middle. */
+export function DotList({ items, className, strongFirst = false }: { items: string[]; className?: string; strongFirst?: boolean }) {
   return (
     <ul className={cx('text-label', className)}>
       {items.map((text, index) => (
@@ -42,7 +42,7 @@ export function DotList({ items, className, strongFirst = false, quiet = false }
               English's and Arabic's ink is centred on the 22px line; Kurdish carries more ink above the middle
               (tall letters, the marks over them), so its dot rises 1px: within half a pixel of the ink's middle
               on the landing page's lists, words and numbers alike. */}
-          <span aria-hidden="true" data-qa="bullet" data-round="" className={cx('mt-2 size-1.5 shrink-0 rounded-pill [&:lang(ckb)]:mt-[7px]', quiet ? 'bg-fg-3' : 'bg-accent dark:bg-icon')} />
+          <span aria-hidden="true" data-qa="bullet" data-round="" className="mt-2 size-1.5 shrink-0 rounded-pill bg-accent dark:bg-icon [&:lang(ckb)]:mt-[7px]" />
           <span>{text}</span>
         </li>
       ))}

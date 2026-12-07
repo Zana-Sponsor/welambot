@@ -2324,8 +2324,16 @@ async function planFlows() {
       perMonth.pro2 === 'مانگانە 12,500 د.ع' && perMonth.pro3 === 'مانگانە 11,700 د.ع' && !perMonth.basic && !perMonth.free,
       JSON.stringify(perMonth),
     )
-    const shared = await page.evaluate(() => [...document.querySelectorAll('[data-qa=plans-includes] li')].map((li) => li.innerText.trim()))
-    check('Shared features are listed once under the list, unlimited posts and reels first (every package listed has them)', shared.length === 6 && shared[0] === 'پۆست و ڕیڵی بێ سنوور', JSON.stringify(shared))
+    const plain = await page.evaluate(() => {
+      const title = document.getElementById('packages-title')
+      const r = title?.getBoundingClientRect()
+      return { shared: document.querySelectorAll('[data-qa=plans-includes]').length, titleHidden: Boolean(r && r.width <= 1 && r.height <= 1), title: title?.textContent ?? '' }
+    })
+    check(
+      'Just the list and its button: no heading on screen (its name, for screen readers, stays) and no list of what every package has',
+      plain.shared === 0 && plain.titleHidden && plain.title === 'هەڵبژاردنی پاکێج',
+      JSON.stringify(plain),
+    )
     await page.click('[data-qa=package-option][data-package=basic]')
     check('Choosing another package moves the ✓', (await page.getAttribute('[data-package=basic]', 'aria-checked')) === 'true' && (await count(page, '[data-package=basic] [data-qa=selected]')) === 1 && (await count(page, '[data-qa=plans-screen] [data-qa=selected]')) === 1)
     const buy = await page.evaluate(() => {
@@ -2370,7 +2378,22 @@ async function planFlows() {
     await page.waitForURL('**/plans/history')
     const rows = await page.evaluate(() => [...document.querySelectorAll('[data-qa=history-row]')].map((r) => r.innerText.replace(/\s+/g, ' ')))
     const total = (await text(page, '[data-qa=history-summary]')).replace(/\s+/g, ' ')
-    check('This page’s history: one purchase, with the summary (count and total paid)', rows.length === 1 && rows[0].includes('یەک مانگ') && rows[0].includes('15,000') && total.includes('15,000'), `${rows.join(' | ')} — ${total}`)
+    check('This page’s history: one purchase, under what was paid in all', rows.length === 1 && rows[0].includes('یەک مانگ') && rows[0].includes('15,000') && total.includes('کۆی پارەدراو') && total.includes('15,000'), `${rows.join(' | ')} — ${total}`)
+    const list = await page.evaluate(() => {
+      const card = document.querySelector('[data-qa=history]')
+      const row = document.querySelector('[data-qa=history-row]').getBoundingClientRect()
+      const name = document.querySelector('[data-qa=history-row] span span').getBoundingClientRect()
+      const words = document.querySelector('[data-qa=history-summary] dt').getBoundingClientRect()
+      return {
+        card: getComputedStyle(card).borderTopWidth === '1px',
+        height: Math.round(row.height),
+        // The total's words and the rows' words start on one line, 16px in (right to left: their right edges).
+        lined: Math.abs(words.right - name.right) <= 1,
+        // Paid is the rule: only a waiting or refunded purchase says its state.
+        states: document.querySelectorAll('[data-qa=history] [data-qa=order-status]').length,
+      }
+    })
+    check('One list in one card: 64px rows, their words lined up with the total’s, no state said for a paid purchase', list.card && list.height >= 64 && list.lined && list.states === 0, JSON.stringify(list))
     await page.click('[data-qa=history-row]')
     await page.waitForURL(/\/plans\/history\/o[a-z0-9]+$/)
     check('A row opens that purchase’s summary; the result shows only right after buying', (await count(page, '[data-qa=receipt]')) === 1 && (await count(page, '[data-qa=checkout-success]')) === 0)
@@ -2404,12 +2427,11 @@ async function planFlows() {
     check('A new account’s page: the free plan first, then 1, 2 and 3 months; the best package (3 months) is chosen', radios.join() === 'free:false,basic:false,pro2:false,pro3:true', radios.join())
     await page.click('[data-qa=package-option][data-package=free]')
     const row = (await text(page, '[data-qa=package-option][data-package=free]')).replace(/\s+/g, ' ')
-    const shared = await page.evaluate(() => [...document.querySelectorAll('[data-qa=plans-includes] li')].map((li) => li.innerText.trim()))
     const button = await text(page, '[data-qa=buy]')
     check(
-      'The free plan’s row says its 30 days and its 10 posts (so “unlimited” is not among what every package has); the button starts it (no order summary)',
-      row.includes('30 ڕۆژ') && row.includes('10 پۆستی چالاک') && !shared.includes('پۆست و ڕیڵی بێ سنوور') && button.includes('بێبەرامبەر'),
-      `${row} · ${shared.join(' | ')} · ${button}`,
+      'The free plan’s row says its 30 days and its 10 posts; the button starts it (no order summary)',
+      row.includes('30 ڕۆژ') && row.includes('10 پۆستی چالاک') && button.includes('بێبەرامبەر'),
+      `${row} · ${button}`,
     )
     await page.click('[data-qa=buy]')
     await page.locator('[data-qa=plan-card][data-status=active]').waitFor()
@@ -2686,6 +2708,8 @@ async function statsFlows() {
     await page.click('[data-qa=stats-period] [data-value="7"]')
     await page.waitForURL('**/stats/week')
     await page.waitForFunction(() => document.querySelector('[data-qa=stats-screen]')?.dataset.period === '7')
+    // The table follows the period a moment later on a slow machine (CI): its 7 days waited for, not caught halfway.
+    await page.waitForFunction(() => document.querySelectorAll('[data-qa=stats-chart] tbody tr').length === 7, null, { timeout: 5000 }).catch(() => {})
     const week = await figures(page)
     check('The last 7 days have their own address (/stats/week), with the week’s figures', week[0] > 0 && week[0] < comments && (await count(page, '[data-qa=stats-chart] tbody tr')) === 7, `${week[0]} of ${comments}`)
     await page.goBack()

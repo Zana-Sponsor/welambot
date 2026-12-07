@@ -28,11 +28,9 @@ export interface LiveMessages {
   order: string
   ordering: string
   ordered: string
-  orderedBody: (page: string) => string
+  orderedBody: string
   pendingTitle: string
   contact: string
-  /** The waiting order's three steps in Plans: their list's name; sent, its payment, the plan on; said after one that is done. */
-  steps: { label: string; order: string; payment: string; active: string; done: string }
   pending: string
   refunded: string
   /** Paying an order online with FastPay (once the server has its keys), and coming back from its page. */
@@ -53,7 +51,6 @@ export interface LiveMessages {
     unconfirmedBody: string
     checkAgain: string
     /** Paying in the FastPay app: opened from a phone, its QR scanned from a computer; or on FastPay's website. */
-    appBody: string
     scanBody: string
     openApp: string
     showQr: string
@@ -137,10 +134,9 @@ const ckb: LiveMessages = {
   order: 'ناردنی داواکاری',
   ordering: 'دەنێردرێت…',
   ordered: 'داواکارییەکە نێردرا',
-  orderedBody: (page) => `بەم زووانە بۆ پارەدان پەیوەندیت پێوە دەکەین؛ پلانی ${page} دوای پارەدان چالاک دەبێت.`,
+  orderedBody: 'بەم زووانە بۆ پارەدان پەیوەندیت پێوە دەکەین.',
   pendingTitle: 'داواکارییەکەت چاوەڕێی پارەدانە',
   contact: 'پەیوەندی لە تێلێگرام',
-  steps: { label: 'قۆناغەکانی داواکاری', order: 'داواکاری', payment: 'پارەدان', active: 'چالاکبوون', done: 'تەواوبوو' },
   pending: 'چاوەڕێی پارەدان',
   refunded: 'گەڕێندرایەوە',
   fastpay: {
@@ -157,7 +153,6 @@ const ckb: LiveMessages = {
     unconfirmed: 'پارەدانەکە هێشتا پشتڕاست نەکراوەتەوە',
     unconfirmedBody: 'ئەگەر پارەت داوە، هەر کە FastPay پشتڕاستی بکاتەوە پلانەکەت چالاک دەبێت.',
     checkAgain: 'دووبارە پشکنینەوە',
-    appBody: 'ئەپی FastPay دەکرێتەوە؛ پارەکە بدە و بگەڕێوە ئێرە، پلانەکەت یەکسەر چالاک دەبێت.',
     scanBody: 'بە ئەپی FastPay ـی مۆبایلەکەت ئەم QR ـە سکان بکە و پارەکە بدە؛ پلانەکەت یەکسەر چالاک دەبێت.',
     openApp: 'کردنەوەی ئەپی FastPay',
     showQr: 'پیشاندانی QR ـی FastPay',
@@ -239,10 +234,9 @@ const ar: LiveMessages = {
   order: 'إرسال الطلب',
   ordering: 'جارٍ الإرسال…',
   ordered: 'أُرسل الطلب',
-  orderedBody: (page) => `سنتواصل معك للدفع؛ وتُفعَّل خطة ${page} فور وصول المبلغ.`,
+  orderedBody: 'سنتواصل معك قريبًا للدفع.',
   pendingTitle: 'طلبك بانتظار الدفع',
   contact: 'تواصل على تيليجرام',
-  steps: { label: 'مراحل الطلب', order: 'الطلب', payment: 'الدفع', active: 'التفعيل', done: 'مكتمل' },
   pending: 'بانتظار الدفع',
   refunded: 'مُسترد',
   fastpay: {
@@ -259,7 +253,6 @@ const ar: LiveMessages = {
     unconfirmed: 'لم يتم تأكيد الدفع بعد',
     unconfirmedBody: 'إن كنت قد دفعت، تُفعَّل خطتك فور تأكيد FastPay للدفعة.',
     checkAgain: 'التحقق مجددًا',
-    appBody: 'يُفتح تطبيق FastPay؛ ادفع ثم عُد إلى هنا، وتُفعَّل خطتك فورًا.',
     scanBody: 'امسح رمز QR هذا بتطبيق FastPay على هاتفك وادفع؛ تُفعَّل خطتك فورًا.',
     openApp: 'فتح تطبيق FastPay',
     showQr: 'عرض رمز QR من FastPay',
@@ -341,10 +334,9 @@ const en: LiveMessages = {
   order: 'Send the order',
   ordering: 'Sending…',
   ordered: 'Order sent',
-  orderedBody: (page) => `We'll contact you about the payment; ${page}'s plan starts as soon as it's paid.`,
+  orderedBody: "We'll contact you soon about the payment.",
   pendingTitle: 'Your order is waiting for payment',
   contact: 'Message on Telegram',
-  steps: { label: 'Order steps', order: 'Order', payment: 'Payment', active: 'Active', done: 'done' },
   pending: 'Waiting for payment',
   refunded: 'Refunded',
   fastpay: {
@@ -361,7 +353,6 @@ const en: LiveMessages = {
     unconfirmed: "The payment isn't confirmed yet",
     unconfirmedBody: 'If you paid, your plan starts as soon as FastPay confirms it.',
     checkAgain: 'Check again',
-    appBody: 'The FastPay app opens; pay there, then come back here. Your plan starts at once.',
     scanBody: 'Scan this QR with the FastPay app on your phone and pay; your plan starts at once.',
     openApp: 'Open the FastPay app',
     showQr: 'Show the FastPay QR',

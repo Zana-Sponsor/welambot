@@ -25,8 +25,7 @@ export interface PlansMessages {
     perMonth: (price: string) => string
   }
   history: {
-    /** The summary over the page's purchases. */
-    count: string
+    /** What was paid in all, over the page's purchases. */
     total: string
     open: (name: string) => string
     status: Record<PurchaseStatus, string>
@@ -88,6 +87,8 @@ export interface PlansMessages {
     notFound: string
     notFoundBody: string
     support: string
+    /** Where an order is, as three steps (the waiting order in Plans, and every purchase's summary): their list's name; sent, its payment, the plan on; said after a step that is done. */
+    steps: { label: string; order: string; payment: string; active: string; done: string }
   }
 }
 
@@ -105,7 +106,6 @@ const ckb: PlansMessages = {
     perMonth: (price) => `${price} بۆ هەر مانگێک`,
   },
   history: {
-    count: 'کڕینەکان',
     total: 'کۆی پارەدراو',
     open: (name) => `پوختەی کڕینی ${name}`,
     status: { paid: 'پارەدراو', pending: 'چاوەڕێی پارەدان', refunded: 'گەڕێندرایەوە' },
@@ -154,6 +154,7 @@ const ckb: PlansMessages = {
     notFound: 'ئەم کڕینە نەدۆزرایەوە.',
     notFoundBody: 'لەوانەیە هی پەیجێکی تر بێت.',
     support: 'پشتگیری',
+    steps: { label: 'قۆناغەکانی داواکاری', order: 'داواکاری', payment: 'پارەدان', active: 'چالاکبوون', done: 'تەواوبوو' },
   },
 }
 
@@ -171,7 +172,6 @@ const ar: PlansMessages = {
     perMonth: (price) => `${price} لكل شهر`,
   },
   history: {
-    count: 'المشتريات',
     total: 'إجمالي المدفوع',
     open: (name) => `ملخص شراء ${name}`,
     status: { paid: 'مدفوع', pending: 'بانتظار الدفع', refunded: 'مسترد' },
@@ -220,6 +220,7 @@ const ar: PlansMessages = {
     notFound: 'لم يُعثر على هذا الشراء.',
     notFoundBody: 'ربما يخصّ صفحة أخرى.',
     support: 'الدعم',
+    steps: { label: 'مراحل الطلب', order: 'الطلب', payment: 'الدفع', active: 'التفعيل', done: 'مكتمل' },
   },
 }
 
@@ -237,7 +238,6 @@ const en: PlansMessages = {
     perMonth: (price) => `${price} per month`,
   },
   history: {
-    count: 'Purchases',
     total: 'Total paid',
     open: (name) => `Purchase summary: ${name}`,
     status: { paid: 'Paid', pending: 'Awaiting payment', refunded: 'Refunded' },
@@ -286,6 +286,7 @@ const en: PlansMessages = {
     notFound: 'This purchase was not found.',
     notFoundBody: 'It may belong to another page.',
     support: 'Support',
+    steps: { label: 'Order steps', order: 'Order', payment: 'Payment', active: 'Active', done: 'done' },
   },
 }
 

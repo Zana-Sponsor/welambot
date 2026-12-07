@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { Check, Clock, ExternalLink, RefreshCw, Send, Wallet, X } from '../components/icons'
+import { Clock, ExternalLink, RefreshCw, Send, Wallet, X } from '../components/icons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
 import { buttonClass, CheckBadge, EmptyNote, ResultBanner, type ButtonVariant } from '../components/ui'
 import { cx } from '../lib/cx'
@@ -11,6 +11,7 @@ import { formatNumber, parseDate } from '../i18n'
 import { EMPTY } from '../i18n/empty'
 import { liveText } from '../i18n/live'
 import { plansText } from '../i18n/plans'
+import { OrderSteps } from './OrderSteps'
 
 /*
  * What only the live app shows (rendered under `__LIVE__ &&`, so the demo builds leave it out): the page's
@@ -111,8 +112,8 @@ function openApp(link: string): void {
 }
 
 /**
- * Paying a waiting order with FastPay, on its summary (the lower part of its first card, under the amount): the
- * FastPay app (on a phone, a button that opens the app at the payment; on a computer, a button that shows
+ * Paying a waiting order with FastPay, in its summary's card under its steps (its heading is for screen readers:
+ * the steps say it waits for its payment, the buttons say FastPay): one line on how, then the FastPay app (on a phone, a button that opens the app at the payment; on a computer, a button that shows
  * FastPay's QR to scan with it) and FastPay's website, the other way. A payment in the app is made only when asked for (the button), then its link and QR stay the same
  * for a while. Once the app may be paying, the summary asks every few seconds while it is in view, and at once
  * when it comes back into view (back from the app); paid, `onPaid`; cancelled meanwhile (its QR declined in the
@@ -174,26 +175,28 @@ export function FastpayPanel({ order, onPaid, onCancelled }: { order: Purchase; 
     if (phone) openApp(answer.link)
   }
 
+  // The app's button: first in the card's part on a phone (24px under the steps), 16px under the line on how on a
+  // computer.
   const appButton = (label: string) =>
     phone && app ? (
       // Asked for already: the link itself (a second tap opens the app the phone's own way).
-      <a href={app.link} data-qa="fastpay-app" className={buttonClass('primary', 'mt-4 w-full')}>
+      <a href={app.link} data-qa="fastpay-app" className={buttonClass('primary', 'w-full')}>
         <Wallet size={18} />
         {label}
       </a>
     ) : (
-      <button type="button" onClick={() => void payWithApp()} data-qa="fastpay-app" aria-busy={preparing} className={buttonClass('primary', 'mt-4 w-full')}>
+      <button type="button" onClick={() => void payWithApp()} data-qa="fastpay-app" aria-busy={preparing} className={buttonClass('primary', cx('w-full', !phone && 'mt-4'))}>
         {preparing ? <LoaderMark size={22} inverse /> : <Wallet size={18} />}
         {preparing ? l.preparing : label}
       </button>
     )
 
   return (
-    <section data-qa="fastpay-panel" data-way={appWay ? (phone ? 'app' : 'qr') : 'web'} aria-labelledby="fastpay-panel-title" className="border-t border-line p-5">
-      <h2 id="fastpay-panel-title" className="text-body text-fg">
+    <section data-qa="fastpay-panel" data-way={appWay ? (phone ? 'app' : 'qr') : 'web'} aria-labelledby="fastpay-panel-title" className="mt-6">
+      <h2 id="fastpay-panel-title" className="sr-only">
         {l.pay}
       </h2>
-      {appWay && <p className="mt-1 text-label text-fg-2">{phone ? l.appBody : l.scanBody}</p>}
+      {appWay && !phone && <p className="text-label text-fg-2">{l.scanBody}</p>}
       {appWay &&
         (phone ? (
           appButton(l.openApp)
@@ -213,7 +216,7 @@ export function FastpayPanel({ order, onPaid, onCancelled }: { order: Purchase; 
           {l.waiting}
         </p>
       )}
-      <FastpayButton order={order} variant={appWay ? 'secondary' : 'primary'} className={cx('w-full', appWay ? 'mt-3' : 'mt-4')} />
+      <FastpayButton order={order} variant={appWay ? 'secondary' : 'primary'} className={cx('w-full', appWay && 'mt-3')} />
     </section>
   )
 }
@@ -235,7 +238,7 @@ export function PendingOrder({ order }: { order: Purchase }) {
         <span className="min-w-0 text-title-sm text-fg">{t.packages[order.packageId]}</span>
         <bdi className="shrink-0 text-title-sm text-fg tabular-nums">{t.common.price(formatNumber(order.amount))}</bdi>
       </p>
-      <OrderSteps />
+      <OrderSteps qa="pending-steps" className="mt-6" />
       {online ? (
         <>
           <Link to={`/plans/history/${order.id}`} data-qa="fastpay-pay" className={buttonClass('primary', 'mt-6 w-full')}>
@@ -264,47 +267,6 @@ export function PendingOrder({ order }: { order: Purchase }) {
   )
 }
 
-/** A step's mark and the colour of its name: done (a blue tick), now (a blue ring round a dot), next (a grey ring). */
-const STEP = {
-  done: { mark: 'bg-accent text-on-accent', name: 'text-fg-2' },
-  now: { mark: 'border-2 border-accent bg-surface', name: 'text-fg' },
-  next: { mark: 'border-2 border-line-strong bg-surface', name: 'text-fg-3' },
-} as const
-
-/**
- * Where a waiting order is: sent (done), its payment (now) and the plan on (next). Three 20px round marks, the first
- * at the card's start edge, the second in its middle, the third at its end edge, each over its name (lined up with
- * it); joined by 2px lines 4px clear of the marks, blue as far as the step it is at. The lines are drawn in the
- * list's frame (50% is its middle): the first from 24px in to 14px before the middle, the second from 14px past it
- * to 24px before the end.
- */
-function OrderSteps() {
-  const { lang } = useSettings()
-  const s = liveText[lang].steps
-  const steps = [
-    { name: s.order, state: 'done', align: 'items-start', line: 'start-6 bg-accent' },
-    { name: s.payment, state: 'now', align: 'items-center', line: 'start-[calc(50%_+_14px)] bg-line-strong' },
-    { name: s.active, state: 'next', align: 'items-end', line: null },
-  ] as const
-  return (
-    <ol data-qa="pending-steps" aria-label={s.label} className="relative mt-6 grid grid-cols-3">
-      {steps.map((step) => (
-        <li key={step.name} data-state={step.state} aria-current={step.state === 'now' ? 'step' : undefined} className={cx('flex flex-col', step.align)}>
-          {step.line && <span aria-hidden="true" data-qa="step-line" className={cx('absolute top-[9px] h-0.5 w-[calc(50%_-_38px)] rounded-full', step.line)} />}
-          <span aria-hidden="true" data-qa="step-mark" data-round data-tone={step.state} className={cx('flex size-5 items-center justify-center rounded-full', STEP[step.state].mark)}>
-            {step.state === 'done' && <Check size={12} />}
-            {step.state === 'now' && <span data-round className="size-2 rounded-full bg-accent" />}
-          </span>
-          <span className={cx('mt-2 text-caption', STEP[step.state].name)}>
-            {step.name}
-            {step.state === 'done' && <span className="sr-only"> ({s.done})</span>}
-          </span>
-        </li>
-      ))}
-    </ol>
-  )
-}
-
 /**
  * Cancels an order that waits for its payment, for a customer who does not want to pay it (asked first). Outlined
  * in red, or (`ghostDanger`) its red words alone, as a quiet link beside support; `label` for a shorter name where
@@ -322,8 +284,9 @@ export function CancelOrderButton({ order, className, variant = 'danger', label 
 }
 
 /**
- * Back from FastPay, on top of the order's summary: the payment being checked with the server, then received
- * (the plan's new end), or not: cancelled on FastPay's page, or not confirmed yet (it can be checked again).
+ * Back from FastPay, on top of the order's summary: the payment being checked with the server (grey), then
+ * received (the plan's new end; blue), or not (amber): cancelled on FastPay's page, or not confirmed yet (it can be
+ * checked again).
  */
 export function FastpayResult({ result, how, page, endsAt, onCheck }: { result: 'checking' | 'paid' | 'waiting'; how: 'done' | 'cancel' | null; page: string; endsAt: string | null; onCheck: () => void }) {
   const { t, lang } = useSettings()
@@ -344,7 +307,7 @@ export function FastpayResult({ result, how, page, endsAt, onCheck }: { result: 
       </span>
     )
   return (
-    <ResultBanner qa="fastpay-result" state={state} mark={mark} title={title} body={body}>
+    <ResultBanner qa="fastpay-result" state={state} tone={result === 'checking' ? 'neutral' : result === 'paid' ? 'good' : 'warn'} mark={mark} title={title} body={body}>
       {unconfirmed && (
         <button type="button" onClick={onCheck} data-qa="fastpay-check" className={buttonClass('secondary', 'mt-3')}>
           {l.checkAgain}

@@ -35,10 +35,11 @@ import { liveText } from '../i18n/live'
 import { plansText, type PurchaseStatus } from '../i18n/plans'
 import { profileText } from '../i18n/profile'
 import { CancelOrderButton, FastpayPanel, FastpayResult, PendingOrder } from './LiveBits'
+import { OrderSteps } from './OrderSteps'
 import { cx } from '../lib/cx'
 import { freeMessage, yearMonthDay } from './Home'
 import { TransferPanel } from './TransferPanel'
-import { badgeOf, DotList, lengthOf, limitText, limitValue, perMonthText, WasPrice, type BadgeKind } from './packages'
+import { badgeOf, lengthOf, limitText, limitValue, perMonthText, WasPrice, type BadgeKind } from './packages'
 
 /**
  * Plans for the selected page. While its plan runs: its plan card, nothing to buy (a new package is chosen once
@@ -462,26 +463,11 @@ function PackageRow({ pkg, badge, selected, special = null, onSelect }: { pkg: P
 }
 
 /**
- * What every package gives, said once under the button: its heading, then one short line each, a small grey dot
- * before it (two columns from 640px). "Unlimited posts and reels" leads the list when every package listed has it.
- */
-function Included({ unlimited }: { unlimited: boolean }) {
-  const { t } = useSettings()
-  return (
-    <section data-qa="plans-includes" aria-labelledby="plans-includes-title" className="mt-3">
-      <h3 id="plans-includes-title" className="text-body text-fg">
-        {t.packages.includes}
-      </h3>
-      <DotList quiet items={[...(unlimited ? [t.packages.unlimited] : []), t.packages.worksOn, ...t.packages.features]} className="mt-3 grid gap-x-8 gap-y-2.5 sm:grid-cols-2" />
-    </section>
-  )
-}
-
-/**
  * No plan running: the weekly offer's card when there is one, the page's plan card (the one that has ended; none
  * if it never had one), an admin's offer, then the packages as one list to choose from (the recommended one, or
- * the one picked on the landing page or offered by an admin, chosen at first), the button that opens the chosen
- * one's order summary 16px under it, and what every package includes.
+ * the one picked on the landing page or offered by an admin, chosen at first) and the button that opens the chosen
+ * one's order summary 16px under it. The list needs no heading on screen (the tab says Packages; its name is for
+ * screen readers), and what every package includes is the landing page's to say.
  */
 function ChoosePackage({ page, info, offer, onOfferEnd }: { page: Page; info: PlanInfo; offer: SpecialOffer | null; onOfferEnd: () => void }) {
   const { t, lang } = useSettings()
@@ -532,16 +518,16 @@ function ChoosePackage({ page, info, offer, onOfferEnd }: { page: Page; info: Pl
       <PlanStatus page={page} info={info} />
       {offer && offered && <SpecialOfferCard page={page} offer={offer} pkg={offered} />}
       <section aria-labelledby="packages-title">
-        <h2 id="packages-title" className="text-title-sm text-fg">
+        <h2 id="packages-title" className="sr-only">
           {w.plans.choose}
         </h2>
         {/* A first visit waits for the prices. */}
-        {status === 'loading' && <ScreenLoader label={t.common.loading} className="mt-3 rounded-card border border-line bg-surface py-10 shadow-card" />}
+        {status === 'loading' && <ScreenLoader label={t.common.loading} className="rounded-card border border-line bg-surface py-10 shadow-card" />}
         <div
           hidden={status === 'loading'}
           role="radiogroup"
           aria-labelledby="packages-title"
-          className="mt-3 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card"
+          className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card"
         >
           {options.map((pkg) => {
             const special = specialPriceOf(offer, pkg)
@@ -586,7 +572,6 @@ function ChoosePackage({ page, info, offer, onOfferEnd }: { page: Page; info: Pl
           )}
         </button>
       </section>
-      <Included unlimited={options.every((pkg) => isUnlimited(pkg.postLimit))} />
     </div>
   )
 }
@@ -599,19 +584,15 @@ const STATUS_DOT: Record<PurchaseStatus, string> = {
 }
 
 /**
- * Paid, awaiting payment or refunded: a quiet tag, its words after a small dot of its colour (as the plan card says
- * its state). In a list 24px with a 6px dot; `large` (a summary's head) 28px with an 8px dot.
+ * Awaiting payment or refunded (or paid), as a history row says it under its price: its word after a small dot of
+ * its colour, no tag around it.
  */
-export function StatusPill({ status, large = false }: { status: PurchaseStatus; large?: boolean }) {
+export function StatusPill({ status }: { status: PurchaseStatus }) {
   const { lang } = useSettings()
   const w = plansText[lang]
   return (
-    <span
-      data-qa="order-status"
-      data-status={status}
-      className={cx('inline-flex shrink-0 items-center rounded-mark bg-subtle text-fg', large ? 'h-7 gap-2 px-2.5 text-label' : 'h-6 gap-1.5 px-2 text-caption')}
-    >
-      <span aria-hidden="true" data-round="" className={cx('shrink-0 rounded-pill', large ? 'size-2' : 'size-1.5', STATUS_DOT[status])} />
+    <span data-qa="order-status" data-status={status} className="inline-flex shrink-0 items-center gap-1.5 text-caption text-fg-2">
+      <span aria-hidden="true" data-round="" className={cx('size-1.5 shrink-0 rounded-pill', STATUS_DOT[status])} />
       {w.history.status[status]}
     </span>
   )
@@ -620,8 +601,9 @@ export function StatusPill({ status, large = false }: { status: PurchaseStatus; 
 const statusOf = (purchase: Purchase): PurchaseStatus => purchase.status ?? 'paid'
 
 /**
- * This page's purchases (each page keeps its own history): how many and what was paid in all, then one row
- * per purchase, newest first, each opening its summary.
+ * This page's purchases (each page keeps its own history): what was paid in all, on one line lined up with the rows'
+ * words (16px in), then the purchases as one list, newest first: each row its package over its day, and its price
+ * over its state when it is not paid (a waiting or refunded one stands out; paid is the rule), opening its summary.
  */
 function History({ purchases }: { purchases: Purchase[] }) {
   const { t, lang } = useSettings()
@@ -630,48 +612,33 @@ function History({ purchases }: { purchases: Purchase[] }) {
     return <EmptyNote qa="history-empty" text={EMPTY.purchases} className="mt-5" />
   }
   const paid = purchases.filter((purchase) => statusOf(purchase) === 'paid')
-  const figure = 'rounded-card border border-line bg-surface p-4 shadow-card'
   return (
-    <div className="mt-5 flex flex-col gap-5">
-      {/* The two figures, each a tile of its own: how many purchases, and what was paid in all. */}
-      <dl data-qa="history-summary" className="grid grid-cols-2 gap-3">
-        <div className={figure}>
-          <dt className="text-caption text-fg-3">{w.history.count}</dt>
-          <dd className="mt-1 text-title text-fg tabular-nums">{formatNumber(purchases.length)}</dd>
-        </div>
-        <div className={figure}>
-          <dt className="text-caption text-fg-3">{w.history.total}</dt>
-          <dd className="mt-1 text-title text-fg tabular-nums">
-            <bdi>{t.common.price(formatNumber(paid.reduce((sum, purchase) => sum + purchase.amount, 0)))}</bdi>
-          </dd>
-        </div>
+    <div className="mt-5">
+      <dl data-qa="history-summary" className="flex items-baseline justify-between gap-4 px-4 text-label">
+        <dt className="text-fg-2">{w.history.total}</dt>
+        <dd className="text-fg tabular-nums">
+          <bdi>{t.common.price(formatNumber(paid.reduce((sum, purchase) => sum + purchase.amount, 0)))}</bdi>
+        </dd>
       </dl>
-      {/* A timeline, newest first: a blue dot for each purchase on a line down the start side, and beside it the
-          purchase as a card (its day over its package; its price over its state), which opens its summary. */}
-      <ol data-qa="history" className="flex flex-col gap-3">
-        {purchases.map((purchase, index) => {
+      <ol data-qa="history" className="mt-3 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
+        {purchases.map((purchase) => {
           const name = t.packages[purchase.packageId]
+          const status = statusOf(purchase)
           return (
-            <li key={purchase.id} className="relative ps-7">
-              {/* The dot's middle on the middle of the card's first line (its 1px edge, 14px in, half the 18px line:
-                  24px down); the line runs from it to the next dot's, 12px of gap and 24px further on. */}
-              {index < purchases.length - 1 && <span aria-hidden="true" className="absolute -bottom-[36px] start-[5px] top-[24px] w-0.5 bg-line" />}
-              <span aria-hidden="true" data-round="" className="absolute start-0 top-[18px] size-3 rounded-pill bg-accent ring-4 ring-tint" />
+            <li key={purchase.id}>
               <Link
                 to={`/plans/history/${purchase.id}`}
                 data-qa="history-row"
                 aria-label={w.history.open(name)}
-                className={cx('flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-3.5 shadow-card hover:border-line-strong active:bg-subtle', CARD_PRESS)}
+                className={cx('flex min-h-16 items-center gap-4 px-4 py-3 hover:bg-subtle active:bg-subtle', CARD_PRESS)}
               >
                 <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body text-fg">{name}</span>
                   <span className="block text-caption text-fg-3">{t.formatDate(parseDate(purchase.date))}</span>
-                  <span className="mt-0.5 block break-words text-body text-fg">{name}</span>
                 </span>
-                <span className="flex flex-col items-end gap-1.5">
-                  <span className="text-body text-fg tabular-nums">
-                    <bdi>{t.common.price(formatNumber(purchase.amount))}</bdi>
-                  </span>
-                  <StatusPill status={statusOf(purchase)} />
+                <span className="flex shrink-0 flex-col items-end">
+                  <bdi className="text-body text-fg tabular-nums">{t.common.price(formatNumber(purchase.amount))}</bdi>
+                  {status !== 'paid' && <StatusPill status={status} />}
                 </span>
               </Link>
             </li>
@@ -916,6 +883,9 @@ function CheckoutScreen({ page, packageId, onOfferEnd }: { page: Page; packageId
  * payment) support and cancelling as two quiet links on one line. Right after buying it opens with the result on
  * top; back from FastPay, the server is asked whether it was paid, and the answer shows on top.
  */
+/** The packages named by their length (one, two, three months): their summary does not say it again. */
+const NAMED_BY_LENGTH = new Set<PackageId>(['basic', 'pro2', 'pro3'])
+
 function ReceiptScreen({ id }: { id: string }) {
   const { t, lang } = useSettings()
   const w = plansText[lang]
@@ -990,14 +960,17 @@ function ReceiptScreen({ id }: { id: string }) {
   const info = page ? planInfo(app, page) : null
   // Live, with FastPay: a waiting order is paid here, unless it is being checked or may already be paid.
   const payable = __LIVE__ && app.fastpay && result !== 'checking' && !(result === 'waiting' && fastpay === 'done')
+  // Rows that would repeat the package are left out: its length when its name says it (one, two, three months), and
+  // its posts when they are unlimited (every package on sale).
+  const months = purchase.months ?? pkg?.months ?? 1
+  const lengthShown = !(NAMED_BY_LENGTH.has(purchase.packageId) && months === pkg?.months)
   const rows: [string, string][] = [
     [w.receipt.number, purchase.id],
     [w.receipt.date, purchase.createdAt ? when(purchase.createdAt) : t.formatDate(parseDate(purchase.date))],
     ...(purchase.paidAt && status !== 'pending' ? ([[w.receipt.paidAt, when(purchase.paidAt)]] as [string, string][]) : []),
     [w.checkout.page, page?.name ?? '—'],
-    [w.checkout.package, t.packages[purchase.packageId]],
-    [w.checkout.duration, t.common.months(purchase.months ?? pkg?.months ?? 1)],
-    ...(pkg ? ([[w.checkout.limit, limitValue(t, pkg.postLimit)]] as [string, string][]) : []),
+    ...(lengthShown ? ([[w.checkout.duration, t.common.months(months)]] as [string, string][]) : []),
+    ...(pkg && !isUnlimited(pkg.postLimit) ? ([[w.checkout.limit, limitValue(t, pkg.postLimit)]] as [string, string][]) : []),
     ...(purchase.method ? ([[w.receipt.method, w.receipt.methods[purchase.method] ?? purchase.method]] as [string, string][]) : []),
     ...(purchase.special ? ([[w.offer.label, t.packages.special]] as [string, string][]) : []),
   ]
@@ -1011,37 +984,42 @@ function ReceiptScreen({ id }: { id: string }) {
           qa="checkout-success"
           mark={<CheckBadge size={24} className="animate-pop" />}
           title={__LIVE__ ? liveText[lang].ordered : w.checkout.success}
-          body={__LIVE__ ? liveText[lang].orderedBody(page?.name ?? '') : page && info?.endsAt ? w.checkout.successBody(page.name, t.formatDate(parseDate(info.endsAt))) : ''}
+          body={__LIVE__ ? liveText[lang].orderedBody : page && info?.endsAt ? w.checkout.successBody(page.name, t.formatDate(parseDate(info.endsAt))) : ''}
         />
       )}
-      <section data-qa="receipt-summary" className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
-        {/* The purchase at a glance: its state, what was paid (large), the package and its months. */}
-        <div className="p-5">
-          <StatusPill status={status} large />
-          <p data-qa="receipt-amount" className="mt-4 text-display-sm text-fg tabular-nums">
-            <bdi>{t.common.price(formatNumber(purchase.amount))}</bdi>
+      {/* The order: the package and its price; where it is (three steps, as the waiting order in Plans shows them;
+          refunded, said instead); and, waiting for its payment with FastPay on, the ways to pay it now. */}
+      <section data-qa="receipt-summary" className="rounded-card border border-line bg-surface p-5 shadow-card">
+        <p className="flex items-baseline justify-between gap-4">
+          <span className="min-w-0 text-title-sm text-fg">{t.packages[purchase.packageId]}</span>
+          <bdi data-qa="receipt-amount" className="shrink-0 text-title-sm text-fg tabular-nums">
+            {t.common.price(formatNumber(purchase.amount))}
+          </bdi>
+        </p>
+        {status === 'refunded' ? (
+          <p data-qa="order-status" data-status={status} className="mt-4 flex items-center gap-2 text-label text-fg-2">
+            <span aria-hidden="true" data-round="" className="size-2 shrink-0 rounded-pill bg-fg-3" />
+            {w.history.status.refunded}
           </p>
-          <p className="text-label text-fg-2">
-            {t.packages[purchase.packageId]} · {t.common.months(purchase.months ?? pkg?.months ?? 1)}
-          </p>
-        </div>
-        {/* Live, with FastPay, awaiting payment: paid online right here (unless it is being checked, or may already be paid). */}
+        ) : (
+          <OrderSteps paid={status === 'paid'} qa="order-status" className="mt-6" />
+        )}
         {status === 'pending' && __LIVE__ && payable && <FastpayPanel order={purchase} onPaid={paidNow} onCancelled={appCancelled} />}
       </section>
-      {/* The order's details. */}
-      <dl data-qa="receipt-details" className="mt-4 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
+      {/* The order's details: a quieter card under it (no shadow). */}
+      <dl data-qa="receipt-details" className="mt-4 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
         <Rows rows={rows} />
       </dl>
-      {/* Awaiting payment, quietly, on one line: support at the start; cancelling the order at the end (asked first;
-          the server asks FastPay before it cancels), not while a payment is being checked. Their words line up
-          with the cards' (20px in). */}
+      {/* Waiting for its payment: support, and cancelling the order (asked first; the server asks FastPay before it
+          cancels; not while a payment is being checked), side by side and as wide as each other (one above the
+          other on a phone too narrow for both). */}
       {status === 'pending' && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 px-1">
-          <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" data-qa="receipt-support" className={buttonClass('ghost')}>
+        <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-3">
+          <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" data-qa="receipt-support" className={buttonClass('secondary')}>
             <Send size={16} className="text-icon" />
             {w.receipt.support}
           </a>
-          {__LIVE__ && result !== 'checking' && <CancelOrderButton order={purchase} variant="ghostDanger" />}
+          {__LIVE__ && result !== 'checking' && <CancelOrderButton order={purchase} label={liveText[lang].cancelOrder.short} />}
         </div>
       )}
     </div>

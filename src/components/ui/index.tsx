@@ -428,13 +428,33 @@ export function EmptyNote({ text, retry, compact = false, qa = 'empty-note', cla
   )
 }
 
+/** A result's tint: done (blue), waiting on something (amber), being checked (grey). */
+const RESULT_TONE = { good: 'bg-tint', warn: 'bg-warn-tint', neutral: 'bg-subtle' } as const
+
 /**
- * What just happened, on top of a summary (a purchase made, a payment checked): its mark in a 24px place (a ✓, the
- * loading ring, a clock), what happened in 16px and one line under it; `children`: its one button, under them.
+ * What just happened, on top of a summary (a purchase made, a payment checked): a tinted note, no frame, in its
+ * outcome's colour (`tone`), with its mark in a 24px place (a ✓, the loading ring, a clock), what happened in 16px
+ * and one line under it; `children`: its one button, under them.
  */
-export function ResultBanner({ qa, state, mark, title, body, children }: { qa: string; state?: string; mark: ReactNode; title: string; body?: string; children?: ReactNode }) {
+export function ResultBanner({
+  qa,
+  state,
+  tone = 'good',
+  mark,
+  title,
+  body,
+  children,
+}: {
+  qa: string
+  state?: string
+  tone?: keyof typeof RESULT_TONE
+  mark: ReactNode
+  title: string
+  body?: string
+  children?: ReactNode
+}) {
   return (
-    <div data-qa={qa} data-state={state} role="status" aria-live="polite" className="mb-4 flex items-start gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
+    <div data-qa={qa} data-state={state} role="status" aria-live="polite" className={cx('mb-4 flex items-start gap-3 rounded-card p-4', RESULT_TONE[tone])}>
       <span className="flex size-6 shrink-0 items-center justify-center">{mark}</span>
       <div className="min-w-0 flex-1">
         <p className="text-body text-fg">{title}</p>

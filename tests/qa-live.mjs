@@ -384,6 +384,7 @@ async function main() {
       await page.goto(`${ctx.BASE}/plans/history`)
       await page.locator('[data-qa=history]').waitFor()
       check('History lists it as waiting for payment', (await page.innerText('[data-qa=order-status]')).includes('چاوەڕێی پارەدان'))
+      await shot(page, 'history-pending')
 
       // The plan that ended yesterday: the server switches the page's posts off and tells its owner, in the bell
       // (the stand-in's other pages with an ended plan are finished too: that is why `closed` may be more).
@@ -1048,7 +1049,25 @@ async function main() {
         await page.click('[data-qa=pay]')
         await until('[data-qa=fastpay-panel] [data-qa=fastpay-web]', 'the summary’s FastPay card')
         const [third] = await paying.store.listOrders({ limit: 10, pageId, status: 'pending' })
-        check('A waiting order’s summary offers to cancel it, below the ways to pay', (await page.locator('[data-qa=receipt] [data-qa=order-cancel]').count()) === 1 && (await page.innerText('[data-qa=receipt] [data-qa=order-cancel]')).includes('هەڵوەشاندنەوەی داواکاری'))
+        const summary = await page.evaluate(() => {
+          const box = (selector) => document.querySelector(selector)?.getBoundingClientRect()
+          const steps = [...document.querySelectorAll('[data-qa=receipt-summary] [data-qa=order-status] li')].map((li) => li.dataset.state)
+          const [support, cancel, details] = [box('[data-qa=receipt-support]'), box('[data-qa=receipt] [data-qa=order-cancel]'), box('[data-qa=receipt-details]')]
+          return {
+            steps: steps.join(),
+            status: document.querySelector('[data-qa=receipt] [data-qa=order-status]')?.dataset.status,
+            // The ways to pay in the order's own card, under its steps.
+            panel: document.querySelectorAll('[data-qa=receipt-summary] [data-qa=fastpay-panel]').length,
+            pair: Boolean(support && cancel && details) && Math.abs(support.top - cancel.top) < 1 && Math.abs(support.width - cancel.width) < 1 && support.top > details.bottom,
+            cancel: document.querySelector('[data-qa=receipt] [data-qa=order-cancel]')?.innerText.trim(),
+          }
+        })
+        check(
+          'A waiting order’s summary: its steps (payment now) and the ways to pay in one card; under its details, support and cancelling side by side, as wide as each other',
+          summary.steps === 'done,now,next' && summary.status === 'pending' && summary.panel === 1 && summary.pair && summary.cancel === 'هەڵوەشاندنەوە',
+          JSON.stringify(summary),
+        )
+        await shot(page, 'receipt-pending-fastpay')
         await page.goto(`${ctx.BASE}/plans`)
         await until('[data-qa=plans-pending] [data-qa=fastpay-pay]', 'the waiting order with its FastPay button')
         check('Plans: the waiting order’s main button pays it with FastPay now', (await page.innerText('[data-qa=plans-pending] a.wb-solid[data-qa=fastpay-pay]')).includes('پارەدان بە FastPay'))
@@ -1162,6 +1181,7 @@ async function main() {
         await until('[data-qa=checkout-success]', 'the order sent')
         const other = (await paying.store.listOrders({ limit: 10, pageId, status: 'pending' }))[0]
         check('Another way: the order is sent (no FastPay), and its summary still offers to pay it online', other?.method === 'transfer' && !other.fastpay && (await page.locator('[data-qa=receipt] [data-qa=fastpay-panel]').count()) === 1 && (await page.innerText('[data-qa=checkout-success]')).includes('داواکارییەکە نێردرا'), JSON.stringify(other && { method: other.method, fastpay: other.fastpay }))
+        await shot(page, 'receipt-other-way')
         // Pictures still on their way when the page moves on (to Plans, to FastPay's page) are dropped by the browser.
         const bad = unexpected(log, [/\.jpg: net::ERR_ABORTED/])
         check('FastPay on a phone: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
