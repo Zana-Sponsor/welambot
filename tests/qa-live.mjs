@@ -533,7 +533,9 @@ async function main() {
       await page.goBack()
       await waitClosed(page, 'reel')
       check('Back closes it, on Reels', new URL(page.url()).pathname === '/reels' && (await page.locator('[data-qa=reels-screen]').count()) === 1)
-      const bad = unexpected(log)
+      // Signed in on Home, the test goes straight on to Reels: on a slow machine the browser cancels the prices Home
+      // was still reading, which is not a failure.
+      const bad = unexpected(log, [/\/v1\/packages: net::ERR_ABORTED/])
       check('Watching a reel: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
       await context.close()
     })
