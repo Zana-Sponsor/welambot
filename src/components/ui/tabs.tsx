@@ -1,12 +1,14 @@
 import { Tabs as TabsPrimitive } from 'radix-ui'
-import type { ComponentProps, ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '../../lib/utils'
 
 /*
  * shadcn/ui's Tabs (Radix), drawn as Welambot's: a plain row on a hairline, the chosen tab in the text colour
  * with a 2px line of the brand blue under it. No track and no fill, so a row of tabs is as tall as one control.
- * Radix gives the tab roles, one tab stop for the whole row (arrow keys move along it, the reading way in
- * Kurdish and Arabic too: App.tsx gives Radix the page's direction) and the panel tied to its tab.
+ * When another tab is chosen the line glides to it from the one before (Tabs below; the line is the chosen
+ * tab's ::after in index.css). Radix gives the tab roles, one tab stop for the whole row (arrow keys move along
+ * it, the reading way in Kurdish and Arabic too: App.tsx gives Radix the page's direction) and the panel tied
+ * to its tab.
  */
 
 export function TabsRoot({ className, ...props }: ComponentProps<typeof TabsPrimitive.Root>) {
@@ -29,9 +31,9 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        'h-control min-w-control flex-1 shrink-0 whitespace-nowrap border-b-2 px-3 text-label transition-colors duration-150 ease-soft focus-visible:-outline-offset-2 sm:flex-none sm:px-4',
-        'data-[state=active]:border-accent data-[state=active]:text-fg dark:data-[state=active]:border-accent-text',
-        'data-[state=inactive]:border-transparent data-[state=inactive]:text-fg-2 data-[state=inactive]:hover:text-fg',
+        // The 2px border keeps the line's room; the line itself is the chosen tab's ::after (index.css).
+        'relative h-control min-w-control flex-1 shrink-0 whitespace-nowrap border-b-2 border-transparent px-3 text-label transition-colors duration-150 ease-soft focus-visible:-outline-offset-2 sm:flex-none sm:px-4',
+        'data-[state=active]:text-fg data-[state=inactive]:text-fg-2 data-[state=inactive]:hover:text-fg',
         className,
       )}
       {...props}
@@ -68,9 +70,32 @@ export function Tabs<T extends string>({
   className?: string
   listClassName?: string
 }) {
+  const list = useRef<HTMLDivElement>(null)
+  const before = useRef(value)
+  // Another tab chosen: its line starts where the line was (under the tab before, at that one's width) and glides
+  // into place. Measured on screen, so it goes the right way in either reading direction and in a row that scrolls.
+  useLayoutEffect(() => {
+    const from = before.current
+    before.current = value
+    const row = list.current
+    if (from === value || !row) return
+    const tabs = [...row.querySelectorAll<HTMLElement>('[data-slot="tabs-trigger"]')]
+    const was = tabs.find((tab) => tab.dataset.value === from)
+    const now = tabs.find((tab) => tab.dataset.value === value)
+    if (!was || !now) return
+    const a = was.getBoundingClientRect()
+    const b = now.getBoundingClientRect()
+    if (!a.width || !b.width) return
+    now.style.setProperty('--tab-from-x', `${a.left - b.left}px`)
+    now.style.setProperty('--tab-from-scale', String(a.width / b.width))
+    now.setAttribute('data-glide', '')
+    // The browser takes the line's starting place first; without the attribute it then glides home.
+    void getComputedStyle(now, '::after').transform
+    now.removeAttribute('data-glide')
+  }, [value])
   return (
     <TabsRoot value={value} onValueChange={(next: string) => onChange(next as T)} className={className}>
-      <TabsList aria-label={label} data-qa={qa} className={listClassName}>
+      <TabsList ref={list} aria-label={label} data-qa={qa} className={listClassName}>
         {options.map((option) => (
           <TabsTrigger key={option.value} value={option.value} data-value={option.value}>
             {option.label}

@@ -608,6 +608,38 @@
     display: none;
   }
 
+  /*
+   * The chosen tab's line (components/ui/tabs.tsx): 2px of the brand blue (the water blue on dark) over the row's
+   * hairline, in the room the tab's own transparent border keeps. When another tab is chosen, tabs.tsx sets where
+   * the line comes from (data-glide, with its offset and scale) and the line glides home in 200 ms on the soft
+   * curve. With reduced motion it simply moves.
+   */
+  [data-slot='tabs-trigger'][data-state='active']::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    bottom: -2px;
+    height: 2px;
+    background: var(--c-accent);
+    transform-origin: left;
+    transition: transform 200ms var(--ease-soft);
+  }
+
+  .dark [data-slot='tabs-trigger'][data-state='active']::after {
+    background: var(--c-accent-text);
+  }
+
+  [data-slot='tabs-trigger'][data-state='active'][data-glide]::after {
+    transform: translateX(var(--tab-from-x, 0)) scaleX(var(--tab-from-scale, 1));
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot='tabs-trigger'][data-state='active']::after {
+      transition: none;
+    }
+  }
+
   /* Shown only after a moment, so quick loads never flash it. */
   .wb-delayed {
     animation: wb-appear 200ms ease 150ms both;
