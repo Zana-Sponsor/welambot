@@ -34,15 +34,14 @@ const askedOf = (counts: StatCounts) =>
     .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
 
 /**
- * What the comments asked about: each question of the templates, and asking to order, as a share of the
- * comments (a comment may ask more than one). Bars of one colour, their numbers written beside them.
+ * What the comments asked about: each question of the templates, as a share of the comments (a comment may ask
+ * more than one). Bars of one colour, their numbers written beside them.
  */
 function Asked({ stats, templates }: { stats: PageStats; templates: readonly Template[] }) {
   const { lang } = useSettings()
   const w = statsText[lang]
   const name = useTopicName(templates)
   const rows: [string, string, number][] = askedOf(stats.totals).map(([key, count]) => [key, name(key), count])
-  if (stats.totals.orders) rows.push(['orders', w.orders, stats.totals.orders])
   if (!rows.length) return null
   const most = Math.max(...rows.map(([, , count]) => count))
   return (

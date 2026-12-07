@@ -26,7 +26,7 @@ const NOTIFY_WITHIN_MS = 7 * 24 * 60 * 60 * 1000
 /** The owner is told this long before the plan ends. */
 export const REMIND_BEFORE_MS = 5 * 24 * 60 * 60 * 1000
 /**
- * Pictures and recordings no template uses (its blocks, its products, its questions) and no offer still
+ * Pictures and recordings no template uses (its blocks, its questions) and no offer still
  * waiting needs are deleted once they are this old: a day leaves time to finish a template after uploading.
  */
 export const MEDIA_UNUSED_MS = 24 * 60 * 60 * 1000

@@ -107,10 +107,10 @@
   /* A switch's knob: it runs a hair past its place and settles back, as a real one does. */
   --ease-switch: cubic-bezier(0.3, 1.3, 0.5, 1);
   /*
-   * A screen opening: it fades in while it slides a short way into place, from the side the reading goes to
-   * (and from the other side when going back; --screen-shift below). It starts a moment late, while a still
-   * copy of the screen before it slides out the other way (components/ScreenFrame.tsx). Filled backwards only:
-   * once in place the screen keeps no transform of its own (one would hold anything fixed inside it).
+   * A screen that opens with no move before it (the first one, or after signing in): it fades in while it slides a
+   * short way into place (--screen-shift below). Moves between screens slide whole pages instead, as the FastPay
+   * app does (components/ScreenFrame.tsx), and turn this off. Filled backwards only: once in place the screen
+   * keeps no transform of its own (one would hold anything fixed inside it).
    */
   --animate-screen-in: screen-in 240ms var(--ease-soft) 40ms backwards;
   --animate-toast-in: toast-in 200ms var(--ease-soft) both;
@@ -197,13 +197,12 @@
  */
 :root {
   /*
-   * Sizes of what is pressed or typed into, by device. A finger (phones, tablets): 40px controls, 44px for a
-   * main action and for rows of a menu, and 16px in fields (iOS zooms into a field with smaller text). A mouse
-   * (from 1024px): 36px controls and rows, 40px main actions, 14px in fields. Read through the theme
-   * (h-control, h-control-lg, h-row, text-field, py-field-y), so every screen follows without its own breakpoints.
+   * Sizes of what is pressed or typed into, by device. A finger (phones, tablets): 40px controls (every button,
+   * a field of one line), 44px rows of a menu, and 16px in fields (iOS zooms into a field with smaller text). A
+   * mouse (from 1024px): 36px controls and rows, 14px in fields. Read through the theme (h-control, h-row,
+   * text-field, py-field-y), so every screen follows without its own breakpoints.
    */
   --wb-control: 40px;
-  --wb-control-lg: 44px;
   --wb-row: 44px;
   --wb-field: 16px;
   --wb-field-leading: 24px;
@@ -312,7 +311,6 @@
 @media (min-width: 1024px) and (pointer: fine) {
   :root {
     --wb-control: 36px;
-    --wb-control-lg: 40px;
     --wb-row: 36px;
     --wb-field: 14px;
     --wb-field-leading: 22px;
@@ -356,9 +354,8 @@
   --shadow-pressed: var(--c-shadow-pressed);
   --shadow-switch-track: var(--c-shadow-switch-track);
   --shadow-switch-knob: var(--c-shadow-switch-knob);
-  /* The device's control sizes (:root): h-control, h-control-lg, h-row, py-field-y and text-field. */
+  /* The device's control sizes (:root): h-control, h-row, py-field-y and text-field. */
   --spacing-control: var(--wb-control);
-  --spacing-control-lg: var(--wb-control-lg);
   --spacing-row: var(--wb-row);
   --spacing-field-y: var(--wb-field-y);
   --text-field: var(--wb-field);
@@ -377,8 +374,9 @@
   }
 
   /*
-   * Where an opening screen slides in from (the router marks each move on <html>: app/router.tsx). Forward: from
-   * the side the reading goes to; back: from the side it came from. A first load only fades in.
+   * Where a screen that opens with no screen before it (after signing in, say) slides in from, by the last move the
+   * router marked on <html> (app/router.tsx): forward, from the side the reading goes to; back, from the other
+   * side. A first load only fades in.
    */
   html[data-nav='forward'] {
     --screen-shift: 12px;
@@ -393,7 +391,7 @@
     --screen-shift: 12px;
   }
 
-  /* The still copy of a screen that is leaving: nothing in it starts over or answers a tap. */
+  /* The layers of a move between screens (a still copy of the screen that leaves): nothing in them starts over or answers a tap. */
   .wb-leaving,
   .wb-leaving * {
     animation: none !important;

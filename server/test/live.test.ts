@@ -49,7 +49,7 @@ describe('the hub', () => {
     assert.equal(mine.response.headers.get('cache-control'), 'no-store, no-transform')
     assert.equal(mine.response.headers.get('x-test'), '1')
     setTimeout(() => {
-      hub.publish('usr_b', 'orders', 'pg_9')
+      hub.publish('usr_b', 'account', 'pg_9')
       hub.publish('usr_a', 'notices', 'pg_1')
     }, 50)
     const events = await readEvents(mine.response, (list) => list.some((e) => e.event === 'notices'))
@@ -70,12 +70,12 @@ describe('the hub', () => {
     await first.close()
     assert.match(hello?.id ?? '', /^\d+$/)
     // Between the two streams: one event for this person.
-    hub.publish('usr_a', 'orders', 'pg_1')
+    hub.publish('usr_a', 'account', 'pg_1')
     const next = await streamFrom(hub, 'usr_a', Number(hello?.id))
     const events = await readEvents(next.response, (list) => list.length >= 2)
     assert.deepEqual(
       events.map((e) => e.event),
-      ['hello', 'orders'],
+      ['hello', 'account'],
     )
     // …and once it has come, a stream after that does not have it again.
     const third = await streamFrom(hub, 'usr_a', Number(events[1]?.id))
@@ -91,13 +91,13 @@ describe('the hub', () => {
     const hub = new LiveHub()
     hub.publish('usr_a', 'notices', 'pg_1')
     const first = hub['recent'].get('usr_a')?.[0]?.id as number
-    hub.publish('usr_a', 'orders', 'pg_1')
+    hub.publish('usr_a', 'notices', 'pg_2')
     hub.publish('usr_a', 'account', null)
     const back = await streamFrom(hub, 'usr_a', first)
     const events = await readEvents(back.response, (list) => list.length >= 3)
     assert.deepEqual(
       events.map((e) => e.event),
-      ['hello', 'orders', 'account'],
+      ['hello', 'notices', 'account'],
     )
     await back.close()
   })
@@ -167,7 +167,7 @@ describe('GET /v1/my/live', () => {
     const cookie = await signIn(app.base, CUSTOMER.email, CUSTOMER.password)
     const response = await fetch(`${app.base}/v1/my/live`, { headers: { cookie, origin: SITE } })
     setTimeout(() => {
-      void app.store.createNotice(notice(customer, 'shop_order'))
+      void app.store.createNotice(notice(customer, 'message'))
       void app.store.createNotice(notice(customer, 'plan_active'))
     }, 50)
     const events = await readEvents(response, (list) => list.filter((e) => e.event !== 'hello').length >= 3)

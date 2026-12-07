@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { facebookReady, instagramReady } from './config.ts'
+import { freeMarkKey, freeState, marksToKeep } from './free.ts'
 import {
   callbackUrl,
   dialogUrl,
@@ -21,7 +22,6 @@ import { type Context, header, iso, KeyedLock, type Kit, MINUTE } from './kit.ts
 import { canReply, INSTAGRAM_FIELDS, instagramOffered, instagramUrl, PAGE_FIELDS } from './meta.ts'
 import { newId } from './security.ts'
 import { commentsIn, tapsIn } from './replies.ts'
-import { chatsIn } from './shop.ts'
 import type { Page, PageLink, User } from './types.ts'
 
 /*
@@ -41,7 +41,7 @@ import type { Page, PageLink, User } from './types.ts'
  *     its comments and the taps to the app.
  *   - The webhook: Meta checks the address once (GET), then posts each change signed with the app secret
  *     (POST); new comments become reply jobs and taps on a private message's buttons bring the other
- *     blocks, a product's pictures or its order form (replies.ts, shop.ts).
+ *     blocks (replies.ts).
  *   - Facebook's two callbacks: someone removed the app (deauthorize), or asked for their data to be
  *     deleted (data deletion).
  *
@@ -81,6 +81,11 @@ export interface AppSubscription {
 export interface FacebookApi {
   /** Points the app's page (and Instagram) notifications at the webhook (done at start, and from the admin console). */
   subscribeApp(): Promise<AppSubscription>
+  /**
+   * Deletes the account's data (Facebook's deletion request, or its owner's “Delete account” in the app): see
+   * `deleteAccount` below. Answers how many pages went, and whether a free plan's mark was kept.
+   */
+  deleteAccount(context: Context, user: User): Promise<{ pages: number; marks: boolean }>
   /**
    * Asks the connected Facebook pages and Instagram accounts that do not send the taps on cards' buttons
    * (`messaging_postbacks`) to send them too (connected before cards came). Returns how many now send them.
@@ -124,6 +129,8 @@ const describeError = (error: unknown) => (error instanceof GraphError ? `graph_
 export function facebookRoutes(kit: Kit): FacebookApi {
   const { store, config, route, event, audit } = kit
   const facebook = config.facebook
+  /** The key the free plan's marks are made with (free.ts). */
+  const freeKey = freeMarkKey(facebook.tokenKey)
   const starts = new RateLimiter(30, 15 * MINUTE)
   const webhookHits = new RateLimiter(6000, MINUTE)
   const pageLock = new KeyedLock()
@@ -430,11 +437,8 @@ export function facebookRoutes(kit: Kit): FacebookApi {
     }
     const comments = commentsIn(body)
     const taps = tapsIn(body)
-    // Messages to a page: answers to its order form (shop.ts looks at each one, and answers only those).
-    const chats = chatsIn(body)
     const result = comments.length ? await kit.replier.receive(comments) : { jobs: 0, skipped: {} }
     const tapped = taps.length ? await kit.replier.receiveTaps(taps) : { offers: 0, ignored: 0 }
-    if (chats.length) kit.desk.receive(chats)
     // One line per delivery (what kinds of change came, what became of the comments and taps), for the log:
     // never a message's text or who wrote it.
     const object = (body as { object?: unknown } | null)?.object
@@ -447,7 +451,6 @@ export function facebookRoutes(kit: Kit): FacebookApi {
       taps: taps.filter((tap) => tap.action !== 'written').length,
       written: taps.filter((tap) => tap.action === 'written').length,
       offers: tapped.offers,
-      chats: chats.length,
     })
     // Meta only needs to hear it arrived; the replies and pictures go out in the background.
     return { status: 200, body: { ok: true } }
@@ -485,27 +488,37 @@ export function facebookRoutes(kit: Kit): FacebookApi {
     return { status: 200, body: { ok: true } }
   })
 
+  /**
+   * Deletes the account's data: the account itself and everything it kept (its pages with their tokens, posts'
+   * settings and replies; its templates, pictures and recordings, notifications, devices and log). Two things stay: orders paid for plans (a record of payments must be kept), under no name; and,
+   * when the account or a page of it has had the free plan, its mark (free.ts), a one-way hash and nothing
+   * else, so signing up again with the same Facebook account does not bring the free plan back. Every device is
+   * signed out.
+   */
+  async function deleteAccount(context: Context, user: User): Promise<{ pages: number; marks: boolean }> {
+    const pages = await store.listPages({ limit: 500, ownerId: user.id, now: context.now })
+    // The marks first: if anything below fails, the free plan is still remembered.
+    const free = await freeState(store, freeKey, user, pages)
+    await store.saveFreeMarks(marksToKeep(freeKey, user, pages, free, context.now))
+    await store.deleteTemplatesOf(user.id)
+    await store.deleteMediaOf(user.id)
+    await store.deleteNotices({ userId: user.id })
+    // Notifications on their devices stop, and every device is signed out.
+    await store.deletePushSubscriptionsOf(user.id)
+    await store.deleteUserSessions(user.id)
+    await store.deletePagesOf(user.id)
+    await store.deleteEventsOf(user.id)
+    await store.deleteUser(user.id)
+    return { pages: pages.length, marks: free.account || free.pages.size > 0 }
+  }
+
+  /** Facebook's deletion request (the person removed the app and asked for their data to go). */
   route('POST', '/v1/facebook/data-deletion', 'public', async (context) => {
     const { user } = await signedPerson(context)
     const code = randomBytes(9).toString('base64url')
     if (user) {
-      // What came from Facebook goes: the tokens, the reply settings and templates, the person's name.
-      // Orders stay (a record of payments must be kept), under no name.
-      const pages = await dropTokens(context, user, 'deleted')
-      for (const page of pages) {
-        await store.deactivatePosts(page.id, context.now)
-        await store.deletePageLink(page.id)
-      }
-      await store.deleteTemplatesOf(user.id)
-      // The pictures uploaded for private messages go with the templates; buyers' orders from Messenger go too.
-      await store.deleteMediaOf(user.id)
-      await store.deleteShopOrdersOf(user.id)
-      await store.deleteNotices({ userId: user.id, kind: 'shop_order' })
-      // Notifications on their devices stop (their sessions end below too).
-      await store.deletePushSubscriptionsOf(user.id)
-      await store.updateUser(user.id, { name: '' }, context.now)
-      await store.deleteUserSessions(user.id)
-      await audit(context, null, 'facebook.data_deleted', user.id, { code, pages: pages.length })
+      const gone = await deleteAccount(context, user)
+      await audit(context, null, 'facebook.data_deleted', user.id, { code, ...gone })
     }
     return { status: 200, body: { url: `${facebook.siteUrl}/privacy?deletion=${code}`, confirmation_code: code } }
   })
@@ -625,7 +638,7 @@ export function facebookRoutes(kit: Kit): FacebookApi {
     return { status: result.ok ? 200 : 502, body: { ok: result.ok, pageMessages: result.pageMessages, instagram: result.instagram, error: result.error } }
   })
 
-  return { subscribeApp, resubscribePages }
+  return { subscribeApp, resubscribePages, deleteAccount }
 }
 
 /** "feed:comment:add", "comments", "messaging:quick_reply" and the like, counted, for the log (no ids, no text). */

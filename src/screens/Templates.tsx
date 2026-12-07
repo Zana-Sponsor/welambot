@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { FormSheet, PanelHeader } from '../components/Overlay'
-import { LayoutTemplate, Pencil, Trash2 } from '../components/icons'
+import { LayoutTemplate, Pencil, Plus, Trash2 } from '../components/icons'
 import { buttonClass, EmptyState, ScreenHeader, toast } from '../components/ui'
 import { useApp, type Template } from '../data/store'
 import { loadEditor, TemplateEditor, templateSummaryParts } from './templateParts'
@@ -29,6 +29,7 @@ export function TemplatesScreen({ editing = null }: { editing?: string | null })
         title={t.templates.title}
         action={
           <Link to="/templates/new" data-qa="template-new" className={buttonClass('primary')}>
+            <Plus size={16} />
             {t.templates.new}
           </Link>
         }
@@ -72,11 +73,11 @@ function TemplateCard({ template, used, onDelete }: { template: Template; used: 
       <div className="mt-auto pt-3">
         <p className="border-t border-line pt-3 text-caption text-fg-3">{t.summary.usedBy(used)}</p>
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <Link to={`/templates/${template.id}`} aria-label={`${t.common.edit}: ${template.name}`} data-qa="template-edit" className={buttonClass('soft', 'w-full')}>
+          <Link to={`/templates/${template.id}`} aria-label={`${t.common.edit}: ${template.name}`} data-qa="template-edit" className={buttonClass('secondary', 'w-full')}>
             <Pencil size={16} className="text-icon" />
             {t.common.edit}
           </Link>
-          <button type="button" onClick={onDelete} aria-label={`${t.common.delete}: ${template.name}`} data-qa="template-delete" data-tone="bad" className={buttonClass('soft-danger', 'w-full')}>
+          <button type="button" onClick={onDelete} aria-label={`${t.common.delete}: ${template.name}`} data-qa="template-delete" data-tone="bad" className={buttonClass('danger', 'w-full')}>
             <Trash2 size={16} />
             {t.common.delete}
           </button>

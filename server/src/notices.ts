@@ -6,12 +6,12 @@ import type { Notice, NoticeData, NoticeKind, Page } from './types.ts'
 /*
  * The app's own notices to a customer about one page's plan: it is active (an order was marked paid, or an
  * admin gave or moved a plan to it), it ends in 5 days, an order was turned down, or the plan ended. (A special
- * offer's notice is made in special-offers.ts.) The customer's app words them in its own language from the kind
+ * offer's notice, and the weekly offer's, are made in special-offers.ts.) The customer's app words them in its own language from the kind
  * and the data; the Kurdish title and body are only for an app too old to know the kind. The plan's three
  * (active, 5 days left, ended) also go to the owner's devices as notifications (push.ts).
  */
 
-export type PlanNoticeKind = Exclude<NoticeKind, 'message' | 'special_offer' | 'shop_order'>
+export type PlanNoticeKind = Exclude<NoticeKind, 'message' | 'special_offer' | 'weekly_offer'>
 
 const FALLBACK: Record<PlanNoticeKind, { title: string; body: (page: string) => string }> = {
   plan_active: { title: 'پلانەکەت چالاک کرا', body: (page) => `پلانی ${page} چالاک کرا.` },
@@ -46,11 +46,7 @@ export async function sendNotice(store: Store, log: Logger, notice: Notice): Pro
   }
 }
 
-/**
- * A customer's notices as the app lists them: the newest 50, and beside them the newest 20 about buyers' new
- * orders (so a busy shop's orders never push out its plan's notices or an admin's message).
- */
+/** A customer's notices as the app lists them: the newest 50. */
 export async function customerNotices(store: Store, userId: string): Promise<Notice[]> {
-  const [others, orders] = await Promise.all([store.listNotices({ limit: 50, userId, notKind: 'shop_order' }), store.listNotices({ limit: 20, userId, kind: 'shop_order' })])
-  return [...others, ...orders].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+  return store.listNotices({ limit: 50, userId })
 }

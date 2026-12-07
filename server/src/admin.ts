@@ -601,6 +601,7 @@ export function adminRoutes(kit: Kit): void {
         userId: page.ownerId,
         packageId: pkg.id,
         price,
+        percent: null,
         note,
         endsAt,
         status: 'open',
@@ -850,19 +851,21 @@ export function adminRoutes(kit: Kit): void {
 
   route('PUT', '/v1/admin/app', 'super_admin', async (context) => {
     const { user: admin } = signedIn(context)
-    const input = await body(context, ['open', 'message', 'paused', 'instagram'])
+    const input = await body(context, ['open', 'message', 'paused', 'instagram', 'weeklyOffers'])
     const open = booleanField(input, 'open')
     if (open === undefined) throw new HttpError(400, 'invalid', { field: 'open' })
     const instagramChoice = booleanField(input, 'instagram')
+    const weeklyChoice = booleanField(input, 'weeklyOffers')
     if (input.message !== undefined && typeof input.message !== 'string') throw new HttpError(400, 'invalid', { field: 'message' })
     const message = typeof input.message === 'string' ? input.message.trim() : ''
     if (message.length > APP_MESSAGE_MAX) throw new HttpError(400, 'invalid', { field: 'message' })
     const before = await store.getAppSettings()
     // Left out, the paused screens stay as they are (opening or closing the app does not touch them).
     const paused = input.paused === undefined ? before.paused : pausedField(input.paused, context.now)
-    // Left out, whether customers are offered Instagram stays as it is.
+    // Left out, whether customers are offered Instagram, and whether the weekly offer goes out, stay as they are.
     const instagram = instagramChoice ?? before.instagram
-    const settings: AppSettings = { open, message, paused, instagram, updatedAt: context.now, updatedBy: admin.id }
+    const weeklyOffers = weeklyChoice ?? before.weeklyOffers
+    const settings: AppSettings = { open, message, paused, instagram, weeklyOffers, updatedAt: context.now, updatedBy: admin.id }
     await store.saveAppSettings(settings)
     kit.rememberAppSettings(settings)
     const signature = (list: readonly PausedScreen[]) => list.map((entry) => `${entry.screen}@${entry.until ? entry.until.getTime() : ''}`).sort().join(',')
@@ -877,10 +880,14 @@ export function adminRoutes(kit: Kit): void {
           ? instagram
             ? 'app.instagram_on'
             : 'app.instagram_off'
-          : pausedNow !== pausedBefore
-            ? 'app.screens_changed'
-            : 'app.message_changed'
-    await audit(context, admin.id, action, 'app', { open, message, paused: paused.map((entry) => entry.screen), instagram })
+          : weeklyOffers !== before.weeklyOffers
+            ? weeklyOffers
+              ? 'app.weekly_offers_on'
+              : 'app.weekly_offers_off'
+            : pausedNow !== pausedBefore
+              ? 'app.screens_changed'
+              : 'app.message_changed'
+    await audit(context, admin.id, action, 'app', { open, message, paused: paused.map((entry) => entry.screen), instagram, weeklyOffers })
     return { status: 200, body: { app: appJson(settings), people: await peopleFor(store, [admin.id]) } }
   })
 

@@ -2,19 +2,16 @@ import { API_URL } from './api'
 
 /*
  * The app's real-time line to the API (server/src/live.ts): while the app is signed in and in view, a stream of
- * changes says, the moment it happens, that a notice came (a buyer's new order among them), that an order
- * changed on another device, or that a page's plan changed; the app then asks for it as it did once a minute
- * before (store.ts keeps that minute's check too, in case the line is down). The browser opens the server's next
+ * changes says, the moment it happens, that a notice came or that a page's plan changed; the app then asks for it
+ * as it did once a minute before (store.ts keeps that minute's check too, in case the line is down). The browser opens the server's next
  * stream itself every 25 seconds, and the server repeats what came in between. Out of view for a minute, the
  * line closes; back in view, it opens again and the app asks once for what it may have missed. A download of
  * its own, fetched once the app is up.
  */
 
 export interface LiveHandlers {
-  /** A notice came (or the line came back after a gap): the notices and the new orders' counts. */
+  /** A notice came (or the line came back after a gap): the notices. */
   notices(): void
-  /** An order of this page changed on another device. */
-  orders(pageId: string | null): void
   /** A page's plan changed: the account again. */
   account(): void
 }
@@ -30,15 +27,6 @@ export function connectLive(handlers: LiveHandlers): () => void {
   let closeTimer = 0
   let retryTimer = 0
   let stopped = false
-
-  const pageOf = (event: Event): string | null => {
-    try {
-      const data = JSON.parse((event as MessageEvent<string>).data) as { pageId?: unknown }
-      return typeof data.pageId === 'string' ? data.pageId : null
-    } catch {
-      return null
-    }
-  }
 
   function close() {
     source?.close()
@@ -60,7 +48,6 @@ export function connectLive(handlers: LiveHandlers): () => void {
       greeted = true
     })
     line.addEventListener('notices', () => handlers.notices())
-    line.addEventListener('orders', (event) => handlers.orders(pageOf(event)))
     line.addEventListener('account', () => handlers.account())
     line.onerror = () => {
       // Still connecting: the browser tries again by itself. Closed: the server said no; try later.

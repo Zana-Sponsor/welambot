@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { mediaPath, useRouterActions, type MediaFilter } from '../app/router'
 import { useSettings } from '../app/settings'
 import { Clapperboard, FileText, Search } from '../components/icons'
-import { buttonClass, EmptyState, inputClass, ScreenHeader, Tabs } from '../components/ui'
-import { planInfo, postsState, selectedPage, useApp, type MediaType, type Post } from '../data/store'
+import { buttonClass, EmptyState, inputClass, ScreenHeader, Tabs, toast } from '../components/ui'
+import { activeCount, deactivateAll, planInfo, postsState, restoreActive, selectedPage, useApp, type MediaType, type Post } from '../data/store'
 import { isUnlimited } from '../data/catalog'
 import { formatNumber } from '../i18n'
 import { cx } from '../lib/cx'
@@ -18,6 +18,31 @@ export function matchesFilter(post: Post, filter: MediaFilter): boolean {
   if (filter === 'all') return true
   if (filter === 'scheduled') return Boolean(post.scheduledAt)
   return !post.scheduledAt && post.active === (filter === 'active')
+}
+
+/**
+ * Turns every post and reel of the page off with one tap: a quiet blue link at the end of the line under Posts'
+ * title that counts the posts on (the same link as Home's “See all”: 14/22, 8px either side, a 40px place to tap
+ * kept inside the 22px line). Shown only while something is on; Undo in the message covers a slip.
+ */
+function TurnOffAll({ pageId }: { pageId: string }) {
+  const { t } = useSettings()
+  return (
+    <button
+      type="button"
+      data-qa="deactivate-all"
+      onClick={() => {
+        const ids = deactivateAll(pageId)
+        toast(t.toast.allDeactivated(ids.length), {
+          label: t.common.undo,
+          run: () => toast(t.toast.restored(restoreActive(ids))),
+        })
+      }}
+      className="-my-2.25 -ms-2 inline-flex min-h-control items-center rounded-control px-2 text-label text-accent-text hover:bg-tint active:bg-tint"
+    >
+      {t.media.turnOffAll}
+    </button>
+  )
 }
 
 /** Posts or reels of the selected page only: search, a status filter with its own address, and one-click on/off. */
@@ -46,7 +71,18 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
     <div data-qa={`${type}s-screen`}>
       <ScreenHeader
         title={title}
-        sub={<span className="tabular-nums">{isUnlimited(info.limit) ? t.media.usageUnlimited(formatNumber(info.used)) : t.media.usage(formatNumber(info.used), formatNumber(info.limit))}</span>}
+        sub={
+          // What is on, then (Posts, while something is) the way to turn it all off.
+          <span className="flex flex-wrap items-center gap-x-1.5">
+            <span className="tabular-nums">{isUnlimited(info.limit) ? t.media.usageUnlimited(formatNumber(info.used)) : t.media.usage(formatNumber(info.used), formatNumber(info.limit))}</span>
+            {type === 'post' && activeCount(app, page.id) > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <TurnOffAll pageId={page.id} />
+              </>
+            )}
+          </span>
+        }
       />
       {__LIVE__ && <Reconnect page={page} />}
       <input

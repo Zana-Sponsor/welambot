@@ -16,12 +16,10 @@ export function templateSummaryParts(template: Template, t: Messages): string[] 
   const parts = [t.summary.replies(template.replies.length)]
   if (template.tag) parts.push(t.summary.tag)
   if (template.dm) parts.push(t.summary.dm)
-  // What the private message is made of, besides its text: a voice, pictures, products.
+  // What the private message is made of, besides its text: a voice, pictures.
   if (template.dm && template.blocks.includes('voice') && template.voice) parts.push(t.summary.voice)
   if (template.dm && template.blocks.includes('images') && template.images.length > 0) parts.push(t.summary.images(template.images.length))
-  if (template.dm && template.blocks.includes('products') && template.products.length > 0) parts.push(t.summary.products(template.products.length))
   if (template.topics?.length) parts.push(t.summary.topics(template.topics.length))
-  if (template.order?.on) parts.push(t.summary.order)
   return parts
 }
 

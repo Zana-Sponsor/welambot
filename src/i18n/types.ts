@@ -12,6 +12,8 @@ export interface Messages {
     cancel: string
     close: string
     back: string
+    /** The floating button of a long screen that goes back to its top. */
+    toTop: string
     continue: string
     delete: string
     edit: string
@@ -27,11 +29,9 @@ export interface Messages {
     months: N
     sample: string
   }
-  nav: { home: string; posts: string; reels: string; templates: string; orders: string; stats: string; plans: string; profile: string }
+  nav: { home: string; posts: string; reels: string; templates: string; stats: string; plans: string; profile: string }
   menu: {
     open: string
-    /** The phone's menu button when the page has new orders (counted on the button). */
-    openNew: N
     close: string
     title: string
     switchPage: string
@@ -85,9 +85,9 @@ export interface Messages {
     /** A special offer an admin sent a page: the package, the page, the price (with its currency), until when. */
     specialOffer: string
     specialOfferBody: (pkg: string, page: string, price: string, date: string) => string
-    /** A buyer's new order through Messenger: who sent it, to which page, what; then its code. */
-    newOrder: string
-    newOrderBody: (buyer: string, product: string, page: string, code: string) => string
+    /** The weekly offer («ئۆفەری تایبەت بۆتۆ!»): how much off every package, the page, until when (its day and time). */
+    weeklyOffer: string
+    weeklyOfferBody: (percent: number, page: string, until: string) => string
     minutesAgo: N
     hoursAgo: N
     /** From a day on: "3 days ago". */
@@ -122,9 +122,13 @@ export interface Messages {
     /** A plan's last days: the day auto-reply stops (null: today). */
     endsOn: (date: string | null) => string
     expiredText: string
-    /** Starts the page's free plan (once per page, while an admin offers it), and while it starts. */
+    /** Starts the free plan on all the account's pages (once per Facebook account, while an admin offers it), and while it starts. */
     startFree: string
     startingFree: string
+    /** The free plan offered on Home: its name, its line (the days it lasts, for every page) and its short button. */
+    freeTitle: string
+    freeLine: (days: number) => string
+    activate: string
   }
   /** Names: the free plan; basic, pro2, pro3: the unlimited plan for 1, 2, 3 months; pro: the old Pro, no longer sold. */
   packages: Record<'free' | 'basic' | 'pro' | 'pro2' | 'pro3', string> & {
@@ -168,7 +172,8 @@ export interface Messages {
     reply: string
     /** The way to the post itself on Facebook (Instagram's is menu.openInstagram). */
     openFacebook: string
-    template: (name: string) => string
+    /** The word before the template's chip on a post ("Template"). */
+    templateLabel: string
     noTemplate: string
     reel: string
   }
@@ -186,8 +191,8 @@ export interface Messages {
     instagramConnected: string
     autoLikeOn: string
     autoLikeOff: string
-    /** Starting the free plan: done, and why it could not start. */
-    freeStarted: (page: string) => string
+    /** Starting the free plan: done (on how many pages), and why it could not start. */
+    freeStarted: (pages: number) => string
     freeUsed: string
     freeOff: string
     hasPlan: string
@@ -203,6 +208,8 @@ export interface Messages {
     inactive: string
     searchPosts: string
     searchReels: string
+    /** Posts' one button that turns every post and reel of the page off. */
+    turnOffAll: string
     emptyPosts: string
     emptyReels: string
     /** Under them: what will appear there. */
@@ -223,8 +230,8 @@ export interface Messages {
     noTemplates: string
     manage: string
   }
-  /** A template in the list: its replies, its extras, its questions and order form (paid plans), where it is used. */
-  summary: { replies: N; tag: string; dm: string; voice: string; images: N; products: N; topics: N; order: string; usedBy: N }
+  /** A template in the list: its replies, its extras, its questions (paid plans), where it is used. */
+  summary: { replies: N; tag: string; dm: string; voice: string; images: N; topics: N; usedBy: N }
   templates: { title: string; new: string; empty: string; emptyHint: string }
   editor: {
     newTitle: string

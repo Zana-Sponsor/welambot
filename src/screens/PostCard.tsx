@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { Clock, ExternalLink, Heart, HeartActive, MessageCircle, MessageCircleActive, ThumbsUp, ThumbsUpActive } from '../components/icons'
+import { Clock, ExternalLink, Heart, HeartActive, LayoutTemplate, MessageCircle, MessageCircleActive, ThumbsUp, ThumbsUpActive } from '../components/icons'
 import { MediaArt } from '../components/MediaArt'
 import { PageAvatar } from '../components/PageAvatar'
 import { CheckBadge, Switch, toast } from '../components/ui'
@@ -25,13 +25,15 @@ function usePop(on: boolean): [boolean, () => void] {
 const ACTION = 'flex h-control min-w-0 items-center justify-center gap-2 px-2 text-label transition-colors duration-150 ease-soft hover:bg-subtle active:bg-tint'
 
 /**
- * One post or reel, laid out as its platform shows it, so the owner recognises it at a glance. Facebook: the
- * page's picture and name, the words, then the picture across the card (a post of words alone has none, as on
- * Facebook). Instagram: the account, the picture (square; a reel taller), then the words. Under it, where the
- * platform has like, comment and share, are this
- * app's own three: comment likes on or off in one click, the replies (one click away), and the post itself on
- * the platform. The switch in the header turns its replies on or off; the tick shows what is on at a glance.
- * `canLike` false (an Instagram account whose business did not allow liking): no like.
+ * One post or reel, laid out as its platform shows it, so the owner recognises it at a glance, on one 12px grid:
+ * the card's sides 12px in. Facebook: the header (the page's 40px picture, its name over the post's state and
+ * date, the switch at the end; 12px above it, 8px under it), the words, the picture across the card 12px under
+ * them (a post of words alone has none, as on Facebook); then, where Facebook counts reactions, the template
+ * that answers it as a chip; then, where the platform has like, comment and share, this app's own three: comment
+ * likes on or off in one click, the replies (one click away), and the post itself on the platform. Instagram: the
+ * account, the picture (square; a reel taller), the actions, the words, then the template. The switch turns its
+ * replies on or off; the tick shows what is on at a glance. `canLike` false (an Instagram account whose business
+ * did not allow liking): no like.
  */
 export const PostCard = memo(function PostCard({
   post,
@@ -69,7 +71,7 @@ export const PostCard = memo(function PostCard({
   const off = 'text-fg-2'
 
   const words: ReactNode = (
-    <p dir="auto" className={cx('px-3 text-start text-label text-fg', instagram ? 'line-clamp-2 pt-2.5' : 'line-clamp-3 pt-2')}>
+    <p dir="auto" className={cx('px-3 text-start text-label text-fg', instagram ? 'line-clamp-2 pt-2.5' : 'line-clamp-3')}>
       {post.caption}
     </p>
   )
@@ -77,12 +79,12 @@ export const PostCard = memo(function PostCard({
   // Instagram post always have one (the Welambot mark holds its place until it arrives, or if it cannot).
   const hasPicture = instagram || post.type === 'reel' || Boolean(post.image)
   const picture: ReactNode = hasPicture && (
-    <div data-qa="post-picture" className={cx('border-y border-line', !instagram && 'mt-2.5')}>
+    <div data-qa="post-picture" className={cx('border-y border-line', !instagram && 'mt-3')}>
       <MediaArt type={post.type} label={post.caption} src={post.image} shape={instagram ? (post.type === 'reel' ? 'tall' : 'square') : post.type === 'reel' ? 'square' : 'wide'} />
     </div>
   )
   const actions: ReactNode = (
-    <div className={cx('flex', instagram ? 'border-b border-line' : 'mt-2 border-t border-line')}>
+    <div className={cx('flex', instagram ? 'border-b border-line' : 'border-t border-line')}>
       {canLike && (
         <button type="button" aria-pressed={post.autoLike} onClick={() => setAutoLike(post.id, !post.autoLike)} data-qa="auto-like" className={cx(ACTION, 'flex-1', post.autoLike ? on : off)}>
           {post.autoLike ? (
@@ -117,11 +119,26 @@ export const PostCard = memo(function PostCard({
       )}
     </div>
   )
+  // The template that answers it, as a chip where Facebook counts reactions: blue while the post replies, quiet
+  // while it is off; none chosen yet, said quietly.
   const note: ReactNode = (
-    <p data-qa="post-template" className={cx('px-3 text-caption text-fg-3', instagram ? 'pb-3 pt-1' : 'pt-2.5')}>
-      {templateName ? t.card.template(templateName) : t.card.noTemplate}
-      {post.scheduledAt && post.active && ` · ${t.card.startsOnPublish}`}
-    </p>
+    <div data-qa="post-template" className={cx('flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 px-3', instagram ? 'pb-3 pt-2' : 'py-2')}>
+      {templateName ? (
+        <>
+          <span className="text-caption text-fg-3">{t.card.templateLabel}</span>{' '}
+          <span
+            data-qa="post-template-chip"
+            className={cx('inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-mark px-2.5 text-caption', post.active ? 'bg-tint text-accent-text' : 'bg-subtle text-fg-2')}
+          >
+            <LayoutTemplate size={14} className="shrink-0 text-icon" />
+            <bdi className="truncate">{templateName}</bdi>
+          </span>
+        </>
+      ) : (
+        <span className="inline-flex h-7 items-center rounded-mark border border-dashed border-line-strong px-2.5 text-caption text-fg-3">{t.card.noTemplate}</span>
+      )}
+      {post.scheduledAt && post.active && <span className="text-caption text-fg-3">· {t.card.startsOnPublish}</span>}
+    </div>
   )
 
   return (
@@ -133,8 +150,8 @@ export const PostCard = memo(function PostCard({
       data-platform={instagram ? 'instagram' : 'facebook'}
       className="flex flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card"
     >
-      <header className="flex items-center gap-2.5 px-3 pb-0.5 pt-2.5">
-        <PageAvatar page={page} size={36} />
+      <header className="flex items-center gap-2.5 px-3 pb-2 pt-3">
+        <PageAvatar page={page} size={40} />
         <div className="min-w-0 flex-1">
           <p className="break-words text-label text-fg">
             <bdi>{instagram && page.handle ? page.handle : page.name}</bdi>

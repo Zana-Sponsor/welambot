@@ -491,14 +491,17 @@ export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 
   'chart-column', 'layout-template', 'clapperboard', 'search', 'receipt',
   // a plan's last days (the hourglass in the plan card's note)
   'hourglass',
-  // Profile: the kind of each signed-in device, signing one out, clearing the cache, stopping every post
-  'smartphone', 'tablet', 'monitor', 'log-out', 'brush-cleaning', 'circle-pause',
-  // the plans' lock; Orders (its empty states, a buyer's city, the Excel download)
-  'lock', 'shopping-bag', 'map-pin', 'download',
-  // the message composer: recording and playing a voice, moving a part, uploading a file, copying a product
-  'mic', 'pause', 'square', 'arrow-up', 'arrow-down', 'upload', 'trash-2', 'copy',
+  // Profile's rows (signing out, the language, the theme)
+  'log-out', 'languages', 'sun-moon',
+  // the plans' lock (in the message builder); an offer's sign (the weekly offer's card, an admin's offer's card, the
+  // order summary's band)
+  'lock', 'tag',
+  // the message composer: recording and playing a voice, moving a part, uploading a file, taking a part out
+  'mic', 'pause', 'square', 'arrow-up', 'arrow-down', 'upload', 'trash-2',
   // a template card's two actions: edit (and delete, the composer's trash-2)
   'pencil',
+  // the free plan offered on Home: its button's sparkle
+  'sparkles',
   // a post card and the reply preview, as the platforms lay a post out: Instagram's heart, the way to the post
   // itself; the marks of empty places (a page to choose, activity, a failure)
   'heart', 'heart-active', 'external-link', 'flag', 'activity', 'triangle-alert']
@@ -694,9 +697,30 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
       return !iconTokens.some((t) => Math.abs(t.r - c.r) <= 3 && Math.abs(t.g - c.g) <= 3 && Math.abs(t.b - c.b) <= 3)
     })
     .map((s) => `${s.dataset.icon} ${style(s).color}`)
-  // Outline icons are drawn with a 2px stroke; the only solid ones are the package badges.
-  const solidBadge = (s) => s.dataset.style === 'solid' && Boolean(s.closest('[data-qa=package-icon]'))
+  // Outline icons are drawn with a 2px stroke; the only solid ones are the package badges and the pages' Paid/Free
+  // badges (the same glyphs: the crown, the gift).
+  const solidBadge = (s) => s.dataset.style === 'solid' && Boolean(s.closest('[data-qa=package-icon], [data-qa=plan-badge]'))
   const offStroke = icons.filter((s) => s.getAttribute('stroke-width') !== '2' && !solidBadge(s) && !(s.dataset.icon === 'check' && s.closest('[data-qa=check], [data-qa=selected]'))).length
+
+  // Buttons have one shape everywhere (components/ui/button.tsx): as tall as the device's controls, 8px corners,
+  // 16px either side of the words and at least 96px wide (a square when it holds an icon alone), its icons 16px.
+  const control = parseFloat(style(document.documentElement).getPropertyValue('--wb-control'))
+  const offButtons = []
+  for (const el of document.querySelectorAll('.wb-solid, .wb-quiet, .wb-ghost')) {
+    if (el.closest('[inert]') || invisible(el) || hiddenForAll(el) || srOnly(el)) continue
+    const s = style(el)
+    const r = rectOf(el)
+    const square = Math.abs(r.width - r.height) < 0.5
+    const iconSizes = [...el.querySelectorAll('svg')].filter((svg) => !invisible(svg)).map((svg) => Math.round(svg.getBoundingClientRect().width))
+    const wrong = [
+      Math.abs(r.height - control) > 0.5 && `height ${Math.round(r.height)}`,
+      s.borderTopLeftRadius !== '8px' && `corners ${s.borderTopLeftRadius}`,
+      !square && (s.paddingInlineStart !== '16px' || s.paddingInlineEnd !== '16px') && `sides ${s.paddingInlineStart}/${s.paddingInlineEnd}`,
+      !square && r.width < 95.5 && `width ${Math.round(r.width)}`,
+      iconSizes.some((size) => size !== 16) && `icons ${iconSizes.join('/')}`,
+    ].filter(Boolean)
+    if (wrong.length) offButtons.push(`${describe(el)} ${wrong.join(', ')}`)
+  }
 
   const box = (sel) => {
     const el = document.querySelector(sel)
@@ -719,6 +743,7 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
     unnamed,
     truncated,
     rounded,
+    buttons: offButtons,
     offPalette: [...offPalette.entries()].map(([k, v]) => `${k} on ${v}`),
     icons: { total: icons.length, names: [...new Set(icons.map((s) => s.dataset.icon))], misplaced: misplacedIcons, offColor: offColorIcons, offStroke },
     // Pictures (a post's, a page's) sit in a [data-qa=picture] box with the Welambot mark: those are content.

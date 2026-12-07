@@ -5,21 +5,16 @@ import { check, ctx, group, LANGS, openPage, settle, step, waitOpen } from './qa
 import { designProblems } from './qa-composer.mjs'
 
 const DEMO = 'welambot.demo.v5'
-const ORDERS = 'welambot.demo.orders.v1'
 
-/** The demo as an account with nothing yet (no templates, no notices) and, for Orders, no orders. */
+/** The demo as an account with nothing yet (no templates, no notices). */
 async function emptied(page) {
-  await page.evaluate(
-    ({ key, orders }) => {
-      const data = JSON.parse(localStorage.getItem(key))
-      data.templates = []
-      data.notices = []
-      data.posts = data.posts.map((post) => ({ ...post, templateId: null, active: false }))
-      localStorage.setItem(key, JSON.stringify(data))
-      localStorage.setItem(orders, '[]')
-    },
-    { key: DEMO, orders: ORDERS },
-  )
+  await page.evaluate((key) => {
+    const data = JSON.parse(localStorage.getItem(key))
+    data.templates = []
+    data.notices = []
+    data.posts = data.posts.map((post) => ({ ...post, templateId: null, active: false }))
+    localStorage.setItem(key, JSON.stringify(data))
+  }, DEMO)
 }
 
 /** The chosen page with no reels at all. */
@@ -42,8 +37,6 @@ const PLACES = [
   { name: 'reels', route: '/reels', qa: 'empty-state', icon: 'clapperboard', prepare: noReels },
   { name: 'templates', route: '/templates', qa: 'empty-state', icon: 'layout-template', prepare: emptied, to: '/templates/new' },
   { name: 'template missing', route: '/templates/zzz', qa: 'empty-state', icon: 'layout-template', to: '/templates' },
-  { name: 'orders', route: '/orders', qa: 'empty-state', icon: 'shopping-bag', prepare: emptied },
-  { name: 'orders of a status', route: '/orders/cancelled', qa: 'empty-state', icon: 'shopping-bag', to: '/orders' },
   { name: 'statistics', route: '/stats', pageId: 'p3', qa: 'empty-state', icon: 'chart-column', to: '/posts' },
   { name: 'purchases', route: '/plans/history', pageId: 'p3', qa: 'empty-state', icon: 'receipt', to: '/plans' },
   { name: 'purchase missing', route: '/plans/history/zzz', qa: 'empty-state', icon: 'receipt', to: '/plans/history' },
@@ -142,36 +135,12 @@ export async function emptyStates() {
     }
   })
 
-  await step('No empty place while the data is still loading', async () => {
-    // Orders on a slow line: the loading sign first, never "no orders yet" before the list has come.
-    const { context, page } = await openPage({ width: 390, route: '/orders', session: true, waitFor: '[data-qa=orders-screen]' })
-    const seen = await page.evaluate(
-      () =>
-        new Promise((resolve) => {
-          const found = { loader: false, emptyFirst: false }
-          const look = () => {
-            if (document.querySelector('[data-qa=screen-loader]')) found.loader = true
-            if (!document.querySelector('[data-qa=orders-list]') && document.querySelector('[data-qa=empty-state]')) found.emptyFirst = true
-          }
-          const observer = new MutationObserver(look)
-          observer.observe(document.body, { childList: true, subtree: true })
-          look()
-          setTimeout(() => {
-            observer.disconnect()
-            resolve(found)
-          }, 1200)
-        }),
-    )
-    check('The orders list never shows its empty place before it has loaded', !seen.emptyFirst, JSON.stringify(seen))
-    await context.close()
-  })
-
   await step('Within the design rules in every width, language and theme', async () => {
     const fails = []
     const combos = []
     for (const width of [320, 375, 430, 768, 1024, 1440]) for (const lang of LANGS) combos.push({ width, lang, theme: 'light' })
     for (const width of [390, 1440]) for (const lang of LANGS) combos.push({ width, lang, theme: 'dark' })
-    const places = PLACES.filter((place) => ['search', 'reels of a status', 'templates', 'orders', 'statistics', 'purchase missing'].includes(place.name))
+    const places = PLACES.filter((place) => ['search', 'reels of a status', 'templates', 'statistics', 'purchase missing'].includes(place.name))
     let runs = 0
     for (const combo of combos) {
       for (const place of places) {

@@ -1,7 +1,8 @@
-import { useId, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type Ref, type TextareaHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from '../../app/router'
 import { cx } from '../../lib/cx'
+import { CROWN, PACKAGE_GLYPHS } from '../glyphs'
 import { ArrowLeft, Check, type IconComponent } from '../icons'
 import { Picture } from '../Picture'
 import { Button, PRESS } from './button'
@@ -82,6 +83,37 @@ export function Pill({ children, tone = 'plain', className }: { children: ReactN
       )}
     >
       {children}
+    </span>
+  )
+}
+
+/**
+ * A page's running plan, marked the way Plans marks its packages: “Paid” with the crown on solid blue, “Free”
+ * with the gift on the soft blue (on white in a row that is that blue already, as the chosen one is). The app's
+ * tag, as the connection's state and the price pills are drawn: 24px tall, 8px either side, a 14px glyph 6px
+ * before the word, a tag's 6px corners, 12px words. In English in every language, and marked as English, so it
+ * is read as English too. It goes at the end of a page's row, before its tick or arrow, so a list's badges
+ * line up in one column (in the sidebar's narrow card, under the name). Nothing without a running plan.
+ */
+export function PlanBadge({ kind, className }: { kind: 'paid' | 'free' | null; className?: string }) {
+  if (!kind) return null
+  const glyph = kind === 'paid' ? CROWN : PACKAGE_GLYPHS.free
+  return (
+    <span
+      lang="en"
+      dir="ltr"
+      data-qa="plan-badge"
+      data-kind={kind}
+      className={cx(
+        'inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-mark px-2 text-caption',
+        kind === 'paid' ? 'bg-accent text-on-accent' : 'bg-tint text-accent-text in-aria-checked:bg-surface',
+        className,
+      )}
+    >
+      <svg data-icon={glyph.name} data-style="solid" width={14} height={14} viewBox={glyph.viewBox} fill="currentColor" aria-hidden="true" className="shrink-0">
+        <path d={glyph.d} />
+      </svg>
+      {kind === 'paid' ? 'Paid' : 'Free'}
     </span>
   )
 }
@@ -202,6 +234,120 @@ export const inputClass = (invalid?: boolean) =>
     'focus:border-accent focus:shadow-[0_0_0_3px_var(--c-tint)] focus-visible:outline-offset-0',
     invalid ? 'border-danger' : 'border-line-strong',
   )
+
+interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  /** Drawn in the error colour, and told to a screen reader. */
+  invalid?: boolean
+  ref?: Ref<HTMLTextAreaElement>
+}
+
+/**
+ * A text box exactly as tall as its words: one line (the height of an input) while empty or short, a line more
+ * for each line written, and from about eleven lines on it scrolls inside. There is never a blank line under the
+ * text. Browsers with CSS field-sizing (Chrome 123, Safari 26.2, Firefox 152 on) size it themselves; on older
+ * ones (an iPhone not yet on iOS 26.2) the few lines below do the same.
+ */
+export function TextArea({ invalid, className, ref, ...rest }: TextAreaProps) {
+  const own = useRef<HTMLTextAreaElement | null>(null)
+  const setRef = useCallback(
+    (el: HTMLTextAreaElement | null) => {
+      own.current = el
+      if (typeof ref === 'function') ref(el)
+      else if (ref) ref.current = el
+    },
+    [ref],
+  )
+  const { value, placeholder } = rest
+  // Sized again whenever the words (or, empty, the placeholder) change...
+  useLayoutEffect(() => {
+    if (own.current && !sizesItself()) fitToWords(own.current, String(value ?? ''), placeholder)
+  }, [value, placeholder])
+  // ...and when the box gets wider or narrower (a turned phone, a panel opening), as its lines wrap anew.
+  useLayoutEffect(() => {
+    const el = own.current
+    if (!el || sizesItself() || typeof ResizeObserver === 'undefined') return
+    let width = el.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      fitToWords(el, el.value, el.placeholder)
+    })
+    observer.observe(el)
+    // The words are measured again once the app's font has loaded: its letters are not the fallback's width.
+    void document.fonts?.ready.then(() => own.current === el && fitToWords(el, el.value, el.placeholder))
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <textarea
+      ref={setRef}
+      rows={1}
+      aria-invalid={invalid}
+      {...rest}
+      className={cx(inputClass(invalid), 'block max-h-72 min-h-control resize-none py-field-y [field-sizing:content]', className)}
+    />
+  )
+}
+
+let fieldSizing: boolean | undefined
+/** Whether the browser grows a text box with its words by itself (CSS field-sizing: content). */
+const sizesItself = () => (fieldSizing ??= typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content'))
+
+// What decides how the words wrap and how tall each line is: copied onto the hidden ruler before measuring.
+const RULER_STYLES = [
+  'box-sizing',
+  'width',
+  'direction',
+  'font-family',
+  'font-size',
+  'font-style',
+  'font-weight',
+  'font-feature-settings',
+  'letter-spacing',
+  'line-height',
+  'word-spacing',
+  'word-break',
+  'overflow-wrap',
+  'white-space',
+  'tab-size',
+  'text-indent',
+  'text-transform',
+  'text-rendering',
+  'padding-top',
+  'padding-right',
+  'padding-bottom',
+  'padding-left',
+  'border-top-width',
+  'border-right-width',
+  'border-bottom-width',
+  'border-left-width',
+]
+let ruler: HTMLTextAreaElement | null = null
+
+/**
+ * For browsers without field-sizing: the words are measured in a hidden copy of the box (so the box itself never
+ * shrinks for a moment, which would make the screen jump while typing), and the box is set to that height; its
+ * own min- and max-height still hold.
+ */
+function fitToWords(el: HTMLTextAreaElement, value: string, placeholder: string | undefined) {
+  // Not on the screen (in a closed row): it is measured when it appears, as its width changes from 0.
+  if (!el.isConnected || el.clientWidth === 0) return
+  if (!ruler) {
+    ruler = document.createElement('textarea')
+    ruler.setAttribute('aria-hidden', 'true')
+    ruler.tabIndex = -1
+    ruler.rows = 1
+    // Fixed in the top corner, 0px tall and unseen: it never shows and never widens the page (not even in Kurdish
+    // and Arabic, where a page would scroll towards the left).
+    ruler.style.cssText = 'position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;overflow:hidden;height:0;min-height:0;max-height:none'
+  }
+  if (!ruler.isConnected) document.body.append(ruler)
+  const style = getComputedStyle(el)
+  for (const name of RULER_STYLES) ruler.style.setProperty(name, style.getPropertyValue(name))
+  // Empty, the box is as tall as its placeholder, as with field-sizing; a space keeps one line.
+  ruler.value = value || placeholder || ' '
+  const border = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)
+  el.style.height = `${ruler.scrollHeight + border}px`
+}
 
 interface Option<T extends string> {
   value: T

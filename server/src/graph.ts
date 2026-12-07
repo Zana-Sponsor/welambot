@@ -93,9 +93,9 @@ export interface QuickReply {
   payload: string
 }
 
-/** A file Meta fetches from an address of ours (its Content-Type must say what it is: `audio/wav`, `application/pdf`). */
+/** A file Meta fetches from an address of ours (its Content-Type must say what it is: `audio/wav`). */
 export interface Attachment {
-  type: 'image' | 'audio' | 'file'
+  type: 'image' | 'audio'
   url: string
 }
 
@@ -124,13 +124,11 @@ export type PrivateMessage =
 
 /**
  * A message in a conversation the person opened (Messenger lets the page answer for 24 hours after their last
- * message): its text, buttons that bring back their payload when tapped, and the button with the person's
- * phone number from their profile (Messenger shows it only when there is one).
+ * message): its text, and buttons that bring back their payload when tapped.
  */
 export interface ChatMessage {
   text: string
   buttons?: { title: string; payload: string }[]
-  askPhone?: boolean
 }
 
 /**
@@ -177,10 +175,8 @@ export interface Graph {
   privateReply(senderId: string, token: string, commentId: string, message: PrivateMessage): Promise<{ recipientId: string | null }>
   /** Pictures in one message (Facebook: up to 30, Instagram: up to 10), to someone who has just written (24 hours). */
   sendImages(platform: MetaPlatform, senderId: string, token: string, recipientId: string, urls: readonly string[]): Promise<void>
-  /** One file (a picture, a voice note, a PDF) by its address, with quick replies if any, to someone who wrote in the last 24 hours. */
+  /** One file (a picture, a voice note) by its address, with quick replies if any, to someone who wrote in the last 24 hours. */
   sendAttachment(platform: MetaPlatform, senderId: string, token: string, recipientId: string, attachment: Attachment, quickReplies?: readonly QuickReply[]): Promise<void>
-  /** A generic template of 1 to 10 cards with postback buttons, to someone who wrote in the last 24 hours. */
-  sendCards(platform: MetaPlatform, senderId: string, token: string, recipientId: string, cards: readonly Card[]): Promise<void>
   /** A text (with buttons) in Messenger (or Instagram), to someone who wrote to the page in the last 24 hours. */
   sendMessage(senderId: string, token: string, recipientId: string, message: ChatMessage, platform?: MetaPlatform): Promise<void>
 
@@ -223,8 +219,8 @@ const quickBody = (list: readonly QuickReply[] | undefined) => {
 
 /**
  * A message as Meta's Send API takes it. Cards are a generic template: each has a title, a line, a picture and
- * up to 3 postback buttons; on Facebook the pictures are asked to be square (`image_aspect_ratio`), as product
- * photos are mostly square or upright and a 1.91:1 crop would cut them (an assumption to confirm on a real page).
+ * up to 3 postback buttons; on Facebook the pictures are asked to be square (`image_aspect_ratio`), as photos of
+ * goods are mostly square or upright and a 1.91:1 crop would cut them (an assumption to confirm on a real page).
  */
 export function messageBody(message: PrivateMessage, platform: MetaPlatform): Record<string, unknown> {
   const quick = quickBody(message.quickReplies)
@@ -436,18 +432,8 @@ export function createGraph(settings: GraphSettings, doFetch: Fetch = fetch): Gr
       })
     },
 
-    async sendCards(platform, senderId, token, recipientId, cards) {
-      await call('POST', `/${encodeURIComponent(senderId)}/messages`, {
-        token,
-        json: { recipient: { id: recipientId }, ...(platform === 'facebook' ? { messaging_type: 'RESPONSE' } : {}), message: messageBody({ cards }, platform) },
-      })
-    },
-
     async sendMessage(senderId, token, recipientId, message, platform = 'facebook') {
-      const quick = [
-        ...(message.askPhone ? [{ content_type: 'user_phone_number' }] : []),
-        ...(message.buttons ?? []).map((button) => ({ content_type: 'text', title: button.title, payload: button.payload })),
-      ].slice(0, QUICK_REPLIES_MAX)
+      const quick = (message.buttons ?? []).map((button) => ({ content_type: 'text', title: button.title, payload: button.payload })).slice(0, QUICK_REPLIES_MAX)
       await call('POST', `/${encodeURIComponent(senderId)}/messages`, {
         token,
         json: {

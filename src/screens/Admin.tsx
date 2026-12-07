@@ -15,7 +15,6 @@ import {
   Power,
   Receipt,
   ScrollText,
-  ShoppingBag,
   Tag,
   Users,
   X,
@@ -40,7 +39,6 @@ import { OverviewSection } from './admin/Overview'
 import { PackagesSection } from './admin/Packages'
 import { PagesSection } from './admin/Pages'
 import { SalesSection } from './admin/Sales'
-import { ShopSection } from './admin/Shop'
 import { useAdminCore } from './admin/core-text'
 import { useAdminText, type AdminText } from './admin/text'
 
@@ -187,7 +185,7 @@ function SignInForm({ onSignedIn }: { onSignedIn: (user: SignedInUser) => void }
           />
         )}
       </Field>
-      <button type="submit" aria-busy={busy} data-qa="admin-sign-in-button" className={buttonClass('primary', 'mt-2 w-full', 'lg')}>
+      <button type="submit" aria-busy={busy} data-qa="admin-sign-in-button" className={buttonClass('primary', 'mt-2 w-full')}>
         {busy && <LoaderMark size={22} inverse />}
         {busy ? core.signingIn : core.signIn}
       </button>
@@ -208,7 +206,6 @@ const NAV: readonly { group: keyof AdminText['groups'] | null; items: readonly N
     items: [
       { section: 'accounts', icon: Users },
       { section: 'pages', icon: PanelsTopLeft },
-      { section: 'shop', icon: ShoppingBag },
     ],
   },
   {
@@ -299,8 +296,6 @@ function SectionContent({ section }: { section: AdminSection }): ReactNode {
       return <AccountsSection />
     case 'pages':
       return <PagesSection />
-    case 'shop':
-      return <ShopSection />
     case 'orders':
       return <OrdersSection />
     case 'sales':
@@ -382,7 +377,7 @@ function ConsoleNav({ section, user, onSignOut, onClose, titleId }: { section: A
         </div>
         <div className="mt-3 flex items-center gap-2">
           <LanguageSelect className="min-w-0 flex-1 [&>select]:w-full" />
-          <button type="button" onClick={onSignOut} data-qa="admin-sign-out" className={buttonClass('secondary', 'px-3')}>
+          <button type="button" onClick={onSignOut} data-qa="admin-sign-out" className={buttonClass('secondary')}>
             <LogOut size={18} className="text-icon rtl:-scale-x-100" />
             {a.common.signOut}
           </button>

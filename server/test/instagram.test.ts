@@ -236,40 +236,36 @@ describe('the small pieces (Instagram and pictures)', () => {
     const offer = `io_${'a'.repeat(24)}`
     const product = 'pr_0a1b2c3d'
     assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', `WB_MORE:${offer}`, 'm_x')), [
-      { platform: 'facebook', accountIds: [PAGE_FB, PAGE_FB], senderId: 'psid_77', action: 'more', offerId: offer, productId: null, mid: 'm_x' },
+      { platform: 'facebook', accountIds: [PAGE_FB, PAGE_FB], senderId: 'psid_77', action: 'more', offerId: offer, mid: 'm_x' },
     ])
     assert.equal(tapsIn(tap('instagram', IG_ACCOUNT, 'igsid_5', `WB_MORE:${offer}`))[0]?.platform, 'instagram')
-    // A card's buttons are postbacks: the same payloads, from another event.
-    assert.deepEqual(tapsIn(postback('page', PAGE_FB, 'psid_77', `WB_BUY:${offer}:${product}`, 'pb_x')), [
-      { platform: 'facebook', accountIds: [PAGE_FB, PAGE_FB], senderId: 'psid_77', action: 'buy', offerId: offer, productId: product, mid: 'pb_x' },
+    // A card's button is a postback: the same payload, from another event.
+    assert.deepEqual(tapsIn(postback('page', PAGE_FB, 'psid_77', `WB_MORE:${offer}`, 'pb_x')), [
+      { platform: 'facebook', accountIds: [PAGE_FB, PAGE_FB], senderId: 'psid_77', action: 'more', offerId: offer, mid: 'pb_x' },
     ])
-    assert.deepEqual(
-      tapsIn(postback('instagram', IG_ACCOUNT, 'igsid_5', `WB_PICS:${offer}:${product}`)).map((entry) => [entry.platform, entry.action, entry.productId]),
-      [['instagram', 'pictures', product]],
-    )
     // The old pictures button of a message sent before blocks still works.
     assert.equal(tapsIn(tap('page', PAGE_FB, 'psid_77', `WB_IMG:${offer}`))[0]?.action, 'legacy')
-    // Other payloads, odd ids, a card's button without its product, a product with a wrong id: nothing.
+    // Other payloads and odd ids: nothing. Nor a product's buttons from before products were taken out (a card's
+    // «Order» and «More pictures»).
     assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', 'OTHER:1')), [])
     assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', 'WB_MORE:io_short')), [])
     assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', `WB_MORE:${offer}:${product}`)), [], 'a continue button names no product')
-    assert.deepEqual(tapsIn(postback('page', PAGE_FB, 'psid_77', `WB_BUY:${offer}`)), [], 'an order button names its product')
-    assert.deepEqual(tapsIn(postback('page', PAGE_FB, 'psid_77', `WB_BUY:${offer}:pr_zz`)), [])
-    assert.deepEqual(tapsIn(postback('page', PAGE_FB, 'psid_77', `WB_BUY:${offer}:${product}:x`)), [])
+    assert.deepEqual(tapsIn(postback('page', PAGE_FB, 'psid_77', `WB_BUY:${offer}:${product}`)), [])
+    assert.deepEqual(tapsIn(postback('instagram', IG_ACCOUNT, 'igsid_5', `WB_PICS:${offer}:${product}`)), [])
+    assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', `WB_ORD:oo_${'b'.repeat(24)}`)), [])
     const echo = tap('page', PAGE_FB, 'psid_77', `WB_MORE:${offer}`)
     ;(echo.entry[0]?.messaging[0]?.message as Record<string, unknown>).is_echo = true
     assert.deepEqual(tapsIn(echo), [])
   })
 
-  test('a written reply is read as one, never as a button; the account’s own messages and the form’s answers are not', () => {
+  test('a written reply is read as one, never as a button; the account’s own messages and other buttons are not', () => {
     assert.deepEqual(tapsIn(written('page', PAGE_FB, 'psid_77', 'Hello', 'w_x')), [
-      { platform: 'facebook', accountIds: [PAGE_FB, PAGE_FB], senderId: 'psid_77', action: 'written', offerId: '', productId: null, mid: 'w_x' },
+      { platform: 'facebook', accountIds: [PAGE_FB, PAGE_FB], senderId: 'psid_77', action: 'written', offerId: '', mid: 'w_x' },
     ])
     assert.equal(tapsIn(written('instagram', IG_ACCOUNT, 'igsid_5'))[0]?.action, 'written')
     assert.deepEqual(tapsIn(written('page', PAGE_FB, PAGE_FB)), [], 'the page writing to itself')
-    // The order form's own buttons (an answer, the form’s «Order») carry a payload that is not a reply's: shop.ts answers them.
+    // A quick reply with a payload that is not a reply's (the order form's, from before it was taken out): nothing.
     assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', 'WB_ANS:yes')), [])
-    assert.deepEqual(tapsIn(tap('page', PAGE_FB, 'psid_77', `WB_ORD:oo_${'a'.repeat(24)}`)), [])
   })
 
   test('a picture’s kind and size come from its first bytes; anything else is refused', () => {
@@ -657,8 +653,8 @@ describe('pictures in private messages', () => {
     assert.equal(graph.named('sendImages').length, 1, 'the other blocks go once per offer')
   })
 
-  test('a written reply instead of a tap brings the other blocks, as the first tap would; the form’s answers do not', async () => {
-    const { pageId } = await facebookWithPictures(2)
+  test('a written reply instead of a tap brings the other blocks, as the first tap would', async () => {
+    await facebookWithPictures(2)
     await notify(fbComment('c_written'))
     await app.app.replier.idle()
     assert.equal(app.store.replyOfferList()[0]?.status, 'pending')
@@ -666,49 +662,6 @@ describe('pictures in private messages', () => {
     await notify(written('page', PAGE_FB, 'psid_other', 'Hi'))
     await app.app.replier.idle()
     assert.equal(graph.named('sendImages').length, 0)
-    // The buyer writing while an order form of theirs is under way: those are its answers, the blocks are not pushed in.
-    const order = {
-      id: 'so_form',
-      code: 'AB12CD',
-      ownerId: (await app.store.findPage(pageId))?.ownerId ?? '',
-      pageId,
-      postId: POST,
-      templateId: app.store.replyOfferList()[0]?.templateId ?? '',
-      productId: null,
-      buyerId: 'psid_77',
-      buyerName: 'Sara',
-      lang: 'ckb' as const,
-      category: 'other' as const,
-      product: 'Dress',
-      price: '25,000 IQD',
-      phone: null,
-      city: null,
-      address: null,
-      model: null,
-      size: null,
-      age: null,
-      color: null,
-      flavor: null,
-      weight: null,
-      quantity: null,
-      date: null,
-      message: null,
-      notes: null,
-      status: 'incomplete' as const,
-      pending: [],
-      steps: ['phone' as const],
-      step: 'phone' as const,
-      lastMessageId: null,
-      lastBuyerAt: app.clock.now(),
-      placedAt: null,
-      createdAt: app.clock.now(),
-      updatedAt: app.clock.now(),
-    }
-    await app.store.addShopOrder(order)
-    await notify(written('page', PAGE_FB, 'psid_77', '07701234567'))
-    await app.app.replier.idle()
-    assert.equal(graph.named('sendImages').length, 0, 'the buyer is in the form')
-    await app.store.deleteShopOrder(order.id)
     await notify(written('page', PAGE_FB, 'psid_77', 'ok, show me'))
     await app.app.replier.idle()
     assert.equal(graph.named('sendImages').length, 1)
@@ -813,7 +766,6 @@ describe('pictures in private messages', () => {
       recipientId: 'psid_77',
       commentId: 'c_x',
       postId: POST,
-      buyerName: '',
       lang: 'ckb',
       templateId: '',
       rest: null,
@@ -845,7 +797,6 @@ describe('pictures in private messages', () => {
       recipientId: 'psid_77',
       commentId: 'c_old',
       postId: '',
-      buyerName: '',
       lang: 'ckb',
       templateId: '',
       rest: null,
@@ -887,10 +838,9 @@ describe('pictures in private messages', () => {
       recipientId: 'psid_1',
       commentId: 'c_y',
       postId: '',
-      buyerName: '',
       lang: 'ckb',
       templateId: '',
-      rest: { blocks: ['images'], text: '', voice: null, images: [offered], products: [], order: false },
+      rest: { blocks: ['images'], text: '', voice: null, images: [offered] },
       images: [],
       status: 'pending',
       attempts: 0,

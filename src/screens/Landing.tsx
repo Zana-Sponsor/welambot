@@ -9,7 +9,8 @@ import { CONTACT, freeOffer, onSale, TELEGRAM_URL, usePackages, type Package } f
 import { ScreenLoader } from '../components/Loader'
 import { useApp } from '../data/store'
 import { cx } from '../lib/cx'
-import { LanguageSelect, PublicHeader } from '../shell/PublicHeader'
+import { PublicHeader } from '../shell/PublicHeader'
+import { SiteFooter } from '../shell/SiteFooter'
 import { badgeOf, cardLines, PackageCard, PackageIncludes } from './packages'
 
 const SECTIONS = ['how', 'packages', 'contact', 'about'] as const
@@ -92,17 +93,6 @@ function Partners() {
         <span className="pointer-events-none absolute inset-y-0 right-0 w-[14%] bg-linear-to-l from-bg to-transparent motion-reduce:hidden" />
       </div>
     </section>
-  )
-}
-
-const ABOUT_LINK = 'inline-flex min-h-control min-w-control items-center text-label text-fg-2 transition-colors duration-100 hover:text-fg'
-
-function AboutGroup({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div>
-      <h3 className="text-label text-fg">{title}</h3>
-      <ul className="mt-1.5">{children}</ul>
-    </div>
   )
 }
 
@@ -288,10 +278,10 @@ export function LandingScreen() {
             <p className="mt-5 max-w-[560px] text-body text-fg-2 lg:text-title-sm">{t.landing.heroBody}</p>
             {/* Two buttons of one width, side by side (they share the row equally on phones). */}
             <div className="mt-8 grid grid-cols-2 gap-3 sm:flex">
-              <Link to={start} data-qa="hero-start" className={buttonClass('primary', 'px-6 sm:min-w-44', 'lg')}>
+              <Link to={start} data-qa="hero-start" className={buttonClass('primary', 'sm:min-w-44')}>
                 {signedIn ? t.landing.openApp : t.landing.start}
               </Link>
-              <SectionLink id="packages" className={buttonClass('secondary', 'px-6 sm:min-w-44', 'lg')}>
+              <SectionLink id="packages" className={buttonClass('secondary', 'sm:min-w-44')}>
                 {t.landing.heroSecondary}
               </SectionLink>
             </div>
@@ -322,7 +312,7 @@ export function LandingScreen() {
                   lines={lines}
                   badge={badgeOf(pkg, packages)}
                   action={
-                    <Link to={startFor(pkg)} data-qa="package-start" className={buttonClass(pkg.recommended ? 'primary' : 'secondary', 'mt-6 w-full', 'lg')}>
+                    <Link to={startFor(pkg)} data-qa="package-start" className={buttonClass(pkg.recommended ? 'primary' : 'secondary', 'mt-6 w-full')}>
                       {pkg.free ? t.landing.startFree : t.landing.start}
                     </Link>
                   }
@@ -371,54 +361,8 @@ export function LandingScreen() {
         </Section>
       </main>
 
-      {/*
-        About: the policies, where to follow Welambot, and the address, in three even columns (two on phones,
-        the address under them). No logo or name here (the bar above carries them) and no extra icons; Telegram
-        and the phone are in Contact, so they are not repeated.
-      */}
-      <footer id="about" aria-labelledby="about-title" className="scroll-mt-16 border-t border-line bg-subtle">
-        <h2 id="about-title" className="sr-only">
-          {t.landing.aboutTitle}
-        </h2>
-        <div className="mx-auto grid max-w-[1200px] grid-cols-2 gap-x-6 gap-y-8 px-4 py-10 sm:grid-cols-3 lg:gap-x-8 lg:px-8 lg:py-14">
-          <AboutGroup title={t.landing.policiesTitle}>
-            <li>
-              <Link to="/privacy" className={ABOUT_LINK}>
-                {t.legal.privacy}
-              </Link>
-            </li>
-            <li>
-              <Link to="/terms" className={ABOUT_LINK}>
-                {t.legal.terms}
-              </Link>
-            </li>
-            <li>
-              <Link to="/terms#refunds" className={ABOUT_LINK}>
-                {t.legal.refunds}
-              </Link>
-            </li>
-          </AboutGroup>
-          <AboutGroup title={t.landing.socialTitle}>
-            <li>
-              <a href={CONTACT.facebook} target="_blank" rel="noopener noreferrer" data-qa="about-social" className={ABOUT_LINK}>
-                {facebook}
-              </a>
-            </li>
-          </AboutGroup>
-          <div className="col-span-2 sm:col-span-1">
-            <h3 className="text-label text-fg">{t.landing.addressTitle}</h3>
-            <address data-qa="about-address" className="mt-1.5 py-field-y text-label not-italic text-fg-2">
-              {t.landing.address}
-            </address>
-          </div>
-        </div>
-        <div className="border-t border-line">
-          <div className="mx-auto flex max-w-[1200px] flex-col-reverse gap-4 px-4 py-6 sm:flex-row sm:items-center sm:justify-between lg:px-8">
-            <p className="text-caption text-fg-3">{t.landing.rights}</p>
-            <LanguageSelect className="self-start sm:self-auto" />
-          </div>
-        </div>
-      </footer>
+      {/* The policies, social media, the address and the language: the footer Home ends with too. */}
+      <SiteFooter id="about" className="scroll-mt-16" />
     </div>
   )
 }

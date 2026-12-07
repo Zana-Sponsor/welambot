@@ -1,13 +1,12 @@
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
-import { FileText, ImageIcon, ShoppingBag, Trash2, type IconComponent } from '../components/icons'
+import { ArrowDown, ArrowUp, Lock, Mic } from '../components/builderIcons'
+import { FileText, ImageIcon, Trash2, type IconComponent } from '../components/icons'
 import { LoaderMark } from '../components/Loader'
 import { PlanLock } from '../components/PlanLock'
-import { ArrowDown, ArrowUp, Lock, Mic } from '../components/shopIcons'
-import { Field, IconButton, inputClass, PRESS, toast } from '../components/ui'
-import type { OrderForm, ReplyBlock } from '../data/store'
+import { Field, IconButton, inputClass, PRESS, TextArea, toast } from '../components/ui'
+import type { ReplyBlock } from '../data/store'
 import { composerText } from '../i18n/composer'
-import { shopText } from '../i18n/shop'
 import { cx } from '../lib/cx'
 import { notGoneElsewhere } from '../lib/focus'
 import {
@@ -31,28 +30,28 @@ import {
   type PresetId,
 } from './compose'
 import { PictureGrid } from './PictureGrid'
-import { ProductsEditor } from './ProductsEditor'
 
 // The recorder (and the encoder behind it) is a download of its own: it comes when a message has a voice part.
 const VoiceBlock = lazy(() => import('./VoiceBlock'))
 
-const ICONS: Record<ReplyBlock, IconComponent> = { text: FileText, voice: Mic, images: ImageIcon, products: ShoppingBag }
+const ICONS: Record<ReplyBlock, IconComponent> = { text: FileText, voice: Mic, images: ImageIcon }
 
 /** The parts only the paid plans open. */
-const PAID_BLOCKS: readonly ReplyBlock[] = ['voice', 'products']
+const PAID_BLOCKS: readonly ReplyBlock[] = ['voice']
 
 /** A round-ended choice that is a button: the two answers to the question about switching a ready layout. */
 const chip = 'inline-flex h-control shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-control px-4 text-label'
-/** A ready layout: the six sit in a grid of equal tiles, and a long name takes a second line instead of being cut. */
-const tile = 'flex min-h-control select-none items-center justify-center gap-1.5 rounded-control px-3 py-2 text-center text-label'
+/**
+ * A ready layout: the five sit in rows of equal tiles (two to a row on a phone, three on a wider screen); the tiles
+ * of a shorter last row share its width. A long name takes a second line instead of being cut.
+ */
+const tile = 'flex min-h-control grow basis-[calc(50%-0.25rem)] select-none items-center justify-center gap-1.5 rounded-control px-3 py-2 text-center text-label sm:basis-[calc(33.333%-0.334rem)]'
 const chipOff = 'border border-line-strong bg-surface text-fg shadow-button hover:bg-subtle active:bg-tint active:shadow-pressed'
 const chipOn = 'bg-accent text-on-accent shadow-button-solid hover:bg-accent-hover active:bg-accent-press active:shadow-pressed'
-/** How many columns the parts that can still be added take: one row of equal tiles, two rows when all four are missing. */
-const ADD_COLUMNS = ['grid-cols-1', 'grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-2 sm:grid-cols-4']
+/** How many columns the parts that can still be added take: one row of equal tiles. */
+const ADD_COLUMNS = ['grid-cols-1', 'grid-cols-1', 'grid-cols-2', 'grid-cols-3']
 
 export type ComposerMode = 'message' | 'topic'
-
-const noop = () => undefined
 
 interface ComposerProps {
   /** The private message of a template (ready layouts, headline, continue button), or a question's answer (the same parts, nothing else). */
@@ -61,57 +60,48 @@ interface ComposerProps {
   /** The state changes by an update function: a recording or a picture arrives after the form may have changed. */
   onChange: (update: (state: ComposerState) => ComposerState) => void
   arabic: boolean
-  /** A running paid plan: voice and products are open. */
+  /** A running paid plan: the voice is open. */
   paid: boolean
-  /** The template's order form: it decides whether cards carry «Order» and whether a continue button can exist. */
-  order: OrderForm | null
   errors: ComposerErrors
   /** The words over the text box, and in it (a question has its own). */
   text?: { label: string; placeholder?: string; arabicLabel: string; arabicHint: string }
-  /** The product that is open in the products part, kept by the editor so a broken one can be opened for the focus. */
-  openProduct?: string | null
-  setOpenProduct?: (id: string | null) => void
 }
 
 /** The text part: the words, and with Arabic on, the Arabic words under it. */
 function TextBlock({ state, onChange, arabic, errors, text }: Pick<ComposerProps, 'state' | 'onChange' | 'arabic' | 'errors' | 'text'>) {
   const { t, lang } = useSettings()
-  const w = shopText[lang]
+  const c = composerText[lang]
   const label = text?.label ?? t.editor.dmPlaceholder
   const used = messageBytes(state.text)
   return (
     <div className="flex flex-col gap-4">
       <Field label={label} hideLabel={!arabic} error={errors.text} hint={used > MESSAGE_BYTES * 0.85 && used <= MESSAGE_BYTES ? t.editor.dmNearLimit : undefined}>
         {({ id, describedBy, invalid }) => (
-          <textarea
+          <TextArea
             id={id}
             aria-describedby={describedBy}
-            aria-invalid={invalid}
+            invalid={invalid}
             data-qa="dm-text"
-            rows={3}
             maxLength={1000}
             placeholder={text?.placeholder}
             value={state.text}
             onChange={(event) => onChange((current) => ({ ...current, text: event.target.value }))}
-            className={cx(inputClass(invalid), 'max-h-72 min-h-24 resize-none py-field-y [field-sizing:content]')}
           />
         )}
       </Field>
       {arabic && (
-        <Field label={text?.arabicLabel ?? w.arabicDm} hint={text?.arabicHint ?? w.arabicEmpty} error={errors.textAr}>
+        <Field label={text?.arabicLabel ?? c.arabicText.label} hint={text?.arabicHint ?? c.arabicText.hint} error={errors.textAr}>
           {({ id, describedBy, invalid }) => (
-            <textarea
+            <TextArea
               id={id}
               aria-describedby={describedBy}
-              aria-invalid={invalid}
+              invalid={invalid}
               dir="rtl"
               lang="ar"
               data-qa="dm-text-ar"
-              rows={3}
               maxLength={1000}
               value={state.textAr}
               onChange={(event) => onChange((current) => ({ ...current, textAr: event.target.value }))}
-              className={cx(inputClass(invalid), 'max-h-72 min-h-24 resize-none py-field-y [field-sizing:content]')}
             />
           )}
         </Field>
@@ -171,12 +161,12 @@ function BlockCard({
 }
 
 /**
- * What a private message is made of: parts in order (text, voice, pictures, products), the first sent as the first
- * message and the rest after the buyer's first tap or reply. In a template's message it also has the six ready
- * layouts, the words that go before the voice, the pictures or the products, and the words on the continue button;
- * in a question's answer it is the same parts and nothing else.
+ * What a private message is made of: parts in order (text, voice, pictures), the first sent as the first message
+ * and the rest after the buyer's first tap or reply. In a template's message it also has the five ready layouts,
+ * the words that go before the voice or the pictures, and the words on the continue button; in a question's answer
+ * it is the same parts and nothing else.
  */
-export function Composer({ mode, state, onChange, arabic, paid, order, errors, text, openProduct = null, setOpenProduct = noop }: ComposerProps) {
+export function Composer({ mode, state, onChange, arabic, paid, errors, text }: ComposerProps) {
   const { lang, t } = useSettings()
   const c = composerText[lang]
   const rootRef = useRef<HTMLDivElement>(null)
@@ -185,11 +175,9 @@ export function Composer({ mode, state, onChange, arabic, paid, order, errors, t
   /** The part the free plan tried to add: its lock card shows under the choices. */
   const [locked, setLocked] = useState<ReplyBlock | null>(null)
 
-  const kinds: readonly ReplyBlock[] = mode === 'message' ? ['text', 'voice', 'images', 'products'] : ['text', 'voice', 'images']
+  const kinds: readonly ReplyBlock[] = ['text', 'voice', 'images']
   const missing = kinds.filter((block) => !state.blocks.includes(block))
   const list = state.blocks.join(',')
-  const askSizes = Boolean(order?.on && order.fields.includes('size'))
-  const askColors = Boolean(order?.on && order.fields.includes('color'))
   const separator = lang === 'en' ? ', ' : '، '
 
   const reveal = (block: ReplyBlock) => {
@@ -261,11 +249,11 @@ export function Composer({ mode, state, onChange, arabic, paid, order, errors, t
   }
 
   // The words the fields' empty boxes show: what the buyer gets where nothing is written.
-  const first = previewOf(previewInput(state, order, 'facebook'))
-  const other = previewOf(previewInput(state, order, 'instagram'))
+  const first = previewOf(previewInput(state, 'facebook'))
+  const other = previewOf(previewInput(state, 'instagram'))
   // The words that go before the first part are asked for only when that is not the text.
   const head = state.blocks[0]
-  const headline = head === 'voice' || head === 'images' || head === 'products' ? head : null
+  const headline = head === 'voice' || head === 'images' ? head : null
   const headlinePlaceholder = headline === 'voice' ? BUYER.voiceLine : headline === 'images' ? firstLine(state.text) || BUYER.cardTitle : firstLine(state.text)
   const moreNext = first.tap !== null ? first.next : other.next
   const hasMore = first.tap !== null || other.tap !== null
@@ -280,7 +268,7 @@ export function Composer({ mode, state, onChange, arabic, paid, order, errors, t
           <p id="composer-presets-label" className="text-label text-fg">
             {c.presetsLabel}
           </p>
-          <div role="group" aria-labelledby="composer-presets-label" data-qa="composer-presets" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <div role="group" aria-labelledby="composer-presets-label" data-qa="composer-presets" className="flex flex-wrap gap-2">
             {PRESET_IDS.map((id) => {
               const on = active === id
               const paidOnly = PRESETS[id].some((block) => PAID_BLOCKS.includes(block))
@@ -335,7 +323,7 @@ export function Composer({ mode, state, onChange, arabic, paid, order, errors, t
               index={index}
               count={state.blocks.length}
               paid={paid}
-              invalid={Boolean(block === 'text' ? errors.text || errors.textAr : block === 'voice' ? errors.voice : block === 'images' ? errors.images : errors.products || Object.keys(errors.product).length)}
+              invalid={Boolean(block === 'text' ? errors.text || errors.textAr : block === 'voice' ? errors.voice : errors.images)}
               onMove={(by) => move(block, by)}
               onRemove={() => remove(block)}
             >
@@ -362,21 +350,6 @@ export function Composer({ mode, state, onChange, arabic, paid, order, errors, t
                 <div>
                   <p className="mb-2.5 text-caption text-fg-3">{c.pictures.hint(IMAGES_MAX)}</p>
                   <PictureGrid scope={mode === 'message' ? 'message' : 'topic'} images={state.images} onChange={(update) => onChange((current) => ({ ...current, images: update(current.images) }))} max={IMAGES_MAX} error={errors.images} />
-                </div>
-              )}
-              {block === 'products' && (
-                <div>
-                  <p className="mb-3 text-caption text-fg-3">{c.products.hint}</p>
-                  <ProductsEditor
-                    products={state.products}
-                    onChange={(update) => onChange((current) => ({ ...current, products: update(current.products) }))}
-                    arabic={arabic}
-                    askSizes={askSizes}
-                    askColors={askColors}
-                    errors={errors}
-                    open={openProduct}
-                    setOpen={setOpenProduct}
-                  />
                 </div>
               )}
             </BlockCard>

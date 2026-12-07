@@ -27,11 +27,6 @@ import type { PreparedVoice } from '../lib/wav'
 export type {
   MediaType,
   Notice,
-  ChoiceField,
-  ChoiceList,
-  OrderCategory,
-  OrderField,
-  OrderForm,
   Page,
   Platform,
   Post,
@@ -41,7 +36,6 @@ export type {
   Template,
   TemplateImage,
   TemplateMedia,
-  TemplateProduct,
   TemplateTopic,
   TemplateVoice,
   TopicBlock,
@@ -83,10 +77,11 @@ export interface AppState {
   instagram: boolean
   /** Live: orders can be paid online with FastPay (the server says, once its keys are set); the demo pays at once. */
   fastpay: boolean
-  /** Buyers' orders not looked at yet, per page (the Orders screen's count in the menu). */
-  newOrders: Record<string, number>
-  /** Live: grows each time the real-time line says an order changed on another device (the Orders screen reads it again). */
-  ordersChanged?: number
+  /**
+   * This account (its Facebook account) has had the free plan, so it is not offered again; live: the server
+   * says, and remembers it even after the account's data was deleted.
+   */
+  freeUsed: boolean
 }
 
 const STORAGE_KEY = 'welambot.demo.v5'
@@ -95,17 +90,18 @@ const DAY_MS = 86_400_000
 const LOCAL = { status: 'ready', postsFor: {}, syncError: null, instagram: true, fastpay: false } as const
 
 function seed(): AppState {
+  const pages = seedPages()
   return {
     session: null,
     selectedPageId: null,
-    pages: seedPages(),
+    pages,
     posts: seedPosts(),
     templates: seedTemplates(),
     purchases: seedPurchases(),
     notices: seedNotices(),
     offers: seedOffers(),
-    // The demo shop's two new orders (screens/Orders.tsx has them).
-    newOrders: { p1: 2 },
+    // The demo account has had the free plan (a page of it runs on it).
+    freeUsed: pages.some((page) => page.freeUsed),
     ...LOCAL,
   }
 }
@@ -125,7 +121,8 @@ const EMPTY: AppState = {
   syncError: null,
   instagram: false,
   fastpay: false,
-  newOrders: {},
+  // Not offered before the server says.
+  freeUsed: true,
 }
 
 /** As the server does when a plan ends: a page without a running plan has its posts off (each keeps its template). */
@@ -147,19 +144,16 @@ function load(): AppState {
       pages: data.pages as Page[],
       // A plan that ended while the demo was closed: its posts are off when it opens.
       posts: stopEnded(data.pages as Page[], data.posts as Post[]),
-      // Templates saved by an older demo: pictures as plain addresses, no blocks (text, pictures or both), no products.
-      templates: (data.templates as RawTemplate[]).map((template) => {
-        // An order form from before more questions: their lists empty.
-        const order = template.order
-          ? { ...template.order, ...Object.fromEntries((['models', 'sizes', 'ages', 'colors', 'flavors', 'weights', 'dates', 'cities'] as const).map((list) => [list, template.order?.[list] ?? []])) }
-          : (template.order ?? null)
-        return normalizeTemplate({ ...template, order })
-      }),
+      // Templates saved by an older demo: pictures as plain addresses, no blocks (text, pictures or both); or with
+      // products and an order form (taken out since).
+      templates: (data.templates as RawTemplate[]).map(normalizeTemplate),
       purchases: data.purchases as Purchase[],
-      notices: data.notices as Notice[],
+      // Without the notices of buyers' orders a demo kept before orders were taken out.
+      notices: (data.notices as Notice[]).filter((notice) => (notice.kind as string) !== 'newOrder'),
       // A demo saved before special offers: the seeded one.
       offers: Array.isArray(data.offers) ? (data.offers as SpecialOffer[]) : seedOffers(),
-      newOrders: data.newOrders && typeof data.newOrders === 'object' ? data.newOrders : { p1: 2 },
+      // A demo saved before the free plan was the account's: had, if a page of it had it.
+      freeUsed: typeof data.freeUsed === 'boolean' ? data.freeUsed : (data.pages as Page[]).some((page) => page.freeUsed),
       ...LOCAL,
     }
   } catch {
@@ -174,8 +168,8 @@ let saveTimer = 0
 function write() {
   saveTimer = 0
   try {
-    const { session, selectedPageId, pages, posts, templates, purchases, notices, offers, newOrders } = state
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ session, selectedPageId, pages, posts, templates, purchases, notices, offers, newOrders }))
+    const { session, selectedPageId, pages, posts, templates, purchases, notices, offers, freeUsed } = state
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ session, selectedPageId, pages, posts, templates, purchases, notices, offers, freeUsed }))
   } catch {
     // Storage full (large images) or unavailable: keep everything but the images.
     try {
@@ -192,7 +186,6 @@ const withoutFiles = (template: Template): Template => ({
   ...template,
   images: [],
   voice: null,
-  products: template.products.map((product) => ({ ...product, images: [] })),
   topics: template.topics?.map((topic) => ({ ...topic, images: [], voice: null })),
 })
 
@@ -223,7 +216,7 @@ function update(next: Partial<AppState>) {
 const live = __LIVE__ ? createLive({ get: () => state, set: update }) : null
 if (live) {
   void live.boot()
-  // While the app is open and in view: a buyer's new order and the notices, once a minute and on coming back.
+  // While the app is open and in view: the notices, once a minute and on coming back.
   const beat = () => {
     if (document.visibilityState === 'visible') void live.pulse()
   }
@@ -245,10 +238,6 @@ if (live) {
           if (cancelled) return
           stopLine = connectLive({
             notices: () => void live.pulse(true),
-            orders: () => {
-              update({ ordersChanged: (state.ordersChanged ?? 0) + 1 })
-              void live.pulse(true)
-            },
             account: () => void live.refreshAccount(),
           })
         })
@@ -410,14 +399,26 @@ export function canBuyFor(page: Page): boolean {
   return !page.plan || planOver(page.plan)
 }
 
-/** The page's special offer while it lasts (an admin sent it; it is used once). */
+/** The page's special offer while it lasts (an admin's, or the weekly one; it is used once). */
 export function offerFor(s: AppState, pageId: string | undefined): SpecialOffer | null {
   return s.offers.find((offer) => offer.pageId === pageId && Date.parse(offer.endsAt) > Date.now()) ?? null
 }
 
-/** What the page pays for the package with its special offer, or null: another package, or a lower price for everyone. */
+/** Whether the offer is the weekly one (a percent off every paid package), not an admin's. */
+export const isWeeklyOffer = (offer: SpecialOffer | null): offer is SpecialOffer & { percent: number } => Boolean(offer && offer.percent !== null && offer.percent > 0)
+
+/** A price with `percent` off, in whole dinars, as the server works it out. */
+export const percentOff = (price: number, percent: number) => Math.round((price * (100 - percent)) / 100)
+
+/**
+ * What the page pays for the package with its special offer, or null: an admin's for another package, the free
+ * plan, or no lower than today's price. The weekly offer: its percent off today's price of any paid package.
+ */
 export function specialPriceOf(offer: SpecialOffer | null, pkg: Package | undefined): number | null {
-  return offer && pkg && onSale(pkg) && offer.packageId === pkg.id && offer.price < priceOf(pkg) ? offer.price : null
+  if (!offer || !pkg || !onSale(pkg) || pkg.free) return null
+  const today = priceOf(pkg)
+  const price = isWeeklyOffer(offer) ? percentOff(today, offer.percent) : offer.packageId === pkg.id ? offer.price : null
+  return price !== null && price < today ? price : null
 }
 
 /** A date some months later, on the same day or the month's last (as the server counts a plan's months). */
@@ -433,29 +434,54 @@ export function canBuyWith(s: AppState, page: Page, pkg: Package | undefined): b
   return canBuyFor(page) || specialPriceOf(offerFor(s, page.id), pkg) !== null
 }
 
-/** Whether the page can start its free plan now: an admin offers it, the page never had it, and no plan runs. */
+/** Whether a page gets the free plan when the account starts it: it never had it, and no plan runs on it. */
+export function freeEligible(page: Page): boolean {
+  return !page.freeUsed && canBuyFor(page)
+}
+
+/**
+ * Whether the free plan is offered: an admin offers it, this Facebook account has never had it, and a page of
+ * it can have it. It is started for all those pages at once.
+ */
+export function canActivateFree(s: AppState): boolean {
+  return Boolean(freeOffer()) && !s.freeUsed && s.pages.some(freeEligible)
+}
+
+/** Whether this page is offered the free plan now (with the account's other pages that can have it). */
 export function canStartFree(page: Page): boolean {
-  return Boolean(freeOffer()) && !page.freeUsed && canBuyFor(page)
+  return canActivateFree(state) && freeEligible(page)
 }
 
 export type FreeResult = 'ok' | 'used' | 'off' | 'hasPlan' | 'failed'
 
-/** Starts the page's free plan, for the days an admin set (live: on the server, which checks again). */
-export async function startFreePlan(pageId: string): Promise<FreeResult> {
-  const page = state.pages.find((p) => p.id === pageId)
+/**
+ * Starts the free plan, for the days an admin set, on every page of the account that can have it, all at once
+ * (live: on the server, which checks again and answers with the pages after); the screens show the running
+ * plans at once, without a reload.
+ */
+export async function activateFreePlan(): Promise<FreeResult> {
   const offer = freeOffer()
-  if (!page) return 'failed'
   if (!offer) return 'off'
-  if (!canBuyFor(page)) return 'hasPlan'
-  if (page.freeUsed) return 'used'
+  if (state.freeUsed) return 'used'
+  if (!state.pages.some(freeEligible)) return 'hasPlan'
   if (live) {
-    const code = await live.startFree(pageId)
-    return code === null ? 'ok' : code === 'free_used' ? 'used' : code === 'free_off' ? 'off' : code === 'has_plan' ? 'hasPlan' : 'failed'
+    const code = await live.startFreeAll()
+    return code === null ? 'ok' : code === 'free_used' ? 'used' : code === 'free_off' ? 'off' : code === 'has_plan' || code === 'no_pages' ? 'hasPlan' : 'failed'
   }
   const now = Date.now()
   const moments = { startsAtIso: new Date(now).toISOString(), endsAtIso: new Date(now + offer.days * DAY_MS).toISOString() }
-  update({ pages: state.pages.map((p) => (p.id === pageId ? { ...p, plan: { packageId: offer.id, endsAt: isoInDays(offer.days), ...moments, postLimit: offer.postLimit }, freeUsed: true } : p)) })
+  const plan = { packageId: offer.id, endsAt: isoInDays(offer.days), ...moments, postLimit: offer.postLimit }
+  update({ freeUsed: true, pages: state.pages.map((p) => (freeEligible(p) ? { ...p, plan, freeUsed: true } : p)) })
   return 'ok'
+}
+
+/**
+ * A page's running plan as its badge says it: “free” on the free plan (the package `free`, as the catalog has
+ * it), “paid” on any other (bought, or given by an admin); null without a running plan.
+ */
+export function planKind(page: Page): 'paid' | 'free' | null {
+  if (!page.plan || planOver(page.plan)) return null
+  return page.plan.packageId === 'free' ? 'free' : 'paid'
 }
 
 /** A paid plan that has not ended: the only kind that can move to another page. */
@@ -492,6 +518,26 @@ export function logout() {
     return
   }
   update({ session: null })
+}
+
+/**
+ * Deletes the account and everything it kept (Profile's “Delete account”, after asking). Live: the server deletes
+ * it and signs every device out, then this one forgets it. The demo starts over, signed out. Answers whether it
+ * was deleted (nothing changes when not).
+ */
+export async function deleteAccount(): Promise<boolean> {
+  if (live) {
+    if (!(await live.deleteAccount())) return false
+    update({ ...EMPTY, status: 'ready' })
+    return true
+  }
+  try {
+    window.localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Private mode: nothing was kept.
+  }
+  update({ ...seed(), session: null })
+  return true
 }
 
 export function selectPage(pageId: string) {
@@ -605,11 +651,6 @@ export function connectInstagram(next: string): boolean {
 /** The address of a page on Facebook or Instagram. */
 export function pageAddress(page: Pick<Page, 'handle' | 'platform'>): string {
   return page.platform === 'instagram' ? `https://www.instagram.com/${page.handle}/` : `https://www.facebook.com/${page.handle}`
-}
-
-/** The page's count of new orders (the Orders screen sets it from what it read). */
-export function setNewOrders(pageId: string, count: number) {
-  if ((state.newOrders[pageId] ?? 0) !== count) update({ newOrders: { ...state.newOrders, [pageId]: count } })
 }
 
 /** Posts that used the template stop replying, since they no longer have replies to send. */

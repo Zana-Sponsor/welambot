@@ -232,7 +232,7 @@ export function BackupsSection() {
             </ul>
             {backups.length > SHOWN && !allBackups && (
               <div className="border-t border-line px-4 py-3 sm:px-5">
-                <button type="button" onClick={() => setAllBackups(true)} data-qa="backups-show-all" className={buttonClass('ghost', 'px-2')}>
+                <button type="button" onClick={() => setAllBackups(true)} data-qa="backups-show-all" className={buttonClass('ghost')}>
                   {b.showAll(backups.length)}
                 </button>
               </div>
@@ -276,12 +276,12 @@ export function BackupsSection() {
 }
 
 /**
- * A row's restore button: its word and icon; on narrow phones the icon alone (44px, named for screen readers
- * with the date it goes back to), so the date beside it keeps one line.
+ * A row's restore button: its word and icon; on narrow phones the icon alone (a square as tall as the other
+ * buttons, named for screen readers with the date it goes back to), so the date beside it keeps one line.
  */
 function RestoreButton({ label, detail, disabled, qa, onClick }: { label: string; detail: string; disabled: boolean; qa: string; onClick: () => void }) {
   return (
-    <button type="button" disabled={disabled} onClick={onClick} aria-label={`${label}: ${detail}`} title={label} data-qa={qa} className={buttonClass('secondary', 'w-11 px-0 min-[440px]:w-auto min-[440px]:px-3')}>
+    <button type="button" disabled={disabled} onClick={onClick} aria-label={`${label}: ${detail}`} title={label} data-qa={qa} className={buttonClass('secondary', 'min-[440px]:w-auto min-[440px]:min-w-24 min-[440px]:px-4', 'icon')}>
       <RotateCcw size={18} className="text-icon" />
       <span className="hidden min-[440px]:inline" aria-hidden="true">
         {label}

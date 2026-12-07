@@ -662,7 +662,7 @@ function Picker<T extends { id: string }>({ label, value, onChange, search, name
               </span>
             )}
           </span>
-          <button type="button" onClick={() => onChange(null)} className={buttonClass('ghost', '-me-2 px-3')}>
+          <button type="button" onClick={() => onChange(null)} className={buttonClass('ghost', '-me-2')}>
             {a.common.change}
           </button>
         </div>

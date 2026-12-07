@@ -648,7 +648,7 @@ describe('special offers to one page', () => {
     // The owner is told, and sees it with their pages (the admin's words, without who sent it).
     const customer = await signIn(app.base, CUSTOMER.email, CUSTOMER.password)
     const mine = await state(customer)
-    assert.deepEqual(mine.offers, [{ id: sent.body.offer.id, pageId: page.id, packageId: 'pro3', price: 25000, note: 'For our first customers.', endsAt: offer.endsAt }])
+    assert.deepEqual(mine.offers, [{ id: sent.body.offer.id, pageId: page.id, packageId: 'pro3', price: 25000, percent: null, note: 'For our first customers.', endsAt: offer.endsAt }])
     const notice = mine.notices.find((item: { kind: string }) => item.kind === 'special_offer')
     assert.equal(notice.pageId, page.id)
     assert.deepEqual(notice.data, { packageId: 'pro3', price: 25000, endsAt: offer.endsAt, note: 'For our first customers.', pageName: 'Shilan Shop' })

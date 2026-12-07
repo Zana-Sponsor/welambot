@@ -121,13 +121,13 @@ export async function apiCall<T>(path: string, options: { method?: string; body?
  * Sends a file's bytes as they are (a picture: its own Content-Type) and returns the JSON answer. Errors as
  * apiCall's.
  */
-export async function apiUpload<T>(path: string, blob: Blob, timeout = 30000, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
+export async function apiUpload<T>(path: string, blob: Blob, timeout = 30000): Promise<T> {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), timeout)
   let response: Response
   try {
     response = await fetch(`${API_URL}${path}`, {
-      method,
+      method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': blob.type || 'application/octet-stream' },
       body: blob,

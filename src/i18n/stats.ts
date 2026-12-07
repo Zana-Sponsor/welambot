@@ -32,13 +32,12 @@ export interface StatsMessages {
   failed: string
   failedBody: string
   retry: string
-  /** What the comments asked (the templates' questions), and how many asked to order. */
+  /** What the comments asked (the templates' questions). */
   askedTitle: string
   askedHint: string
   topics: Record<'price' | 'address' | 'delivery' | 'phone' | 'hours' | 'size' | 'custom', string>
   /** A question taken out of its template since. */
   removedTopic: string
-  orders: string
   share: (percent: string) => string
 }
 
@@ -71,7 +70,6 @@ const ckb: StatsMessages = {
   askedHint: 'بەپێی پرسیارەکانی قاڵبەکانت',
   topics: { price: 'نرخ', address: 'ناونیشان', delivery: 'گەیاندن', phone: 'ژمارەی پەیوەندی', hours: 'کاتی کار', size: 'قەبارە و ڕەنگ', custom: 'پرسیاری تایبەت' },
   removedTopic: 'پرسیارێکی سڕاوە',
-  orders: 'داواکردن',
   share: (percent) => `${percent}%`,
 }
 
@@ -104,7 +102,6 @@ const ar: StatsMessages = {
   askedHint: 'حسب أسئلة قوالبك',
   topics: { price: 'السعر', address: 'العنوان', delivery: 'التوصيل', phone: 'رقم التواصل', hours: 'أوقات الدوام', size: 'القياس واللون', custom: 'سؤال خاص' },
   removedTopic: 'سؤال محذوف',
-  orders: 'طلب الشراء',
   share: (percent) => `${percent}%`,
 }
 
@@ -137,7 +134,6 @@ const en: StatsMessages = {
   askedHint: 'By your templates’ questions',
   topics: { price: 'Price', address: 'Address', delivery: 'Delivery', phone: 'Contact number', hours: 'Opening hours', size: 'Size and colour', custom: 'Your own question' },
   removedTopic: 'A removed question',
-  orders: 'Ordering',
   share: (percent) => `${percent}%`,
 }
 

@@ -19,6 +19,7 @@ import { MediaScreen } from '../screens/MediaScreen'
 import { LoginScreen, NotFoundScreen, SelectPageScreen } from '../screens/Public'
 import { ScreenLoader } from '../components/Loader'
 import { ScreenFrame } from '../components/ScreenFrame'
+import { ScrollTop } from './ScrollTop'
 import { bootActive, bootDone, holdBoot } from '../lib/boot'
 import { PublicHeader } from './PublicHeader'
 import { pausableOf } from './nav'
@@ -28,6 +29,7 @@ import { editorReady, loadEditor } from '../screens/templateParts'
 import { ConfirmPanel } from './ConfirmPanel'
 import { NOTIFICATIONS_TITLE_ID, NotificationsList, PAGES_TITLE_ID, PagesList } from './Panels'
 import { SidebarContent } from './Sidebar'
+import { SiteFooter } from './SiteFooter'
 
 // The legal texts and the price panel are separate downloads, loaded when opened.
 const LegalScreen = lazy(() => import('../screens/Legal').then((module) => ({ default: module.LegalScreen })))
@@ -52,11 +54,10 @@ function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
   return { Screen, fetch, ready: () => loaded !== null }
 }
 
-// Plans (with its checkout), Statistics (with its chart), Profile (with moving a plan) and Orders.
+// Plans (with its checkout), Statistics (with its chart) and Profile (with moving a plan).
 const plans = lazyScreen(() => import('../screens/Plans').then((module) => module.PlansScreen))
 const stats = lazyScreen(() => import('../screens/Stats').then((module) => module.StatsScreen))
 const profile = lazyScreen(() => import('../screens/Profile').then((module) => module.ProfileScreen))
-const orders = lazyScreen(() => import('../screens/Orders').then((module) => module.OrdersScreen))
 /** The template editor (its screen is in the first download; the form, with its message builder, is not). */
 const editor = { fetch: loadEditor, ready: editorReady }
 // The maintenance notice, fetched only when an admin has paused a screen or closed the app.
@@ -66,7 +67,6 @@ const LAZY: readonly { prefix: string; name: Route['name']; screen: { fetch: () 
   { prefix: '/plans', name: 'plans', screen: plans },
   { prefix: '/stats', name: 'stats', screen: stats },
   { prefix: '/profile', name: 'profile', screen: profile },
-  { prefix: '/orders', name: 'orders', screen: orders },
   { prefix: '/templates', name: 'templateNew', screen: editor },
   { prefix: '/templates', name: 'templateEdit', screen: editor },
 ]
@@ -158,8 +158,6 @@ function screenTitle(route: Route, t: Messages): string {
       return t.nav.plans
     case 'stats':
       return t.nav.stats
-    case 'orders':
-      return t.nav.orders
     case 'profile':
       return t.nav.profile
     case 'admin':
@@ -204,7 +202,7 @@ function QaCrash(): null {
  */
 function screenKey(route: Route, path: string): string {
   if (route.name === 'templates' || route.name === 'templateNew' || route.name === 'templateEdit') return 'templates'
-  return route.name === 'posts' || route.name === 'reels' || route.name === 'home' || route.name === 'stats' || route.name === 'orders' ? route.name : path
+  return route.name === 'posts' || route.name === 'reels' || route.name === 'home' || route.name === 'stats' ? route.name : path
 }
 
 const ScreenHost = memo(function ScreenHost({ route }: { route: Route }) {
@@ -234,9 +232,6 @@ const ScreenHost = memo(function ScreenHost({ route }: { route: Route }) {
     case 'stats':
       screen = <stats.Screen period={route.period} />
       break
-    case 'orders':
-      screen = <orders.Screen filter={route.filter} />
-      break
     case 'profile':
       screen = <profile.Screen />
       break
@@ -259,9 +254,6 @@ function AppBar({ isDesktop, bellRef }: { isDesktop: boolean; bellRef: RefObject
   const { openOverlay } = useRouterActions()
   const scrolled = useScrolled()
   const unread = app.notices.filter((n) => !n.read).length
-  // Phones: the page's new orders are counted on the menu button too (the menu lists them under Orders).
-  const page = selectedPage(app)
-  const newOrders = page ? (app.newOrders[page.id] ?? 0) : 0
 
   return (
     <header
@@ -275,9 +267,8 @@ function AppBar({ isDesktop, bellRef }: { isDesktop: boolean; bellRef: RefObject
         <span />
       ) : (
         <IconButton
-          label={newOrders > 0 ? t.menu.openNew(newOrders) : t.menu.open}
+          label={t.menu.open}
           icon={Menu}
-          badge={newOrders}
           onClick={() => openOverlay('menu')}
           aria-haspopup="dialog"
           aria-expanded={overlay?.name === 'menu'}
@@ -375,7 +366,9 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
   const paused = pausedName ? pausedScreen(status, pausedName) : null
 
   return (
-    <div className="min-h-dvh bg-canvas lg:ps-[248px]">
+    // A column the height of the screen at least, so the footer Home ends with sits at the bottom even when there
+    // is little above it. Clipped sideways: a screen sliding in from the side (ScreenFrame) never widens the page.
+    <div className="flex min-h-dvh flex-col overflow-x-clip bg-canvas lg:ps-[248px]">
       <SkipLink />
       {isDesktop && (
         <aside data-qa="sidebar" className="fixed inset-y-0 start-0 z-30 flex w-[248px] flex-col overflow-y-auto overscroll-contain border-e border-line bg-surface">
@@ -384,7 +377,7 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
       )}
       <AppBar isDesktop={isDesktop} bellRef={bellRef} />
       {/* Clipped sideways: a screen sliding into place never widens the page. */}
-      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1040px] overflow-x-clip px-4 pb-16 pt-1 outline-none lg:px-8">
+      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1040px] flex-1 overflow-x-clip px-4 pb-16 pt-1 outline-none lg:px-8">
         <ErrorBoundary resetKey={`${path}|${pageId}`} onReset={qaDisarmCrash}>
           {/* A new page or screen starts fresh: scroll and the soft slide in (ScreenFrame). Changing a filter or tab
               (its own address) keeps the screen, so a search typed there stays. The loading boundary sits
@@ -400,6 +393,10 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
           </Suspense>
         </ErrorBoundary>
       </main>
+      {/* Home ends with the landing page's footer: About Welambot, the policies, social media, the address, the language. */}
+      {shown.route.name === 'home' && !paused && <SiteFooter app />}
+      {/* The way back to the top of a long screen; each screen starts without it. */}
+      <ScrollTop key={`${screenKey(shown.route, shown.path)}|${shown.pageId}`} />
       <AppPanels isDesktop={isDesktop} switcherRef={switcherRef} bellRef={bellRef} />
     </div>
   )

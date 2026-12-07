@@ -141,8 +141,6 @@ function Backdrop({ visible, onClose, duration, tinted = true }: { visible: bool
     <div
       aria-hidden="true"
       data-qa="backdrop"
-      // A darkened page says so: a screen that changes behind it leaves no sliding copy (ScreenFrame).
-      data-scrim={tinted ? '' : undefined}
       onClick={onClick}
       style={{ transitionDuration: `${duration}ms` }}
       className={cx('absolute inset-0 transition-opacity ease-soft', tinted && 'bg-scrim', visible ? 'opacity-100' : 'opacity-0')}

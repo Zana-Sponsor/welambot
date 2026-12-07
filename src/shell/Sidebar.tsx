@@ -4,9 +4,9 @@ import { useSettings } from '../app/settings'
 import { ChevronsUpDown, ExternalLink, Send, X } from '../components/icons'
 import { Logo } from '../components/Logo'
 import { PageAvatar } from '../components/PageAvatar'
-import { Avatar } from '../components/ui'
+import { Avatar, PlanBadge } from '../components/ui'
 import { TELEGRAM_URL } from '../data/catalog'
-import { pageAddress, selectedPage, useApp } from '../data/store'
+import { pageAddress, planKind, selectedPage, useApp } from '../data/store'
 import { cx } from '../lib/cx'
 import { activeNavKey, NAV_ITEMS } from './nav'
 
@@ -85,7 +85,12 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
                   <span className="block truncate text-label text-fg">
                     <bdi>{page.name}</bdi>
                   </span>
-                  <span className="block text-caption text-fg-3">{t.menu.switchPage}</span>
+                  {/* The card is narrow: the plan's badge goes under the name (which keeps the whole width), 4px
+                      down, before the hint. */}
+                  <span className={cx('flex items-center gap-2 text-caption text-fg-3', planKind(page) && 'mt-1')}>
+                    <PlanBadge kind={planKind(page)} />
+                    {t.menu.switchPage}
+                  </span>
                 </span>
                 <ChevronsUpDown size={16} className="shrink-0 text-icon" />
               </button>
@@ -107,8 +112,6 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon
                 const isActive = item.key === active
-                // Orders: how many new ones the page has.
-                const count = item.key === 'orders' && page ? (app.newOrders[page.id] ?? 0) : 0
                 return (
                   <li key={item.key}>
                     <Link
@@ -123,11 +126,6 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
                     >
                       <Icon size={18} className={cx('shrink-0', isActive ? 'text-accent dark:text-accent-text' : 'text-icon')} />
                       <span className="min-w-0 flex-1 truncate">{t.nav[item.key]}</span>
-                      {count > 0 && (
-                        <span data-qa="nav-count" className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-pill bg-accent px-1.5 text-caption text-on-accent tabular-nums">
-                          {count > 99 ? '99+' : count}
-                        </span>
-                      )}
                     </Link>
                   </li>
                 )

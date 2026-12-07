@@ -5,7 +5,7 @@ import { ExternalLink, Heart, HeartActive, MessageCircle, Play, Send, ThumbsUp, 
 import { Picture } from '../components/Picture'
 import { PageAvatar } from '../components/PageAvatar'
 import { Avatar, Tabs } from '../components/ui'
-import { selectedPage, useApp, type OrderForm } from '../data/store'
+import { selectedPage, useApp } from '../data/store'
 import { composerText } from '../i18n/composer'
 import { cx } from '../lib/cx'
 import { previewInput, previewOf, type ComposerState, type Platform, type PreviewBubble, type PreviewItem } from './compose'
@@ -277,7 +277,6 @@ export function ReplyPreview({
   tag,
   dm,
   state,
-  order,
   className,
   frame = true,
 }: {
@@ -287,7 +286,6 @@ export function ReplyPreview({
   tag: boolean
   dm: boolean
   state: ComposerState
-  order: OrderForm | null
   className?: string
   /** A card of its own with its title (beside the form); false: bare, inside a row that already names it. */
   frame?: boolean
@@ -303,7 +301,7 @@ export function ReplyPreview({
   const [turn, setTurn] = useState(0)
   const platform: Platform = chosen ?? (page?.platform === 'instagram' ? 'instagram' : 'facebook')
   const instagram = platform === 'instagram'
-  const preview = previewOf(previewInput(state, order, platform))
+  const preview = previewOf(previewInput(state, platform))
   const hasAfter = preview.after.length > 0
   const step = hasAfter ? stepChosen : 'first'
   // The reply shown: the first one until Reply is pressed, then the next of those that have words, in turn.

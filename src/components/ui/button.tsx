@@ -23,15 +23,20 @@ export const PRESS =
 export const CARD_PRESS = 'transition-[background-color,border-color,box-shadow] duration-150 ease-soft active:duration-75'
 
 /*
- * One height for every button of a kind, from the device (index.css --wb-control): 40px under a finger and
- * 36px under a mouse; a screen's main action (pay, start, sign in) is `lg`, one step taller. Shadows are a 1px
- * contact shadow (index.css --shadow-button*), with a hairline of light on solid ones and an inset when pressed.
- * A button that cannot be used now is drawn quiet, in the subtle fill with grey words (not faded, so it stays
- * readable as itself); one that is busy keeps its colours, shows the loading ring, and takes no second tap.
+ * Every button in the app has one shape: as tall as the device's controls (index.css --wb-control: 40px under a
+ * finger, 36px under a mouse, the height of a text field beside it), 8px corners, 16px of room either side of its
+ * words and never narrower than 96px, so a short label ("New template") is not a stubby block. An icon in it is
+ * 16px, 8px from the words. Only the colour says what kind it is: primary solid blue, secondary white in a
+ * frame, danger the same with red words (mark it data-tone="bad" so its icon is red too), ghost words alone,
+ * destructive solid red (the confirm of a destructive dialog). Shadows are a 1px contact shadow (index.css
+ * --shadow-button*), with a hairline of light on solid ones and an inset when pressed. A button that cannot be
+ * used now is drawn quiet, in the subtle fill with grey words (not faded, so it stays readable as itself); one
+ * that is busy keeps its colours, shows the loading ring, and takes no second tap. `icon` is a square button
+ * holding only an icon.
  */
 export const buttonVariants = cva(
   [
-    'inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-control text-label',
+    'inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-control text-label [&_svg]:size-4 [&_svg]:shrink-0',
     PRESS,
     'disabled:pointer-events-none disabled:shadow-none aria-busy:pointer-events-none aria-busy:cursor-progress',
   ],
@@ -42,18 +47,11 @@ export const buttonVariants = cva(
         secondary: 'wb-quiet border border-line-strong bg-surface text-fg shadow-button hover:bg-subtle active:bg-tint active:shadow-pressed',
         ghost: 'wb-ghost text-accent-text hover:bg-tint active:bg-tint',
         danger: 'wb-quiet border border-line-strong bg-surface text-danger shadow-button hover:bg-danger-tint active:bg-danger-tint active:shadow-pressed',
-        /* A card's own quiet action (a template's Edit): the subtle fill and no frame, so it stays light beside the
-           card's words; a soft contact shadow answers a pointer. */
-        soft: 'wb-quiet bg-subtle text-fg-2 hover:text-fg hover:shadow-button active:bg-tint active:shadow-pressed',
-        /* A card's delete: the same soft shape in a pink blush, its words and its icon red (mark the button
-           data-tone="bad" so the icon takes the red). */
-        'soft-danger': 'wb-quiet bg-danger-tint text-danger hover:shadow-button active:shadow-pressed',
-        /* The confirm button of a destructive dialog. */
         destructive: 'wb-solid bg-danger text-bg shadow-button-danger hover:opacity-90 active:opacity-90 active:shadow-pressed',
       },
       size: {
-        md: 'h-control px-3.5',
-        lg: 'h-control-lg px-5',
+        md: 'h-control min-w-24 px-4',
+        icon: 'size-control',
       },
     },
     defaultVariants: { variant: 'primary', size: 'md' },
@@ -65,7 +63,8 @@ export type ButtonSize = NonNullable<VariantProps<typeof buttonVariants>['size']
 
 /**
  * Class names for anything that looks like a button, links included (shadcn's buttonVariants; disabled looks:
- * index.css, .wb-solid). `extra` is added after them, as it always was; `size` 'lg' for a screen's main action.
+ * index.css, .wb-solid). `extra` is added after them, as it always was: where the button sits and how wide it is
+ * (a margin, w-full, flex-1, a wider minimum), never its height, padding, corners or colours.
  */
 export function buttonClass(variant: ButtonVariant = 'primary', extra?: string, size: ButtonSize = 'md'): string {
   return cx(buttonVariants({ variant, size }), extra)

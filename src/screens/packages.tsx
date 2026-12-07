@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
+import { PACKAGE_GLYPHS } from '../components/glyphs'
 import { Pill } from '../components/ui'
-import { isUnlimited, lowestPriceId, packageSaving, perMonthOf, saleOf, type Package, type PackageId } from '../data/catalog'
+import { isUnlimited, lowestPriceId, packageSaving, perMonthOf, saleOf, type Package } from '../data/catalog'
 import { formatNumber, type Messages } from '../i18n'
 import { cx } from '../lib/cx'
 
@@ -9,27 +10,9 @@ import { cx } from '../lib/cx'
  * offer set in the panel shows the same everywhere.
  */
 
-/*
- * Each package's badge, the way the world's apps mark their plans: a gift for the free month, a star for one
- * month, a crown for two, a diamond for three (the best value); the old Pro keeps its crown. Solid glyphs from
- * Font Awesome Free (CC BY 4.0, https://fontawesome.com/license/free; see THIRD_PARTY_NOTICES.md).
- */
-const CROWN = {
-  name: 'crown',
-  viewBox: '0 0 576 512',
-  d: 'M313 87.2c9.2-7.3 15-18.6 15-31.2 0-22.1-17.9-40-40-40s-40 17.9-40 40c0 12.6 5.9 23.9 15 31.2L194.6 194.8c-10 15.7-31.3 19.6-46.2 8.4L88.9 158.7c4.5-6.4 7.1-14.3 7.1-22.7 0-22.1-17.9-40-40-40s-40 17.9-40 40c0 21.8 17.5 39.6 39.2 40L87.8 393.5c4.7 31.3 31.6 54.5 63.3 54.5l273.8 0c31.7 0 58.6-23.2 63.3-54.5L520.8 176c21.7-.4 39.2-18.2 39.2-40 0-22.1-17.9-40-40-40s-40 17.9-40 40c0 8.4 2.6 16.3 7.1 22.7l-59.4 44.6c-14.9 11.2-36.2 7.3-46.2-8.4L313 87.2z',
-}
-const BADGES: Record<PackageId, { name: string; viewBox: string; d: string }> = {
-  free: { name: 'gift', viewBox: '0 0 512 512', d: 'M321.5 68.8C329.1 55.9 342.9 48 357.8 48l2.2 0c22.1 0 40 17.9 40 40s-17.9 40-40 40l-73.3 0 34.8-59.2zm-131 0l34.8 59.2-73.3 0c-22.1 0-40-17.9-40-40s17.9-40 40-40l2.2 0c14.9 0 28.8 7.9 36.3 20.8zm89.6-24.3l-24.1 41-24.1-41C215.7 16.9 186.1 0 154.2 0L152 0c-48.6 0-88 39.4-88 88 0 14.4 3.5 28 9.6 40L32 128c-17.7 0-32 14.3-32 32l0 32c0 17.7 14.3 32 32 32l448 0c17.7 0 32-14.3 32-32l0-32c0-17.7-14.3-32-32-32l-41.6 0c6.1-12 9.6-25.6 9.6-40 0-48.6-39.4-88-88-88l-2.2 0c-31.9 0-61.5 16.9-77.7 44.4zM480 272l-200 0 0 208 136 0c35.3 0 64-28.7 64-64l0-144zm-248 0l-200 0 0 144c0 35.3 28.7 64 64 64l136 0 0-208z' },
-  basic: { name: 'star', viewBox: '0 0 576 512', d: 'M309.5-18.9c-4.1-8-12.4-13.1-21.4-13.1s-17.3 5.1-21.4 13.1L193.1 125.3 33.2 150.7c-8.9 1.4-16.3 7.7-19.1 16.3s-.5 18 5.8 24.4l114.4 114.5-25.2 159.9c-1.4 8.9 2.3 17.9 9.6 23.2s16.9 6.1 25 2L288.1 417.6 432.4 491c8 4.1 17.7 3.3 25-2s11-14.2 9.6-23.2L441.7 305.9 556.1 191.4c6.4-6.4 8.6-15.8 5.8-24.4s-10.1-14.9-19.1-16.3L383 125.3 309.5-18.9z' },
-  pro: CROWN,
-  pro2: CROWN,
-  pro3: { name: 'gem', viewBox: '0 0 512 512', d: 'M116.7 33.8c4.5-6.1 11.7-9.8 19.3-9.8l240 0c7.6 0 14.8 3.6 19.3 9.8l112 152c6.8 9.2 6.1 21.9-1.5 30.4l-232 256c-4.5 5-11 7.9-17.8 7.9s-13.2-2.9-17.8-7.9l-232-256c-7.7-8.5-8.3-21.2-1.5-30.4l112-152zm38.5 39.8c-3.3 2.5-4.2 7-2.1 10.5L210.5 179.8 63.3 192c-4.1 .3-7.3 3.8-7.3 8s3.2 7.6 7.3 8l192 16c.4 0 .9 0 1.3 0l192-16c4.1-.3 7.3-3.8 7.3-8s-3.2-7.6-7.3-8l-147.2-12.3 57.4-95.6c2.1-3.5 1.2-8.1-2.1-10.5s-7.9-2-10.7 1L256 172.2 165.9 74.6c-2.8-3-7.4-3.4-10.7-1z' },
-}
-
 /** The package's badge in a rounded square tile (`size` px, 48 by default); solid blue on the recommended package. */
 export function PackageIcon({ pkg, className, size = 48 }: { pkg: Package; className?: string; size?: number }) {
-  const badge = BADGES[pkg.id]
+  const badge = PACKAGE_GLYPHS[pkg.id]
   const glyph = size >= 48 ? 22 : 18
   return (
     <span

@@ -1,341 +1,122 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
-import { useSettings } from '../app/settings'
-import { BrushCleaning as BrushCleaningLucide, Monitor as MonitorLucide, Smartphone as SmartphoneLucide, Tablet as TabletLucide } from 'lucide-react'
-import { Activity as ActivityIcon, fromLucide, LogOut, type IconComponent } from '../components/icons'
+import { type ReactNode, type Ref } from 'react'
+import { Languages as LanguagesLucide, SunMoon as SunMoonLucide } from 'lucide-react'
+import { Link } from '../app/router'
+import { ChevronRight, fromLucide, type IconComponent } from '../components/icons'
 import { LoaderMark } from '../components/Loader'
-import { buttonClass, Card, EmptyState, inputClass, toast } from '../components/ui'
-import { clearCache, loadActivity, loadDevices, signOutDevice, signOutOthers, type Activity, type Device } from '../data/account'
-import { accountText } from '../i18n/account'
 import { cx } from '../lib/cx'
 
 /*
- * Profile's account tools, in the same download as Profile: the devices signed in (this one marked) with a way
- * to sign the others out, what was done on each (a timeline by day), and clearing cached data.
- *
- * Measures, shared by every card here: 16px padding (20px from 640px), a title (18/28) with its line (14/22)
- * 4px under it, content 16px below. Rows are 64px: a 40px mark, 12px gap, two lines (14/22 + 12/18).
+ * Profile is one card, one design all the way down: the account at its top, then its parts (connecting, settings,
+ * leaving), each under a full-width hairline. Every row has the same three columns: a 48px leading column (the
+ * account's 48px picture; elsewhere a 40px mark centred in it: a soft blue tile with a 20px glyph, 8px corners,
+ * soft red only for deleting the account), then its words (14/22; the account's name 16/24 with its 12/18 line),
+ * then, at the end, what it shows or where it goes (a setting's value 14/22, an arrow 20px, the account's state).
+ * So every word starts on one line down the card and every end on another. Measures: 16px either side (20px from
+ * 640px), 12px above and under a row (the account 72px, every other row 64px), 12px between the columns and 8px
+ * between a setting's value and its arrow; a part 4px inside its hairlines.
  */
 
 // Lucide outlines (lucide-react), kept with the only screen that shows them.
-const Smartphone = /* @__PURE__ */ fromLucide(SmartphoneLucide, 'smartphone')
-const Tablet = /* @__PURE__ */ fromLucide(TabletLucide, 'tablet')
-const Monitor = /* @__PURE__ */ fromLucide(MonitorLucide, 'monitor')
-const BrushCleaning = /* @__PURE__ */ fromLucide(BrushCleaningLucide, 'brush-cleaning')
+export const Languages = /* @__PURE__ */ fromLucide(LanguagesLucide, 'languages')
+export const SunMoon = /* @__PURE__ */ fromLucide(SunMoonLucide, 'sun-moon')
 
-const KIND_ICON: Record<Device['kind'], IconComponent> = { phone: Smartphone, tablet: Tablet, desktop: Monitor }
-
-/**
- * An icon tile, the app's one shape for them (a soft blue rounded square, as on the plan cards): 44px beside a
- * card's title, 40px in a list row.
- */
-function Mark({ icon: Icon, large = false }: { icon: IconComponent; large?: boolean }) {
+/** One part of Profile's card: a hairline over it (but the first), then its rows. */
+export function ProfileSection({ qa, children }: { qa: string; children: ReactNode }) {
   return (
-    <span aria-hidden="true" className={cx('flex shrink-0 items-center justify-center rounded-control bg-tint', large ? 'size-control' : 'size-10')}>
-      <Icon size={large ? 22 : 20} className="text-icon" />
+    <section data-qa={qa} className="border-t border-line first:border-t-0">
+      {children}
+    </section>
+  )
+}
+
+type RowTone = 'plain' | 'danger'
+
+/** The leading column of every row: 48px wide, its mark centred in it. */
+export function Lead({ children }: { children: ReactNode }) {
+  return <span className="flex w-12 shrink-0 justify-center">{children}</span>
+}
+
+/** A row's mark: a 40px tile, soft blue (soft red for deleting the account; grey while it cannot be used). */
+export function RowMark({ icon: Icon, tone = 'plain', off = false, mirror = false, children }: { icon?: IconComponent; tone?: RowTone; off?: boolean; mirror?: boolean; children?: ReactNode }) {
+  const danger = tone === 'danger' && !off
+  return (
+    <span
+      aria-hidden="true"
+      data-qa="row-mark"
+      data-tone={off ? 'neutral' : danger ? 'bad' : undefined}
+      className={cx('flex size-10 shrink-0 items-center justify-center rounded-control', off ? 'bg-subtle' : danger ? 'bg-danger-tint' : 'bg-tint')}
+    >
+      {Icon ? <Icon size={20} className={cx(off ? 'text-fg-3' : danger ? 'text-danger' : 'text-icon', mirror && 'rtl:-scale-x-100')} /> : children}
     </span>
   )
 }
 
-function CardHead({ title, body, children }: { title: string; body?: string; children?: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0">
-        <h2 className="text-body text-fg">{title}</h2>
-        {body && <p className="mt-1 text-label text-fg-2">{body}</p>}
-      </div>
-      {children}
-    </div>
-  )
+interface ActionRowProps {
+  /** The row's name for tests (`…-row`, optional) and its control's (`control`). */
+  qa?: string
+  control: string
+  icon?: IconComponent
+  /** A mark of its own (a brand's) instead of an icon. */
+  mark?: ReactNode
+  title: string
+  body?: ReactNode
+  /** What it is set to now (a setting's value), at its end before the arrow. */
+  value?: ReactNode
+  /** `danger`: deleting the account: a soft red mark and name. */
+  tone?: RowTone
+  /** The glyph points the way the text reads (signing out's arrow). */
+  mirror?: boolean
+  /** Not possible now (its line says why): a grey mark, nothing to press. */
+  off?: boolean
+  /** It opens something: the arrow at its end. */
+  arrow?: boolean
+  busy?: boolean
+  /** A link (to another screen) instead of a button. */
+  to?: string
+  onClick?: () => void
+  /** The row itself (what a panel it opens stands under, on a computer). */
+  rowRef?: Ref<HTMLDivElement>
+  /** More lines under its line. */
+  children?: ReactNode
 }
 
-/** A setting that is one action: its mark, title and line, and the button (under them on phones, beside from 640px). */
-export function ActionCard({ qa, icon, title, body, action, children }: { qa: string; icon: IconComponent; title: string; body: string; action: ReactNode; children?: ReactNode }) {
-  return (
-    <Card qa={qa} className="p-4 sm:p-5">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
-          <Mark icon={icon} large />
-          <div className="min-w-0 flex-1">
-            <h2 className="text-body text-fg">{title}</h2>
-            <p className="mt-1 text-label text-fg-2">{body}</p>
-            {children}
-          </div>
-        </div>
-        <div className="shrink-0 [&>*]:w-full sm:[&>*]:w-auto">{action}</div>
-      </div>
-    </Card>
-  )
-}
+const ROW = 'flex min-h-16 w-full items-center gap-3 px-4 py-3 text-start transition-colors duration-150 ease-soft focus-visible:-outline-offset-2 sm:px-5'
 
-/** "12 minutes ago" for the last day, then the date and time. */
-function useWhen() {
-  const { t, lang } = useSettings()
-  const a = accountText[lang]
-  return (iso: string) => {
-    const minutes = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000))
-    if (minutes < 1) return a.activity.now
-    if (minutes < 60) return t.notifications.minutesAgo(minutes)
-    if (minutes < 24 * 60) return t.notifications.hoursAgo(Math.round(minutes / 60))
-    return t.formatDayTime(new Date(iso))
-  }
-}
-
-const deviceName = (device: Device, other: string) => [device.browser === 'Other' ? other : device.browser, device.os === 'Other' ? '' : device.os].filter(Boolean).join(' · ')
-
-const dayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
-const clock = (date: Date) => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
-
-/**
- * The devices signed in, this one first and marked, each other one with its sign-out; below them, signing out
- * of all the others (asked once more, in place). Then what was done, by day, as a timeline.
- */
-export function DevicesCard() {
-  const { t, lang } = useSettings()
-  const a = accountText[lang]
-  const when = useWhen()
-  const [devices, setDevices] = useState<Device[] | null>(null)
-  const [activity, setActivity] = useState<Activity[]>([])
-  const [failed, setFailed] = useState(false)
-  const [asking, setAsking] = useState(false)
-  const [busy, setBusy] = useState<string | null>(null)
-  const [filter, setFilter] = useState('all')
-  const [shownCount, setShownCount] = useState(8)
-  const selectId = useId()
-
-  const load = useCallback(async () => {
-    setFailed(false)
-    try {
-      const [list, history] = await Promise.all([loadDevices(), loadActivity()])
-      setDevices([...list].sort((x, y) => Number(y.current) - Number(x.current)))
-      setActivity(history)
-    } catch {
-      setFailed(true)
-    }
-  }, [])
-  useEffect(() => {
-    void load()
-  }, [load])
-
-  const others = devices?.filter((device) => !device.current) ?? []
-  const nameOf = (id: string | null) => {
-    const device = devices?.find((item) => item.id === id)
-    return device ? deviceName(device, a.devices.other) : a.activity.otherDevice
-  }
-
-  const signOut = async (device: Device) => {
-    if (busy) return
-    setBusy(device.id)
-    try {
-      await signOutDevice(device.id)
-      toast(a.devices.signedOut)
-      await load()
-    } catch {
-      toast(a.devices.failed)
-    }
-    setBusy(null)
-  }
-
-  const signOutAll = async () => {
-    if (busy) return
-    setBusy('others')
-    try {
-      const ended = await signOutOthers()
-      toast(a.devices.signedOutOthers(ended))
-      setAsking(false)
-      setFilter('all')
-      await load()
-    } catch {
-      toast(a.devices.failed)
-    }
-    setBusy(null)
-  }
-
-  // The history by day, newest first: today, yesterday, then dates.
-  const matching = filter === 'all' ? activity : activity.filter((item) => item.device === filter)
-  const items = matching.slice(0, shownCount)
-  const today = new Date()
-  const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000)
-  const days: { label: string; items: Activity[] }[] = []
-  for (const item of items) {
-    const date = new Date(item.at)
-    const label = dayKey(date) === dayKey(today) ? t.plan.today : dayKey(date) === dayKey(yesterday) ? a.activity.yesterday : t.formatDate(date)
-    const last = days[days.length - 1]
-    if (last?.label === label) last.items.push(item)
-    else days.push({ label, items: [item] })
-  }
-
-  return (
+/** A row that is its action: pressable all over. */
+export function ActionRow({ qa, control, icon, mark, title, body, value, tone = 'plain', mirror = false, off = false, arrow = false, busy = false, to, onClick, rowRef, children }: ActionRowProps) {
+  const danger = tone === 'danger' && !off
+  const press = danger ? 'hover:bg-subtle active:bg-danger-tint' : 'hover:bg-subtle active:bg-tint'
+  const inner = (
     <>
-      <Card qa="devices-card" className="flex flex-col gap-4 p-4 sm:p-5">
-        <CardHead title={a.devices.title} body={a.devices.body} />
-        {failed ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="text-label text-fg-2">{a.devices.failed}</p>
-            <button type="button" onClick={() => void load()} className={buttonClass('secondary')}>
-              {a.devices.retry}
-            </button>
-          </div>
-        ) : !devices ? (
-          <div className="flex justify-center py-4">
-            <LoaderMark size={24} />
-          </div>
-        ) : (
-          <ul data-qa="devices" className="divide-y divide-line rounded-control border border-line">
-            {devices.map((device) => {
-              const name = deviceName(device, a.devices.other)
-              return (
-                <li key={device.id} data-qa="device" data-current={device.current ? 'true' : 'false'} className="flex min-h-14 items-center gap-3 py-3 pe-2 ps-3">
-                  <Mark icon={KIND_ICON[device.kind]} />
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span className="text-label text-fg">{name}</span>
-                      {device.current && <span className="inline-flex h-5 items-center rounded-mark bg-tint px-2 text-caption text-accent-text">{a.devices.current}</span>}
-                    </p>
-                    <p className="flex flex-wrap gap-x-2 text-caption text-fg-3">
-                      <span>{device.current ? a.activity.now : a.devices.lastSeen(when(device.lastSeenAt))}</span>
-                      {device.ip && (
-                        <bdi dir="ltr" className="tabular-nums">
-                          {device.ip}
-                        </bdi>
-                      )}
-                    </p>
-                  </div>
-                  {!device.current && (
-                    <button
-                      type="button"
-                      onClick={() => void signOut(device)}
-                      disabled={busy !== null}
-                      aria-label={a.devices.signOut(name)}
-                      title={a.devices.signOut(name)}
-                      data-qa="device-sign-out"
-                      data-tone="bad"
-                      className="inline-flex size-control shrink-0 items-center justify-center rounded-control transition-colors duration-150 hover:bg-danger-tint active:bg-danger-tint disabled:opacity-45"
-                    >
-                      {busy === device.id ? <LoaderMark size={18} /> : <LogOut size={20} className="text-danger rtl:-scale-x-100" />}
-                    </button>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        )}
-        {others.length > 0 &&
-          (asking ? (
-            <div data-qa="devices-confirm" role="group" aria-label={a.devices.signOutOthers} className="flex flex-col gap-3 rounded-control bg-subtle p-3 sm:flex-row sm:items-center">
-              <p className="min-w-0 flex-1 text-label text-fg">{a.devices.confirmOthers(others.length)}</p>
-              <div className="flex gap-3">
-                <button type="button" onClick={() => void signOutAll()} aria-busy={busy === 'others'} data-qa="devices-confirm-yes" className={buttonClass('destructive', 'flex-1 sm:flex-none')}>
-                  {busy === 'others' && <LoaderMark size={18} inverse />}
-                  {a.devices.confirm}
-                </button>
-                <button type="button" onClick={() => setAsking(false)} className={buttonClass('secondary', 'flex-1 sm:flex-none')}>
-                  {t.common.cancel}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button type="button" onClick={() => setAsking(true)} data-qa="devices-sign-out-others" className={buttonClass('danger', 'w-full sm:w-auto sm:self-start')}>
-              {a.devices.signOutOthers}
-            </button>
-          ))}
-      </Card>
-
-      <Card qa="activity-card" className="flex flex-col gap-4 p-4 sm:p-5">
-        <CardHead title={a.activity.title} body={a.activity.body}>
-          {devices && devices.length > 1 && (
-            <div className="sm:w-60 sm:shrink-0">
-              <label htmlFor={selectId} className="sr-only">
-                {a.devices.title}
-              </label>
-              <select
-                id={selectId}
-                value={filter}
-                onChange={(e) => {
-                  setFilter(e.target.value)
-                  setShownCount(8)
-                }}
-                data-qa="activity-device"
-                className={cx(inputClass(), 'h-control w-full')}
-              >
-                <option value="all">{a.activity.all}</option>
-                {devices.map((device) => (
-                  <option key={device.id} value={device.id}>
-                    {deviceName(device, a.devices.other)}
-                    {device.current ? ` (${a.devices.current})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
+      <Lead>{mark ? <RowMark off={off}>{mark}</RowMark> : <RowMark icon={icon} tone={tone} off={off} mirror={mirror} />}</Lead>
+      <span className="min-w-0 flex-1">
+        <span className={cx('block text-label', off ? 'text-fg-2' : danger ? 'text-danger' : 'text-fg')}>{title}</span>
+        {body && <span className="block text-caption text-fg-2">{body}</span>}
+        {children}
+      </span>
+      {(value !== undefined || busy || (arrow && !off)) && (
+        <span className="flex shrink-0 items-center gap-2">
+          {value !== undefined && (
+            <span data-qa="row-value" className="text-label text-fg-2">
+              {value}
+            </span>
           )}
-        </CardHead>
-        {days.length === 0 ? (
-          <EmptyState qa="activity-empty" icon={ActivityIcon} title={a.activity.empty} body={a.activity.emptyBody} frame="inset" compact heading="h3" />
-        ) : (
-          <div data-qa="activity" className="flex flex-col gap-5">
-            {days.map((day) => (
-              <section key={day.label} aria-label={day.label}>
-                <h3 className="mb-2 text-caption text-fg-3">{day.label}</h3>
-                <ol className="flex flex-col">
-                  {day.items.map((item, index) => (
-                    <li key={item.id} data-qa="activity-item" data-action={item.action} className="flex gap-3 pb-4 last:pb-0">
-                      {/* The timeline: a 10px dot on the title's line (its centre 11px down), joined to the next by a 2px rule. */}
-                      <span aria-hidden="true" className="relative w-2.5 shrink-0">
-                        <span data-round="" className="absolute start-0 top-1.5 size-2.5 rounded-pill bg-accent" />
-                        {index < day.items.length - 1 && <span className="absolute -bottom-4 start-1 top-5 w-0.5 bg-line" />}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-label text-fg">{a.activity.actions[item.action] ?? item.action}</p>
-                        <p className="flex flex-wrap gap-x-2 text-caption text-fg-3">
-                          <time dateTime={item.at} className="tabular-nums">
-                            {clock(new Date(item.at))}
-                          </time>
-                          <span>{nameOf(item.device)}</span>
-                        </p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            ))}
-            {matching.length > shownCount && (
-              <button type="button" onClick={() => setShownCount((n) => n + 8)} data-qa="activity-more" className={buttonClass('secondary', 'w-full sm:w-auto sm:self-start')}>
-                {a.activity.more}
-              </button>
-            )}
-          </div>
-        )}
-      </Card>
+          {busy ? <LoaderMark size={20} className="shrink-0" /> : arrow && !off && <ChevronRight size={20} className="shrink-0 text-icon rtl:rotate-180" />}
+        </span>
+      )}
     </>
   )
-}
-
-/** Clears what the app keeps to start faster (never the sign-in, settings or data), then reloads. */
-export function CacheCard() {
-  const { lang } = useSettings()
-  const a = accountText[lang].cache
-  const [busy, setBusy] = useState(false)
   return (
-    <ActionCard
-      qa="cache-card"
-      icon={BrushCleaning}
-      title={a.title}
-      body={a.body}
-      action={
-        <button
-          type="button"
-          aria-busy={busy}
-          onClick={() => {
-            if (busy) return
-            setBusy(true)
-            void clearCache()
-          }}
-          data-qa="clear-cache"
-          className={buttonClass('secondary', 'sm:min-w-40')}
-        >
-          {busy && <LoaderMark size={18} />}
-          {busy ? a.working : a.button}
+    <div data-qa={qa} ref={rowRef}>
+      {to ? (
+        <Link to={to} data-qa={control} className={cx(ROW, press)}>
+          {inner}
+        </Link>
+      ) : (
+        <button type="button" data-qa={control} disabled={off} aria-busy={busy || undefined} onClick={onClick} className={cx(ROW, !off && press, 'disabled:cursor-default')}>
+          {inner}
         </button>
-      }
-    />
+      )}
+    </div>
   )
 }

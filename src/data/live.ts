@@ -1,6 +1,6 @@
 import { ApiError, apiCall, apiUpload, API_URL } from './api'
 import { isPackageId, type PackageId } from './catalog'
-import type { Notice, OrderForm, Page, Post, Purchase, SpecialOffer, Template, TemplateMedia } from './demo'
+import type { Notice, Page, Post, Purchase, SpecialOffer, Template, TemplateMedia } from './demo'
 import { turnPushOff } from './push'
 import { normalizeTemplate, type RawTemplate } from './template'
 import type { AppState } from './store'
@@ -51,8 +51,10 @@ interface ApiOrder {
 interface ApiOffer {
   id: string
   pageId: string
-  packageId: string
-  price: number
+  /** An admin's offer: its package and price. The weekly offer: null for both, and `percent` (older servers: none). */
+  packageId: string | null
+  price: number | null
+  percent?: number | null
   note: string
   endsAt: string
 }
@@ -61,7 +63,7 @@ interface ApiNotice {
   /** 'message': an admin's words; the others are about a page's plan and are worded here. */
   kind?: string
   pageId?: string | null
-  data?: { packageId?: string; endsAt?: string; posts?: number; days?: number; pageName?: string; price?: number; note?: string; orderId?: string; code?: string; product?: string; buyer?: string }
+  data?: { packageId?: string; endsAt?: string; posts?: number; days?: number; pageName?: string; price?: number; note?: string; percent?: number }
   title: string
   body: string
   createdAt: string
@@ -79,7 +81,8 @@ interface ApiPost {
 }
 interface ApiState {
   /** `picture`: the address on the API that leads to the person's Facebook profile picture. */
-  user: { id: string; name: string; picture?: string | null } | null
+  /** `freeUsed`: this Facebook account has had the free plan (older servers: no word). */
+  user: { id: string; name: string; picture?: string | null; freeUsed?: boolean } | null
   /** `instagram`: whether this account is offered to connect Instagram accounts. */
   facebook?: { ready?: boolean; instagram?: boolean }
   pages: ApiPage[]
@@ -90,8 +93,6 @@ interface ApiState {
   offers?: ApiOffer[]
   /** How orders can be paid in the app: online with FastPay once its keys are set (older servers: no word). */
   payments?: { fastpay?: boolean }
-  /** Buyers' orders not looked at yet, per page (older servers: none). */
-  shopOrders?: Record<string, number>
 }
 
 const PAGE_KEY = 'welambot.live.page'
@@ -139,17 +140,7 @@ function toPage(page: ApiPage): Page {
   }
 }
 
-const toTemplate = (template: ApiTemplate): Template => {
-  const read = normalizeTemplate(template)
-  return { ...read, order: read.order ? withLists(read.order) : null }
-}
-
-/** An order form's lists of answers; an older server sends fewer (none for the newer questions). */
-const ORDER_LISTS = ['models', 'sizes', 'ages', 'colors', 'flavors', 'weights', 'dates', 'cities'] as const
-function withLists(order: OrderForm): OrderForm {
-  const lists = Object.fromEntries(ORDER_LISTS.map((list) => [list, Array.isArray(order[list]) ? order[list] : []]))
-  return { ...order, ...lists }
-}
+const toTemplate = (template: ApiTemplate): Template => normalizeTemplate(template)
 
 function toPurchases(orders: ApiOrder[]): Purchase[] {
   return orders.flatMap((order) => {
@@ -173,9 +164,16 @@ function toPurchases(orders: ApiOrder[]): Purchase[] {
 }
 
 function toOffers(offers: ApiOffer[] | undefined): SpecialOffer[] {
-  return (offers ?? []).flatMap((offer) =>
-    isPackageId(offer.packageId) ? [{ id: offer.id, pageId: offer.pageId, packageId: offer.packageId, price: offer.price, note: offer.note ?? '', endsAt: offer.endsAt }] : [],
-  )
+  return (offers ?? []).flatMap((offer): SpecialOffer[] => {
+    // The weekly offer: a percent off every paid package.
+    if (typeof offer.percent === 'number' && offer.percent > 0 && offer.percent < 100) {
+      return [{ id: offer.id, pageId: offer.pageId, packageId: null, price: null, percent: offer.percent, note: offer.note ?? '', endsAt: offer.endsAt }]
+    }
+    // An admin's: one package at its price.
+    return isPackageId(offer.packageId) && typeof offer.price === 'number'
+      ? [{ id: offer.id, pageId: offer.pageId, packageId: offer.packageId, price: offer.price, percent: null, note: offer.note ?? '', endsAt: offer.endsAt }]
+      : []
+  })
 }
 
 function toPost(pageId: string, post: ApiPost): Post {
@@ -202,14 +200,14 @@ function readIds(): Set<string> {
   }
 }
 
-/** The server's notice kinds about a page (its plan, a buyer's order), as the app names them. */
+/** The server's notice kinds about a page (its plan, an offer), as the app names them. */
 const PAGE_NOTICES: Record<string, Notice['kind']> = {
   plan_active: 'planActive',
   plan_ending: 'planEnding',
   order_cancelled: 'orderCancelled',
   plan_ended: 'planEnded',
   special_offer: 'specialOffer',
-  shop_order: 'newOrder',
+  weekly_offer: 'weeklyOffer',
 }
 
 function toNotices(notices: ApiNotice[], read: Set<string>): Notice[] {
@@ -229,9 +227,7 @@ function toNotices(notices: ApiNotice[], read: Set<string>): Notice[] {
       ...(data.pageName ? { pageName: data.pageName } : {}),
       ...(typeof data.price === 'number' ? { price: data.price } : {}),
       ...(data.note ? { note: data.note } : {}),
-      ...(data.code ? { code: data.code } : {}),
-      ...(data.product ? { product: data.product } : {}),
-      ...(data.buyer ? { buyer: data.buyer } : {}),
+      ...(typeof data.percent === 'number' ? { percent: data.percent } : {}),
     }
   })
 }
@@ -282,7 +278,8 @@ export function createLive(host: LiveHost) {
       offers: toOffers(data.offers),
       instagram: data.facebook?.instagram === true,
       fastpay: data.payments?.fastpay === true,
-      newOrders: data.shopOrders ?? {},
+      // An older server does not say, and cannot start it for every page: not offered then.
+      freeUsed: data.user.freeUsed ?? true,
     })
     if (selectedPageId) void loadPosts(selectedPageId)
   }
@@ -351,20 +348,6 @@ export function createLive(host: LiveHost) {
       moreButton: template.dm ? template.moreButton : '',
       voice: voice ? { media: voice.media.id, mediaAr: voice.mediaAr?.id ?? null, seconds: voice.seconds } : null,
       images: has('images') ? template.images.map((image) => image.id) : [],
-      products: has('products')
-        ? template.products.map((product) => ({
-            id: product.id,
-            name: product.name,
-            nameAr: product.nameAr,
-            price: product.price,
-            line: product.line,
-            lineAr: product.lineAr,
-            images: product.images.map((image) => image.id),
-            sizes: product.sizes,
-            colors: product.colors,
-            inStock: product.inStock,
-          }))
-        : [],
       topics: (template.topics ?? []).map((topic) => ({
         id: topic.id,
         kind: topic.kind,
@@ -378,7 +361,6 @@ export function createLive(host: LiveHost) {
         voice: topic.voice && topic.blocks.includes('voice') ? { media: topic.voice.media.id, mediaAr: topic.voice.mediaAr?.id ?? null, seconds: topic.voice.seconds } : null,
         images: topic.blocks.includes('images') ? topic.images.map((image) => image.id) : [],
       })),
-      order: template.order ?? null,
     }
     if (!isNew) {
       void resolveId(template.id)
@@ -514,17 +496,21 @@ export function createLive(host: LiveHost) {
     }
   }
 
-  /** Starts the page's free plan; the page comes back with it. Returns null, or the reason it was refused. */
-  async function startFree(pageId: string): Promise<string | null> {
+  /**
+   * Starts the free plan on every page that can have it, at once; all the pages come back as they are after.
+   * Returns null, or the reason it was refused.
+   */
+  async function startFreeAll(): Promise<string | null> {
     try {
-      const { page } = await apiCall<{ page: ApiPage }>(`/v1/my/pages/${encodeURIComponent(pageId)}/free`, { method: 'POST' })
-      const next = toPage(page)
-      host.set({ pages: host.get().pages.map((p) => (p.id === next.id ? { ...p, ...next } : p)) })
+      const { pages, freeUsed } = await apiCall<{ pages: ApiPage[]; freeUsed: boolean }>('/v1/my/free', { method: 'POST' })
+      const next = new Map(pages.map((page) => [page.id, toPage(page)]))
+      host.set({ freeUsed, pages: host.get().pages.map((p) => ({ ...p, ...next.get(p.id) })) })
       return null
     } catch (error) {
       const code = codeOf(error)
-      // A refusal the screen explains itself (free_used, free_off, has_plan) is not a failed save.
-      if (!['free_used', 'free_off', 'has_plan'].includes(code)) fail(error)
+      // A refusal the screen explains itself is not a failed save; the account's state is read again.
+      if (['free_used', 'free_off', 'has_plan', 'no_pages'].includes(code)) void boot()
+      else fail(error)
       return code
     }
   }
@@ -565,9 +551,8 @@ export function createLive(host: LiveHost) {
 
   /**
    * What changed while the app is open (at once when the real-time line says so; otherwise once a minute, and on
-   * coming back to it): the notices, a buyer's new order among them, and each page's new orders. The app changes
-   * only if they did. `now`: the line said something changed (no wait since the last time; one that comes while
-   * a check is under way is asked again after it).
+   * coming back to it): the notices. The app changes only if they did. `now`: the line said something changed (no
+   * wait since the last time; one that comes while a check is under way is asked again after it).
    */
   let pulsing = false
   let pulsedAt = 0
@@ -583,14 +568,11 @@ export function createLive(host: LiveHost) {
     pulsing = true
     pulsedAt = Date.now()
     try {
-      const data = await apiCall<{ notices: ApiNotice[]; shopOrders?: Record<string, number> }>('/v1/my/pulse', { timeout: 15000 })
+      const data = await apiCall<{ notices: ApiNotice[] }>('/v1/my/pulse', { timeout: 15000 })
       const notices = toNotices(data.notices, readIds())
-      const newOrders = data.shopOrders ?? {}
       const now = host.get()
       const same = (a: readonly Notice[], b: readonly Notice[]) => a.length === b.length && a.every((notice, index) => notice.id === b[index]?.id && notice.read === b[index]?.read)
-      const counts = (record: Record<string, number>) => JSON.stringify(Object.entries(record).filter(([, count]) => count > 0).sort())
       if (!same(notices, now.notices)) host.set({ notices })
-      if (counts(newOrders) !== counts(now.newOrders)) host.set({ newOrders })
     } catch (error) {
       // Signed out meanwhile: the app says so; anything else waits for the next time.
       if (codeOf(error) === 'signed_out') host.set({ session: null })
@@ -618,7 +600,6 @@ export function createLive(host: LiveHost) {
         purchases: toPurchases(data.orders),
         notices: toNotices(data.notices, readIds()),
         offers: toOffers(data.offers),
-        newOrders: data.shopOrders ?? {},
       })
     } catch (error) {
       if (codeOf(error) === 'signed_out') host.set({ session: null })
@@ -645,7 +626,7 @@ export function createLive(host: LiveHost) {
     payInApp,
     checkPayment,
     cancelOrder,
-    startFree,
+    startFreeAll,
     transfer,
     markRead,
     uploadImage,
@@ -665,6 +646,19 @@ export function createLive(host: LiveHost) {
       // Notifications stop on this device first (the next account here turns them on for itself).
       await turnPushOff()
       await apiCall('/v1/auth/logout', { method: 'POST' }).catch(() => undefined)
+    },
+    /**
+     * Deletes the account and all it kept (the server signs every device out). Answers whether it went; then
+     * this device's notifications stop (the server dropped them already).
+     */
+    async deleteAccount(): Promise<boolean> {
+      try {
+        await apiCall('/v1/my/account/delete', { method: 'POST', timeout: 30000 })
+      } catch {
+        return false
+      }
+      await turnPushOff().catch(() => undefined)
+      return true
     },
   }
 }

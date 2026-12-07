@@ -2,11 +2,11 @@ import type { NoticeData, PackageId, PushLang } from './types.ts'
 
 /*
  * The words of a notification on a customer's device, in the language their app was in: the same title and
- * sentence the app's bell shows for the plan's three notices (src/i18n, notifications). Dates and times are
+ * sentence the app's bell shows for the plan's three notices and the weekly offer (src/i18n, notifications). Dates and times are
  * Erbil's, where Welambot counts plans, written as the app writes them (Latin digits, the 24-hour clock).
  */
 
-export type PushKind = 'plan_active' | 'plan_ending' | 'plan_ended'
+export type PushKind = 'plan_active' | 'plan_ending' | 'plan_ended' | 'weekly_offer'
 
 export interface PushWords {
   title: string
@@ -54,6 +54,7 @@ interface Words {
   active: (pkg: string, page: string, when: string) => PushWords
   ending: (page: string, days: number, when: string) => PushWords
   ended: (page: string, posts: number) => PushWords
+  offer: (percent: number, page: string, when: string) => PushWords
 }
 
 const WORDS: Record<PushLang, Words> = {
@@ -67,6 +68,7 @@ const WORDS: Record<PushLang, Words> = {
           ? `پلانی ${page} کۆتایی هات و وەڵامدانەوەی ${posts} پۆست ڕاگیرا؛ بۆ بەردەوامبوون، بەشداری یەکێک لە پلانەکان بکە.`
           : `پلانی ${page} کۆتایی هات؛ بۆ بەردەوامبوونی وەڵامدانەوە، بەشداری یەکێک لە پلانەکان بکە.`,
     }),
+    offer: (percent, page, when) => ({ title: 'ئۆفەری تایبەت بۆتۆ!', body: `داشکاندنی ${percent}% لە هەموو پاکێجەکان بۆ ${page}، تا ${when}.` }),
   },
   ar: {
     active: (pkg, page, when) => ({ title: 'تم تفعيل خطتك', body: `تم تفعيل خطة ${pkg} لصفحة ${page} وتستمر حتى ${when}.` }),
@@ -75,6 +77,7 @@ const WORDS: Record<PushLang, Words> = {
       title: 'انتهت خطتك',
       body: posts > 0 ? `انتهت خطة ${page} وتوقف الرد في ${arabicPosts(posts)}؛ للمتابعة، اشترك في إحدى الخطط.` : `انتهت خطة ${page}؛ لمواصلة الرد التلقائي، اشترك في إحدى الخطط.`,
     }),
+    offer: (percent, page, when) => ({ title: 'عرض خاص لك!', body: `خصم ${percent}% على كل الباقات لصفحة ${page}، حتى ${when}.` }),
   },
   en: {
     active: (pkg, page, when) => ({ title: 'Your plan is active', body: `The ${pkg} plan for ${page} is active until ${when}.` }),
@@ -83,6 +86,7 @@ const WORDS: Record<PushLang, Words> = {
       title: 'Your plan has ended',
       body: posts > 0 ? `The plan for ${page} has ended and replies stopped on ${english(posts, 'post', 'posts')}; subscribe to a plan to continue.` : `The plan for ${page} has ended; subscribe to a plan to keep replying.`,
     }),
+    offer: (percent, page, when) => ({ title: 'A special offer for you!', body: `${percent}% off every package for ${page}, until ${when}.` }),
   },
 }
 
@@ -94,7 +98,7 @@ export function daysBefore(endsAt: Date, from: Date): number {
   return Math.max(1, Math.ceil((endsAt.getTime() - from.getTime()) / DAY_MS))
 }
 
-/** A notification's words for one of the plan's notices, in `lang`; `sentAt` is the notice's own time. */
+/** A notification's words for one of the plan's notices or the weekly offer, in `lang`; `sentAt` is the notice's own time. */
 export function pushWords(kind: PushKind, data: NoticeData, lang: PushLang, sentAt: Date): PushWords {
   // The page's name kept apart from the sentence around it (a Latin name in a Kurdish sentence), as the app does.
   const page = data.pageName ? `⁨${data.pageName}⁩` : ''
@@ -103,5 +107,6 @@ export function pushWords(kind: PushKind, data: NoticeData, lang: PushLang, sent
   const when = end && Number.isFinite(end.getTime()) ? whenText(lang, end) : ''
   if (kind === 'plan_active') return WORDS[lang].active(pkg, page, when)
   if (kind === 'plan_ending') return WORDS[lang].ending(page, data.days ?? (end ? daysBefore(end, sentAt) : 5), when)
+  if (kind === 'weekly_offer') return WORDS[lang].offer(data.percent ?? 10, page, when)
   return WORDS[lang].ended(page, data.posts ?? 0)
 }

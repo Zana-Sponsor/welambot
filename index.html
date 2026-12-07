@@ -5,7 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#ffffff" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="description" content="Welambot: وەڵامدانەوەی خۆکار بۆ کۆمێنت و نامەکانی پەیجی فەیسبووک" />
+    <!--
+      What Welambot is, in plain English, for search engines, link previews and AI assistants (most of them read
+      this page without running it). The same facts as public/llms.txt and the JSON-LD below; no prices. Only
+      confirmed facts: the contact accounts and the address still marked as samples (src/data/catalog.ts) are left out.
+    -->
+    <meta name="description" content="Welambot automatically replies to comments on your Facebook page. It can also send the commenter a private message and like the comment." />
+    <meta name="application-name" content="Welambot" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Welambot" />
+    <meta property="og:title" content="Welambot: automatic replies to Facebook page comments" />
+    <meta property="og:description" content="Welambot automatically replies to comments on your Facebook page. It can also send the commenter a private message and like the comment." />
+    <meta property="og:image" content="https://welambot.com/brand/welambot-icon-512.png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="The Welambot logo" />
+    <meta name="twitter:card" content="summary" />
     <title>Welambot</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -38,6 +53,69 @@
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>
+    <!-- The same facts for machines (schema.org): who makes Welambot, the app and what it does, and its two policies. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://welambot.com/#organization",
+            "name": "Welambot",
+            "url": "https://welambot.com/",
+            "logo": "https://welambot.com/brand/welambot-icon-512.png",
+            "email": "support@welambot.com",
+            "contactPoint": {
+              "@type": "ContactPoint",
+              "contactType": "customer support",
+              "email": "support@welambot.com"
+            }
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://welambot.com/#website",
+            "name": "Welambot",
+            "url": "https://welambot.com/",
+            "inLanguage": ["ckb", "ar", "en"],
+            "publisher": { "@id": "https://welambot.com/#organization" }
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://welambot.com/#app",
+            "name": "Welambot",
+            "url": "https://welambot.com/",
+            "description": "Welambot automatically replies to comments on the Facebook posts and reels you choose, using your own reply texts. It can also send the commenter a private message and like the comment. It is available in Kurdish (Sorani), Arabic and English.",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "All",
+            "browserRequirements": "Requires JavaScript",
+            "inLanguage": ["ckb", "ar", "en"],
+            "featureList": [
+              "Automatic replies to new comments on the Facebook posts and reels you choose",
+              "Several reply texts in a template; each comment gets one of them",
+              "The commenter's name at the start of the reply (optional)",
+              "A private message to the commenter, with text, pictures or voice (optional)",
+              "Automatic likes on comments",
+              "Replies continue even when the app is closed"
+            ],
+            "publisher": { "@id": "https://welambot.com/#organization" }
+          },
+          {
+            "@type": "WebPage",
+            "@id": "https://welambot.com/privacy",
+            "url": "https://welambot.com/privacy",
+            "name": "Privacy policy",
+            "isPartOf": { "@id": "https://welambot.com/#website" }
+          },
+          {
+            "@type": "WebPage",
+            "@id": "https://welambot.com/terms",
+            "url": "https://welambot.com/terms",
+            "name": "Terms of use",
+            "isPartOf": { "@id": "https://welambot.com/#website" }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
@@ -68,6 +146,12 @@
         </svg>
       </span>
     </div>
-    <noscript>Welambot needs JavaScript to run.</noscript>
+    <noscript>
+      <div lang="en" dir="ltr">
+        <p>Welambot needs JavaScript to run.</p>
+        <p>Welambot automatically replies to comments on your Facebook page. It can also send the commenter a private message and like the comment.</p>
+        <p><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of use</a> · <a href="mailto:support@welambot.com">support@welambot.com</a></p>
+      </div>
+    </noscript>
   </body>
 </html>

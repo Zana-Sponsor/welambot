@@ -62,6 +62,24 @@ export interface PlansMessages {
     /** A purchase's summary: it was bought with a special offer. */
     label: string
   }
+  /** The weekly offer («ئۆفەری تایبەت بۆتۆ!»): its card over the packages, and its lines in the order summary. */
+  weekly: {
+    title: string
+    /** Under the title: how much off every package. */
+    body: (percent: number) => string
+    /** Over the countdown. */
+    endsIn: string
+    hours: string
+    minutes: string
+    seconds: string
+    /** The time left as a screen reader says it (each minute). */
+    left: (hours: number, minutes: number) => string
+    /** Under the countdown: its day and time. */
+    until: (when: string) => string
+    /** The order summary: the usual price, then what is taken off it. */
+    listPrice: string
+    discount: (percent: number) => string
+  }
   receipt: {
     title: string
     number: string
@@ -117,6 +135,18 @@ const ckb: PlansMessages = {
     planEnds: 'کۆتایی پلان',
     note: 'دوای پارەدان، مانگەکان دەخرێنە سەر کۆتایی پلانە چالاکەکەت.',
     label: 'ئۆفەر',
+  },
+  weekly: {
+    title: 'ئۆفەری تایبەت بۆتۆ!',
+    body: (percent) => `داشکاندنی ${percent}% لە هەموو پاکێجەکان`,
+    endsIn: 'کۆتایی دێت لە',
+    hours: 'کاتژمێر',
+    minutes: 'خولەک',
+    seconds: 'چرکە',
+    left: (hours, minutes) => `ئۆفەرەکە ${hours} کاتژمێر و ${minutes} خولەکی ماوە`,
+    until: (when) => `تا ${when}`,
+    listPrice: 'نرخی پاکێج',
+    discount: (percent) => `داشکاندن ${percent}%`,
   },
   receipt: {
     title: 'پوختەی کڕین',
@@ -174,6 +204,18 @@ const ar: PlansMessages = {
     note: 'بعد الدفع، تُضاف الأشهر إلى نهاية خطتك الحالية.',
     label: 'العرض',
   },
+  weekly: {
+    title: 'عرض خاص لك!',
+    body: (percent) => `خصم ${percent}% على كل الباقات`,
+    endsIn: 'ينتهي خلال',
+    hours: 'ساعة',
+    minutes: 'دقيقة',
+    seconds: 'ثانية',
+    left: (hours, minutes) => `يتبقى على العرض ${hours} ساعة و${minutes} دقيقة`,
+    until: (when) => `حتى ${when}`,
+    listPrice: 'سعر الباقة',
+    discount: (percent) => `خصم ${percent}%`,
+  },
   receipt: {
     title: 'ملخص الشراء',
     number: 'رقم الطلب',
@@ -229,6 +271,18 @@ const en: PlansMessages = {
     planEnds: 'Plan ends',
     note: 'Once paid, the months go on the end of your current plan.',
     label: 'Offer',
+  },
+  weekly: {
+    title: 'A special offer for you!',
+    body: (percent) => `${percent}% off every package`,
+    endsIn: 'Ends in',
+    hours: 'Hours',
+    minutes: 'Minutes',
+    seconds: 'Seconds',
+    left: (hours, minutes) => `${hours} hours and ${minutes} minutes left on the offer`,
+    until: (when) => `Until ${when}`,
+    listPrice: 'Package price',
+    discount: (percent) => `${percent}% off`,
   },
   receipt: {
     title: 'Purchase summary',

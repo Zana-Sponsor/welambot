@@ -4,7 +4,7 @@
 import { chromium } from 'playwright'
 
 const SITE = 'https://welambot.com'
-const SECTIONS = ['overview', 'accounts', 'pages', 'shop', 'orders', 'sales', 'packages', 'notices', 'app', 'backups', 'logs', 'me']
+const SECTIONS = ['overview', 'accounts', 'pages', 'orders', 'sales', 'packages', 'notices', 'app', 'backups', 'logs', 'me']
 const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password } = process.env
 /** none | backup | backup-and-image: what the desktop run also takes from the Backups section. */
 const TAKE = process.env.TAKE_BACKUPS ?? 'none'

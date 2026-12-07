@@ -16,9 +16,9 @@ import { packageJson } from './packages.ts'
 import { paymentRoutes, type Payments } from './payments.ts'
 import { createPusher, isPushKind, type PushPost, type Pusher, pushRoutes } from './push.ts'
 import { Replier } from './replies.ts'
-import { OrderDesk, shopRoutes } from './shop.ts'
 import { publicDeviceId } from './devices.ts'
 import { createPlanSweep, type PlanSweep } from './sweep.ts'
+import { createWeeklyOffers, type WeeklyOffers } from './weekly-offers.ts'
 import { BusyError, dummyHash, hashPassword, needsRehash, newId, newToken, normaliseEmail, PASSWORD_MAX, passwordProblem, tokenId, verifyPassword } from './security.ts'
 import type { Store, UserPatch } from './store.ts'
 import type { AppSettings, EventKind, Package, Role, Session, User } from './types.ts'
@@ -88,11 +88,11 @@ export interface App {
   handle(request: IncomingMessage, response: ServerResponse): void
   /** Answers comments in the background. */
   replier: Replier
-  /** Order forms in Messenger. */
-  desk: OrderDesk
   facebook: FacebookApi
   /** Finishes plans that ended: their posts off, their owners told (main.ts runs it every few minutes). */
   sweep: PlanSweep
+  /** The weekly offer to pages with no plan running (main.ts runs it with the sweep; it sends on Sundays). */
+  weekly: WeeklyOffers
   /** Checks with FastPay the orders tried lately that still wait (main.ts runs it every few minutes). */
   payments: Payments
   /** The apps' real-time streams (main.ts ends them when the API stops). */
@@ -102,7 +102,7 @@ export interface App {
 }
 
 /** Notices that change what the app shows of a page's plan: the app reads its account again. */
-const ACCOUNT_NOTICES = new Set(['plan_active', 'plan_ended', 'order_cancelled', 'special_offer'])
+const ACCOUNT_NOTICES = new Set(['plan_active', 'plan_ended', 'order_cancelled', 'special_offer', 'weekly_offer'])
 
 const tooMany = (retryAfter: number) => new HttpError(429, 'too_many_requests', { headers: { 'Retry-After': String(Math.max(1, retryAfter)) } })
 
@@ -134,9 +134,10 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
       .catch((error: unknown) => log.error('event.failed', { action, error }))
   }
   // Real-time: every notice kept is told at once to the open apps of whom it is for (all of them, for a notice to
-  // everyone), whoever made it (the plans, the shop, an admin, a special offer); one about a plan makes them read
+  // everyone), whoever made it (the plans, an admin, a special offer); one about a plan makes them read
   // the account again. The store passed in is this process's own, so its method is wrapped here once. The plan's
-  // own three (active, 5 days left, ended) also go to its owner's devices as notifications, in the background.
+  // own three (active, 5 days left, ended) and the weekly offer also go to its owner's devices as notifications,
+  // in the background.
   const live = new LiveHub()
   const push = createPusher({ store, log: log.child({ part: 'push' }), now, subject: config.facebook.siteUrl, post: pushPost })
   const keepNotice = store.createNotice.bind(store)
@@ -151,10 +152,9 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
       if (isPushKind(notice.kind)) void push.notify(notice)
     }
   }
-  /** One lock per buyer (`<page>:<buyer>`) for the replier's sequences and the order desk's questions: two never interleave. */
+  /** One lock per buyer (`<page>:<buyer>`) for the replier's sequences: two never interleave. */
   const buyerLock = new KeyedLock()
-  const desk = new OrderDesk({ store, graph, facebook: config.facebook, log: log.child({ part: 'shop' }), now, record: recordReply, buyerLock })
-  const replier = new Replier({ store, graph, facebook: config.facebook, log: log.child({ part: 'replies' }), now, random, record: recordReply, buyerLock, orders: desk })
+  const replier = new Replier({ store, graph, facebook: config.facebook, log: log.child({ part: 'replies' }), now, random, record: recordReply, buyerLock })
   const cookieName = config.cookieSecure ? '__Host-wb_session' : 'wb_session'
   const clearCookie = sessionCookie(cookieName, '', 0, config.cookieSecure)
   const limits = {
@@ -187,6 +187,8 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
 
   const pageLock = new KeyedLock()
   const sweep = createPlanSweep({ store, lock: pageLock, log: log.child({ part: 'plans' }), now })
+  // Reads the settings through the kit's short-lived copy (set below), so an admin's switch applies at once.
+  const weekly = createWeeklyOffers({ store, lock: pageLock, log: log.child({ part: 'offers' }), now, settings: () => kit.appSettings() })
 
   const kit: Kit = {
     store,
@@ -194,7 +196,6 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
     graph,
     fastpay,
     replier,
-    desk,
     live,
     pageLock,
     route(method, path, access, handler) {
@@ -357,6 +358,18 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
 
   route('GET', '/v1/auth/me', 'user', async (context) => ({ status: 200, body: { user: selfJson(signedIn(context).user) } }))
 
+  /**
+   * The account deleted by its owner, from Profile (after the app asked): its data goes as when Facebook asks for
+   * it (facebook.ts `deleteAccount`), this device is signed out with the rest. Not for the admin's account.
+   */
+  route('POST', '/v1/my/account/delete', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    if (user.role === 'super_admin') throw new HttpError(403, 'forbidden')
+    const gone = await facebook.deleteAccount(context, user)
+    await audit(context, null, 'account.deleted', user.id, gone)
+    return { status: 204, cookies: [clearCookie] }
+  })
+
   // ------------------------------------------------------------------ real-time
   // The app's stream of changes (live.ts): open while the app is, a new one every 25 seconds.
   route('GET', '/v1/my/live', 'customer', async (context) => {
@@ -394,7 +407,6 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
   customerRoutes(kit)
   pushRoutes(kit, push)
   contentRoutes(kit)
-  shopRoutes(kit, desk)
   const facebook = facebookRoutes(kit)
   adminRoutes(kit)
   backupRoutes(kit)
@@ -541,5 +553,5 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
       })
   }
 
-  return { handle, replier, desk, facebook, sweep, payments, live, push }
+  return { handle, replier, facebook, sweep, weekly, payments, live, push }
 }

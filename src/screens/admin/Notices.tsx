@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Megaphone, Send, Trash2 } from '../../components/icons'
-import { Field, inputClass, Segmented, toast } from '../../components/ui'
+import { Field, inputClass, Segmented, TextArea, toast } from '../../components/ui'
 import { cx } from '../../lib/cx'
 import { admin, type AdminUser, type Notice } from './api'
 import { AccountPicker, BusyButton, Confirm, FormError, ListState, LoadMore, Panel, personName, SectionHeader, useDates, usePaged, useProblem } from './kit'
@@ -142,7 +142,7 @@ function Compose({ onSent }: { onSent: (notice: Notice, to: AdminUser | null) =>
         </Field>
         <Field label={a.notices.body} hint={`\u2066${body.length} / ${BODY_MAX}\u2069`}>
           {({ id, describedBy }) => (
-            <textarea id={id} required rows={5} maxLength={BODY_MAX} value={body} aria-describedby={describedBy} onChange={(e) => setBody(e.target.value)} data-qa="notice-body" className={cx(inputClass(), 'min-h-32 py-3')} />
+            <TextArea id={id} required maxLength={BODY_MAX} value={body} aria-describedby={describedBy} onChange={(e) => setBody(e.target.value)} data-qa="notice-body" />
           )}
         </Field>
         <FormError text={error} />

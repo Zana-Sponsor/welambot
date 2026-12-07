@@ -5,12 +5,12 @@ const arRules = new Intl.PluralRules('ar')
 type Forms = { zero?: string; one: string; two: string; few: string; many: string; other: string }
 const plural = (n: number, forms: Forms) => (forms[arRules.select(n) as keyof Forms] ?? forms.other).replace('{n}', String(n))
 const days = (n: number) => plural(n, { zero: 'اليوم', one: 'يوم واحد', two: 'يومان', few: '{n} أيام', many: '{n} يومًا', other: '{n} يوم' })
-const postsCount = (n: number) => plural(n, { zero: 'لا منشورات', one: 'منشور واحد', two: 'منشوران', few: '{n} منشورات', many: '{n} منشورًا', other: '{n} منشور' })
 const s = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /*
- * The Profile screen's words and moving a plan, in their own module: they load with Profile (a download of its
- * own). The language picker's name and "sign out" stay in the main texts (the first download uses them).
+ * The Profile screen's words, deleting the account (Profile opens it) and moving a plan (Plans opens it), in
+ * their own module: they load with those screens. The language picker's name and "sign out" stay in the main
+ * texts (the first download uses them).
  */
 
 export interface ProfileMessages {
@@ -21,29 +21,11 @@ export interface ProfileMessages {
     theme: string
     themes: { light: string; dark: string; system: string }
     transferTitle: string
-    transferBody: string
-    transferButton: string
-    freeNotTransferable: string
-    noPaidPlan: string
-    deactivateTitle: string
-    deactivateBody: (count: number, page: string) => string
-    deactivateButton: string
   }
-  /** The Meta account card: what is connected and in what state, and how access and data are removed. */
+  /** The account's state. */
   meta: {
-    title: string
-    body: string
     connected: string
     attention: string
-    pages: string
-    /** A page or an Instagram account that cannot answer: why, in a word or two, and the button that connects it again. */
-    notConnected: string
-    notConnectedInstagram: string
-    noComments: string
-    reconnect: string
-    deleteTitle: string
-    deleteBody: string
-    deleteButton: string
   }
   transfer: {
     title: string
@@ -53,6 +35,18 @@ export interface ProfileMessages {
     summary: (days: number, page: string) => string
     warning: (page: string) => string
     confirm: string
+  }
+  /**
+   * Deleting the account, its own full screen: the title (also Profile's row and the button at its foot), the one
+   * sentence, the tick that turns the button on, and the button while the server deletes, then its outcome.
+   */
+  leave: {
+    title: string
+    body: string
+    check: string
+    busy: string
+    done: string
+    failed: string
   }
 }
 
@@ -64,27 +58,10 @@ const ckb: ProfileMessages = {
     theme: 'ڕووکار',
     themes: { light: 'ڕووناک', dark: 'تاریک', system: 'سیستەم' },
     transferTitle: 'گواستنەوەی پلان',
-    transferBody: 'دەتوانیت پلانی پەیجەکەت بگوازیتەوە بۆ پەیجێکی دیکەی هەژمارەکەت.',
-    transferButton: 'گواستنەوەی پلان',
-    freeNotTransferable: 'پلانی بێبەرامبەر ناگوازرێتەوە.',
-    noPaidPlan: 'ئەم پەیجە پلانێکی پارەپێدراوی چالاکی نییە.',
-    deactivateTitle: 'ناچالاککردنی هەموو پۆستەکان',
-    deactivateBody: (count, page) => `${count} پۆست و ڕیڵی چالاک لە ${page}`,
-    deactivateButton: 'ناچالاککردنی هەموو',
   },
   meta: {
-    title: 'هەژماری Meta',
-    body: 'ئەو هەژمار و پەیجانەی Welambot کاریان پێ دەکات.',
     connected: 'بەستراوە',
     attention: 'پێویستی بە دووبارە بەستنەوەیە',
-    pages: 'پەیج و هەژمارە بەستراوەکان',
-    notConnected: 'نەبەستراوەتەوە',
-    notConnectedInstagram: 'نەبەستراوەتەوە',
-    noComments: 'ڕێگەی کۆمێنتەکان نەدراوە',
-    reconnect: 'دووبارە بەستنەوە',
-    deleteTitle: 'لابردنی دەستگەیشتن و سڕینەوەی داتا',
-    deleteBody: 'بۆ سڕینەوە، Welambot لە ڕێکخستنەکانی فەیسبووک لاببە.',
-    deleteButton: 'چۆنیەتیی سڕینەوە',
   },
   transfer: {
     title: 'گواستنەوەی پلان',
@@ -94,6 +71,14 @@ const ckb: ProfileMessages = {
     summary: (days, page) => `${days} ڕۆژ دەگوازرێتەوە بۆ ${page}.`,
     warning: (page) => `پۆستە چالاکەکانی ${page} ناچالاک دەبن.`,
     confirm: 'گواستنەوە',
+  },
+  leave: {
+    title: 'سڕینەوەی هەژمار',
+    body: 'بە سڕینەوەی هەژمارەکەت، هەموو داتا و پەیجەکانت بە هەمیشەیی دەسڕدرێنەوە و ناتوانرێت بگەڕێندرێنەوە.',
+    check: 'بەڵێ، دەمەوێت هەژمارەکەم بسڕمەوە.',
+    busy: 'دەسڕدرێتەوە…',
+    done: 'هەژمارەکەت سڕایەوە.',
+    failed: 'هەژمارەکە نەسڕایەوە. دووبارە هەوڵ بدەرەوە.',
   },
 }
 
@@ -105,27 +90,10 @@ const ar: ProfileMessages = {
     theme: 'المظهر',
     themes: { light: 'فاتح', dark: 'داكن', system: 'النظام' },
     transferTitle: 'نقل الخطة',
-    transferBody: 'يمكنك نقل خطة صفحتك إلى صفحة أخرى في حسابك.',
-    transferButton: 'نقل الخطة',
-    freeNotTransferable: 'الخطة المجانية لا تُنقل.',
-    noPaidPlan: 'ليس لهذه الصفحة خطة مدفوعة فعّالة.',
-    deactivateTitle: 'إيقاف كل المنشورات',
-    deactivateBody: (count, page) => `${postsCount(count)} فعّالة في ${page}`,
-    deactivateButton: 'إيقاف الكل',
   },
   meta: {
-    title: 'حساب Meta',
-    body: 'الحساب والصفحات التي يعمل بها Welambot.',
     connected: 'مربوط',
     attention: 'يحتاج إلى إعادة ربط',
-    pages: 'الصفحات والحسابات المربوطة',
-    notConnected: 'غير مربوطة',
-    notConnectedInstagram: 'غير مربوط',
-    noComments: 'لم يُمنح إذن التعليقات',
-    reconnect: 'إعادة الربط',
-    deleteTitle: 'إزالة الوصول وحذف البيانات',
-    deleteBody: 'للحذف، أزل Welambot من إعدادات فيسبوك.',
-    deleteButton: 'كيف يتم الحذف',
   },
   transfer: {
     title: 'نقل الخطة',
@@ -135,6 +103,14 @@ const ar: ProfileMessages = {
     summary: (n, page) => `سيُنقل ${days(n)} إلى ${page}.`,
     warning: (page) => `ستتوقف المنشورات الفعّالة في ${page}.`,
     confirm: 'نقل',
+  },
+  leave: {
+    title: 'حذف الحساب',
+    body: 'بحذف حسابك، تُحذف جميع بياناتك وصفحاتك نهائيًا ولا يمكن استعادتها.',
+    check: 'نعم، أريد حذف حسابي.',
+    busy: 'جارٍ الحذف…',
+    done: 'تم حذف حسابك.',
+    failed: 'تعذّر حذف الحساب. حاول مرة أخرى.',
   },
 }
 
@@ -146,27 +122,10 @@ const en: ProfileMessages = {
     theme: 'Appearance',
     themes: { light: 'Light', dark: 'Dark', system: 'System' },
     transferTitle: 'Transfer plan',
-    transferBody: 'You can move your page’s plan to another page in your account.',
-    transferButton: 'Transfer plan',
-    freeNotTransferable: 'The free plan cannot be transferred.',
-    noPaidPlan: 'This page has no active paid plan.',
-    deactivateTitle: 'Turn off all posts',
-    deactivateBody: (count, page) => `${s(count, 'active post', 'active posts')} on ${page}`,
-    deactivateButton: 'Turn off all',
   },
   meta: {
-    title: 'Meta account',
-    body: 'The account and pages Welambot works with.',
     connected: 'Connected',
     attention: 'Needs reconnecting',
-    pages: 'Connected pages and accounts',
-    notConnected: 'Not connected',
-    notConnectedInstagram: 'Not connected',
-    noComments: 'Comments permission not given',
-    reconnect: 'Connect again',
-    deleteTitle: 'Remove access and delete data',
-    deleteBody: 'To delete, remove Welambot in Facebook’s settings.',
-    deleteButton: 'How deletion works',
   },
   transfer: {
     title: 'Transfer plan',
@@ -176,6 +135,14 @@ const en: ProfileMessages = {
     summary: (days, page) => `${s(days, 'day', 'days')} move to ${page}.`,
     warning: (page) => `Active posts on ${page} will turn off.`,
     confirm: 'Transfer',
+  },
+  leave: {
+    title: 'Delete account',
+    body: "When you delete your account, all your data and pages are permanently deleted and can't be restored.",
+    check: 'Yes, I want to delete my account.',
+    busy: 'Deleting…',
+    done: 'Your account was deleted.',
+    failed: "Couldn't delete the account. Try again.",
   },
 }
 

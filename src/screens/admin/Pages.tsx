@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useSettings } from '../../app/settings'
 import { ScreenLoader } from '../../components/Loader'
 import { ExternalLink, Plus, Tag } from '../../components/icons'
-import { buttonClass, Field, inputClass, Segmented, toast } from '../../components/ui'
+import { buttonClass, Field, inputClass, Segmented, TextArea, toast } from '../../components/ui'
 import { cx } from '../../lib/cx'
 import { getPackages, isUnlimited, onSale, paidPackages } from '../../data/catalog'
 import { formatNumber } from '../../i18n'
@@ -248,7 +248,11 @@ function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null;
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-caption text-fg-2">{a.pages.offerNow}</p>
-                <p className="text-label text-fg">{a.pages.offerLine(t.packages[offer.packageId], money(offer.price), dates.day(offer.endsAt))}</p>
+                <p className="text-label text-fg">
+                  {typeof offer.percent === 'number' && offer.percent > 0
+                    ? a.pages.weeklyLine(offer.percent, dates.dateTime(offer.endsAt))
+                    : a.pages.offerLine(offer.packageId ? t.packages[offer.packageId] : '', money(offer.price ?? 0), dates.day(offer.endsAt))}
+                </p>
                 {offer.note && (
                   <p dir="auto" className="mt-0.5 whitespace-pre-line text-caption text-fg-2">
                     {offer.note}
@@ -599,17 +603,7 @@ function SendOffer({ page, current, onCancel, onDone }: { page: AdminPage; curre
       {pkg && !wrong && <OfferSummary price={pkg.price} sale={sale} perMonth={perMonthText(t, { ...pkg, salePrice: sale, saleEndsAt: null })} ends={ends} />}
       <Field label={`${a.pages.offerNote} (${a.common.optional})`} hint={a.pages.offerNoteHint}>
         {({ id, describedBy }) => (
-          <textarea
-            id={id}
-            dir="auto"
-            rows={2}
-            maxLength={300}
-            value={note}
-            aria-describedby={describedBy}
-            data-qa="offer-note"
-            onChange={(e) => setNote(e.target.value)}
-            className={cx(inputClass(), 'min-h-20 py-3')}
-          />
+          <TextArea id={id} dir="auto" maxLength={300} value={note} aria-describedby={describedBy} data-qa="offer-note" onChange={(e) => setNote(e.target.value)} />
         )}
       </Field>
     </SubForm>

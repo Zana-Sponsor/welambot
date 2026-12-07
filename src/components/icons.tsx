@@ -6,6 +6,7 @@ import {
   Activity as ActivityLucide,
   ArrowLeft as ArrowLeftLucide,
   ArrowLeftRight as ArrowLeftRightLucide,
+  ArrowUp as ArrowUpLucide,
   AtSign as AtSignLucide,
   Ban as BanLucide,
   Bell as BellLucide,
@@ -17,7 +18,6 @@ import {
   ChevronRight as ChevronRightLucide,
   ChevronsUpDown as ChevronsUpDownLucide,
   CircleCheck as CircleCheckLucide,
-  CirclePause as CirclePauseLucide,
   CircleX as CircleXLucide,
   Clapperboard as ClapperboardLucide,
   Clock as ClockLucide,
@@ -54,8 +54,8 @@ import {
   Send as SendLucide,
   Server as ServerLucide,
   ShieldAlert as ShieldAlertLucide,
-  ShoppingBag as ShoppingBagLucide,
   Shuffle as ShuffleLucide,
+  Sparkles as SparklesLucide,
   Tag as TagLucide,
   Trash2 as Trash2Lucide,
   TriangleAlert as TriangleAlertLucide,
@@ -118,6 +118,7 @@ export const Menu = /* @__PURE__ */ fromLucide(MenuLucide, 'menu')
 export const Bell = /* @__PURE__ */ fromLucide(BellLucide, 'bell')
 export const X = /* @__PURE__ */ fromLucide(XLucide, 'x')
 export const ArrowLeft = /* @__PURE__ */ fromLucide(ArrowLeftLucide, 'arrow-left')
+export const ArrowUp = /* @__PURE__ */ fromLucide(ArrowUpLucide, 'arrow-up')
 export const ChevronDown = /* @__PURE__ */ fromLucide(ChevronDownLucide, 'chevron-down')
 export const ChevronsUpDown = /* @__PURE__ */ fromLucide(ChevronsUpDownLucide, 'chevrons-up-down')
 export const ExternalLink = /* @__PURE__ */ fromLucide(ExternalLinkLucide, 'external-link')
@@ -184,6 +185,5 @@ export const CalendarPlus = /* @__PURE__ */ fromLucide(CalendarPlusLucide, 'cale
 export const Wallet = /* @__PURE__ */ fromLucide(WalletLucide, 'wallet')
 export const Wrench = /* @__PURE__ */ fromLucide(WrenchLucide, 'wrench')
 export const Info = /* @__PURE__ */ fromLucide(InfoLucide, 'info')
-export const CirclePause = /* @__PURE__ */ fromLucide(CirclePauseLucide, 'circle-pause')
 export const MessagesSquare = /* @__PURE__ */ fromLucide(MessagesSquareLucide, 'messages-square')
-export const ShoppingBag = /* @__PURE__ */ fromLucide(ShoppingBagLucide, 'shopping-bag')
+export const Sparkles = /* @__PURE__ */ fromLucide(SparklesLucide, 'sparkles')

@@ -22,26 +22,15 @@ export const PAGE_FIELDS = ['feed', 'messages', 'messaging_postbacks'] as const
 export const INSTAGRAM_FIELDS = ['comments', 'messages', 'messaging_postbacks'] as const
 /** The field every connection has had since taps came (a page or account that lacks `messaging_postbacks` is subscribed again). */
 export const POSTBACK_FIELD = 'messaging_postbacks'
-/** Messenger and Instagram let a page write to a person for this long after the person's last message. */
-export const CONVERSATION_WINDOW_MS = 24 * 60 * 60 * 1000
-
 /**
  * Buttons of a private reply bring these back, then the offer's id (types.ts: ReplyOffer):
  * - `WB_MORE:<offer>`: the buyer's first tap; the other blocks go (once per offer).
- * - `WB_PICS:<offer>:<product>`: that product's other pictures.
- * - `WB_BUY:<offer>:<product>`: the order form for that product (Facebook).
  * - `WB_IMG:<offer>`: made before blocks (its offer holds pictures only); still answered.
  */
 export const MORE_PAYLOAD_PREFIX = 'WB_MORE:'
-export const PICTURES_PAYLOAD_PREFIX = 'WB_PICS:'
-export const BUY_PAYLOAD_PREFIX = 'WB_BUY:'
 export const IMAGE_PAYLOAD_PREFIX = 'WB_IMG:'
-/** An order form's button (+ the offer's id), and the answers its questions offer as buttons (+ the answer). */
-export const ORDER_PAYLOAD_PREFIX = 'WB_ORD:'
-export const ANSWER_PAYLOAD_PREFIX = 'WB_ANS:'
-/** An offer's id, and a product's. */
+/** An offer's id. */
 export const OFFER_ID = /^io_[0-9a-f]{24}$/
-export const PRODUCT_ID = /^pr_[0-9a-f]{8}$/
 
 /** Meta's limit for a quick reply's words (longer ones are cut by Meta). */
 export const BUTTON_MAX = 20

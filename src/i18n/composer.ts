@@ -3,10 +3,10 @@ import type { ComposerStrings, PresetId } from '../screens/compose'
 import type { Lang } from './types'
 
 /*
- * The words of the "Message to the buyer" composer: the six ready layouts, the parts a message is made of (text,
- * voice, pictures, products), the voice recorder, the products' editor, and the preview's own labels. They load with
- * the template editor (a download of its own), so the first download stays small. What the buyer reads is not here:
- * those are the app's own words in Kurdish (screens/compose.ts `BUYER`), the same ones the server sends.
+ * The words of the "Message to the buyer" composer: the five ready layouts, the parts a message is made of (text,
+ * voice, pictures), the voice recorder, and the preview's own labels. They load with the template editor (a download
+ * of its own), so the first download stays small. What the buyer reads is not here: those are the app's own words in
+ * Kurdish (screens/compose.ts `BUYER`), the same ones the server sends.
  */
 
 /** Why a voice could not be recorded, read from a file, or kept: one line each, saying what to do. */
@@ -46,8 +46,10 @@ export interface ComposerMessages {
   addTitle: string
   add: (block: string) => string
   blocksEmpty: string
-  /** The words before the voice, the pictures' card, the products' cover card: one field for the first of those. */
-  headline: Record<'voice' | 'images' | 'products', { label: string; hint: string }>
+  /** The text part's Arabic words, when the message has Arabic (a question's answer has its own labels). */
+  arabicText: { label: string; hint: string }
+  /** The words before the voice, or the pictures' card's title: one field for the first of those. */
+  headline: Record<'voice' | 'images', { label: string; hint: string }>
   moreButton: { label: string; hint: string }
   voice: {
     record: string
@@ -74,40 +76,6 @@ export interface ComposerMessages {
     errors: VoiceErrors
   }
   pictures: { hint: (max: number) => string }
-  products: {
-    hint: string
-    add: string
-    untitled: string
-    count: (n: number, max: number) => string
-    pictures: string
-    picturesHint: (max: number) => string
-    name: string
-    namePlaceholder: string
-    nameAr: string
-    price: string
-    pricePlaceholder: string
-    line: string
-    linePlaceholder: string
-    lineAr: string
-    left: (n: number) => string
-    over: (n: number) => string
-    sizes: string
-    colors: string
-    choicesHint: string
-    inStock: string
-    inStockHint: string
-    stockOn: string
-    stockOff: string
-    moveUp: (name: string) => string
-    moveDown: (name: string) => string
-    duplicate: (name: string) => string
-    remove: (name: string) => string
-    removed: (name: string) => string
-    open: (name: string) => string
-    close: (name: string) => string
-    /** In the order form: the product and its price now come from the products. */
-    orderNote: string
-  }
   preview: {
     first: string
     after: string
@@ -141,11 +109,11 @@ const ckb: ComposerMessages = {
   title: 'نامە بۆ کڕیار',
   hint: 'بلۆکی یەکەم یەکسەر دەچێت؛ ئەوانی تر دوای وەڵامی کڕیار.',
   presetsLabel: 'شێوازی ئامادە',
-  presets: { text: 'دەق', textVoice: 'دەق و دەنگ', voice: 'تەنها دەنگ', voicePictures: 'دەنگ و وێنە', textPictures: 'دەق و وێنە', products: 'بەرهەمەکان' },
+  presets: { text: 'دەق', textVoice: 'دەق و دەنگ', voice: 'تەنها دەنگ', voicePictures: 'دەنگ و وێنە', textPictures: 'دەق و وێنە' },
   presetLoses: (what) => `ئەم گۆڕینە ئەمانە لادەبات: ${what}`,
   presetSwitch: 'گۆڕین',
   presetKeep: 'هێشتنەوە',
-  blocks: { text: 'دەق', voice: 'دەنگ', images: 'وێنە', products: 'بەرهەمەکان' },
+  blocks: { text: 'دەق', voice: 'دەنگ', images: 'وێنە' },
   sentFirst: 'وەک یەکەم نامە دەچێت',
   sentAfter: 'دوای داگرتن یان وەڵام دەچێت',
   moveUp: (block) => `بردنە سەرەوەی «${block}»`,
@@ -155,10 +123,10 @@ const ckb: ComposerMessages = {
   addTitle: 'زیادکردن بۆ نامەکە',
   add: (block) => `زیادکردنی ${block}`,
   blocksEmpty: 'هێشتا هیچ بلۆکێک نییە؛ شێوازێک هەڵبژێرە یان لە خوارەوە بلۆکێک زیاد بکە.',
+  arabicText: { label: 'نامەی تایبەت بە عەرەبی', hint: 'ئەگەر بەتاڵ بێت، دەقە کوردییەکە دەچێت.' },
   headline: {
     voice: { label: 'دێڕێک پێش دەنگەکە (ئینستاگرام)', hint: 'لە فەیسبووک دەنگەکە بە تەنها دەچێت؛ لە ئینستاگرام ئەم دێڕە دەچێت و دوای ئەوە دوگمەی «گوێ بگرە». بەتاڵ = دێڕێکی ئامادە.' },
     images: { label: 'سەردێڕی کارتی وێنەکان', hint: 'بەتاڵ = یەکەم دێڕی دەقەکە، یان دێڕێکی ئامادە.' },
-    products: { label: 'سەردێڕی کارتی بەرهەمەکان', hint: 'کاتێک چەند بەرهەمێک هەبێت دەردەکەوێت و ژمارەی جۆرەکانی لەگەڵ دەنووسرێت.' },
   },
   moreButton: { label: 'وشەی دوگمەی بەردەوامبوون', hint: 'ئەو دوگمەیەی کڕیار دایدەگرێت تا بەشی تری نامەکە بگات. بەتاڵ = وشەیەکی ئامادە کە لەگەڵ بلۆکی دواتر دێت. تا 20 پیت.' },
   voice: {
@@ -198,39 +166,6 @@ const ckb: ComposerMessages = {
     },
   },
   pictures: { hint: (max) => `تا ${max} وێنە.` },
-  products: {
-    hint: 'هەر بەرهەمێک کارتێکی جیایە لە نامەکەدا. تا 10 بەرهەم.',
-    add: 'زیادکردنی بەرهەم',
-    untitled: 'بەرهەمی نوێ',
-    count: (n, max) => `${n} لە ${max}`,
-    pictures: 'وێنەی بەرهەم',
-    picturesHint: (max) => `تا ${max} وێنە؛ یەکەمیان لەسەر کارتەکە دەردەکەوێت.`,
-    name: 'ناوی بەرهەم',
-    namePlaceholder: 'نموونە: پێڵاوی وەرزشی',
-    nameAr: 'ناوی بەرهەم بە عەرەبی',
-    price: 'نرخ',
-    pricePlaceholder: 'نموونە: 25,000 دینار',
-    line: 'دێڕێکی کورت',
-    linePlaceholder: 'نموونە: قەبارەی 40 تا 45',
-    lineAr: 'دێڕی کورت بە عەرەبی',
-    left: (n) => `${n} پیت ماوە`,
-    over: (n) => `${n} پیت زیادە`,
-    sizes: 'قەبارەکان',
-    colors: 'ڕەنگەکان',
-    choicesHint: 'کڕیار لە فۆڕمی داواکاری لەمانە هەڵدەبژێرێت. بەتاڵ = لیستی گشتیی فۆڕمەکە.',
-    inStock: 'بەردەستە',
-    inStockHint: 'ئەگەر بکوژێنرێتەوە، کارتی ئەم بەرهەمە نانێردرێت.',
-    stockOn: 'بەردەستە',
-    stockOff: 'تەواو بووە',
-    moveUp: (name) => `بردنە سەرەوەی «${name}»`,
-    moveDown: (name) => `بردنە خوارەوەی «${name}»`,
-    duplicate: (name) => `لەبەرگرتنەوەی «${name}»`,
-    remove: (name) => `سڕینەوەی «${name}»`,
-    removed: (name) => `«${name}» سڕایەوە`,
-    open: (name) => `کردنەوەی «${name}»`,
-    close: (name) => `داخستنی «${name}»`,
-    orderNote: 'بەرهەم و نرخ لە بلۆکی بەرهەمەکانەوە وەردەگیرێن؛ هەر کارتێک دوگمەی «داواکردن»ی خۆی هەیە.',
-  },
   preview: {
     first: 'نامەی یەکەم',
     after: 'دوای داگرتن',
@@ -253,7 +188,7 @@ const ckb: ComposerMessages = {
     replyOf: (n, total) => `وەڵامی ${n} لە ${total}`,
   },
   lock: {
-    title: 'دەنگ و بەرهەم بۆ پلانە پارەدارەکانن',
+    title: 'دەنگ بۆ پلانە پارەدارەکانە',
     body: 'دەق و وێنە لە هەموو پلانەکاندا هەیە.',
     action: 'بینینی پلانەکان',
     chip: 'پارەدار',
@@ -266,11 +201,6 @@ const ckb: ComposerMessages = {
     voiceBusy: 'تکایە چاوەڕێ بکە تا دەنگەکە ئامادە دەبێت.',
     images: 'تکایە بەلانی کەم یەک وێنە زیاد بکە.',
     imagesBusy: 'تکایە چاوەڕێ بکە تا وێنەکان ئامادە دەبن.',
-    products: 'تکایە بەلانی کەم یەک بەرهەم زیاد بکە.',
-    productName: 'تکایە ناوی بەرهەمەکە بنووسە.',
-    productImages: 'تکایە بەلانی کەم یەک وێنە بۆ بەرهەمەکە زیاد بکە.',
-    productImagesBusy: 'تکایە چاوەڕێ بکە تا وێنەکانی بەرهەم ئامادە دەبن.',
-    productLine: 'نرخ و دێڕە کورتەکە پێکەوە دەبێت لە 80 پیت زیاتر نەبن.',
   },
 }
 
@@ -278,11 +208,11 @@ const ar: ComposerMessages = {
   title: 'رسالة للمشتري',
   hint: 'يُرسل الجزء الأول فورًا؛ والبقية بعد رد المشتري.',
   presetsLabel: 'تخطيط جاهز',
-  presets: { text: 'نص', textVoice: 'نص وصوت', voice: 'صوت فقط', voicePictures: 'صوت وصور', textPictures: 'نص وصور', products: 'المنتجات' },
+  presets: { text: 'نص', textVoice: 'نص وصوت', voice: 'صوت فقط', voicePictures: 'صوت وصور', textPictures: 'نص وصور' },
   presetLoses: (what) => `هذا التغيير يزيل: ${what}`,
   presetSwitch: 'تغيير',
   presetKeep: 'إبقاء ما لدي',
-  blocks: { text: 'النص', voice: 'الصوت', images: 'الصور', products: 'المنتجات' },
+  blocks: { text: 'النص', voice: 'الصوت', images: 'الصور' },
   sentFirst: 'يُرسل أولًا',
   sentAfter: 'يُرسل بعد الضغط أو الرد',
   moveUp: (block) => `تحريك «${block}» للأعلى`,
@@ -292,10 +222,10 @@ const ar: ComposerMessages = {
   addTitle: 'إضافة إلى الرسالة',
   add: (block) => `إضافة ${block}`,
   blocksEmpty: 'لا توجد أجزاء بعد؛ اختر تخطيطًا جاهزًا أو أضف جزءًا أدناه.',
+  arabicText: { label: 'الرسالة الخاصة بالعربية', hint: 'إذا تُرك فارغًا يُرسل النص الكردي.' },
   headline: {
     voice: { label: 'سطر قبل الصوت (إنستغرام)', hint: 'في فيسبوك يُرسل الصوت وحده؛ وفي إنستغرام يُرسل هذا السطر ثم زر «استمع». إن تُرك فارغًا يُستخدم سطر جاهز.' },
     images: { label: 'عنوان بطاقة الصور', hint: 'إن تُرك فارغًا يُستخدم أول سطر من النص أو سطر جاهز.' },
-    products: { label: 'عنوان بطاقة المنتجات', hint: 'يظهر عند وجود عدة منتجات، ويُضاف إليه عدد الأنواع.' },
   },
   moreButton: { label: 'نص زر المتابعة', hint: 'الزر الذي يضغطه المشتري ليصله باقي الرسالة. إن تُرك فارغًا يُستخدم نص جاهز يناسب الجزء التالي. حتى 20 حرفًا.' },
   voice: {
@@ -335,39 +265,6 @@ const ar: ComposerMessages = {
     },
   },
   pictures: { hint: (max) => `حتى ${max} صور.` },
-  products: {
-    hint: 'كل منتج بطاقة مستقلة في الرسالة. حتى 10 منتجات.',
-    add: 'إضافة منتج',
-    untitled: 'منتج جديد',
-    count: (n, max) => `${n} من ${max}`,
-    pictures: 'صور المنتج',
-    picturesHint: (max) => `حتى ${max} صور؛ الأولى تظهر على البطاقة.`,
-    name: 'اسم المنتج',
-    namePlaceholder: 'مثال: حذاء رياضي',
-    nameAr: 'اسم المنتج بالعربية',
-    price: 'السعر',
-    pricePlaceholder: 'مثال: 25,000 دينار',
-    line: 'سطر قصير',
-    linePlaceholder: 'مثال: المقاسات من 40 إلى 45',
-    lineAr: 'السطر القصير بالعربية',
-    left: (n) => `بقي ${n} حرفًا`,
-    over: (n) => `زاد ${n} حرفًا`,
-    sizes: 'المقاسات',
-    colors: 'الألوان',
-    choicesHint: 'يختار المشتري منها في استمارة الطلب. إن تُركت فارغة تُستخدم قائمة الاستمارة العامة.',
-    inStock: 'متوفر',
-    inStockHint: 'إن أُوقف لا تُرسل بطاقة هذا المنتج.',
-    stockOn: 'متوفر',
-    stockOff: 'نفد',
-    moveUp: (name) => `تحريك «${name}» للأعلى`,
-    moveDown: (name) => `تحريك «${name}» للأسفل`,
-    duplicate: (name) => `نسخ «${name}»`,
-    remove: (name) => `حذف «${name}»`,
-    removed: (name) => `تم حذف «${name}»`,
-    open: (name) => `فتح «${name}»`,
-    close: (name) => `طيّ «${name}»`,
-    orderNote: 'يؤخذ المنتج والسعر من جزء المنتجات؛ ولكل بطاقة زر «طلب» خاص بها.',
-  },
   preview: {
     first: 'الرسالة الأولى',
     after: 'بعد الضغط',
@@ -390,7 +287,7 @@ const ar: ComposerMessages = {
     replyOf: (n, total) => `الرد ${n} من ${total}`,
   },
   lock: {
-    title: 'الصوت والمنتجات للخطط المدفوعة',
+    title: 'الصوت للخطط المدفوعة',
     body: 'النص والصور متاحان في كل الخطط.',
     action: 'عرض الخطط',
     chip: 'مدفوع',
@@ -403,11 +300,6 @@ const ar: ComposerMessages = {
     voiceBusy: 'يرجى الانتظار حتى يجهز الصوت.',
     images: 'يرجى إضافة صورة واحدة على الأقل.',
     imagesBusy: 'يرجى الانتظار حتى تجهز الصور.',
-    products: 'يرجى إضافة منتج واحد على الأقل.',
-    productName: 'يرجى كتابة اسم المنتج.',
-    productImages: 'يرجى إضافة صورة واحدة على الأقل للمنتج.',
-    productImagesBusy: 'يرجى الانتظار حتى تجهز صور المنتج.',
-    productLine: 'يجب ألا يزيد السعر والسطر القصير معًا على 80 حرفًا.',
   },
 }
 
@@ -415,11 +307,11 @@ const en: ComposerMessages = {
   title: 'Message to the buyer',
   hint: 'The first part goes at once; the rest after the buyer answers.',
   presetsLabel: 'Ready layouts',
-  presets: { text: 'Text', textVoice: 'Text and voice', voice: 'Voice only', voicePictures: 'Voice and pictures', textPictures: 'Text and pictures', products: 'Products' },
+  presets: { text: 'Text', textVoice: 'Text and voice', voice: 'Voice only', voicePictures: 'Voice and pictures', textPictures: 'Text and pictures' },
   presetLoses: (what) => `This switch removes: ${what}`,
   presetSwitch: 'Switch',
   presetKeep: 'Keep mine',
-  blocks: { text: 'Text', voice: 'Voice', images: 'Pictures', products: 'Products' },
+  blocks: { text: 'Text', voice: 'Voice', images: 'Pictures' },
   sentFirst: 'Sent first',
   sentAfter: 'Sent after a tap or reply',
   moveUp: (block) => `Move ${block} up`,
@@ -429,10 +321,10 @@ const en: ComposerMessages = {
   addTitle: 'Add to the message',
   add: (block) => `Add ${block}`,
   blocksEmpty: 'Nothing in the message yet. Pick a layout, or add a part below.',
+  arabicText: { label: 'Private message in Arabic', hint: 'Left empty, the Kurdish text goes.' },
   headline: {
     voice: { label: 'Line before the voice (Instagram)', hint: 'On Facebook the voice goes on its own; on Instagram this line goes first, with a “Listen” button. Left empty, a ready line is used.' },
     images: { label: 'Pictures card headline', hint: 'Left empty, the first line of the text or a ready line is used.' },
-    products: { label: 'Products card headline', hint: 'Shown when there are several products; the number of kinds is added to it.' },
   },
   moreButton: { label: 'Continue button', hint: 'What the buyer taps to get the rest. Left empty, a ready word that fits what comes next is used. Up to 20 characters.' },
   voice: {
@@ -472,39 +364,6 @@ const en: ComposerMessages = {
     },
   },
   pictures: { hint: (max) => `Up to ${max} pictures.` },
-  products: {
-    hint: 'Each product is its own card in the message. Up to 10 products.',
-    add: 'Add a product',
-    untitled: 'New product',
-    count: (n, max) => `${n} of ${max}`,
-    pictures: 'Product pictures',
-    picturesHint: (max) => `Up to ${max}; the first is on the card.`,
-    name: 'Product name',
-    namePlaceholder: 'e.g. Running shoes',
-    nameAr: 'Product name in Arabic',
-    price: 'Price',
-    pricePlaceholder: 'e.g. 25,000 IQD',
-    line: 'Short line',
-    linePlaceholder: 'e.g. Sizes 40 to 45',
-    lineAr: 'Short line in Arabic',
-    left: (n) => `${n} left`,
-    over: (n) => `${n} over`,
-    sizes: 'Sizes',
-    colors: 'Colours',
-    choicesHint: 'The buyer picks from these in the order form. Left empty, the form’s own list is used.',
-    inStock: 'In stock',
-    inStockHint: 'When off, this product’s card is not sent.',
-    stockOn: 'In stock',
-    stockOff: 'Sold out',
-    moveUp: (name) => `Move ${name} up`,
-    moveDown: (name) => `Move ${name} down`,
-    duplicate: (name) => `Duplicate ${name}`,
-    remove: (name) => `Remove ${name}`,
-    removed: (name) => `${name} removed`,
-    open: (name) => `Open ${name}`,
-    close: (name) => `Close ${name}`,
-    orderNote: 'The product and its price come from the products; each card has its own “Order” button.',
-  },
   preview: {
     first: 'First message',
     after: 'After a tap',
@@ -527,7 +386,7 @@ const en: ComposerMessages = {
     replyOf: (n, total) => `Reply ${n} of ${total}`,
   },
   lock: {
-    title: 'Voice and products need a paid plan',
+    title: 'Voice needs a paid plan',
     body: 'Text and pictures are in every plan.',
     action: 'See plans',
     chip: 'Paid',
@@ -540,11 +399,6 @@ const en: ComposerMessages = {
     voiceBusy: 'Please wait until the voice is ready.',
     images: 'Please add at least one picture.',
     imagesBusy: 'Please wait until the pictures are ready.',
-    products: 'Please add at least one product.',
-    productName: 'Please write the product’s name.',
-    productImages: 'Please add at least one picture for the product.',
-    productImagesBusy: 'Please wait until the product’s pictures are ready.',
-    productLine: 'The price and the short line together must be 80 characters or fewer.',
   },
 }
 

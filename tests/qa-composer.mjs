@@ -1,5 +1,5 @@
 // QA for the private message's composer (the message builder, which now opens only for a template whose message the
-// plain rows cannot hold: see openComposer): the ready layouts and parts, the products editor, the voice recorder, the
+// plain rows cannot hold: see openComposer): the ready layouts and parts, the voice recorder, the plans' card, the
 // buyer's preview (against the server's own rules), the voice encoder, the lazy chunks, and the design rules on every
 // new part at every width, language and theme. Run through tests/qa.mjs (groups: composer, voice, composer-design).
 import { mkdirSync, readFileSync, readdirSync, existsSync } from 'node:fs'
@@ -18,7 +18,6 @@ import {
   auditInPage,
   check,
   ctx,
-  dialog,
   group,
   openPage,
   ready,
@@ -27,7 +26,6 @@ import {
   unexpected,
   vercel,
   waitClosed,
-  waitOpen,
   warnIf,
 } from './qa-lib.mjs'
 
@@ -77,6 +75,55 @@ async function freePlan(page) {
   await page.reload()
 }
 
+/*
+ * The plans' card as drawn (components/PlanLock.tsx): the shape of every empty place (components/ui, EmptyState):
+ * its mark (a lock) on top in the middle, the title, one line under it, the button last (no list of points: one
+ * title and one short line, never a stack of texts); the gaps between them, the sizes of the words, the way to
+ * the plans as a quiet button, and its words.
+ */
+async function lockOf(page, qa) {
+  await page.locator(`[data-qa=${qa}] [data-qa=empty-mark] svg[data-icon]`).first().waitFor({ timeout: 5000 }).catch(() => undefined)
+  return page.evaluate((qa) => {
+    const card = document.querySelector(`[data-qa=${qa}]`)
+    if (!card) return null
+    const art = card.querySelector(':scope > [data-qa=empty-mark]')
+    const title = card.querySelector('h2')
+    const body = card.querySelector('h2 + p')
+    const button = card.querySelector(`[data-qa=${qa}-plans]`)
+    if (!art || !title || !body || !button) return { missing: [art, title, body, button].map(Boolean) }
+    const [c, i, t, b, n] = [card, art, title, body, button].map((el) => el.getBoundingClientRect())
+    const middle = (r) => r.left + r.width / 2
+    return {
+      lists: card.querySelectorAll('ul, ol').length,
+      texts: card.querySelectorAll('h1, h2, h3, p').length,
+      drawing: art.querySelector('svg[data-icon]')?.dataset.icon === 'lock',
+      above: i.bottom <= t.top && Math.abs(middle(i) - middle(c)) <= 1 && Math.abs(middle(n) - middle(c)) <= 1,
+      order: t.bottom <= b.top && b.bottom <= n.top,
+      gaps: { artTitle: Math.round(t.top - i.bottom), titleBody: Math.round(b.top - t.bottom), bodyButton: Math.round(n.top - b.bottom) },
+      inside: [i, t, b, n].every((r) => r.left >= c.left - 0.5 && r.right <= c.right + 0.5),
+      sizes: [title, body].map((el) => parseFloat(getComputedStyle(el).fontSize)),
+      href: button.getAttribute('href'),
+      primary: button.className.includes('text-on-accent'),
+      words: card.innerText,
+    }
+  }, qa)
+}
+const lockRight = (l) =>
+  l !== null &&
+  !l.missing &&
+  l.lists === 0 &&
+  l.texts === 2 &&
+  l.drawing &&
+  l.above &&
+  l.order &&
+  l.inside &&
+  l.gaps.artTitle === 16 &&
+  l.gaps.titleBody === 4 &&
+  l.gaps.bodyButton === 20 &&
+  JSON.stringify(l.sizes) === '[16,14]' &&
+  l.href === '/plans' &&
+  !l.primary
+
 /** Keeps every blob the page turns into an address (a recording, a converted file), so a test can read the WAV that was made. */
 const keepBlobs = () => {
   const make = URL.createObjectURL.bind(URL)
@@ -105,12 +152,11 @@ async function lastWav(page) {
 
 /*
  * The template the composer is opened on. The message builder no longer opens for a new template: only for one
- * whose message the plain rows cannot hold (a voice, products, its parts in another order), so the demo is given
- * such a template, made with the builder before: its pictures first, then its text, both still empty. With
- * `order`, it has the order form for clothes too (sizes and colours), as such a template may.
+ * whose message the plain rows cannot hold (a voice, its parts in another order), so the demo is given such a
+ * template, made with the builder before: its pictures first, then its text, both still empty.
  */
 const BUILT = 't_qa_built'
-function addBuiltTemplate({ key, id, order }) {
+function addBuiltTemplate({ key, id }) {
   const data = JSON.parse(localStorage.getItem(key) ?? 'null')
   if (!Array.isArray(data?.templates) || data.templates.some((template) => template.id === id)) return
   data.templates.unshift({
@@ -127,22 +173,18 @@ function addBuiltTemplate({ key, id, order }) {
     moreButton: '',
     voice: null,
     images: [],
-    products: [],
     topics: [],
-    order: order
-      ? { on: true, category: 'clothing', words: ['دەمەوێت'], product: '', price: '', fields: ['size', 'color', 'quantity', 'notes'], models: [], sizes: ['S', 'M', 'L', 'XL'], ages: [], colors: [], flavors: [], weights: [], dates: [], cities: ['هەولێر'] }
-      : null,
   })
   localStorage.setItem(key, JSON.stringify(data))
 }
 
 /** The composer on that template, its message laid out as one text part (as a new message starts), on a paid account or (`free`) on one with no paid plan. */
-async function openComposer({ width = 390, lang = 'ckb', theme = 'light', free = false, order = false } = {}) {
+async function openComposer({ width = 390, lang = 'ckb', theme = 'light', free = false } = {}) {
   const made = await openPage({ width, lang, theme, colorScheme: theme, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
   const { page, context } = made
   if (free) await freePlan(page)
   await context.addInitScript(keepBlobs)
-  await context.addInitScript(addBuiltTemplate, { key: DEMO, id: BUILT, order })
+  await context.addInitScript(addBuiltTemplate, { key: DEMO, id: BUILT })
   await page.goto(`${ctx.BASE}/templates/${BUILT}`)
   await page.locator('[data-qa=template-form][data-builder=true] [data-qa=composer]').waitFor()
   await ready(page)
@@ -160,18 +202,6 @@ async function nameIt(page, name = 'QA') {
 
 /** Waits until nothing in the form is still on its way to the server. */
 const quiet = (page) => page.waitForFunction(() => document.querySelectorAll('[data-qa=picture-uploading], [data-qa=voice-slot][data-state=uploading]').length === 0, null, { timeout: 15000 })
-
-/** A product, added and filled: name, price, short line and pictures (in the open product). */
-async function addProduct(page, { name, price = '', line = '', pictures = 1, outOfStock = false }) {
-  await page.click('[data-qa=product-add]')
-  const open = page.locator('[data-qa=product][data-state=open]')
-  await open.locator('[data-qa=product-name]').fill(name)
-  if (price) await open.locator('[data-qa=product-price]').fill(price)
-  if (line) await open.locator('[data-qa=product-line]').fill(line)
-  if (pictures) await open.locator('[data-qa=picture-input]').setInputFiles(Array.from({ length: pictures }, (_, i) => picture(`p${i}.png`)))
-  await quiet(page)
-  if (outOfStock) await open.locator('[data-qa=product-stock]').click()
-}
 
 // ================================================================ the headers, the chunks, the files
 export async function composerStatic() {
@@ -210,124 +240,84 @@ export async function composerStatic() {
 // ================================================================ the preview is what the server sends
 /**
  * The buyer's preview (screens/compose.ts `previewOf`) against the server's own functions (server/src/sequence.ts):
- * every order of every set of parts, on both platforms, with and without an order form, headline and button words.
- * Both are plain functions, so this needs no browser.
+ * every order of every set of parts, on both platforms, with one picture or three, with and without a headline and
+ * button words. Both are plain functions, so this needs no browser.
  */
 export async function previewMatchesServer() {
   group('Composer: the preview shows what the server sends')
   await step('The preview and the server agree on every first message and every message after the first tap', async () => {
     const { previewOf, BUYER } = await import('../src/screens/compose.ts')
-    const { buildFirst, restSteps, closingLine } = await import('../server/src/sequence.ts')
+    const { buildFirst, restSteps } = await import('../server/src/sequence.ts')
     const { APP_TEXTS } = await import('../server/src/answers.ts')
 
-    const words = ['imagesButton', 'orderButton', 'cardTitle', 'voiceLine', 'listen', 'readMore', 'seeAll', 'morePictures', 'soldOut']
+    const words = Object.keys(BUYER)
     const differ = words.filter((key) => BUYER[key] !== APP_TEXTS.ckb[key])
-    for (const [key, args] of [['kinds', [3]], ['fromPrice', ['25,000']], ['closing', ['P', '5']]]) if (BUYER[key](...args) !== APP_TEXTS.ckb[key](...args)) differ.push(key)
-    check('The words the buyer reads where the owner wrote none are the same in the app and on the server (Kurdish)', differ.length === 0, differ.join(', ') || `${words.length + 3} texts`)
+    check('The words the buyer reads where the owner wrote none are the same in the app and on the server (Kurdish)', differ.length === 0, differ.join(', ') || `${words.length} texts`)
 
-    const KINDS = ['text', 'voice', 'images', 'products']
+    const KINDS = ['text', 'voice', 'images']
     const subsets = (list) => (list.length === 0 ? [[]] : subsets(list.slice(1)).flatMap((rest) => [rest, [list[0], ...rest]]))
     const orders = (list) => (list.length <= 1 ? [list] : list.flatMap((item, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [item, ...rest])))
     const blockLists = subsets(KINDS).filter((s) => s.length).flatMap(orders)
-    const productSets = {
-      none: [],
-      one1: [{ n: 'A', price: '25,000 IQD', line: 'new', pics: 1, inStock: true }],
-      one3: [{ n: 'A', price: '25,000 IQD', line: 'new', pics: 3, inStock: true }],
-      three: [{ n: 'A', price: '30,000', line: '', pics: 2, inStock: true }, { n: 'B', price: '٢٥٬٠٠٠', line: 'x', pics: 1, inStock: false }, { n: 'C', price: '', line: 'y', pics: 4, inStock: true }],
-      allOut: [{ n: 'A', price: '5', line: '', pics: 1, inStock: false }, { n: 'B', price: '6', line: '', pics: 2, inStock: false }],
-      oneOut: [{ n: 'A', price: '5', line: '', pics: 1, inStock: false }],
-    }
-    const orderSets = { none: null, own: { on: true, product: 'P', price: '5' }, ownNoPrice: { on: true, product: 'P', price: '' }, noProduct: { on: true, product: '', price: '' }, off: { on: false, product: 'P', price: '' } }
     const show = (x) => JSON.stringify(x)
     const offerId = 'io_aaaaaaaaaaaaaaaaaaaaaaaa'
     let compared = 0
     const differences = []
     for (const blocks of blockLists) {
       for (const platform of ['facebook', 'instagram']) {
-        for (const [pname, plist] of Object.entries(productSets)) {
-          if (blocks.includes('products') === (pname === 'none')) continue
-          for (const imageCount of [1, 3]) {
-            for (const headline of ['', 'Head']) {
-              for (const moreButton of ['', 'Go on']) {
-                for (const [oname, order] of Object.entries(orderSets)) {
-                  const body = 'Hello\nsecond line'
-                  const mine = previewOf({
-                    platform,
-                    blocks,
-                    text: blocks.includes('text') ? body : '',
-                    headline,
-                    moreButton,
-                    voice: blocks.includes('voice') ? 23 : null,
-                    images: blocks.includes('images') ? Array.from({ length: imageCount }, (_, i) => `m:i${i}`) : [],
-                    products: plist.map((p, i) => ({ name: p.n, price: p.price, line: p.line, images: Array.from({ length: p.pics }, (_, k) => `m:p${i}-${k}`), inStock: p.inStock })),
-                    order,
-                  })
-                  const products = plist.map((p, i) => ({ id: `pr_0000000${i}`, name: p.n, nameAr: '', price: p.price, line: p.line, lineAr: '', images: Array.from({ length: p.pics }, (_, k) => `p${i}-${k}`), sizes: null, colors: null, inStock: p.inStock }))
-                  const facebook = platform === 'facebook'
-                  const orderable = Boolean(order?.on && (order.product || products.length))
-                  const formOn = facebook && Boolean(order?.on)
-                  const planned = {
-                    blocks,
-                    text: blocks.includes('text') ? body : '',
-                    voice: blocks.includes('voice') ? 'v.wav' : null,
-                    images: blocks.includes('images') ? Array.from({ length: imageCount }, (_, i) => `i${i}`) : [],
-                    products,
-                    headline,
-                    moreButton,
-                    order: false,
-                    form: formOn && orderable,
-                    orderLine: !blocks.includes('products') && formOn && order?.product ? { product: order.product, price: order.price } : null,
-                    lang: 'ckb',
-                  }
-                  const first = buildFirst(planned, { platform, cards: facebook, voiceNote: facebook, offerId, orderId: null, mediaUrl: (id) => `m:${id}` })
-                  const steps = restSteps(first.rest, { platform, lang: 'ckb', offerId, products, order: facebook && orderable, mediaUrl: (id) => `m:${id}` })
-                  if (first.rest.order && order?.on && order.product && facebook && orderable) steps.push(closingLine('ckb', order.product, order.price))
+        for (const imageCount of [1, 3]) {
+          for (const headline of ['', 'Head']) {
+            for (const moreButton of ['', 'Go on']) {
+              const body = 'Hello\nsecond line'
+              const mine = previewOf({
+                platform,
+                blocks,
+                text: blocks.includes('text') ? body : '',
+                headline,
+                moreButton,
+                voice: blocks.includes('voice') ? 23 : null,
+                images: blocks.includes('images') ? Array.from({ length: imageCount }, (_, i) => `m:i${i}`) : [],
+              })
+              const facebook = platform === 'facebook'
+              const planned = {
+                blocks,
+                text: blocks.includes('text') ? body : '',
+                voice: blocks.includes('voice') ? 'v.wav' : null,
+                images: blocks.includes('images') ? Array.from({ length: imageCount }, (_, i) => `i${i}`) : [],
+                headline,
+                moreButton,
+                lang: 'ckb',
+              }
+              const first = buildFirst(planned, { platform, cards: facebook, voiceNote: facebook, offerId, mediaUrl: (id) => `m:${id}` })
+              const steps = restSteps(first.rest, { mediaUrl: (id) => `m:${id}` })
 
-                  const m = first.message
-                  const serverFirst = m.cards
-                    ? { kind: 'card', title: m.cards[0].title, subtitle: m.cards[0].subtitle, image: m.cards[0].imageUrl, buttons: m.cards[0].buttons.map((b) => b.title) }
-                    : m.attachment
-                      ? { kind: 'voice', ...((m.quickReplies ?? []).length ? { replies: m.quickReplies.map((q) => q.title) } : {}) }
-                      : { kind: 'text', text: m.text, replies: (m.quickReplies ?? []).map((q) => q.title) }
-                  const item = mine.first.item
-                  const mineFirst =
-                    item.kind === 'card'
-                      ? { kind: 'card', title: item.title, subtitle: item.subtitle, image: item.image, buttons: item.buttons }
-                      : item.kind === 'voice'
-                        ? { kind: 'voice', ...(mine.first.replies.length ? { replies: mine.first.replies } : {}) }
-                        : { kind: 'text', text: item.text, replies: mine.first.replies }
-                  const serverAfter = first.rest.blocks.length
-                    ? steps.map((s) =>
-                        s.kind === 'text'
-                          ? { kind: 'text', text: s.text, replies: s.order ? [BUYER.orderButton] : [] }
-                          : s.kind === 'voice'
-                            ? { kind: 'voice' }
-                            : s.kind === 'images'
-                              ? { kind: 'album', n: s.urls.length }
-                              : { kind: 'card', title: s.card.title, subtitle: s.card.subtitle, image: s.card.imageUrl, buttons: s.card.buttons.map((b) => b.title) },
-                      )
-                    : []
-                  const mineAfter = mine.after.map((b) =>
-                    b.item.kind === 'text'
-                      ? { kind: 'text', text: b.item.text, replies: b.replies }
-                      : b.item.kind === 'voice'
-                        ? { kind: 'voice' }
-                        : b.item.kind === 'album'
-                          ? { kind: 'album', n: b.item.images.length }
-                          : { kind: 'card', title: b.item.title, subtitle: b.item.subtitle, image: b.item.image, buttons: b.item.buttons },
-                  )
-                  compared++
-                  if (show(serverFirst) !== show(mineFirst) || show(serverAfter) !== show(mineAfter)) {
-                    if (differences.length < 3) differences.push(show({ blocks, platform, pname, imageCount, headline, moreButton, oname, serverFirst, mineFirst }))
-                  }
-                }
+              const m = first.message
+              const serverFirst = m.cards
+                ? { kind: 'card', title: m.cards[0].title, subtitle: m.cards[0].subtitle, image: m.cards[0].imageUrl, buttons: m.cards[0].buttons.map((b) => b.title) }
+                : m.attachment
+                  ? { kind: 'voice', ...((m.quickReplies ?? []).length ? { replies: m.quickReplies.map((q) => q.title) } : {}) }
+                  : { kind: 'text', text: m.text, replies: (m.quickReplies ?? []).map((q) => q.title) }
+              const item = mine.first.item
+              const mineFirst =
+                item.kind === 'card'
+                  ? { kind: 'card', title: item.title, subtitle: item.subtitle, image: item.image, buttons: item.buttons }
+                  : item.kind === 'voice'
+                    ? { kind: 'voice', ...(mine.first.replies.length ? { replies: mine.first.replies } : {}) }
+                    : { kind: 'text', text: item.text, replies: mine.first.replies }
+              const serverAfter = first.rest.blocks.length ? steps.map((s) => (s.kind === 'text' ? { kind: 'text', text: s.text, replies: [] } : s.kind === 'voice' ? { kind: 'voice' } : { kind: 'album', n: s.urls.length })) : []
+              const mineAfter = mine.after.map((b) =>
+                b.item.kind === 'text' ? { kind: 'text', text: b.item.text, replies: b.replies } : b.item.kind === 'voice' ? { kind: 'voice' } : b.item.kind === 'album' ? { kind: 'album', n: b.item.images.length } : { kind: b.item.kind },
+              )
+              compared++
+              if (show(serverFirst) !== show(mineFirst) || show(serverAfter) !== show(mineAfter)) {
+                if (differences.length < 3) differences.push(show({ blocks, platform, imageCount, headline, moreButton, serverFirst, mineFirst, serverAfter, mineAfter }))
               }
             }
           }
         }
       }
     }
-    check(`The buyer’s preview equals what the server sends in all ${compared} combinations (the first message, and what the first tap brings)`, compared > 10000 && differences.length === 0, differences.join(' | ').slice(0, 400) || `${compared}`)
+    // 15 orders of parts × 2 platforms × 2 picture counts × 2 headlines × 2 button words.
+    check(`The buyer’s preview equals what the server sends in all ${compared} combinations (the first message, and what the first tap brings)`, compared === 240 && differences.length === 0, differences.join(' | ').slice(0, 400) || `${compared}`)
   })
 }
 
@@ -397,14 +387,14 @@ export async function composerFlows() {
   await step('Ready layouts, parts, undo and order', async () => {
     const { context, page, log } = await openComposer()
     const presets = await page.$$eval('[data-qa=preset]', (els) => els.map((e) => `${e.dataset.preset}:${e.getAttribute('aria-pressed')}`))
-    check('Six ready layouts in a row of equal tiles; “text” is the chosen one for a message of one text part', presets.join() === 'text:true,textVoice:false,voice:false,voicePictures:false,textPictures:false,products:false', presets.join())
-    const wanted = { textVoice: 'text,voice', voice: 'voice', voicePictures: 'voice,images', textPictures: 'text,images', products: 'products', text: 'text' }
+    check('Five ready layouts as tiles; “text” is the chosen one for a message of one text part', presets.join() === 'text:true,textVoice:false,voice:false,voicePictures:false,textPictures:false', presets.join())
+    const wanted = { textVoice: 'text,voice', voice: 'voice', voicePictures: 'voice,images', textPictures: 'text,images', text: 'text' }
     const got = {}
     for (const id of Object.keys(wanted)) {
       await page.click(`[data-qa=preset][data-preset=${id}]`)
       got[id] = `${await blocksOf(page)}:${await page.getAttribute(`[data-qa=preset][data-preset=${id}]`, 'aria-pressed')}`
     }
-    check('Each layout sets its parts in its order, and is the chosen one: text · text+voice · voice · voice+pictures · text+pictures · products', Object.keys(wanted).every((id) => got[id] === `${wanted[id]}:true`), JSON.stringify(got))
+    check('Each layout sets its parts in its order, and is the chosen one: text · text+voice · voice · voice+pictures · text+pictures', Object.keys(wanted).every((id) => got[id] === `${wanted[id]}:true`), JSON.stringify(got))
 
     // A layout that would take away words that were written asks first, in a line in place.
     await page.fill('[data-qa=dm-text]', 'سڵاو، بەخێربێیت')
@@ -423,7 +413,7 @@ export async function composerFlows() {
     // Parts: add, take out with Undo, move.
     await page.click('[data-qa=block-add][data-block=images]')
     await page.click('[data-qa=block-add][data-block=voice]')
-    check('Parts are added at the end and leave the list of what can be added (each kind once)', (await blocksOf(page)) === 'text,images,voice' && (await count(page, '[data-qa=block-add][data-block=images]')) === 0 && (await count(page, '[data-qa=block-add][data-block=voice]')) === 0 && (await count(page, '[data-qa=block-add][data-block=products]')) === 1)
+    check('Parts are added at the end and leave the list of what can be added (each kind once): with all three in, nothing is left to add', (await blocksOf(page)) === 'text,images,voice' && (await count(page, '[data-qa=block-add]')) === 0 && (await count(page, '[data-qa=block-add-row]')) === 0)
     await page.click('[data-qa=block][data-block=images] [data-qa=block-remove]')
     const removed = await page.locator('[data-qa=toast]').last().innerText()
     check('Taking a part out says so, with a way to undo it', (await blocksOf(page)) === 'text,voice' && removed.includes(C.removed(C.blocks.images)) && (await toastAction(page).count()) === 1, removed)
@@ -441,9 +431,9 @@ export async function composerFlows() {
     check('The first part cannot go up and the last cannot go down', edges.firstUp && edges.lastDown, JSON.stringify(edges))
     check('Each part says when it is sent: the first as the first message, the others after a tap or a reply', (await page.locator('[data-qa=block]').first().getAttribute('data-position')) === 'first' && (await count(page, '[data-qa=block][data-position=later]')) === 2)
 
-    // Without any part: a note, the four kinds to add, and a save is refused with the reason, the focus on the note.
+    // Without any part: a note, the three kinds to add, and a save is refused with the reason, the focus on the note.
     for (const block of ['voice', 'text', 'images']) await page.click(`[data-qa=block][data-block=${block}] [data-qa=block-remove]`)
-    check('With every part taken out a note says what to do, and all four kinds are offered', (await count(page, '[data-qa=blocks-empty]')) === 1 && (await count(page, '[data-qa=block-add]')) === 4)
+    check('With every part taken out a note says what to do, and all three kinds are offered', (await count(page, '[data-qa=blocks-empty]')) === 1 && (await count(page, '[data-qa=block-add]')) === 3)
     await nameIt(page)
     await page.click('[data-qa=template-save]')
     await page.waitForFunction(() => document.activeElement?.dataset?.qa === 'blocks-empty', null, { timeout: 3000 }).catch(() => undefined)
@@ -536,47 +526,71 @@ export async function composerFlows() {
     await context.close()
   })
 
-  await step('The free plan: text and pictures; voice and products show what a plan adds', async () => {
+  await step('The free plan: text and pictures; the voice shows what a plan adds', async () => {
     const { context, page } = await openComposer({ free: true })
-    check('Voice and products are offered as paid (a lock), not hidden', (await count(page, '[data-qa=block-add][data-block=voice]')) === 1 && (await count(page, '[data-qa=block-add][data-block=products]')) === 1 && (await page.locator('[data-qa=block-add][data-block=voice] svg[data-icon=lock]').count()) === 1)
+    check('The voice is offered as paid (a lock), not hidden; text and pictures are open', (await count(page, '[data-qa=block-add][data-block=voice]')) === 1 && (await page.locator('[data-qa=block-add][data-block=voice] svg[data-icon=lock]').count()) === 1 && (await page.locator('[data-qa=block-add][data-block=images] svg[data-icon=lock]').count()) === 0)
     await page.click('[data-qa=block-add][data-block=images]')
     check('Pictures can be added on the free plan', (await blocksOf(page)) === 'text,images' && (await count(page, '[data-qa=composer-lock]')) === 0)
     await page.click('[data-qa=block-add][data-block=voice]')
     const lock = await page.evaluate(() => ({ cards: document.querySelectorAll('[data-qa=composer-lock]').length, href: document.querySelector('[data-qa=composer-lock-plans]')?.getAttribute('href'), lists: document.querySelectorAll('[data-qa=composer-lock] ul, [data-qa=composer-lock] ol').length, blocks: document.querySelector('[data-qa=blocks]').dataset.blocks }))
     check('A tap on voice opens the plans card (what is not there in a title and one line, the way to the plans; no list) and does not add the part', lock.cards === 1 && lock.href === '/plans' && lock.lists === 0 && lock.blocks === 'text,images', JSON.stringify(lock))
-    await page.click('[data-qa=preset][data-preset=products]')
+    const card = await lockOf(page, 'composer-lock')
+    check('…drawn as every empty place is: the lock on top in the middle, the title, one line under it, the quiet button to the plans last', lockRight(card), JSON.stringify(card).slice(0, 220))
+    check('…and it names what a plan adds: the voice', card?.words.includes(C.lock.title) && card.words.includes(C.lock.body), card?.words)
+    await page.click('[data-qa=preset][data-preset=textVoice]')
     check('A ready layout that needs a paid part opens the same card and changes nothing', (await blocksOf(page)) === 'text,images' && (await count(page, '[data-qa=composer-lock]')) === 1)
     await page.click('[data-qa=preset][data-preset=textPictures]')
     check('A free layout takes the card away again', (await count(page, '[data-qa=composer-lock]')) === 0)
+    await page.click('[data-qa=block-add][data-block=voice]')
+    await page.click('[data-qa=composer-lock-plans]')
+    await page.locator('[data-qa=plans-screen]').waitFor()
+    check('Its button opens the plans', new URL(page.url()).pathname === '/plans')
     await context.close()
   })
 
-  await step('A template saved with every part is opened again as it was (parts in order, words, voice, pictures, products)', async () => {
-    const { context, page, log } = await openComposer({ order: true })
+  await step('The plans’ card in the builder: right in every language, at every width, light and dark', async () => {
+    const fails = []
+    const combos = []
+    for (const width of [320, 390, 1440]) for (const lang of LANGS) combos.push({ width, lang, theme: 'light' })
+    for (const lang of LANGS) combos.push({ width: 390, lang, theme: 'dark' })
+    for (const { width, lang, theme } of combos) {
+      const label = `${width}px ${lang} ${theme}`
+      const { context, page } = await openComposer({ width, lang, theme, free: true })
+      try {
+        await page.click('[data-qa=block-add][data-block=voice]')
+        const lock = await lockOf(page, 'composer-lock')
+        if (!lockRight(lock)) fails.push(`${label}: ${JSON.stringify(lock).slice(0, 160)}`)
+        const problems = await designProblems(page, width, lang, theme)
+        if (problems.length) fails.push(`${label}: ${problems.join(' | ')}`)
+        if (width === 390 && theme === 'light') await page.locator('[data-qa=composer-lock]').screenshot({ path: path.join(SHOTS, `plan-lock-composer-${lang}.jpg`), type: 'jpeg', quality: 82 })
+      } catch (error) {
+        fails.push(`${label}: ${String(error?.message ?? error).split('\n')[0]}`)
+      } finally {
+        await context.close()
+      }
+    }
+    check(`The card right in ${combos.length} widths, languages and themes: layout, sizes, contrast, colours, corners, icons, touch targets`, fails.length === 0, fails.slice(0, 3).join(' ‖ '))
+  })
+
+  await step('A template saved with every part is opened again as it was (parts in order, words, voice, pictures)', async () => {
+    const { context, page, log } = await openComposer()
     await nameIt(page, 'Round trip')
-    await page.fill('[data-qa=dm-text]', 'سڵاو بەخێربێیت، ئەمە بەرهەمەکانمانە')
+    await page.fill('[data-qa=dm-text]', 'سڵاو بەخێربێیت، ئەمە کاڵا نوێیەکانمانە')
     await page.click('[data-qa=block-add][data-block=voice]')
     await page.locator('[data-qa=voice-file]').setInputFiles(ASSET('voice.ogg'))
     await page.locator('[data-qa=voice-slot][data-state=ready]').waitFor({ timeout: 15000 })
     await page.click('[data-qa=block-add][data-block=images]')
     await page.locator('[data-qa=block][data-block=images] [data-qa=picture-input]').setInputFiles([picture('a.png'), picture('b.png')])
-    await page.click('[data-qa=block-add][data-block=products]')
-    await addProduct(page, { name: 'جانتای چەرمی', price: '25,000 دینار', line: 'ڕەنگی قاوەیی', pictures: 2 })
-    const open = page.locator('[data-qa=product][data-state=open]')
-    await open.locator('[data-qa=product-sizes] [data-qa=word-input]').fill('40')
-    await open.locator('[data-qa=product-sizes] [data-qa=word-input]').press('Enter')
-    await addProduct(page, { name: 'پشتێن', price: '15,000 دینار', pictures: 1, outOfStock: true })
-    await page.click('[data-qa=block][data-block=products] [data-qa=block-up]')
-    await page.click('[data-qa=block][data-block=products] [data-qa=block-up]')
+    await page.click('[data-qa=block][data-block=images] [data-qa=block-up]')
     await quiet(page)
-    check('Before saving: products moved up to the second place', (await blocksOf(page)) === 'text,products,voice,images')
+    check('Before saving: the pictures moved up to the second place', (await blocksOf(page)) === 'text,images,voice')
     await page.click('[data-qa=template-save]')
     await waitClosed(page, 'template-sheet')
     const card = (await text(page, '[data-qa=template-card]')).replace(/\s+/g, ' ')
     check('Saved: the template is first in the list, with its new name', card.startsWith('Round trip'), card)
     await page.waitForTimeout(300)
-    const order = await page.evaluate(({ key, id }) => JSON.parse(localStorage.getItem(key) ?? 'null')?.templates?.find((template) => template.id === id)?.order ?? null, { key: DEMO, id: BUILT })
-    check('…its order form kept on, as it was: it takes each card’s own product and price', order?.on === true && order.product === '' && order.category === 'clothing', JSON.stringify(order))
+    const kept = await page.evaluate(({ key, id }) => JSON.parse(localStorage.getItem(key) ?? 'null')?.templates?.find((template) => template.id === id) ?? null, { key: DEMO, id: BUILT })
+    check('…kept with its three parts and nothing of products or an order form', kept?.blocks?.join() === 'text,images,voice' && !('products' in (kept ?? {})) && !('order' in (kept ?? {})), JSON.stringify(Object.keys(kept ?? {})))
     await page.click('[data-qa=template-card] a >> nth=0')
     await page.locator('[data-qa=template-form]').waitFor()
     await page.locator('[data-qa=blocks]').waitFor()
@@ -586,169 +600,10 @@ export async function composerFlows() {
       text: document.querySelector('[data-qa=dm-text]').value,
       images: document.querySelectorAll('[data-qa=block][data-block=images] [data-qa=picture-item]').length,
       voice: document.querySelector('[data-qa=voice-time]')?.textContent.replace(/\s+/g, ' ').trim(),
-      products: [...document.querySelectorAll('[data-qa=product] [data-qa=product-toggle]')].map((e) => e.innerText.replace(/\s+/g, ' ').trim()),
     }))
-    check('Opened again: the parts in the order they were saved, the words, the two pictures, the recording (2 seconds) and both products', again.blocks === 'text,products,voice,images' && again.text === 'سڵاو بەخێربێیت، ئەمە بەرهەمەکانمانە' && again.images === 2 && again.voice === '0:00 / 0:02' && again.products.length === 2 && again.products[0].includes('جانتای چەرمی') && again.products[1].includes('پشتێن'), JSON.stringify(again))
-    await page.locator('[data-qa=product-toggle]').first().click()
-    const sizes = await page.locator('[data-qa=product][data-state=open] [data-qa=product-sizes] [data-qa=word]').allInnerTexts()
-    check('The first product’s own size list came back', sizes.length === 1 && sizes[0].includes('40'), sizes.join())
+    check('Opened again: the parts in the order they were saved, the words, the two pictures and the recording (2 seconds)', again.blocks === 'text,images,voice' && again.text === 'سڵاو بەخێربێیت، ئەمە کاڵا نوێیەکانمانە' && again.images === 2 && again.voice === '0:00 / 0:02', JSON.stringify(again))
     const bad = unexpected(log)
     check('Saving and opening again: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
-    await context.close()
-  })
-}
-
-// ================================================================ products
-export async function productFlows() {
-  group('Composer: products')
-
-  // A slow phone draws a frame late; a person who has already gone on to the price must not be taken back to the name
-  // (what they type next would land in the name: this happened on a slow computer).
-  await step('The name box takes the focus only if the person has not gone on to another box in the meantime', async () => {
-    const { context, page } = await openComposer()
-    await page.click('[data-qa=preset][data-preset=products]')
-    const went = await page.evaluate(async () => {
-      document.querySelector('[data-qa=product-add]').click()
-      // The new product is drawn in this task; the focus on its name is due a frame later, and the person goes to the price first.
-      let price = null
-      for (let turn = 0; turn < 200 && !price; turn++) {
-        await Promise.resolve()
-        price = document.querySelector('[data-qa=product][data-state=open] [data-qa=product-price]')
-      }
-      price?.focus()
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-      return { drawn: Boolean(price), onPrice: document.activeElement === price, active: document.activeElement?.dataset?.qa ?? document.activeElement?.tagName }
-    })
-    check('Gone to the price at once, the person stays there: the late focus does not move them back to the name', went.drawn && went.onPrice, JSON.stringify(went))
-    await page.keyboard.type('25000')
-    check('What they type next lands in the price, and the name stays empty', (await page.inputValue('[data-qa=product-price]')) === '25000' && (await page.inputValue('[data-qa=product-name]')) === '')
-    check('Without an order form a product has no size or colour lists', (await count(page, '[data-qa=product-sizes]')) === 0 && (await count(page, '[data-qa=product-colors]')) === 0)
-    await context.close()
-  })
-
-  await step('Pictures, name, price, the shared counter, own sizes and colours, in stock, copies, order and the limit of ten', async () => {
-    const { context, page, log } = await openComposer({ order: true })
-    await page.click('[data-qa=preset][data-preset=products]')
-    check('The products part starts empty, says how many can be added, and offers “Add a product”', (await count(page, '[data-qa=product]')) === 0 && (await text(page, '[data-qa=products-editor]')).includes(C.products.count(0, 10)) && (await count(page, '[data-qa=product-add]')) === 1)
-    await page.click('[data-qa=product-add]')
-    const open = page.locator('[data-qa=product][data-state=open]')
-    await page.waitForFunction(() => document.activeElement?.dataset?.qa === 'product-name', null, { timeout: 3000 }).catch(() => undefined)
-    check('A new product opens at once, with its name box in focus', (await open.count()) === 1 && (await focused(page)) === 'product-name')
-    await open.locator('[data-qa=product-name]').fill('جانتای چەرمی')
-    const price = '25,000 دینار'
-    await open.locator('[data-qa=product-price]').fill(price)
-    const left = (selector = 'product-left') => open.locator(`[data-qa=${selector}]`)
-    check('The counter starts from what the price takes of the card’s 80 characters', (await left().innerText()) === C.products.left(80 - letters(price)) && (await left().getAttribute('data-over')) === 'false', await left().innerText())
-    const line = 'ڕەنگی قاوەیی'
-    await open.locator('[data-qa=product-line]').fill(line)
-    check('Price and short line share the one counter (they are joined with “ · ” on the card)', (await left().innerText()) === C.products.left(80 - letters(`${price} · ${line}`)), await left().innerText())
-    await open.locator('[data-qa=product-line]').fill('ا'.repeat(80))
-    const over = letters(`${price} · ${'ا'.repeat(80)}`) - 80
-    check('Over the 80 it says by how much, in red, and the short line is marked', (await left().innerText()) === C.products.over(over) && (await left().getAttribute('data-over')) === 'true' && (await open.locator('[data-qa=product-line]').getAttribute('aria-invalid')) === 'true', await left().innerText())
-    await open.locator('[data-qa=product-line]').fill(line)
-
-    await open.locator('[data-qa=picture-input]').setInputFiles([picture('a.png'), picture('b.png'), picture('c.png')])
-    await open.locator('[data-qa=picture-item]').nth(2).waitFor()
-    await quiet(page)
-    await open.locator('[data-qa=picture-input]').setInputFiles([picture('d.png'), picture('e.png'), picture('f.png')])
-    await page.waitForFunction(() => document.querySelectorAll('[data-qa=product][data-state=open] [data-qa=picture-item]').length === 5, null, { timeout: 8000 })
-    await quiet(page)
-    const pictureError = await open.locator('[data-qa=picture-error]').innerText()
-    check('A product has up to 5 pictures; more are refused with a message that names the limit', (await open.locator('[data-qa=picture-item]').count()) === 5 && pictureError.includes('5') && (await open.locator('[data-qa=picture-add]').count()) === 0, pictureError)
-    check('The product’s row shows its first picture, its price and “in stock”', (await text(page, '[data-qa=product-toggle]')).includes(price) && (await text(page, '[data-qa=product-toggle]')).includes(C.products.stockOn))
-
-    // The template's order form (clothing: sizes and colours): each product may have its own.
-    check('With the template’s order form asking sizes and colours, a product can have its own lists', (await open.locator('[data-qa=product-sizes]').count()) === 1 && (await open.locator('[data-qa=product-colors]').count()) === 1)
-    for (const size of ['38', '39', '40']) {
-      await open.locator('[data-qa=product-sizes] [data-qa=word-input]').fill(size)
-      await open.locator('[data-qa=product-sizes] [data-qa=word-input]').press('Enter')
-    }
-    check('A size is added with Enter', (await open.locator('[data-qa=product-sizes] [data-qa=word]').count()) === 3)
-    await open.locator('[data-qa=product-sizes] [data-qa=word]').first().click()
-    check('…and a tap on it takes it out', (await open.locator('[data-qa=product-sizes] [data-qa=word]').allInnerTexts()).map((word) => word.trim()).join() === '39,40')
-    await open.locator('[data-qa=product-colors] [data-qa=word-input]').fill('ڕەش')
-    await open.locator('[data-qa=product-colors] [data-qa=word-input]').press('Enter')
-    check('Colours work the same', (await open.locator('[data-qa=product-colors] [data-qa=word]').count()) === 1)
-
-    // In stock.
-    check('“In stock” is on for a new product', (await open.locator('[data-qa=product-stock]').getAttribute('aria-checked')) === 'true')
-    await open.locator('[data-qa=product-stock]').click()
-    check('Turned off, the product’s row says it is out of stock', (await open.locator('[data-qa=product-stock]').getAttribute('aria-checked')) === 'false' && (await text(page, '[data-qa=product-toggle]')).includes(C.products.stockOff))
-    await open.locator('[data-qa=product-stock]').click()
-
-    // Copy, move, remove with Undo.
-    const before = await page.$$eval('[data-qa=product]', (els) => els.map((e) => e.dataset.product))
-    await open.locator('[data-qa=product-duplicate]').click()
-    const ids = await page.$$eval('[data-qa=product]', (els) => els.map((e) => e.dataset.product))
-    const copy = page.locator('[data-qa=product][data-state=open]')
-    check('A copy: a new product with its own id right after the first, open, with the same words, five pictures and its own lists', before.length === 1 && ids.length === 2 && ids[0] === before[0] && ids[1] !== ids[0] && (await copy.getAttribute('data-product')) === ids[1] && (await copy.locator('[data-qa=product-name]').inputValue()) === 'جانتای چەرمی' && (await copy.locator('[data-qa=picture-item]').count()) === 5 && (await copy.locator('[data-qa=product-sizes] [data-qa=word]').count()) === 2)
-    await copy.locator('[data-qa=product-up]').click()
-    const moved = await page.$$eval('[data-qa=product]', (els) => els.map((e) => e.dataset.product))
-    check('A product moves up', moved[0] === ids[1] && moved[1] === ids[0])
-    await page.locator('[data-qa=product][data-state=open] [data-qa=product-remove]').click()
-    check('Removing a product says so, with Undo', (await count(page, '[data-qa=product]')) === 1 && (await toastAction(page).count()) === 1)
-    await toastAction(page).click()
-    check('Undo brings it back in its place', (await page.$$eval('[data-qa=product]', (els) => els.map((e) => e.dataset.product))).join() === moved.join())
-
-    // The limit of ten, and a save that finds what is missing.
-    while ((await count(page, '[data-qa=product-add]')) > 0) await page.click('[data-qa=product-add]')
-    const ten = await count(page, '[data-qa=product]')
-    check('Up to 10 products: the add button goes at 10, the count says so, and a copy is no longer possible', ten === 10 && (await text(page, '[data-qa=products-editor]')).includes(C.products.count(10, 10)))
-    await nameIt(page, 'Products')
-    await page.click('[data-qa=template-save]')
-    await page.waitForFunction(() => document.activeElement?.closest?.('[data-qa=product]') !== null && document.activeElement?.dataset?.qa === 'picture-add', null, { timeout: 4000 }).catch(() => undefined)
-    const refused = await page.evaluate(() => {
-      const products = [...document.querySelectorAll('[data-qa=product]')]
-      const active = document.activeElement
-      const home = active?.closest('[data-qa=product]')
-      return { focus: active?.dataset?.qa, index: home ? products.indexOf(home) : -1, open: products.filter((p) => p.dataset.state === 'open').length, openIndex: products.findIndex((p) => p.dataset.state === 'open'), path: location.pathname }
-    })
-    check('Products with no picture or name are not saved: the first broken one (the third) opens, and its first missing field takes the focus', refused.focus === 'picture-add' && refused.index === 2 && refused.open === 1 && refused.openIndex === 2 && refused.path === `/templates/${BUILT}`, JSON.stringify(refused))
-    const broken = await text(page, '[data-qa=product][data-state=open]')
-    check('The product says what is missing: a picture and a name', broken.includes(C.errors.productImages) && broken.includes(C.errors.productName), broken.replace(/\s+/g, ' ').slice(0, 160))
-    await page.locator('[data-qa=product][data-state=open] [data-qa=picture-input]').setInputFiles([picture('x.png')])
-    await quiet(page)
-    await page.click('[data-qa=template-save]')
-    await page.waitForFunction(() => document.activeElement?.dataset?.qa === 'product-name', null, { timeout: 4000 }).catch(() => undefined)
-    check('With the picture added, the next save takes the focus to the name', (await focused(page)) === 'product-name' && (await page.evaluate(() => document.activeElement.closest('[data-qa=product]').dataset.state)) === 'open')
-    const bad = unexpected(log)
-    check('Products: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
-    await context.close()
-  })
-
-  await step('Products in the buyer’s preview: the cover card, the cards after the tap, «Order» and «More pictures», sold out', async () => {
-    const { context, page } = await openComposer({ order: true })
-    await page.click('[data-qa=preset][data-preset=products]')
-    await addProduct(page, { name: 'جانتا', price: '25,000 دینار', pictures: 2 })
-    await addProduct(page, { name: 'پشتێن', price: '15,000 دینار', pictures: 1 })
-    const title = () => text(page, '[data-qa=preview-card-title]')
-    const subtitle = () => text(page, '[data-qa=preview-card-subtitle]')
-    check('Facebook, two kinds: one cover card, “2 kinds”, from the lowest price, with “See all kinds” under it', (await count(page, '[data-qa=preview-card]')) === 1 && (await title()).includes('2 جۆر') && (await subtitle()).includes('15,000 دینار') && (await page.locator('[data-qa=preview-card] [data-qa=preview-button]').allInnerTexts()).join() === 'هەموو جۆرەکان ببینە')
-    await page.click('[data-qa=preview-step] [data-value=after]')
-    const cards = await page.$$eval('[data-qa=preview-card]', (els) => els.map((card) => ({ title: card.querySelector('[data-qa=preview-card-title]')?.textContent, buttons: [...card.querySelectorAll('[data-qa=preview-button]')].map((b) => b.textContent) })))
-    const buttons = cards.map((card) => card.buttons.map((button) => button.trim()).join())
-    check(
-      'After the tap: one card for each product, each with «Order» first (the template’s order form, on Facebook); the one with two pictures also offers “More pictures”',
-      cards.length === 2 && cards[0].title === 'جانتا' && buttons[0] === '🛒 داواکردن,وێنەی زیاتر' && cards[1].title === 'پشتێن' && buttons[1] === '🛒 داواکردن',
-      JSON.stringify(cards),
-    )
-    await page.click('[data-qa=preview-platform] [data-value=instagram]')
-    await page.click('[data-qa=preview-step] [data-value=after]')
-    const instagram = await page.$$eval('[data-qa=preview-card]', (els) => els.map((card) => [...card.querySelectorAll('[data-qa=preview-button]')].map((b) => b.textContent.trim())))
-    check('Instagram: no «Order» (the form is a Messenger thing); “More pictures” stays', instagram.length === 2 && instagram[0].join() === 'وێنەی زیاتر' && instagram[1].length === 0, JSON.stringify(instagram))
-    await page.click('[data-qa=preview-platform] [data-value=facebook]')
-    // One kind sold out: the other goes alone, as its own first card.
-    const showProduct = async (index) => {
-      const toggle = page.locator('[data-qa=product-toggle]').nth(index)
-      if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
-    }
-    await showProduct(1)
-    await page.locator('[data-qa=product][data-state=open] [data-qa=product-stock]').click()
-    const lone = await page.evaluate(() => ({ steps: document.querySelectorAll('[data-qa=preview-step]').length, cards: document.querySelectorAll('[data-qa=preview-card]').length, title: document.querySelector('[data-qa=preview-card-title]')?.textContent }))
-    check('With one kind out of stock the other is the only card, shown as the first message (no second step)', lone.steps === 0 && lone.cards === 1 && lone.title === 'جانتا', JSON.stringify(lone))
-    await showProduct(0)
-    await page.locator('[data-qa=product][data-state=open] [data-qa=product-stock]').click()
-    check('With none in stock the buyer reads that nothing is available', (await text(page, '[data-qa=preview-text]')).includes('هیچ جۆرێک بەردەست نییە'))
     await context.close()
   })
 }
@@ -925,23 +780,6 @@ export async function voiceFlows() {
   })
 }
 
-// ================================================================ orders
-export async function ordersChosenProduct() {
-  group('Composer: the order’s details show the chosen product')
-  await step('The chosen product and its price show in an order’s details', async () => {
-    const { context, page, log } = await openPage({ width: 390, route: '/orders', session: true, waitFor: '[data-qa=orders-list]' })
-    await page.click('[data-qa=order-row][data-order=so_d2]')
-    await waitOpen(page, 'order')
-    const rows = await page.$$eval(`${dialog('order')} [data-qa=order-details] dl > div`, (els) => els.map((row) => [row.querySelector('dt')?.textContent.trim(), row.querySelector('dd')?.textContent.trim()]))
-    const product = rows.find(([, value]) => value === 'جانتای چەرمی دەستکرد')
-    const price = rows.find(([, value]) => value === '35,000 دینار')
-    check('The product the buyer chose and its price are rows of the details, each with its label', Boolean(product?.[0]) && Boolean(price?.[0]) && product[0] !== price[0], JSON.stringify([product, price]))
-    const bad = unexpected(log)
-    check('Orders: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
-    await context.close()
-  })
-}
-
 // ================================================================ the design rules on every new part
 /** Waits until nothing moves: the page has stopped scrolling and every transition and one-shot animation is over (colours are then measured at rest). */
 async function atRest(page) {
@@ -985,16 +823,12 @@ export async function designProblems(page, width, lang, theme) {
   ].filter(Boolean)
 }
 
-/** All four parts filled: a text, a voice, pictures and a product with its picture, that product open. */
+/** All three parts filled: a text, a voice and pictures. */
 async function fillAll(page) {
-  for (const block of ['voice', 'images', 'products']) await page.click(`[data-qa=block-add][data-block=${block}]`)
+  for (const block of ['voice', 'images']) await page.click(`[data-qa=block-add][data-block=${block}]`)
   await page.fill('[data-qa=dm-text]', 'سڵاو! ئەمە نامەی تاقیکردنەوەیە')
   await page.locator('[data-qa=voice-file]').setInputFiles(ASSET('voice.ogg'))
   await page.locator('[data-qa=block][data-block=images] [data-qa=picture-input]').setInputFiles([picture('a.png'), picture('b.png')])
-  await page.click('[data-qa=product-add]')
-  await page.fill('[data-qa=product-name]', 'جانتای چەرمی')
-  await page.fill('[data-qa=product-price]', '25000')
-  await page.locator('[data-qa=product][data-state=open] [data-qa=picture-input]').setInputFiles([picture('c.png'), picture('d.png')])
   await page.locator('[data-qa=voice-slot][data-state=ready]').waitFor({ timeout: 15000 })
   await quiet(page)
   await settle(page)
@@ -1022,7 +856,7 @@ export async function composerDesign() {
           note('the composer as it opens (ready layouts, the first part, what can be added)', empty.length === 0, label, empty.join(' ; '))
           await fillAll(page)
           const filled = await designProblems(page, width, lang, theme)
-          note('the composer filled (text, voice, pictures, an open product)', filled.length === 0, label, filled.join(' ; '))
+          note('the composer filled (text, voice, pictures)', filled.length === 0, label, filled.join(' ; '))
           // One look at the main states, as pictures the person reviewing can open (phone width, Kurdish, light).
           const look = width === 390 && lang === 'ckb' && theme === 'light'
           const shoot = (selector, name) => look && page.locator(selector).first().screenshot({ path: path.join(SHOTS, `${name}.jpg`), type: 'jpeg', quality: 82 })
@@ -1030,7 +864,7 @@ export async function composerDesign() {
           await shoot('[data-qa=reply-preview]', 'composer-preview-first')
           await page.click('[data-qa=preview-step] [data-value=after]')
           const after = await designProblems(page, width, lang, theme)
-          note('the preview after the tap (voice, pictures, a product card)', after.length === 0, label, after.join(' ; '))
+          note('the preview after the tap (voice, pictures)', after.length === 0, label, after.join(' ; '))
           await shoot('[data-qa=reply-preview]', 'composer-preview-after')
           await page.click('[data-qa=preview-platform] [data-value=instagram]')
           const instagram = await designProblems(page, width, lang, theme)

@@ -80,12 +80,17 @@ export interface Order {
   fastpay?: { attempts: string[]; paidId: string | null; transactionId: string | null; payer?: string | null; refundId?: string | null } | null
 }
 
-/** A special offer an admin sent one page: a package at its own price until a moment, used once. */
+/**
+ * A special offer to one page, used once: an admin's (a package at its own price until a moment), or the weekly
+ * offer Welambot sends itself (`percent` off every package for 48 hours; no package, no price).
+ */
 export interface SpecialOffer {
   id: string
   pageId: string
-  packageId: PackageId
-  price: number
+  packageId: PackageId | null
+  price: number | null
+  /** The weekly offer: how much off (older servers send none). */
+  percent?: number | null
   note: string
   endsAt: string
   status: 'open' | 'used' | 'cancelled'
@@ -135,6 +140,8 @@ export interface AppState {
   paused: { screen: PausableScreen; message: string; until: string | null }[]
   /** Every customer is offered to connect Instagram (older servers send none: off). */
   instagram?: boolean
+  /** The weekly offer goes out on Sundays (older servers send none). */
+  weeklyOffers?: boolean
   updatedAt: string | null
   updatedBy: string | null
 }
@@ -173,37 +180,6 @@ export interface SalesReport {
 
 export interface Paged {
   next: string | null
-}
-
-export type ShopStatus = 'incomplete' | 'received' | 'approved' | 'rejected' | 'shipped' | 'delivered' | 'cancelled'
-
-/** A buyer's order from a page's order form in Messenger (read only here). */
-export interface ShopOrder {
-  id: string
-  /** The order's short code, as the buyer and the owner know it. */
-  code: string
-  pageId: string
-  buyerName: string
-  lang: 'ckb' | 'ar'
-  product: string
-  price: string
-  phone: string | null
-  city: string | null
-  address: string | null
-  model: string | null
-  size: string | null
-  age: string | null
-  color: string | null
-  flavor: string | null
-  weight: string | null
-  quantity: number | null
-  date: string | null
-  message: string | null
-  notes: string | null
-  status: ShopStatus
-  step: string | null
-  placedAt: string | null
-  createdAt: string
 }
 
 /** Facebook sign-in and replies, as the overview shows them. */
@@ -321,9 +297,6 @@ export const admin = {
   setOrderStatus: (orderId: string, status: OrderStatus, note?: string, toFastpay?: boolean) =>
     apiCall<{ order: Order; page: AdminPage | null }>(`/v1/admin/orders/${id(orderId)}/status`, { method: 'POST', body: { status, ...(note ? { note } : {}), ...(toFastpay ? { toFastpay } : {}) } }),
 
-  shopOrders: (params: { status?: ShopStatus | 'placed'; pageId?: string; ownerId?: string; before?: string | null; limit?: number }) =>
-    apiCall<{ orders: ShopOrder[]; counts: Partial<Record<ShopStatus, number>>; people: People; pages: PageNames } & Paged>(`/v1/admin/shop-orders${query(params)}`),
-
   notices: (before?: string | null) => apiCall<{ notices: Notice[]; people: People } & Paged>(`/v1/admin/notifications${query({ before })}`),
   sendNotice: (body: { audience: 'all' | 'user'; userId?: string; title: string; body: string }) => apiCall<{ notice: Notice }>('/v1/admin/notifications', { method: 'POST', body }),
   deleteNotice: (noticeId: string) => apiCall<null>(`/v1/admin/notifications/${id(noticeId)}`, { method: 'DELETE' }),
@@ -334,6 +307,9 @@ export const admin = {
   /** Offers Instagram to every customer, or stops offering it (the app's state otherwise as it is). */
   setInstagram: (app: Pick<AppState, 'open' | 'message'>, instagram: boolean) =>
     apiCall<{ app: AppState; people: People }>('/v1/admin/app', { method: 'PUT', body: { open: app.open, message: app.message, instagram } }),
+  /** Starts or stops the weekly offer (the app's state otherwise as it is; offers already sent last). */
+  setWeeklyOffers: (app: Pick<AppState, 'open' | 'message'>, weeklyOffers: boolean) =>
+    apiCall<{ app: AppState; people: People }>('/v1/admin/app', { method: 'PUT', body: { open: app.open, message: app.message, weeklyOffers } }),
 
   logs: (kind: EventKind, before?: string | null) => apiCall<{ events: LogEvent[]; people: People } & Paged>(`/v1/admin/logs${query({ kind, before })}`),
   audit: (before?: string | null) => apiCall<{ entries: AuditEntry[]; people: People } & Paged>(`/v1/admin/audit${query({ before })}`),

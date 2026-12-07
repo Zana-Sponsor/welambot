@@ -91,7 +91,7 @@ export function FastpayButton({ order, variant = 'primary', className }: { order
     return () => window.removeEventListener('pageshow', shown)
   }, [])
   return (
-    <button type="button" onClick={() => !opening && openFastpay(order.id, setOpening)} data-qa="fastpay-web" aria-busy={opening} className={buttonClass(variant, className, 'lg')}>
+    <button type="button" onClick={() => !opening && openFastpay(order.id, setOpening)} data-qa="fastpay-web" aria-busy={opening} className={buttonClass(variant, className)}>
       {opening ? <LoaderMark size={22} inverse={variant === 'primary'} /> : <ExternalLink size={18} className={variant === 'primary' ? undefined : 'text-icon'} />}
       {opening ? l.opening : l.web}
     </button>
@@ -184,12 +184,12 @@ export function FastpayPanel({ order, onPaid, onCancelled }: { order: Purchase; 
   const appButton = (label: string) =>
     phone && app ? (
       // Asked for already: the link itself (a second tap opens the app the phone's own way).
-      <a href={app.link} data-qa="fastpay-app" className={buttonClass('primary', 'mt-4 w-full', 'lg')}>
+      <a href={app.link} data-qa="fastpay-app" className={buttonClass('primary', 'mt-4 w-full')}>
         <Wallet size={18} />
         {label}
       </a>
     ) : (
-      <button type="button" onClick={() => void payWithApp()} data-qa="fastpay-app" aria-busy={preparing} className={buttonClass('primary', 'mt-4 w-full', 'lg')}>
+      <button type="button" onClick={() => void payWithApp()} data-qa="fastpay-app" aria-busy={preparing} className={buttonClass('primary', 'mt-4 w-full')}>
         {preparing ? <LoaderMark size={22} inverse /> : <Wallet size={18} />}
         {preparing ? l.preparing : label}
       </button>

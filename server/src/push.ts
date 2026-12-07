@@ -18,7 +18,7 @@ import { type Notice, PUSH_LANGS, type PushKeys, type PushLang, type PushSubscri
  * or its session ends, nothing more goes to it, and a browser the push service no longer knows is forgotten.
  */
 
-export const PUSH_KINDS: readonly PushKind[] = ['plan_active', 'plan_ending', 'plan_ended']
+export const PUSH_KINDS: readonly PushKind[] = ['plan_active', 'plan_ending', 'plan_ended', 'weekly_offer']
 export const isPushKind = (kind: string): kind is PushKind => (PUSH_KINDS as readonly string[]).includes(kind)
 
 /** Where each notification leads in the app, how long the push service keeps it for a device that is off, how urgent. */
@@ -26,6 +26,8 @@ const DELIVERY: Record<PushKind, { url: string; ttl: number; urgency: 'normal' |
   plan_active: { url: '/home', ttl: 24 * 60 * 60, urgency: 'normal' },
   plan_ending: { url: '/plans', ttl: 2 * 24 * 60 * 60, urgency: 'normal' },
   plan_ended: { url: '/plans', ttl: 24 * 60 * 60, urgency: 'high' },
+  // The weekly offer: kept for a device that is off while the offer lasts (48 hours).
+  weekly_offer: { url: '/plans', ttl: 48 * 60 * 60, urgency: 'normal' },
 }
 
 /** The push services browsers use; nothing else is ever sent to (an endpoint is the browser's word). */
@@ -158,7 +160,10 @@ export function createPusher({ store, log, now, subject, post = realPost }: Push
           }
           if (!pushEndpointOk(subscription.endpoint)) continue
           const words = pushWords(kind, notice.data, subscription.lang, notice.createdAt)
-          const payload = { ...words, url: delivery.url, page: notice.pageId, tag: `plan-${notice.pageId ?? 'all'}`, lang: subscription.lang, dir: subscription.lang === 'en' ? 'ltr' : 'rtl' }
+          // One notification per page and kind of news: a newer one about the plan replaces the last, and an
+          // offer never hides news about the plan.
+          const tag = `${kind === 'weekly_offer' ? 'offer' : 'plan'}-${notice.pageId ?? 'all'}`
+          const payload = { ...words, url: delivery.url, page: notice.pageId, tag, lang: subscription.lang, dir: subscription.lang === 'en' ? 'ltr' : 'rtl' }
           const host = new URL(subscription.endpoint).hostname
           try {
             const { status } = await post(subscription.endpoint, {

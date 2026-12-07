@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useSettings } from '../../app/settings'
 import { Plus, Receipt } from '../../components/icons'
-import { buttonClass, Field, inputClass, Switch, toast } from '../../components/ui'
+import { buttonClass, Field, inputClass, Switch, TextArea, toast } from '../../components/ui'
 import { ApiError, fetchPackageRows, type PackageRow } from '../../data/api'
 import { getPackages, paidPackages } from '../../data/catalog'
 import { cx } from '../../lib/cx'
@@ -447,7 +447,7 @@ function NewOrderDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
           )}
         </Field>
         <Field label={`${a.orders.note} (${a.common.optional})`}>
-          {({ id }) => <textarea id={id} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={cx(inputClass(), 'min-h-20 py-3')} />}
+          {({ id }) => <TextArea id={id} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />}
         </Field>
         <div className="flex items-center gap-3 rounded-control border border-line px-3.5 py-2">
           <span className="min-w-0 flex-1">

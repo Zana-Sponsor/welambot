@@ -17,7 +17,7 @@ import {
  * phone's back button closes an open panel before it leaves the screen, as in native apps.
  */
 
-export type OverlayName = 'menu' | 'notifications' | 'pages' | 'reply' | 'confirm' | 'transfer' | 'order'
+export type OverlayName = 'menu' | 'notifications' | 'pages' | 'reply' | 'confirm' | 'transfer' | 'deleteAccount' | 'setting'
 
 export interface Overlay {
   name: OverlayName
@@ -30,13 +30,6 @@ export interface Overlay {
 /** The status filters of Posts and Reels; each has its own address, e.g. /posts/filter/active. */
 export type MediaFilter = 'all' | 'active' | 'inactive' | 'scheduled'
 export const MEDIA_FILTERS: readonly MediaFilter[] = ['all', 'active', 'inactive', 'scheduled']
-
-/** The Orders screen's lists: the orders sent (all), each status, and those the buyer has not finished. */
-export const ORDER_FILTERS = ['all', 'received', 'approved', 'shipped', 'delivered', 'rejected', 'cancelled', 'incomplete'] as const
-export type OrderFilter = (typeof ORDER_FILTERS)[number]
-
-/** The address of an Orders list: /orders for all, /orders/<status> for the others. */
-export const ordersPath = (filter: OrderFilter) => (filter === 'all' ? '/orders' : `/orders/${filter}`)
 
 /** The address of a Posts/Reels filter: /posts for all, /posts/filter/<status> for the others. */
 export function mediaPath(type: 'post' | 'reel', filter: MediaFilter): string {
@@ -55,8 +48,6 @@ export type Route =
   | { name: 'templates' }
   | { name: 'templateNew' }
   | { name: 'templateEdit'; id: string }
-  /** Buyers' orders from the page's order form in Messenger: /orders, /orders/<status>. */
-  | { name: 'orders'; filter: OrderFilter }
   /**
    * Plans: the packages (/plans), the order summary for one (/plans/checkout/<package>), the page's purchase
    * history (/plans/history) and one purchase's summary (/plans/history/<order>).
@@ -70,7 +61,7 @@ export type Route =
   | { name: 'notFound' }
 
 /** The admin console's sections; the overview is /admin itself. */
-export const ADMIN_SECTIONS = ['overview', 'accounts', 'pages', 'shop', 'orders', 'sales', 'packages', 'notices', 'app', 'backups', 'logs', 'me'] as const
+export const ADMIN_SECTIONS = ['overview', 'accounts', 'pages', 'orders', 'sales', 'packages', 'notices', 'app', 'backups', 'logs', 'me'] as const
 export type AdminSection = (typeof ADMIN_SECTIONS)[number]
 
 export const adminPath = (section: AdminSection) => (section === 'overview' ? '/admin' : `/admin/${section}`)
@@ -83,7 +74,6 @@ export const APP_ROUTES: ReadonlySet<Route['name']> = new Set([
   'templates',
   'templateNew',
   'templateEdit',
-  'orders',
   'plans',
   'stats',
   'profile',
@@ -116,8 +106,6 @@ export function matchRoute(path: string): Route {
       return { name: 'templates' }
     case '/templates/new':
       return { name: 'templateNew' }
-    case '/orders':
-      return { name: 'orders', filter: 'all' }
     case '/plans':
       return { name: 'plans', tab: 'packages' }
     case '/plans/history':
@@ -134,8 +122,6 @@ export function matchRoute(path: string): Route {
   const adminSection = /^\/admin\/([a-z]+)$/.exec(clean)?.[1]
   const section = ADMIN_SECTIONS.find((name) => name !== 'overview' && name === adminSection)
   if (section) return { name: 'admin', section }
-  const orders = ORDER_FILTERS.find((name) => name !== 'all' && clean === `/orders/${name}`)
-  if (orders) return { name: 'orders', filter: orders }
   const media = /^\/(posts|reels)\/filter\/([a-z]+)$/.exec(clean)
   const filter = MEDIA_FILTERS.find((f) => f === media?.[2])
   if (media && filter) return { name: media[1] === 'posts' ? 'posts' : 'reels', filter }
@@ -185,12 +171,27 @@ const initialLocation: Location = (() => {
 
 const scrollPositions = new Map<string, number>()
 
+/** The last move between screens: which way it went (forward to a new screen, or back), where to, and when. */
+export interface Move {
+  way: 'forward' | 'back'
+  path: string
+  at: number
+}
+
+let latest: Move | null = null
+
+/** The last move, for the screens' slide (components/ScreenFrame.tsx); null before the first. */
+export function lastMove(): Move | null {
+  return latest
+}
+
 /**
- * Which way the last move went, marked on <html> for the screens' opening slide (styles/index.css,
- * components/ScreenFrame.tsx): forward to a new screen, or back to the one before.
+ * Marks a move: on <html> for a first screen's fade-in (styles/index.css), and for the slide between screens
+ * (components/ScreenFrame.tsx), which also needs where it went (a screen replaced at the same address fades instead).
  */
-function markMove(way: 'forward' | 'back') {
+function markMove(way: 'forward' | 'back', path: string) {
   document.documentElement.dataset.nav = way
+  latest = { way, path, at: performance.now() }
 }
 
 interface RouteValue {
@@ -225,7 +226,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     const onPop = () => {
       closing.current = false
       lastAction.current = 'pop'
-      markMove('back')
+      markMove('back', window.location.pathname)
       const raw = window.history.state as Partial<HistoryState> | null
       if (!raw || typeof raw.key !== 'string' || typeof raw.index !== 'number') {
         // An entry the app did not make (a #fragment link, a browser extension): stay on this screen.
@@ -268,7 +269,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     else window.history.pushState(next, '', target)
     closing.current = false
     lastAction.current = 'push'
-    markMove('forward')
+    markMove('forward', url.pathname)
     setLocation({ path: url.pathname, state: next })
   }, [])
 
@@ -278,7 +279,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
       else {
         // Opened directly, so there is nothing to go back to: the fallback opens as a step back all the same.
         navigate(fallback, { replace: true })
-        markMove('back')
+        markMove('back', new URL(fallback, window.location.href).pathname)
       }
     },
     [navigate],

@@ -1,8 +1,8 @@
-import { Lock } from './shopIcons'
+import { Lock } from './builderIcons'
 import { EmptyState } from './ui'
 
 /**
- * In place of what only the plans open (the free plan has no orders, no voice or products in private messages):
+ * In place of what only the plans open (the free plan has no voice in private messages):
  * the same shape as every empty place, marked with a lock: what is not there, one short line, and the way to the
  * plans. `inset`: inside a form, the quieter frame (the form's own save stays its one primary button); else a card
  * on a screen.

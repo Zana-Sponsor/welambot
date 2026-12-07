@@ -4,10 +4,10 @@ import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
 import { ChevronRight, Flag, LogIn, Search } from '../components/icons'
 import { Logo } from '../components/Logo'
-import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, PRESS } from '../components/ui'
+import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, PlanBadge } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
 import { cx } from '../lib/cx'
-import { connectInstagram, planInfo, selectPage, startSignIn, useApp } from '../data/store'
+import { connectInstagram, planInfo, planKind, selectPage, startSignIn, useApp } from '../data/store'
 import { liveText } from '../i18n/live'
 import { planLine } from '../lib/plan'
 import { PublicHeader } from '../shell/PublicHeader'
@@ -68,8 +68,8 @@ export function LoginScreen() {
             data-qa="facebook-login"
             aria-busy={leaving || undefined}
             disabled={leaving}
-            // Facebook's own mark on a white button, as Meta's brand rules show it.
-            className={cx('mt-6 flex h-control-lg w-full items-center justify-center gap-2.5 rounded-control border border-line-strong bg-surface px-4 text-label text-fg shadow-button hover:bg-subtle disabled:opacity-70', PRESS)}
+            // Facebook's own mark on a white button, as Meta's brand rules show it; the app's one button shape.
+            className={buttonClass('secondary', 'mt-6 w-full')}
           >
             <BrandMark brand="facebook" size={24} fallback={<LogIn size={20} className="shrink-0 text-icon rtl:-scale-x-100" />} />
             {__LIVE__ && leaving ? liveText[lang].opening : t.login.facebook}
@@ -143,7 +143,10 @@ export function SelectPageScreen() {
                       </span>
                       <span className="block text-caption text-fg-2">{planLine(planInfo(app, page), t)}</span>
                     </span>
-                    {current ? <CheckBadge qa="selected" size={22} /> : <ChevronRight size={20} className="shrink-0 text-icon rtl:rotate-180" />}
+                    <PlanBadge kind={planKind(page)} />
+                    <span className="inline-flex size-5.5 shrink-0 items-center justify-center">
+                      {current ? <CheckBadge qa="selected" size={22} /> : <ChevronRight size={20} className="shrink-0 text-icon rtl:rotate-180" />}
+                    </span>
                   </button>
                 </li>
               )
@@ -176,7 +179,7 @@ function NoPages() {
             {l.connectPages}
           </button>
           {app.instagram && (
-            <button type="button" data-qa="connect-instagram" onClick={() => connectInstagram('/home')} className={buttonClass('secondary', 'gap-2')}>
+            <button type="button" data-qa="connect-instagram" onClick={() => connectInstagram('/home')} className={buttonClass('secondary')}>
               <BrandMark brand="instagram" size={20} />
               {t.pages.addInstagram}
             </button>

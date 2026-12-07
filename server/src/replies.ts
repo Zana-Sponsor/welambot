@@ -1,29 +1,16 @@
-import { APP_TEXTS, type CommentAsk, orderable, planAnswer, type PlannedMessage, readComment } from './answers.ts'
+import { APP_TEXTS, type CommentAsk, planAnswer, type PlannedMessage, readComment } from './answers.ts'
 import type { FacebookConfig } from './config.ts'
 import { openToken } from './fbkit.ts'
 import { GraphError, type Graph, type GraphComment, type MetaPlatform } from './graph.ts'
 import { RateLimiter } from './http.ts'
 import { KeyedLock, MINUTE } from './kit.ts'
 import type { Logger } from './log.ts'
-import {
-  BUY_PAYLOAD_PREFIX,
-  canLike,
-  canMessage,
-  CONVERSATION_WINDOW_MS,
-  IMAGE_PAYLOAD_PREFIX,
-  instagramUsername,
-  mediaUrl,
-  MORE_PAYLOAD_PREFIX,
-  OFFER_ID,
-  ORDER_PAYLOAD_PREFIX,
-  PICTURES_PAYLOAD_PREFIX,
-  PRODUCT_ID,
-} from './meta.ts'
+import { canLike, canMessage, IMAGE_PAYLOAD_PREFIX, instagramUsername, mediaUrl, MORE_PAYLOAD_PREFIX, OFFER_ID } from './meta.ts'
 import { UNLIMITED_POSTS } from './packages.ts'
 import { newId } from './security.ts'
-import { buildFirst, cardSteps, closingLine, type First, fitText, picturesOf, type RestContext, restSteps, type Step } from './sequence.ts'
+import { buildFirst, type First, fitText, type RestContext, restSteps, type Step } from './sequence.ts'
 import type { Store } from './store.ts'
-import type { OrderOffer, Page, PageLink, PostSetting, ReplyJob, ReplyOffer, Template, TemplateProduct } from './types.ts'
+import type { Page, PageLink, PostSetting, ReplyJob, ReplyOffer, Template } from './types.ts'
 
 /*
  * Answering comments, on Facebook pages and Instagram accounts. Meta tells the API about each new comment (a
@@ -35,8 +22,7 @@ import type { OrderOffer, Page, PageLink, PostSetting, ReplyJob, ReplyOffer, Tem
  *
  * On a paid plan the comment's words are read too (answers.ts), when it comes in: a question the template
  * answers (the price, the address...) gets that answer, under the comment and in the private message, in
- * Arabic when it was written in Arabic and the owner wrote the Arabic; asking to order (Facebook) gets the
- * order form's button (shop.ts takes the conversation from there). Only what it asked is kept, not the words.
+ * Arabic when it was written in Arabic and the owner wrote the Arabic. Only what it asked is kept, not the words.
  *
  * Each comment is a job kept in the database before Meta hears back, so a restart loses nothing and a
  * notification sent twice is answered once. A job remembers which steps are done, so trying again never
@@ -51,14 +37,12 @@ import type { OrderOffer, Page, PageLink, PostSetting, ReplyJob, ReplyOffer, Tem
  * Welambot, someone else) and what Meta answered to the message, with its error code, so a message that did
  * not arrive can be explained.
  *
- * Blocks: the owner composes the private message as blocks (text, voice, pictures, products). Meta allows one
- * message before the person answers, so the first block is that message (sequence.ts builds it for each
- * platform) and the others wait for the person's first tap on its button (or reply). An offer is kept for that
- * tap, with a snapshot of what follows; when the tap comes (the webhook: it is the person's own message, which
- * opens the 24 hours in which the page may write), the other blocks go once, one message each, under the
- * buyer's lock (shared with the order form, so a card never lands in the middle of its questions). A card's
- * «More pictures» sends that product's other pictures; its «Order» starts the order form for that product
- * (shop.ts). Offers made before blocks (pictures only, `WB_IMG:`) still work.
+ * Blocks: the owner composes the private message as blocks (text, voice, pictures). Meta allows one message
+ * before the person answers, so the first block is that message (sequence.ts builds it for each platform) and
+ * the others wait for the person's first tap on its button (or reply). An offer is kept for that tap, with a
+ * snapshot of what follows; when the tap comes (the webhook: it is the person's own message, which opens the 24
+ * hours in which the page may write), the other blocks go once, one message each, under the buyer's lock.
+ * Offers made before blocks (pictures only, `WB_IMG:`) still work.
  */
 
 export interface ReplierOptions {
@@ -73,16 +57,8 @@ export interface ReplierOptions {
    * was or was not answered can be seen (no comment text, no commenter: page, post and outcome only).
    */
   record?: (action: string, userId: string | null, details: Record<string, unknown>) => void
-  /** The buyers' lock the order desk uses too (`<page>:<buyer>`), so two taps never interleave their messages. */
+  /** Each buyer's lock (`<page>:<buyer>`), so two taps never interleave their messages. */
   buyerLock?: KeyedLock
-  /** The order desk: a tap on a product's «Order» starts its form. */
-  orders?: BuyDesk
-}
-
-/** What the replier needs from the order desk. */
-export interface BuyDesk {
-  /** A tap on a product's «Order»: the form starts for that product (or goes on, when it is under way). */
-  buy(page: Page, offer: ReplyOffer, template: Template, product: TemplateProduct, tap: { senderId: string; messageId: string | null }): Promise<void>
 }
 
 /** A comment notification, as the webhook reads it. */
@@ -93,10 +69,7 @@ export interface NewComment {
   postId: string
   parentId: string | null
   fromId: string | null
-  /**
-   * Instagram: the commenter's username (for the mention, and to know the account's own comments). Facebook:
-   * their name, for an order they place (the mention uses the id).
-   */
+  /** Instagram: the commenter's username (for the mention, and to know the account's own comments); null on Facebook (the mention uses the id). */
   fromName: string | null
   /** What the comment says (read for the template's questions, then dropped); null without words. */
   text: string | null
@@ -112,12 +85,10 @@ export interface ButtonTap {
   /** The offer the button names ('' for a written reply: the offer waiting for the person is looked for). */
   offerId: string
   /**
-   * What the button asks: the other blocks, a product's pictures, a product's order, or an old offer's pictures.
-   * `written` is no button: the person wrote a message instead of tapping, and the first one brings the other
-   * blocks as the tap on the continue button would.
+   * What the button asks: the other blocks, or an old offer's pictures. `written` is no button: the person wrote a
+   * message instead of tapping, and the first one brings the other blocks as the tap on the continue button would.
    */
-  action: 'more' | 'pictures' | 'buy' | 'legacy' | 'written'
-  productId: string | null
+  action: 'more' | 'legacy' | 'written'
   /** Meta's id for the message or the postback (a notification sent twice carries the same one). */
   mid: string | null
 }
@@ -137,8 +108,6 @@ export interface MessageOutcome {
   offer?: 'offered' | 'dropped' | 'no_recipient' | 'no_taps'
   /** How the first message went: as built, or the plainer form Meta took when it refused a card or a voice note. */
   shape?: 'full' | 'text' | 'plain'
-  /** The order form's button: offered, refused by Meta (the text went alone), or not offered (no taps come back). */
-  order?: 'offered' | 'dropped' | 'no_taps'
 }
 
 /** Why a comment is not answered (counted, not stored). */
@@ -150,11 +119,8 @@ const RETRY_MS = 30_000
 const PARALLEL = 4
 /** After a restart, jobs younger than this are picked up again; older ones are left (the moment has passed). */
 const RESUME_WINDOW_MS = 60 * 60 * 1000
-/** Queue keys: an offer's other blocks, its cards again, a product's pictures, a product's order (a reply job's key is its comment id). */
+/** The queue key of an offer's other blocks (a reply job's key is its comment id). */
 const OFFER_KEY = 'offer:'
-const CARDS_KEY = 'cards:'
-const PICS_KEY = 'pics:'
-const BUY_KEY = 'buy:'
 /** A buyer's taps: at most this many a minute. */
 const TAPS_PER_MINUTE = 20
 /** Meta's ids for taps already taken on are remembered this long (a notification sent twice is one tap). */
@@ -168,8 +134,6 @@ const IG_ID = /^\d{3,40}$/
 const COMMENT_READ_MAX = 2000
 
 const textOf = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.slice(0, COMMENT_READ_MAX) : null)
-/** A Facebook commenter's name, as the notification gives it (kept only with an order they place). */
-const nameOf = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim().slice(0, 100) : null)
 
 /** The comment changes worth a look in a webhook body: new comments on a page's or an Instagram account's posts. */
 export function commentsIn(body: unknown): NewComment[] {
@@ -189,7 +153,7 @@ export function commentsIn(body: unknown): NewComment[] {
       if (object === 'page') {
         if (field !== 'feed' || v.item !== 'comment' || v.verb !== 'add') continue
         if (typeof v.comment_id !== 'string' || typeof v.post_id !== 'string') continue
-        const from = v.from && typeof v.from === 'object' ? (v.from as { id?: unknown; name?: unknown }) : null
+        const from = v.from && typeof v.from === 'object' ? (v.from as { id?: unknown }) : null
         found.push({
           platform: 'facebook',
           pageExternalId: id,
@@ -197,7 +161,8 @@ export function commentsIn(body: unknown): NewComment[] {
           postId: v.post_id,
           parentId: typeof v.parent_id === 'string' ? v.parent_id : null,
           fromId: typeof from?.id === 'string' ? from.id : null,
-          fromName: nameOf(from?.name),
+          // Facebook mentions by id: the commenter's name is not kept.
+          fromName: null,
           text: textOf(v.message),
         })
         continue
@@ -222,21 +187,20 @@ export function commentsIn(body: unknown): NewComment[] {
   return found
 }
 
-/** What a button's payload asks (`WB_MORE:<offer>`, `WB_PICS:<offer>:<product>`, `WB_BUY:<offer>:<product>`, `WB_IMG:<offer>`); null for anything else. */
-export function readTapPayload(payload: string): Pick<ButtonTap, 'action' | 'offerId' | 'productId'> | null {
-  const kinds: [string, ButtonTap['action'], boolean][] = [
-    [MORE_PAYLOAD_PREFIX, 'more', false],
-    [PICTURES_PAYLOAD_PREFIX, 'pictures', true],
-    [BUY_PAYLOAD_PREFIX, 'buy', true],
-    [IMAGE_PAYLOAD_PREFIX, 'legacy', false],
+/**
+ * What a button's payload asks (`WB_MORE:<offer>`, `WB_IMG:<offer>`); null for anything else (a product's buttons
+ * from before products were taken out of Welambot among them).
+ */
+export function readTapPayload(payload: string): Pick<ButtonTap, 'action' | 'offerId'> | null {
+  const kinds: [string, ButtonTap['action']][] = [
+    [MORE_PAYLOAD_PREFIX, 'more'],
+    [IMAGE_PAYLOAD_PREFIX, 'legacy'],
   ]
-  for (const [prefix, action, withProduct] of kinds) {
+  for (const [prefix, action] of kinds) {
     if (!payload.startsWith(prefix)) continue
-    const parts = payload.slice(prefix.length).split(':')
-    const [offerId, productId] = parts
-    if (parts.length !== (withProduct ? 2 : 1) || !offerId || !OFFER_ID.test(offerId)) return null
-    if (withProduct && (!productId || !PRODUCT_ID.test(productId))) return null
-    return { action, offerId, productId: withProduct ? (productId as string) : null }
+    const offerId = payload.slice(prefix.length)
+    if (!OFFER_ID.test(offerId)) return null
+    return { action, offerId }
   }
   return null
 }
@@ -260,8 +224,8 @@ export function tapsIn(body: unknown): ButtonTap[] {
       const { sender, recipient, message, postback } = event as { sender?: unknown; recipient?: unknown; message?: unknown; postback?: unknown }
       let payload: unknown
       let mid: unknown
-      // A message with no quick reply is the person writing: the form's answers are shop.ts's, and the first written
-      // reply is what brings the other blocks when no tap came.
+      // A message with no quick reply is the person writing: the first written reply is what brings the other blocks
+      // when no tap came.
       let written = false
       if (message && typeof message === 'object') {
         const { is_echo: echo, quick_reply: quick, mid: messageId } = message as { is_echo?: unknown; quick_reply?: unknown; mid?: unknown }
@@ -274,7 +238,7 @@ export function tapsIn(body: unknown): ButtonTap[] {
         payload = (postback as { payload?: unknown }).payload
         mid = (postback as { mid?: unknown }).mid
       } else continue
-      const read = written ? ({ action: 'written', offerId: '', productId: null } as const) : typeof payload === 'string' ? readTapPayload(payload) : null
+      const read = written ? ({ action: 'written', offerId: '' } as const) : typeof payload === 'string' ? readTapPayload(payload) : null
       if (!read) continue
       const senderId = sender && typeof sender === 'object' ? (sender as { id?: unknown }).id : undefined
       if (typeof senderId !== 'string' || !senderId) continue
@@ -291,7 +255,7 @@ export function tapsIn(body: unknown): ButtonTap[] {
 /** One of the texts, at random. */
 export const pickReply = (replies: readonly string[], random: () => number) => replies[Math.min(replies.length - 1, Math.floor(random() * replies.length))] ?? ''
 
-/** Whether a page's plan is a paid one (questions, Arabic and order forms are not in the free plan). */
+/** Whether a page's plan is a paid one (questions and Arabic are not in the free plan). */
 export const paidPlan = (page: Pick<Page, 'plan'>): boolean => Boolean(page.plan && page.plan.packageId !== 'free')
 
 const sameName = (a: string, b: string) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase()
@@ -303,11 +267,10 @@ export class Replier {
   /** Keys queued or running: a second tap for the same work waits for the first (a double tap sends once). */
   private readonly active = new Set<string>()
   private readonly pageLock = new KeyedLock()
-  /** Each buyer's work, one thing at a time: shared with the order desk. */
+  /** Each buyer's work, one thing at a time. */
   private readonly buyerLock: KeyedLock
   private readonly tapLimit: RateLimiter
-  /** Taps waiting for the queue (a card's «Order»), by their key; and Meta's ids of the taps taken on. */
-  private readonly buys = new Map<string, ButtonTap>()
+  /** Meta's ids of the taps taken on. */
   private readonly seen = new Map<string, number>()
   private readonly timers = new Set<ReturnType<typeof setTimeout>>()
   private running = 0
@@ -366,7 +329,7 @@ export class Replier {
     if (!(await this.withinLimit(page, setting))) return 'over_limit'
     // What the comment asks (read now: its words are not kept).
     const template = await store.findTemplate(setting.templateId)
-    const ask: CommentAsk = template ? readComment(template, comment.text, { paid: paidPlan(page), platform: comment.platform }) : { topics: [], order: false, lang: 'ckb' }
+    const ask: CommentAsk = template ? readComment(template, comment.text, { paid: paidPlan(page) }) : { topics: [], lang: 'ckb' }
     const job: ReplyJob = {
       id: comment.commentId,
       pageId: page.id,
@@ -379,7 +342,6 @@ export class Replier {
       liked: false,
       messaged: false,
       ...(ask.topics.length ? { topics: ask.topics } : {}),
-      ...(ask.order ? { order: true } : {}),
       lang: ask.lang,
       error: null,
       createdAt: at,
@@ -401,8 +363,7 @@ export class Replier {
    * Taps on a private message's buttons. Each names an offer of ours and must come from the person it was made
    * for and in time (7 days after their comment); one that does not gets one polite line asking to comment
    * again. A buyer's taps are limited to 20 a minute, and a notification Meta sends twice is one tap. Then the
-   * work: the other blocks (once per offer; a second tap on the same button sends the product cards again), a
-   * product's other pictures, a product's order. Returns how many were taken on.
+   * work: the other blocks, once per offer. Returns how many were taken on.
    */
   async receiveTaps(taps: readonly ButtonTap[]): Promise<{ offers: number; ignored: number }> {
     const { store, record, now } = this.options
@@ -450,18 +411,13 @@ export class Replier {
         ignored += 1
         continue
       }
-      if (tap.action === 'buy') this.buys.set(key, tap)
       offers += 1
       this.enqueue(key)
     }
     return { offers, ignored }
   }
 
-  /**
-   * What a person's written message brings: the other blocks of the offer waiting for them at this page, once, unless
-   * an order form of theirs is under way (their words are its answers: the blocks are never pushed into the middle of
-   * the form). The queue key of that work, or null.
-   */
+  /** What a person's written message brings: the other blocks of the offer waiting for them at this page, once. The queue key of that work, or null. */
   private async waitingFor(tap: ButtonTap): Promise<string | null> {
     const { store, now } = this.options
     let page: Page | null = null
@@ -471,9 +427,7 @@ export class Replier {
     }
     if (!page || page.status !== 'active') return null
     const offer = await store.findWaitingReplyOffer(page.id, tap.senderId, now())
-    if (!offer) return null
-    const under = await store.openShopOrder(page.id, tap.senderId, new Date(now().getTime() - CONVERSATION_WINDOW_MS))
-    return under?.step ? null : `${OFFER_KEY}${offer.id}`
+    return offer ? `${OFFER_KEY}${offer.id}` : null
   }
 
   /** The queue key for a tap's work (null: nothing to do). */
@@ -484,12 +438,8 @@ export class Replier {
       case 'written':
         return null
       case 'more':
-        // The first tap sends the other blocks; one after they went sends the product cards again; one while they are going, nothing.
-        return offer.status === 'pending' ? `${OFFER_KEY}${offer.id}` : offer.status === 'sent' ? `${CARDS_KEY}${offer.id}` : null
-      case 'pictures':
-        return `${PICS_KEY}${offer.id}:${tap.productId}`
-      case 'buy':
-        return `${BUY_KEY}${offer.id}:${tap.productId}`
+        // The first tap sends the other blocks; one while they are going, or after they went, nothing.
+        return offer.status === 'pending' ? `${OFFER_KEY}${offer.id}` : null
     }
   }
 
@@ -546,7 +496,6 @@ export class Replier {
     this.queue.length = 0
     this.queued.clear()
     this.active.clear()
-    this.buys.clear()
     this.settle()
   }
 
@@ -594,9 +543,6 @@ export class Replier {
 
   private async work(id: string): Promise<void> {
     if (id.startsWith(OFFER_KEY)) return this.sendOffer(id.slice(OFFER_KEY.length))
-    if (id.startsWith(CARDS_KEY)) return this.sendCardsAgain(id.slice(CARDS_KEY.length))
-    if (id.startsWith(PICS_KEY)) return this.sendPictures(id.slice(PICS_KEY.length))
-    if (id.startsWith(BUY_KEY)) return this.order(id)
     const { store } = this.options
     const job = await store.findReplyJob(id)
     if (!job || job.status !== 'pending') return
@@ -622,8 +568,8 @@ export class Replier {
     const attempts = job.attempts + 1
     await store.updateReplyJob(job.id, { attempts }, now())
     const done = { replied: job.replied, liked: job.liked, messaged: job.messaged }
-    // What it gets: the order form, the answers to its questions, or the template's usual replies. Buttons (the
-    // order form's, the pictures') only where their taps come back: the page sends its messages to the app.
+    // What it gets: the answers to its questions, or the template's usual replies. The continue button only where
+    // its tap comes back: the page sends its messages to the app.
     const planned = planAnswer(template, job, { paid: paidPlan(page), platform, random: this.options.random ?? Math.random, taps: link.fields.includes('messages') })
     const wantsMessage = planned.message !== null
     let author: Author = 'unknown'
@@ -677,9 +623,8 @@ export class Replier {
         dmCode: message.code ?? null,
         dmSubcode: message.subcode ?? null,
         offer: message.offer ?? null,
-        ...(message.order ? { order: message.order } : {}),
         ...(message.shape && message.shape !== 'full' ? { shape: message.shape } : {}),
-        // What answered it (the order form, its questions, the usual replies) and how many questions it asked.
+        // What answered it (its questions, or the usual replies) and how many questions it asked.
         by: planned.by,
         asked: job.topics?.length ?? 0,
         like,
@@ -761,9 +706,9 @@ export class Replier {
 
   /**
    * The one private reply, and Meta's answer to it: the owner's first block, as sequence.ts builds it for the
-   * platform. When other blocks follow, its button carries them, and an offer is kept for the person it reached;
-   * with the order form, the form's button, and an offer for its tap. A card or a voice note Meta will not take
-   * as the private reply goes as text with quick replies, as on Instagram; buttons it will not take, as the text
+   * platform. When other blocks follow, its button carries them, and an offer is kept for the person it reached.
+   * A card or a voice note Meta will not take as the private reply goes as text with quick replies, as on
+   * Instagram; buttons it will not take, as the text
    * alone (the message is still unused after such a refusal). 'blocked': Meta will not deliver it to this
    * commenter (a Page, or a person whose settings or Messenger block it); 'failed': another refusal, kept with
    * its code. Busy, "too many calls" and a token that no longer works are thrown, for the retry and the reconnect.
@@ -777,8 +722,7 @@ export class Replier {
     const postbacks = tapsArrive && link.fields.includes('messaging_postbacks')
     const lang = job.lang === 'ar' ? 'ar' : 'ckb'
     const offerId = tapsArrive ? newId('io') : null
-    const orderId = planned.order && tapsArrive && platform === 'facebook' ? newId('oo') : null
-    const context = { platform, offerId, orderId, mediaUrl: (id: string) => mediaUrl(facebook.apiUrl, id) }
+    const context = { platform, offerId, mediaUrl: (id: string) => mediaUrl(facebook.apiUrl, id) }
     const full = buildFirst(planned, { ...context, cards: platform === 'facebook' && postbacks, voiceNote: platform === 'facebook' })
     const attempts: First[] = [full]
     // Text with quick replies, the shape every platform takes, when a card or a voice note is refused.
@@ -806,24 +750,6 @@ export class Replier {
         sent = await graph.privateReply(sender, token, job.id, { text })
         shape = 'plain'
       }
-      if (planned.order) {
-        if (!orderId) return { outcome: 'sent', order: 'no_taps' }
-        if (!used?.usesOrder) return { outcome: 'sent', order: 'dropped', shape }
-        // The buyer's name stays with the offer (and the order they place), not with the job.
-        const offer: OrderOffer = {
-          id: orderId,
-          pageId: page.id,
-          postId: job.postId,
-          templateId: template.id,
-          buyerName: job.fromName ?? '',
-          commentId: job.id,
-          lang,
-          status: 'pending',
-          createdAt: now(),
-        }
-        await store.addOrderOffer(offer)
-        return { outcome: 'sent', order: 'offered', shape }
-      }
       if (!offerId) return planned.noTaps ? { outcome: 'sent', offer: 'no_taps', shape } : { outcome: 'sent', shape }
       if (!used?.usesOffer) return shape === 'plain' && full.usesOffer ? { outcome: 'sent', offer: 'dropped', shape } : { outcome: 'sent', shape }
       if (!sent.recipientId) return { outcome: 'sent', offer: 'no_recipient', shape }
@@ -835,8 +761,6 @@ export class Replier {
         recipientId: sent.recipientId,
         commentId: job.id,
         postId: job.postId,
-        // Orders are Facebook's: a commenter's Instagram username is not kept with the offer.
-        buyerName: platform === 'facebook' ? (job.fromName ?? '') : '',
         lang,
         templateId: template.id,
         rest: used.rest,
@@ -884,29 +808,17 @@ export class Replier {
     return { link, token }
   }
 
-  /** Whether product cards carry «Order»: Facebook, a paid plan, the template's order form on. */
-  private cardsOrder(page: Page, template: Template): boolean {
-    return page.platform === 'facebook' && paidPlan(page) && orderable(template)
-  }
-
-  /** A stored file's public address for each file still there (the owner may have deleted it): the cards and blocks use only those. */
+  /** A stored file's public address for each file still there (the owner may have deleted it): the blocks use only those. */
   private async urlsOf(page: Page, ids: readonly string[]): Promise<(id: string) => string | null> {
     const known = new Set((await this.options.store.findOwnMedia(page.ownerId, ids)).map((media) => media.id))
     return (id) => (known.has(id) ? mediaUrl(this.options.facebook.apiUrl, id) : null)
   }
 
-  /** What an offer's snapshot needs to become messages, with the template as it is now. */
-  private async contextOf(offer: ReplyOffer, page: Page, template: Template): Promise<RestContext> {
+  /** What an offer's snapshot needs to become messages: the files that are still there. */
+  private async contextOf(offer: ReplyOffer, page: Page): Promise<RestContext> {
     const rest = offer.rest
-    const ids = [...(rest?.voice ? [rest.voice] : []), ...(rest?.images ?? []), ...template.products.flatMap((product) => product.images)]
-    return {
-      platform: page.platform,
-      lang: offer.lang,
-      offerId: offer.id,
-      products: template.products,
-      order: this.cardsOrder(page, template),
-      mediaUrl: await this.urlsOf(page, ids),
-    }
+    const ids = [...(rest?.voice ? [rest.voice] : []), ...(rest?.images ?? [])]
+    return { mediaUrl: await this.urlsOf(page, ids) }
   }
 
   /** The page's key for a buyer: their messages are sent one thing at a time, whichever of the page's workers sends them. */
@@ -914,36 +826,19 @@ export class Replier {
     return `${page.externalId}:${buyerId}`
   }
 
-  /** One message of a sequence. The order line makes an offer for its «Order» button (the form's own product). */
-  private async sendStep(page: Page, token: string, offer: ReplyOffer, template: Template, step: Step): Promise<void> {
-    const { graph, store, now } = this.options
+  /** One message of a sequence. */
+  private async sendStep(page: Page, token: string, offer: ReplyOffer, step: Step): Promise<void> {
+    const graph = this.options.graph as Graph
     const sender = page.externalId as string
     const platform = page.platform
     const to = offer.recipientId
     switch (step.kind) {
-      case 'text': {
-        if (!step.order) return (graph as Graph).sendMessage(sender, token, to, { text: fitText(step.text, platform) }, platform)
-        const orderOffer: OrderOffer = {
-          id: newId('oo'),
-          pageId: page.id,
-          postId: offer.postId,
-          templateId: template.id,
-          buyerName: offer.buyerName,
-          commentId: offer.commentId,
-          lang: offer.lang,
-          status: 'pending',
-          createdAt: now(),
-        }
-        await store.addOrderOffer(orderOffer)
-        const button = { title: APP_TEXTS[offer.lang].orderButton, payload: `${ORDER_PAYLOAD_PREFIX}${orderOffer.id}` }
-        return (graph as Graph).sendMessage(sender, token, to, { text: fitText(step.text, platform), buttons: [button] }, platform)
-      }
+      case 'text':
+        return graph.sendMessage(sender, token, to, { text: fitText(step.text, platform) }, platform)
       case 'voice':
-        return (graph as Graph).sendAttachment(platform, sender, token, to, { type: 'audio', url: step.url })
+        return graph.sendAttachment(platform, sender, token, to, { type: 'audio', url: step.url })
       case 'images':
-        return (graph as Graph).sendImages(platform, sender, token, to, step.urls)
-      case 'card':
-        return (graph as Graph).sendCards(platform, sender, token, to, [step.card])
+        return graph.sendImages(platform, sender, token, to, step.urls)
     }
   }
 
@@ -971,17 +866,12 @@ export class Replier {
     if (!offer.rest) return this.deliverPictures(offer, page, channel)
     const template = await store.findTemplate(offer.templateId)
     if (!template || template.ownerId !== page.ownerId) return this.endOffer(offer, 'failed', 'no_template', page)
-    const context = await this.contextOf(offer, page, template)
-    const steps = restSteps(offer.rest, context)
-    // The order line closes the sequence when the form is still on (its own product: the form may have been changed since).
-    const form = template.order
-    if (offer.rest.order && form?.on && form.product && this.cardsOrder(page, template)) steps.push(closingLine(offer.lang, form.product, form.price))
+    const steps = restSteps(offer.rest, await this.contextOf(offer, page))
     if (!steps.length) return this.endOffer(offer, 'failed', 'nothing_to_send', page)
     const attempts = offer.attempts + 1
-    let skipped = 0
     for (let at = Math.min(offer.progress, steps.length); at < steps.length; at++) {
       try {
-        await this.sendStep(page, token, offer, template, steps[at] as Step)
+        await this.sendStep(page, token, offer, steps[at] as Step)
       } catch (error) {
         if (!(error instanceof GraphError)) {
           // Back to waiting where it stopped, so the next start goes on from there.
@@ -998,20 +888,14 @@ export class Replier {
           this.later(`${OFFER_KEY}${offer.id}`, RETRY_MS * attempts)
           return
         }
-        // A card Meta will not take ("invalid parameter") is skipped (kinds and codes only in the log) and the rest goes on;
-        // anything else it refuses (a voice note, a picture, a permission) ends the sequence, kept as failed with the code.
-        if ((steps[at] as Step).kind === 'card' && this.refused(error)) {
-          skipped += 1
-          log.warn('reply.step_skipped', { offer: offer.id, page: page.id, kind: (steps[at] as Step).kind, code: error.code, subcode: error.subcode })
-        } else {
-          log.warn('reply.sequence_failed', { offer: offer.id, page: page.id, code: error.code, subcode: error.subcode, message: error.message })
-          return this.endOffer({ ...offer, attempts, progress: at }, 'failed', `graph_${error.code}`, page, { code: error.code, subcode: error.subcode })
-        }
+        // Anything else Meta refuses (a voice note, a picture, a permission) ends the sequence, kept as failed with the code.
+        log.warn('reply.sequence_failed', { offer: offer.id, page: page.id, code: error.code, subcode: error.subcode, message: error.message })
+        return this.endOffer({ ...offer, attempts, progress: at }, 'failed', `graph_${error.code}`, page, { code: error.code, subcode: error.subcode })
       }
       await store.updateReplyOffer(offer.id, { progress: at + 1 }, now())
     }
     await store.updateReplyOffer(offer.id, { status: 'sent', attempts, error: null, sentAt: now(), progress: steps.length }, now())
-    this.options.record?.('facebook.sequence', page.ownerId, { platform: page.platform, pageId: page.id, status: 'sent', messages: steps.length - skipped, skipped })
+    this.options.record?.('facebook.sequence', page.ownerId, { platform: page.platform, pageId: page.id, status: 'sent', messages: steps.length, skipped: 0 })
   }
 
   /** An offer made before blocks: its pictures in one message, as it always went. */
@@ -1045,100 +929,6 @@ export class Replier {
     }
     await store.updateReplyOffer(offer.id, { status: 'sent', attempts, error: null, sentAt: now() }, now())
     this.options.record?.('facebook.sequence', page.ownerId, { platform: page.platform, pageId: page.id, status: 'sent', messages: 1, skipped: 0 })
-  }
-
-  /** The loaded pieces a tap's work needs (an offer that is still its person's and in time, its page, channel and template), or null. */
-  private async tapWork(offerId: string): Promise<{ offer: ReplyOffer; page: Page; channel: { link: PageLink; token: string }; template: Template } | null> {
-    const { store } = this.options
-    const offer = await store.findReplyOffer(offerId)
-    if (!offer?.rest) return null
-    const page = await store.findPage(offer.pageId)
-    if (!page) return null
-    const channel = await this.channelOf(page)
-    if (typeof channel === 'string') return null
-    const template = await store.findTemplate(offer.templateId)
-    if (!template || template.ownerId !== page.ownerId) return null
-    return { offer, page, channel, template }
-  }
-
-  /** A second tap on the continue button of a sequence that went: the product cards again, not the text and voice. */
-  private async sendCardsAgain(offerId: string): Promise<void> {
-    const work = await this.tapWork(offerId)
-    if (!work || work.offer.status !== 'sent' || !work.offer.rest?.products.length) return
-    const { offer, page, channel, template } = work
-    await this.buyerLock.run(this.buyerKey(page, offer.recipientId), async () => {
-      const steps = cardSteps(offer.rest?.products ?? [], await this.contextOf(offer, page, template))
-      await this.sendSome(page, channel, offer, template, steps)
-    })
-  }
-
-  /** Sends messages one after another until one fails (the buyer can tap again): kinds and codes only in the log. */
-  private async sendSome(page: Page, channel: { link: PageLink; token: string }, offer: ReplyOffer, template: Template, steps: readonly Step[]): Promise<void> {
-    for (const step of steps) {
-      try {
-        await this.sendStep(page, channel.token, offer, template, step)
-      } catch (error) {
-        if (!(error instanceof GraphError)) throw error
-        if (error.tokenGone) await this.tokenGone(channel.link)
-        this.options.log.warn('reply.tap_failed', { offer: offer.id, page: page.id, kind: step.kind, code: error.code, subcode: error.subcode })
-        // A card Meta will not take is skipped; any other refusal ends this answer.
-        if (!this.refused(error)) return
-      }
-    }
-  }
-
-  /** A card's «More pictures»: the product's other pictures in one message, then its «Order» line (Facebook, form on, in stock). */
-  private async sendPictures(key: string): Promise<void> {
-    const [offerId, productId] = key.split(':')
-    const work = await this.tapWork(offerId ?? '')
-    if (!work || !productId) return
-    const { offer, page, channel, template } = work
-    const product = template.products.find((item) => item.id === productId)
-    if (!product) return
-    const { graph, log } = this.options
-    await this.buyerLock.run(this.buyerKey(page, offer.recipientId), async () => {
-      // The card showed the first picture (on Instagram only the cards do: its first message is text).
-      const shown = page.platform === 'facebook' || Boolean(offer.rest?.products.includes(product.id))
-      const urls = picturesOf(product, { skipFirst: shown, mediaUrl: await this.urlsOf(page, product.images) })
-      if (!urls.length) return
-      const sender = page.externalId as string
-      try {
-        await (graph as Graph).sendImages(page.platform, sender, channel.token, offer.recipientId, urls)
-        if (product.inStock && this.cardsOrder(page, template)) {
-          const words = APP_TEXTS[offer.lang]
-          const name = offer.lang === 'ar' && product.nameAr.trim() ? product.nameAr.trim() : product.name
-          const button = { title: words.orderButton, payload: `${BUY_PAYLOAD_PREFIX}${offer.id}:${product.id}` }
-          await (graph as Graph).sendMessage(sender, channel.token, offer.recipientId, { text: words.pictureLine(name, product.price), buttons: [button] }, page.platform)
-        }
-      } catch (error) {
-        if (!(error instanceof GraphError)) throw error
-        if (error.tokenGone) await this.tokenGone(channel.link)
-        log.warn('reply.pictures_failed', { offer: offer.id, page: page.id, code: error.code, subcode: error.subcode })
-      }
-    })
-  }
-
-  /** A card's «Order»: in stock, the order form starts for that product (shop.ts); out of stock, the buyer is told, and shown the kinds that are left. */
-  private async order(key: string): Promise<void> {
-    const tap = this.buys.get(key)
-    this.buys.delete(key)
-    const [offerId, productId] = key.slice(BUY_KEY.length).split(':')
-    const work = await this.tapWork(offerId ?? '')
-    if (!tap || !work || !productId || work.page.platform !== 'facebook') return
-    const { offer, page, channel, template } = work
-    const product = template.products.find((item) => item.id === productId)
-    if (!product?.inStock) {
-      await this.buyerLock.run(this.buyerKey(page, offer.recipientId), async () => {
-        const rest = offer.rest as NonNullable<ReplyOffer['rest']>
-        const ids = rest.products.length ? rest.products : template.products.map((item) => item.id)
-        const cards = cardSteps(ids, await this.contextOf(offer, page, template))
-        const left = cards.some((step) => step.kind === 'card')
-        const steps: Step[] = left ? [{ kind: 'text', text: APP_TEXTS[offer.lang].ranOut }, ...cards] : cards
-        await this.sendSome(page, channel, offer, template, steps)
-      })
-      return
-    }
-    await this.options.orders?.buy(page, offer, template, product, { senderId: tap.senderId, messageId: tap.mid })
   }
 
   private async endOffer(offer: ReplyOffer, status: 'failed', error: string, page: Page | null, extra: Record<string, unknown> = {}): Promise<void> {

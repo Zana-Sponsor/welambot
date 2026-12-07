@@ -3,7 +3,6 @@ import { MongoClient, MongoServerError, type Collection, type Db, type Filter, t
 import type { Logger } from './log.ts'
 import { type StoredTemplate, withParts } from './answers.ts'
 import { DEFAULT_PACKAGES, freeDaysOf, UNLIMITED_PLANS_UPDATE, UNLIMITED_POSTS } from './packages.ts'
-import { newOrderCode } from './security.ts'
 import {
   ConflictError,
   defined,
@@ -15,8 +14,6 @@ import {
   type PageQuery,
   type PlanState,
   type ReplyJobPatch,
-  type ShopOrderPatch,
-  type ShopOrderQuery,
   type SpecialOfferPatch,
   type Store,
   type UserPatch,
@@ -27,13 +24,13 @@ import type {
   AppSettings,
   AuditEntry,
   EventKind,
+  FreeMark,
   ReplyOffer,
   LogEvent,
   Media,
   Notice,
   NoticeKind,
   Order,
-  OrderOffer,
   OrderStatus,
   Package,
   PackageChanges,
@@ -49,9 +46,6 @@ import type {
   ReplyStatRow,
   Role,
   Session,
-  ShopOrder,
-  ShopOrderStatus,
-  ShopReceipt,
   SpecialOffer,
   SpecialOfferStatus,
   Template,
@@ -81,33 +75,8 @@ type ReplyJobDoc = Doc<ReplyJob>
 type MediaDoc = Doc<Media>
 type OfferDoc = Doc<ReplyOffer>
 type SpecialOfferDoc = Doc<SpecialOffer>
-type OrderOfferDoc = Doc<OrderOffer>
-type ShopOrderDoc = Doc<ShopOrder>
-type ShopReceiptDoc = Doc<ShopReceipt>
+type FreeMarkDoc = Doc<FreeMark>
 
-/** Orders kept before codes, more questions, waiting messages and products: none of them (codes come in migrate()). */
-const toShopOrder = (doc: ShopOrderDoc): ShopOrder => {
-  const order = fromDoc<ShopOrder>(doc)
-  return {
-    ...order,
-    code: order.code ?? '',
-    model: order.model ?? null,
-    age: order.age ?? null,
-    flavor: order.flavor ?? null,
-    weight: order.weight ?? null,
-    date: order.date ?? null,
-    message: order.message ?? null,
-    productId: order.productId ?? null,
-    pending: Array.isArray(order.pending) ? order.pending : [],
-  }
-}
-
-/** Receipts' bytes come back from the driver as its Binary: a Buffer again (bytesOf, below). */
-/** Receipts kept before PDFs are pictures (`image/png`). */
-const toReceipt = (doc: ShopReceiptDoc): ShopReceipt => {
-  const receipt = fromDoc<ShopReceipt>(doc)
-  return { ...receipt, type: receipt.type ?? 'image/png', data: bytesOf((doc as { data?: unknown }).data) }
-}
 interface SettingsDoc extends AppSettings {
   _id: 'app'
 }
@@ -139,6 +108,9 @@ function toDoc<T extends { id: string }>(item: T): Doc<T> {
 /** Accounts made before phones were kept have no phone field. */
 const toUser = (doc: UserDoc): User => ({ ...fromDoc<User>(doc), phone: doc.phone ?? null })
 
+/** Offers sent before the weekly offer have no percent: an admin's, for one package at its price. */
+const offerOf = (doc: SpecialOfferDoc): SpecialOffer => ({ ...fromDoc<SpecialOffer>(doc), percent: typeof doc.percent === 'number' ? doc.percent : null })
+
 /** Packages saved before the free plan could be turned off and counted in days: on, a month's days. */
 const toPackage = (doc: PackageDoc): Package => {
   const pkg = fromDoc<Package>(doc)
@@ -162,8 +134,8 @@ const toNotice = (doc: NoticeDoc): Notice => {
 }
 
 /**
- * Templates saved before pictures, questions, Arabic, order forms, blocks, voice and products read with defaults,
- * and the fields of before blocks (`dmSend`, `imageButton`) become blocks (answers.ts: no one-off change of the database).
+ * Templates saved before pictures, questions, Arabic, blocks and voice read with defaults, and the fields of
+ * before blocks (`dmSend`, `imageButton`) become blocks (answers.ts: no one-off change of the database).
  */
 const toTemplate = (doc: TemplateDoc): Template => withParts(fromDoc<StoredTemplate>(doc))
 
@@ -195,7 +167,6 @@ const toReplyOffer = (doc: OfferDoc): ReplyOffer => {
     ...offer,
     platform: offer.platform ?? 'facebook',
     postId: offer.postId ?? '',
-    buyerName: offer.buyerName ?? '',
     lang: offer.lang ?? 'ckb',
     templateId: offer.templateId ?? '',
     rest: offer.rest ?? null,
@@ -222,8 +193,6 @@ const toLink = ({ _id, ...rest }: LinkDoc): PageLink => ({ pageId: _id, ...rest,
 
 /** Offers are kept a month, like the comments they came from. */
 const OFFERS_KEEP_SECONDS = 31 * 24 * 60 * 60
-/** Orders a buyer started and never sent go after a month (the owner may still call those who left a number). */
-const UNSENT_ORDERS_KEEP_SECONDS = 30 * 24 * 60 * 60
 
 function planFilter(plan: PlanState | undefined, now: Date): Record<string, unknown> {
   if (plan === 'none') return { plan: null }
@@ -251,11 +220,9 @@ export class MongoStore implements Store {
   private readonly media: Collection<MediaDoc>
   private readonly offers: Collection<OfferDoc>
   private readonly specialOffers: Collection<SpecialOfferDoc>
-  private readonly orderOffers: Collection<OrderOfferDoc>
-  private readonly shopOrders: Collection<ShopOrderDoc>
-  private readonly shopReceipts: Collection<ShopReceiptDoc>
   private readonly pushSubscriptions: Collection<PushSubscriptionDoc>
   private readonly pushKeys: Collection<PushKeysDoc>
+  private readonly freeMarks: Collection<FreeMarkDoc>
 
   constructor(client: MongoClient) {
     this.client = client
@@ -276,11 +243,9 @@ export class MongoStore implements Store {
     this.media = this.db.collection<MediaDoc>('media')
     this.offers = this.db.collection<OfferDoc>('image_offers')
     this.specialOffers = this.db.collection<SpecialOfferDoc>('special_offers')
-    this.orderOffers = this.db.collection<OrderOfferDoc>('order_offers')
-    this.shopOrders = this.db.collection<ShopOrderDoc>('shop_orders')
-    this.shopReceipts = this.db.collection<ShopReceiptDoc>('shop_receipts')
     this.pushSubscriptions = this.db.collection<PushSubscriptionDoc>('push_subscriptions')
     this.pushKeys = this.db.collection<PushKeysDoc>('settings')
+    this.freeMarks = this.db.collection<FreeMarkDoc>('free_marks')
   }
 
   /** Indexes (unique e-mails, records that remove themselves after a while) and the starting packages. */
@@ -327,24 +292,14 @@ export class MongoStore implements Store {
     // The first written reply of a person finds the offer waiting for them.
     await this.offers.createIndex({ pageId: 1, recipientId: 1, status: 1, createdAt: -1 })
     await this.specialOffers.createIndex({ pageId: 1, status: 1, createdAt: -1 })
+    // The weekly offer: which customers had one lately (weekly-offers.ts).
+    await this.specialOffers.createIndex({ userId: 1, createdAt: -1 })
     await this.templates.createIndex({ 'topics.images': 1 })
-    // What the media sweep asks: is a recording or a product's picture still used by a template.
-    await this.templates.createIndex({ 'products.images': 1 })
+    // What the media sweep asks: is a recording still used by a template.
     await this.templates.createIndex({ 'voice.media': 1 })
     await this.templates.createIndex({ 'voice.mediaAr': 1 })
     await this.templates.createIndex({ 'topics.voice.media': 1 })
     await this.templates.createIndex({ 'topics.voice.mediaAr': 1 })
-    await this.orderOffers.createIndex({ createdAt: 1 }, { expireAfterSeconds: OFFERS_KEEP_SECONDS })
-    await this.shopOrders.createIndex({ ownerId: 1, pageId: 1, createdAt: -1 })
-    await this.shopOrders.createIndex({ pageId: 1, status: 1, createdAt: -1 })
-    await this.shopOrders.createIndex({ status: 1, createdAt: -1 })
-    await this.shopOrders.createIndex({ pageId: 1, buyerId: 1, status: 1, lastBuyerAt: -1 })
-    await this.shopOrders.createIndex({ updatedAt: 1 }, { expireAfterSeconds: UNSENT_ORDERS_KEEP_SECONDS, partialFilterExpression: { status: 'incomplete' } })
-    // An order's code is its own (orders kept before codes get theirs in migrate()).
-    await this.shopOrders.createIndex({ code: 1 }, { unique: true, partialFilterExpression: { code: { $type: 'string' } } })
-    await this.shopReceipts.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
-    await this.shopReceipts.createIndex({ orderId: 1 })
-    await this.shopReceipts.createIndex({ ownerId: 1 })
     // The 2-month package arrives with the unlimited plans: when it is not there yet, the packages saved
     // before become those plans (once).
     const unlimitedBefore = Boolean(await this.packages.findOne({ _id: 'pro2' }))
@@ -374,7 +329,7 @@ export class MongoStore implements Store {
   /**
    * Brings records saved by earlier versions up to date (each step changes only records that lack the field,
    * so running it again does nothing): the free plan's switch and days, whether each page has had its free
-   * plan, and the kind of each notice.
+   * plan, and the kind of each notice; and takes out what products and order forms kept (retireShop).
    */
   private async migrate(): Promise<void> {
     await this.packages.updateMany(where<PackageDoc>({ enabled: { $exists: false } }), { $set: { enabled: true } })
@@ -394,19 +349,50 @@ export class MongoStore implements Store {
     // for the messages too).
     await this.links.updateMany(where<LinkDoc>({ fields: { $exists: false }, subscribed: true }), { $set: { fields: ['feed'] } })
     await this.links.updateMany(where<LinkDoc>({ fields: { $exists: false } }), { $set: { fields: [] } })
-    // Orders from before codes: one each (another if it is taken), and no waiting messages.
-    const uncoded = await this.shopOrders.find(where<ShopOrderDoc>({ code: { $not: { $type: 'string' } } }), { projection: { _id: 1 } }).toArray()
-    for (const doc of uncoded) {
-      for (let attempt = 0; ; attempt++) {
-        try {
-          await this.shopOrders.updateOne(where<ShopOrderDoc>({ _id: doc._id, code: { $not: { $type: 'string' } } }), { $set: { code: newOrderCode() } })
-          break
-        } catch (error) {
-          if (!(error instanceof MongoServerError && error.code === 11000) || attempt >= 4) throw error
-        }
+    await this.retireShop()
+  }
+
+  /**
+   * Products, order forms and buyers' orders were taken out of Welambot (December 2026): what they kept goes,
+   * for good, the first time this version starts (each step finds nothing the next time). The buyers' orders,
+   * their receipts and the order forms' buttons (their three collections), the notices of new orders and the log's
+   * lines about orders, the templates' products and order forms (a products block with them: a private message
+   * left with no block is turned off), what offers and comments kept for them (product cards still to send, the
+   * commenter's name, the mark of a comment that asked to order), and the products' pictures nothing else uses.
+   */
+  private async retireShop(): Promise<void> {
+    const kept = new Set((await this.db.listCollections({}, { nameOnly: true }).toArray()).map((item: { name: string }) => item.name))
+    for (const name of ['shop_orders', 'shop_receipts', 'order_offers']) if (kept.has(name)) await this.db.dropCollection(name)
+    await this.notices.deleteMany(where<NoticeDoc>({ kind: 'shop_order' }))
+    // What happened to orders (never a buyer's details): the log's activity lines named `shop.…`.
+    await this.events.deleteMany(where<EventDoc>({ kind: 'activity', action: { $regex: '^shop\\.' } }))
+    // The products' pictures, read before the products leave their templates.
+    const holders = (await this.templates.find(where<TemplateDoc>({ 'products.0': { $exists: true } }), { projection: { products: 1 } }).toArray()) as { products?: { images?: unknown }[] }[]
+    const found = new Set<string>()
+    for (const doc of holders) {
+      for (const product of doc.products ?? []) {
+        for (const id of Array.isArray(product.images) ? product.images : []) if (typeof id === 'string') found.add(id)
       }
     }
-    await this.shopOrders.updateMany(where<ShopOrderDoc>({ pending: { $not: { $type: 'array' } } }), { $set: { pending: [] } })
+    const pictures = [...found]
+    // Dotted paths and $pull/$unset of fields the types no longer have: the driver's types cannot follow them (see where).
+    await this.templates.updateMany(where<TemplateDoc>({ blocks: 'products' }), { $pull: { blocks: 'products' } } as unknown as UpdateFilter<TemplateDoc>)
+    await this.templates.updateMany(where<TemplateDoc>({ dm: true, blocks: { $size: 0 } }), { $set: { dm: false } })
+    await this.templates.updateMany(where<TemplateDoc>({ $or: [{ products: { $exists: true } }, { order: { $exists: true } }] }), { $unset: { products: '', order: '' } } as unknown as UpdateFilter<TemplateDoc>)
+    await this.offers.updateMany(where<OfferDoc>({ 'rest.blocks': 'products' }), { $pull: { 'rest.blocks': 'products' } } as unknown as UpdateFilter<OfferDoc>)
+    await this.offers.updateMany(
+      where<OfferDoc>({ $or: [{ 'rest.products': { $exists: true } }, { 'rest.order': { $exists: true } }, { buyerName: { $exists: true } }] }),
+      { $unset: { 'rest.products': '', 'rest.order': '', buyerName: '' } } as unknown as UpdateFilter<OfferDoc>,
+    )
+    await this.replyJobs.updateMany(where<ReplyJobDoc>({ order: { $exists: true } }), { $unset: { order: '' } } as unknown as UpdateFilter<ReplyJobDoc>)
+    // A Facebook commenter's name was kept for an order they might place: no longer (Instagram's usernames stay, for the mention).
+    await this.replyJobs.updateMany(where<ReplyJobDoc>({ fromName: { $type: 'string' }, _id: { $regex: '_' } }), { $set: { fromName: null } })
+    if (pictures.length) {
+      const used = await this.mediaUsed(pictures)
+      await this.deleteMedia(pictures.filter((id) => !used.has(id)))
+    }
+    const indexes = await this.templates.listIndexes().toArray()
+    if (indexes.some((index: { name?: string }) => index.name === 'products.images_1')) await this.templates.dropIndex('products.images_1')
   }
 
   /** For the database tests only: removes the throwaway database they made. */
@@ -637,7 +623,7 @@ export class MongoStore implements Store {
 
   async findSpecialOffer(id: string): Promise<SpecialOffer | null> {
     const doc = await this.specialOffers.findOne({ _id: id })
-    return doc ? fromDoc<SpecialOffer>(doc) : null
+    return doc ? offerOf(doc) : null
   }
 
   async openSpecialOffers(pageIds: readonly string[]): Promise<SpecialOffer[]> {
@@ -648,14 +634,20 @@ export class MongoStore implements Store {
       .toArray()
     // The newest of each page (sending another replaces one, so there is rarely more).
     const newest = new Map<string, SpecialOffer>()
-    for (const doc of docs) if (!newest.has(doc.pageId)) newest.set(doc.pageId, fromDoc<SpecialOffer>(doc))
+    for (const doc of docs) if (!newest.has(doc.pageId)) newest.set(doc.pageId, offerOf(doc))
     return [...newest.values()]
+  }
+
+  async weeklyOfferUsersSince(userIds: readonly string[], since: Date): Promise<string[]> {
+    if (userIds.length === 0) return []
+    const found = await this.specialOffers.distinct('userId', where<SpecialOfferDoc>({ userId: { $in: [...userIds] }, percent: { $gt: 0 }, createdAt: { $gte: since } }))
+    return found.filter((id): id is string => typeof id === 'string')
   }
 
   async updateSpecialOffer(id: string, patch: SpecialOfferPatch, now: Date, whenStatus?: SpecialOfferStatus): Promise<SpecialOffer | null> {
     const filter = where<SpecialOfferDoc>(whenStatus ? { _id: id, status: whenStatus } : { _id: id })
     const doc = await this.specialOffers.findOneAndUpdate(filter, { $set: { ...defined(patch), updatedAt: now } }, { returnDocument: 'after' })
-    return doc ? fromDoc<SpecialOffer>(doc) : null
+    return doc ? offerOf(doc) : null
   }
 
   // ---------------------------------------------------------------- notices
@@ -663,18 +655,16 @@ export class MongoStore implements Store {
     await this.notices.insertOne(toDoc(notice))
   }
 
-  async listNotices({ limit, before, userId, kind, notKind }: { limit: number; before?: Date; userId?: string; kind?: NoticeKind; notKind?: NoticeKind }): Promise<Notice[]> {
+  async listNotices({ limit, before, userId, kind }: { limit: number; before?: Date; userId?: string; kind?: NoticeKind }): Promise<Notice[]> {
     const filter: Record<string, unknown> = userId ? { $or: [{ audience: 'all' }, { userId }] } : {}
     if (before) filter.createdAt = { $lt: before }
     if (kind) filter.kind = kind
-    else if (notKind) filter.kind = { $ne: notKind }
     const docs = await this.notices.find(where<NoticeDoc>(filter)).sort({ createdAt: -1 }).limit(limit).toArray()
     return docs.map((doc) => toNotice(doc))
   }
 
-  async deleteNotices({ userId, orderId, kind }: { userId: string; orderId?: string; kind?: NoticeKind }): Promise<number> {
+  async deleteNotices({ userId, kind }: { userId: string; kind?: NoticeKind }): Promise<number> {
     const filter: Record<string, unknown> = { userId }
-    if (orderId) filter['data.orderId'] = orderId
     if (kind) filter.kind = kind
     const result = await this.notices.deleteMany(where<NoticeDoc>(filter))
     return result.deletedCount
@@ -745,6 +735,39 @@ export class MongoStore implements Store {
 
   async countEvents(kind: EventKind, since: Date): Promise<number> {
     return this.events.countDocuments({ kind, at: { $gte: since } })
+  }
+
+  async deleteEventsOf(userId: string): Promise<number> {
+    return (await this.events.deleteMany({ userId })).deletedCount
+  }
+
+  // ---------------------------------------------------------------- the free plan's marks
+  async saveFreeMarks(marks: readonly FreeMark[]): Promise<void> {
+    // Made once; a later time never replaces an earlier one.
+    for (const mark of marks) {
+      await this.freeMarks.updateOne({ _id: mark.id }, { $min: { at: mark.at } }, { upsert: true })
+    }
+  }
+
+  async findFreeMarks(ids: readonly string[]): Promise<FreeMark[]> {
+    if (!ids.length) return []
+    const docs = await this.freeMarks.find({ _id: { $in: [...new Set(ids)] } }).toArray()
+    return docs.map((doc) => fromDoc<FreeMark>(doc))
+  }
+
+  // ---------------------------------------------------------------- an account deleted
+  async deletePagesOf(ownerId: string): Promise<number> {
+    const ids = (await this.pages.find({ ownerId }, { projection: { _id: 1 } }).toArray()).map((doc) => doc._id)
+    if (!ids.length) return 0
+    await this.links.deleteMany({ _id: { $in: ids } })
+    await this.postSettings.deleteMany({ pageId: { $in: ids } })
+    await this.replyJobs.deleteMany({ pageId: { $in: ids } })
+    await this.offers.deleteMany({ pageId: { $in: ids } })
+    return (await this.pages.deleteMany({ _id: { $in: ids } })).deletedCount
+  }
+
+  async deleteUser(id: string): Promise<boolean> {
+    return (await this.users.deleteOne({ _id: id })).deletedCount === 1
   }
 
   // ---------------------------------------------------------------- audit
@@ -889,7 +912,7 @@ export class MongoStore implements Store {
     const day = { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: '+03:00' } }
     const [rows, asked] = await Promise.all([
       this.replyJobs
-        .aggregate<{ _id: { day: string; postId: string }; comments: number; replied: number; liked: number; messaged: number; notMessaged: number; orders: number }>([
+        .aggregate<{ _id: { day: string; postId: string }; comments: number; replied: number; liked: number; messaged: number; notMessaged: number }>([
           match,
           {
             $group: {
@@ -899,7 +922,6 @@ export class MongoStore implements Store {
               liked: { $sum: { $cond: ['$liked', 1, 0] } },
               messaged: { $sum: { $cond: ['$messaged', 1, 0] } },
               notMessaged: { $sum: { $cond: [{ $in: ['$error', [...MESSAGE_NOT_SENT]] }, 1, 0] } },
-              orders: { $sum: { $cond: [{ $eq: ['$order', true] }, 1, 0] } },
             },
           },
           { $limit: 20_000 },
@@ -957,23 +979,21 @@ export class MongoStore implements Store {
     const old = await this.media.find(where<MediaDoc>({ createdAt: { $lt: before } }), { projection: { _id: 1 } }).sort({ createdAt: 1 }).limit(limit).toArray()
     if (!old.length) return []
     const ids = old.map((doc) => doc._id)
-    const some = { $in: ids }
-    // A template uses a file in its message (pictures, recordings, products' pictures) or in its questions' answers.
+    const used = await this.mediaUsed(ids)
+    return ids.filter((id) => !used.has(id))
+  }
+
+  /** Which of these files a template or an offer still waiting uses. */
+  private async mediaUsed(ids: readonly string[]): Promise<Set<string>> {
+    const some = { $in: [...ids] }
+    // A template uses a file in its message (pictures, recordings) or in its questions' answers.
     const [templates, offers] = await Promise.all([
       this.templates
         .find(
           where<TemplateDoc>({
-            $or: [
-              { images: some },
-              { 'topics.images': some },
-              { 'products.images': some },
-              { 'voice.media': some },
-              { 'voice.mediaAr': some },
-              { 'topics.voice.media': some },
-              { 'topics.voice.mediaAr': some },
-            ],
+            $or: [{ images: some }, { 'topics.images': some }, { 'voice.media': some }, { 'voice.mediaAr': some }, { 'topics.voice.media': some }, { 'topics.voice.mediaAr': some }],
           }),
-          { projection: { images: 1, 'topics.images': 1, 'products.images': 1, voice: 1, 'topics.voice': 1 } },
+          { projection: { images: 1, 'topics.images': 1, voice: 1, 'topics.voice': 1 } },
         )
         .toArray(),
       // An offer still waiting for its tap (or being sent) needs the files its blocks hold.
@@ -982,16 +1002,10 @@ export class MongoStore implements Store {
         .toArray(),
     ])
     const voiceIds = (voice: { media?: string; mediaAr?: string | null } | null | undefined) => [voice?.media, voice?.mediaAr].filter((id): id is string => typeof id === 'string')
-    const used = new Set<string>([
-      ...templates.flatMap((doc) => [
-        ...(doc.images ?? []),
-        ...voiceIds(doc.voice),
-        ...(doc.products ?? []).flatMap((product) => product.images ?? []),
-        ...(doc.topics ?? []).flatMap((topic) => [...(topic.images ?? []), ...voiceIds(topic.voice)]),
-      ]),
+    return new Set<string>([
+      ...templates.flatMap((doc) => [...(doc.images ?? []), ...voiceIds(doc.voice), ...(doc.topics ?? []).flatMap((topic) => [...(topic.images ?? []), ...voiceIds(topic.voice)])]),
       ...offers.flatMap((doc) => [...(doc.images ?? []), ...(doc.rest?.images ?? []), ...(doc.rest?.voice ? [doc.rest.voice] : [])]),
     ])
-    return ids.filter((id) => !used.has(id))
   }
 
   async deleteMedia(ids: readonly string[]): Promise<number> {
@@ -1043,105 +1057,6 @@ export class MongoStore implements Store {
       .limit(limit)
       .toArray()
     return docs.map((doc) => toReplyOffer(doc))
-  }
-
-  // ---------------------------------------------------------------- order forms and shop orders
-  async addOrderOffer(offer: OrderOffer): Promise<void> {
-    await this.orderOffers.insertOne(toDoc(offer))
-  }
-
-  async findOrderOffer(id: string): Promise<OrderOffer | null> {
-    const doc = await this.orderOffers.findOne({ _id: id })
-    return doc ? fromDoc<OrderOffer>(doc) : null
-  }
-
-  async startOrderOffer(id: string): Promise<OrderOffer | null> {
-    const doc = await this.orderOffers.findOneAndUpdate(where<OrderOfferDoc>({ _id: id, status: 'pending' }), { $set: { status: 'started' } }, { returnDocument: 'after' })
-    return doc ? fromDoc<OrderOffer>(doc) : null
-  }
-
-  async addShopOrder(order: ShopOrder): Promise<void> {
-    try {
-      await this.shopOrders.insertOne(toDoc(order))
-    } catch (error) {
-      if (error instanceof MongoServerError && error.code === 11000) throw new ConflictError('duplicate')
-      throw error
-    }
-  }
-
-  async findShopOrder(id: string): Promise<ShopOrder | null> {
-    const doc = await this.shopOrders.findOne({ _id: id })
-    return doc ? toShopOrder(doc) : null
-  }
-
-  async openShopOrder(pageId: string, buyerId: string, since: Date): Promise<ShopOrder | null> {
-    const [doc] = await this.shopOrders.find(where<ShopOrderDoc>({ pageId, buyerId, status: 'incomplete', lastBuyerAt: { $gte: since } })).sort({ createdAt: -1, _id: -1 }).limit(1).toArray()
-    return doc ? toShopOrder(doc) : null
-  }
-
-  async updateShopOrder(id: string, patch: ShopOrderPatch, now: Date): Promise<void> {
-    await this.shopOrders.updateOne({ _id: id }, { $set: { ...defined(patch), updatedAt: now } })
-  }
-
-  async listShopOrders(query: ShopOrderQuery): Promise<ShopOrder[]> {
-    const filter: Record<string, unknown> = {}
-    if (query.ownerId) filter.ownerId = query.ownerId
-    if (query.pageId) filter.pageId = query.pageId
-    if (query.status) filter.status = query.status === 'placed' ? { $ne: 'incomplete' } : query.status
-    if (query.before) filter.createdAt = { $lt: query.before }
-    const docs = await this.shopOrders.find(where<ShopOrderDoc>(filter)).sort({ createdAt: -1, _id: -1 }).limit(query.limit).toArray()
-    return docs.map(toShopOrder)
-  }
-
-  async countShopOrders(query: { ownerId?: string; pageId?: string }): Promise<Partial<Record<ShopOrderStatus, number>>> {
-    const match: Record<string, unknown> = {}
-    if (query.ownerId) match.ownerId = query.ownerId
-    if (query.pageId) match.pageId = query.pageId
-    const rows = await this.shopOrders.aggregate<{ _id: ShopOrderStatus; count: number }>([{ $match: match }, { $group: { _id: '$status', count: { $sum: 1 } } }]).toArray()
-    return Object.fromEntries(rows.map((row) => [row._id, row.count]))
-  }
-
-  async newShopOrders(ownerId: string): Promise<Record<string, number>> {
-    const rows = await this.shopOrders.aggregate<{ _id: string; count: number }>([{ $match: { ownerId, status: 'received' } }, { $group: { _id: '$pageId', count: { $sum: 1 } } }]).toArray()
-    return Object.fromEntries(rows.map((row) => [row._id, row.count]))
-  }
-
-  async deleteShopOrder(id: string): Promise<boolean> {
-    await this.shopReceipts.deleteMany(where<ShopReceiptDoc>({ orderId: id }))
-    const result = await this.shopOrders.deleteOne({ _id: id })
-    return result.deletedCount > 0
-  }
-
-  async deleteShopOrdersOf(ownerId: string): Promise<number> {
-    await this.shopReceipts.deleteMany(where<ShopReceiptDoc>({ ownerId }))
-    const result = await this.shopOrders.deleteMany({ ownerId })
-    return result.deletedCount
-  }
-
-  async touchShopBuyer(pageId: string, buyerId: string, at: Date): Promise<ShopOrder[]> {
-    const since = new Date(at.getTime() - 90 * 24 * 60 * 60 * 1000)
-    // Sent ones only: one still being filled keeps its own time (a conversation left a day is not taken up again).
-    const theirs = { pageId, buyerId, status: { $ne: 'incomplete' }, createdAt: { $gte: since } }
-    await this.shopOrders.updateMany(where<ShopOrderDoc>(theirs), { $set: { lastBuyerAt: at } })
-    const docs = await this.shopOrders.find(where<ShopOrderDoc>({ ...theirs, 'pending.0': { $exists: true } })).sort({ createdAt: 1, _id: 1 }).limit(20).toArray()
-    return docs.map(toShopOrder)
-  }
-
-  async addShopReceipt(receipt: ShopReceipt): Promise<void> {
-    await this.shopReceipts.insertOne(toDoc(receipt))
-  }
-
-  async findShopReceipt(id: string): Promise<ShopReceipt | null> {
-    const doc = await this.shopReceipts.findOne({ _id: id })
-    return doc ? toReceipt(doc) : null
-  }
-
-  async expireShopReceipt(id: string, at: Date): Promise<void> {
-    await this.shopReceipts.updateOne(where<ShopReceiptDoc>({ _id: id, expiresAt: { $gt: at } }), { $set: { expiresAt: at } })
-  }
-
-  async deleteShopReceipt(id: string): Promise<void> {
-    await this.shopReceipts.deleteOne({ _id: id })
   }
 }
 

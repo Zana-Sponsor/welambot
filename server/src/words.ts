@@ -4,7 +4,7 @@
  * digits, stretched ("سعررر"), in any case. A template's words and a comment are folded the same way; then a
  * word matches a whole word of the comment, or the start of one when it has three letters or more (Kurdish adds
  * its endings to a word: نرخەکەی, ناونیشانتان), and a phrase matches the same words in a row. Arabic's article
- * is looked through (السعر is سعر). Also here: which language to answer in, Iraqi mobile numbers, quantities.
+ * is looked through (السعر is سعر). Also here: which language to answer in.
  */
 
 /** The languages a page answers in: Kurdish (Sorani), or Arabic when the commenter wrote in Arabic. */
@@ -107,8 +107,8 @@ export function firstWord(comment: Prepared, words: readonly string[]): string |
 }
 
 /**
- * Words the app offers for each kind of question and for an order, in Kurdish, Arabic and English. A template
- * keeps its own copy (the owner may change it); these also tell which language a matched word is in.
+ * Words the app offers for each kind of question, in Kurdish, Arabic and English. A template keeps its own copy
+ * (the owner may change it); these also tell which language a matched word is in.
  */
 export const PRESET_WORDS = {
   price: {
@@ -140,11 +140,6 @@ export const PRESET_WORDS = {
     ckb: ['قەبارە', 'سایز', 'ڕەنگ', 'ڕەنگی'],
     ar: ['قياس', 'مقاس', 'لون', 'الوان', 'حجم'],
     en: ['size', 'color', 'colour'],
-  },
-  order: {
-    ckb: ['دەمەوێت', 'دەمەوێ', 'ئەمەوێت', 'داوای دەکەم', 'داواکردن', 'بۆم بنێرە', 'بۆم بنێرن', 'دەیکڕم', 'ئۆردەر'],
-    ar: ['اريد', 'اطلب', 'طلب', 'احجز', 'حجز', 'اوردر'],
-    en: ['order', 'buy', 'i want'],
   },
 } as const
 
@@ -179,86 +174,4 @@ export function langOf(text: string, matched: string | null = null): ReplyLang {
   }
   for (const word of fold(text).split(' ')) if (word.length > 3 && word.startsWith('ال')) arabic += 2
   return arabic > kurdish ? 'ar' : 'ckb'
-}
-
-// ------------------------------------------------------------------ answers in an order's conversation
-
-const answerWords = (lists: { ckb: readonly string[]; ar: readonly string[]; en: readonly string[] }) => [...lists.ckb, ...lists.ar, ...lists.en]
-
-/** Words that stop an order's form. */
-export const CANCEL_WORDS = answerWords({
-  ckb: ['هەڵوەشاندنەوە', 'هەڵیوەشێنەوە', 'نامەوێت', 'ناموێت', 'پەشیمان بوومەوە'],
-  ar: ['الغاء', 'إلغاء', 'الغي', 'الغيه', 'ما اريد', 'لا اريد', 'ما ابي'],
-  en: ['cancel', 'stop'],
-})
-
-/** Words that say yes to an order's summary. */
-export const YES_WORDS = answerWords({
-  ckb: ['بەڵێ', 'ڕاستە', 'دروستە', 'باشە', 'ئا', 'ئەرێ', 'بەلێ'],
-  ar: ['نعم', 'اي', 'ايه', 'صحيح', 'تمام', 'اكيد', 'موافق'],
-  en: ['yes', 'ok', 'okay', 'correct'],
-})
-
-/** Words that say "no notes". */
-export const NONE_WORDS = answerWords({
-  ckb: ['نەخێر', 'نا', 'نییە', 'هیچ', 'نیە'],
-  ar: ['لا', 'ماكو', 'لا شي', 'لاشي', 'لا يوجد'],
-  en: ['no', 'none', 'nothing'],
-})
-
-/** Whether a whole answer is one of the words (or starts with one: "بەڵێ ڕاستە"). */
-export function answerIs(text: string, words: readonly string[]): boolean {
-  return firstWord(prepare(text), words) !== null
-}
-
-// ------------------------------------------------------------------ numbers
-
-/**
- * An Iraqi mobile number as 07XXXXXXXXX (11 digits; 073–079), from what a person typed or sent: spaces, dashes,
- * +964 or 00964, Arabic-Indic or Persian digits. Null when it is not one.
- */
-export function iraqiMobile(text: string): string | null {
-  let digits = foldDigits(text).replace(/\D/g, '')
-  if (digits.startsWith('00964')) digits = `0${digits.slice(5)}`
-  else if (digits.startsWith('964')) digits = `0${digits.slice(3)}`
-  else if (digits.length === 10 && digits.startsWith('7')) digits = `0${digits}`
-  return /^07[3-9]\d{8}$/.test(digits) ? digits : null
-}
-
-/** 07501234567 as 0750 123 4567. */
-export const phoneShown = (phone: string): string => `${phone.slice(0, 4)} ${phone.slice(4, 7)} ${phone.slice(7)}`
-
-/** 07501234567 as +9647501234567 (for calling from abroad and for links). */
-export const phoneIntl = (phone: string): string => `+964${phone.slice(1)}`
-
-const NUMBER_WORDS: Readonly<Record<string, number>> = Object.fromEntries(
-  (
-    [
-      ['یەک', 1],
-      ['دوو', 2],
-      ['سێ', 3],
-      ['چوار', 4],
-      ['پێنج', 5],
-      ['شەش', 6],
-      ['حەوت', 7],
-      ['هەشت', 8],
-      ['نۆ', 9],
-      ['دە', 10],
-      ['واحد', 1],
-      ['وحدة', 1],
-      ['اثنين', 2],
-      ['ثنين', 2],
-      ['ثلاثة', 3],
-      ['ثلاث', 3],
-      ['اربعة', 4],
-      ['خمسة', 5],
-    ] as const
-  ).map(([word, value]) => [fold(word), value]),
-)
-
-/** How many, from 1 to 99: the first number in the answer, or a number word (دوو, ثلاثة); null otherwise. */
-export function quantityOf(text: string): number | null {
-  const digits = foldDigits(text).match(/\d+/)
-  const value = digits ? Number(digits[0]) : (fold(text).split(' ').map((word) => NUMBER_WORDS[word]).find((found) => found !== undefined) ?? null)
-  return value !== null && Number.isInteger(value) && value >= 1 && value <= 99 ? value : null
 }

@@ -328,7 +328,7 @@ function PriceEditor({ onDenied }: { onDenied: () => void }) {
               badge={badgeOf(pkg, preview)}
               preview
               action={
-                <span aria-hidden="true" className={buttonClass(pkg.recommended ? 'primary' : 'secondary', 'pointer-events-none mt-6 w-full', 'lg')}>
+                <span aria-hidden="true" className={buttonClass(pkg.recommended ? 'primary' : 'secondary', 'pointer-events-none mt-6 w-full')}>
                   {pkg.free ? t.landing.startFree : t.landing.start}
                 </span>
               }

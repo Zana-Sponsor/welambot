@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
-import { CheckBadge, EmptyState, Switch, toast } from '../components/ui'
+import { CheckBadge, EmptyState, PlanBadge, Switch, toast } from '../components/ui'
 import { Bell, Plus, X } from '../components/icons'
 import { PageAvatar } from '../components/PageAvatar'
 import {
@@ -11,6 +11,7 @@ import {
   markAllNoticesRead,
   markNoticeRead,
   planInfo,
+  planKind,
   selectPage,
   startSignIn,
   useApp,
@@ -75,7 +76,9 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
                 </span>
                 <span className="block truncate text-caption text-fg-2">{planLine(planInfo(app, page), t)}</span>
               </span>
-              {current && <CheckBadge qa="selected" />}
+              <PlanBadge kind={planKind(page)} />
+              {/* The tick's place, in every row: the badges stay in one column. */}
+              <span className="inline-flex size-4.5 shrink-0">{current && <CheckBadge qa="selected" />}</span>
             </button>
           )
         })}
@@ -153,23 +156,22 @@ function describe(notice: Notice, t: Messages, pageName: string, planEnds: strin
       const body = t.notifications.specialOfferBody(pkg, pageName, price, notice.endsAt ? t.formatDate(parseDate(notice.endsAt.slice(0, 10))) : '')
       return { title: t.notifications.specialOffer, body: notice.note ? `${body}\n${notice.note}` : body }
     }
-    case 'newOrder':
-      // People's words kept apart from the sentence around them (a Kurdish product in an English sentence).
-      return { title: t.notifications.newOrder, body: t.notifications.newOrderBody(notice.buyer ? `\u2068${notice.buyer}\u2069` : '', `\u2068${notice.product ?? ''}\u2069`, pageName, notice.code ?? '') }
+    case 'weeklyOffer':
+      // How much off every package, for which page, until its day and time.
+      return { title: t.notifications.weeklyOffer, body: t.notifications.weeklyOfferBody(notice.percent ?? 10, pageName, notice.endsAtIso ? dateAt(notice.endsAtIso, t) : '') }
     default:
       return { title: t.notifications.newDevice }
   }
 }
 
-/** Where a notice leads: its page's plan, its posts, its orders, or Profile (devices); an admin's message stays here. */
+/** Where a notice leads: its page's plan, its posts, or Profile (devices); an admin's message stays here. */
 function targetOf(notice: Notice): string | null {
   switch (notice.kind) {
-    case 'newOrder':
-      return '/orders'
     case 'planEnding':
     case 'orderCancelled':
     case 'planEnded':
     case 'specialOffer':
+    case 'weeklyOffer':
       return '/plans'
     case 'planActive':
       return '/home'
