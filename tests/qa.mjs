@@ -1289,6 +1289,35 @@ async function postsAndReels() {
       active.length === 4 && active.every((c) => c.on === 'true' && !c.scheduled) && inactive.length === 4 && inactive.every((c) => c.on === 'false' && !c.scheduled) && scheduled.length === 2 && scheduled.every((c) => c.scheduled),
       `${active.length} / ${inactive.length} / ${scheduled.length}`,
     )
+    // Choosing another tab: its line glides there from the tab before (a 200 ms transition), then rests under it.
+    // The glide is caught as it starts (transitionrun), so a slow machine cannot miss it.
+    await page.evaluate(() => {
+      window.__qaGlides = []
+      document.addEventListener('transitionrun', (event) => {
+        if (event.pseudoElement === '::after' && event.propertyName === 'transform' && event.target.closest('[data-qa=media-filter]')) window.__qaGlides.push(event.target.dataset.value)
+      })
+    })
+    await page.click('[data-qa=media-filter] [data-value=active]')
+    await page.waitForURL('**/posts/filter/active')
+    await page.waitForFunction(() => {
+      const chosen = document.querySelector('[data-qa=media-filter] [aria-selected=true]')
+      return chosen && getComputedStyle(chosen, '::after').transform === 'none'
+    })
+    const moving = await page.evaluate(() => {
+      const chosen = document.querySelector('[data-qa=media-filter] [aria-selected=true]')
+      return { chosen: chosen?.dataset.value, glides: window.__qaGlides, from: chosen?.style.getPropertyValue('--tab-from-x') ?? '' }
+    })
+    const lines = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-qa=media-filter] [role=tab]')]
+        .map((tab) => ({ value: tab.dataset.value, line: getComputedStyle(tab, '::after') }))
+        .filter((tab) => tab.line.content !== 'none')
+        .map((tab) => ({ value: tab.value, transform: tab.line.transform, color: tab.line.backgroundColor, height: tab.line.height })),
+    )
+    check(
+      'Choosing another tab, its line glides there from the tab before, then rests under it alone (2px, brand blue)',
+      moving.chosen === 'active' && moving.glides.length > 0 && moving.glides.every((value) => value === 'active') && moving.from.endsWith('px') && lines.length === 1 && lines[0].value === 'active' && lines[0].transform === 'none' && lines[0].color === 'rgb(0, 90, 238)' && lines[0].height === '2px',
+      JSON.stringify({ moving, lines }),
+    )
     const ready = scheduled.find((c) => c.id === 'p1-post-s1')
     check('A scheduled post shows when it goes live, and one that is on says its replies start then', Boolean(ready) && /\d{2}:\d{2}/.test(ready.text) && ready.on === 'true' && ready.text.includes('دوای بڵاوبوونەوە'), ready?.text.replace(/\s+/g, ' ').slice(0, 90))
     await page.fill('[data-qa=media-search]', 'کۆکراوەی زستان')
