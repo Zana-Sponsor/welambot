@@ -277,8 +277,11 @@ export type StoredTemplate = Pick<Template, 'id' | 'ownerId' | 'name' | 'replies
  * pictures). Converted when read, so there is no one-off change of the database.
  */
 export function withParts(template: StoredTemplate): Template {
+  const { dmSend, imageButton, topics, ...stored } = template
   // Products and the order form are gone (a template kept before the database was cleaned of them may still hold them).
-  const { dmSend, imageButton, topics, products: _products, order: _order, ...rest } = template
+  delete stored.products
+  delete stored.order
+  const rest: Omit<typeof stored, 'products' | 'order'> = stored
   const images = Array.isArray(rest.images) ? rest.images : []
   const send: ReplySend = (REPLY_SENDS as readonly string[]).includes(dmSend as string) ? (dmSend as ReplySend) : images.length ? 'both' : 'text'
   const rawTopics = Array.isArray(topics) ? (topics as (Omit<TemplateTopic, 'blocks' | 'voice'> & { blocks?: unknown; voice?: unknown; send?: unknown })[]) : []

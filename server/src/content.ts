@@ -19,7 +19,6 @@ import {
   MEDIA_TYPES,
   REPLY_BLOCKS,
   type MediaType,
-  type Package,
   type Page,
   type PageLink,
   type PagePlan,
