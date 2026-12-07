@@ -160,7 +160,11 @@ class FakeGraph {
 async function main() {
   // Next to the main QA's report, which stays.
   mkdirSync(SHOTS, { recursive: true })
-  const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `live-${name}.jpg`), type: 'jpeg', quality: 80, fullPage: true })
+  // Taken once the screen has stopped moving (a screen sliding in, a sheet opening), so it shows the screen at rest.
+  const shot = async (page, name) => {
+    await settle(page)
+    return page.screenshot({ path: path.join(SHOTS, `live-${name}.jpg`), type: 'jpeg', quality: 80, fullPage: true })
+  }
   const server = await startServer()
   ctx.BASE = `http://127.0.0.1:${server.address().port}`
   // A fake microphone (a tone), allowed without asking: the template editor's recorder is tested for real.
@@ -367,6 +371,13 @@ async function main() {
       await page.goto(`${ctx.BASE}/plans`)
       await until('[data-qa=plans-pending]', 'the order waiting for payment')
       check('Plans now shows the order waiting for payment, with nothing else to buy', (await page.locator('[data-qa=package-option]').count()) === 0)
+      const steps = await page.evaluate(() => [...document.querySelectorAll('[data-qa=plans-pending] [data-qa=pending-steps] li')].map((li) => ({ state: li.dataset.state, now: li.getAttribute('aria-current'), text: li.innerText.trim() })))
+      check(
+        '…and where it is: sent (done), its payment (now), the plan on (next)',
+        steps.map((step) => step.state).join() === 'done,now,next' && steps[1]?.now === 'step' && steps[1]?.text === 'پارەدان' && steps.filter((step) => step.now).length === 1,
+        JSON.stringify(steps),
+      )
+      check('Without FastPay, support on Telegram is its button, and cancelling is under it', (await page.innerText('[data-qa=plans-pending] a.wb-solid[data-qa=pending-contact]')).includes('پەیوەندی لە تێلێگرام') && (await page.innerText('[data-qa=plans-pending] [data-qa=order-cancel]')).includes('هەڵوەشاندنەوەی داواکاری'))
       await shot(page, 'plans-pending')
       const orders = await api.store.listOrders({ limit: 10, pageId })
       check('The server has the order, waiting for payment', orders.length === 1 && orders[0]?.status === 'pending' && orders[0]?.packageId === 'basic', JSON.stringify(orders.map((o) => o.status)))
@@ -1040,7 +1051,45 @@ async function main() {
         check('A waiting order’s summary offers to cancel it, below the ways to pay', (await page.locator('[data-qa=receipt] [data-qa=order-cancel]').count()) === 1 && (await page.innerText('[data-qa=receipt] [data-qa=order-cancel]')).includes('هەڵوەشاندنەوەی داواکاری'))
         await page.goto(`${ctx.BASE}/plans`)
         await until('[data-qa=plans-pending] [data-qa=fastpay-pay]', 'the waiting order with its FastPay button')
-        check('Plans: the waiting order says it can be paid with FastPay now', (await page.innerText('[data-qa=plans-pending]')).includes('بە FastPay پارەکەی بدە'))
+        check('Plans: the waiting order’s main button pays it with FastPay now', (await page.innerText('[data-qa=plans-pending] a.wb-solid[data-qa=fastpay-pay]')).includes('پارەدان بە FastPay'))
+        const placed = await page.evaluate(() => {
+          const list = document.querySelector('[data-qa=plans-pending] [data-qa=pending-steps]').getBoundingClientRect()
+          const marks = [...document.querySelectorAll('[data-qa=plans-pending] [data-qa=step-mark]')].map((m) => m.getBoundingClientRect())
+          const lines = [...document.querySelectorAll('[data-qa=plans-pending] [data-qa=step-line]')].map((l) => l.getBoundingClientRect())
+          const near = (a, b) => Math.abs(a - b) <= 0.5
+          const middle = (r) => (r.top + r.bottom) / 2
+          if (marks.length !== 3 || lines.length !== 2) return { marks: marks.length, lines: lines.length }
+          return {
+            edges: near(marks[0].right, list.right) && near(marks[2].left, list.left) && near((marks[1].left + marks[1].right) / 2, (list.left + list.right) / 2),
+            clear: near(lines[0].right, marks[0].left - 4) && near(lines[0].left, marks[1].right + 4) && near(lines[1].right, marks[1].left - 4) && near(lines[1].left, marks[2].right + 4),
+            level: lines.every((line) => near(middle(line), middle(marks[0]))),
+            size: marks.every((m) => near(m.width, 20) && near(m.height, 20)),
+          }
+        })
+        check(
+          '…its steps placed exactly: the first mark at the card’s start edge, the middle one centred, the last at its end edge; the lines 4px clear of the marks, through their middles',
+          Boolean(placed.edges && placed.clear && placed.level && placed.size),
+          JSON.stringify(placed),
+        )
+        const pair = async () =>
+          page.evaluate(() => {
+            const box = (qa) => document.querySelector(`[data-qa=plans-pending] [data-qa=${qa}]`)?.getBoundingClientRect()
+            const [support, cancel] = [box('pending-contact'), box('order-cancel')]
+            const card = document.querySelector('[data-qa=plans-pending]')
+            const fits = [...card.querySelectorAll('a, button')].every((b) => b.scrollWidth <= b.clientWidth + 1)
+            return { support, cancel, fits, wide: card.scrollWidth <= card.clientWidth + 1, cancelText: document.querySelector('[data-qa=plans-pending] [data-qa=order-cancel]')?.innerText.trim() }
+          })
+        const side = await pair()
+        check(
+          '…with support and cancelling side by side under it, as wide as each other, their words whole',
+          Boolean(side.support && side.cancel) && Math.abs(side.support.top - side.cancel.top) < 1 && Math.abs(side.support.width - side.cancel.width) < 1 && side.fits && side.wide && side.cancelText === 'هەڵوەشاندنەوە',
+          JSON.stringify(side),
+        )
+        const size = page.viewportSize()
+        await page.setViewportSize({ width: 320, height: size.height })
+        const narrow = await pair()
+        check('On a 320px phone the two are one above the other, full width, nothing cut', Boolean(narrow.support && narrow.cancel) && narrow.cancel.top >= narrow.support.bottom && Math.abs(narrow.support.width - narrow.cancel.width) < 1 && narrow.fits && narrow.wide, JSON.stringify(narrow))
+        await page.setViewportSize(size)
         await shot(page, 'plans-pending-fastpay')
         await page.click('[data-qa=plans-pending] [data-qa=fastpay-pay]')
         await until('[data-qa=fastpay-panel] [data-qa=fastpay-web]', 'the waiting order’s summary')
@@ -1108,6 +1157,8 @@ async function main() {
         await endPlan()
         await buy('basic')
         await page.click('[data-qa=pay-other-way]')
+        check('Choosing another way: its row is chosen and the button sends the order', (await page.getAttribute('[data-qa=pay-other-way]', 'aria-checked')) === 'true' && (await page.innerText('[data-qa=pay]')).includes('ناردنی داواکاری'))
+        await page.click('[data-qa=pay]')
         await until('[data-qa=checkout-success]', 'the order sent')
         const other = (await paying.store.listOrders({ limit: 10, pageId, status: 'pending' }))[0]
         check('Another way: the order is sent (no FastPay), and its summary still offers to pay it online', other?.method === 'transfer' && !other.fastpay && (await page.locator('[data-qa=receipt] [data-qa=fastpay-panel]').count()) === 1 && (await page.innerText('[data-qa=checkout-success]')).includes('داواکارییەکە نێردرا'), JSON.stringify(other && { method: other.method, fastpay: other.fastpay }))

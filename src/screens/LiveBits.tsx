@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { BrandMark } from '../components/BrandMark'
-import { Clock, ExternalLink, RefreshCw, Wallet, X } from '../components/icons'
+import { Check, Clock, ExternalLink, RefreshCw, Send, Wallet, X } from '../components/icons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
-import { buttonClass, CheckBadge, EmptyNote, type ButtonVariant } from '../components/ui'
+import { buttonClass, CheckBadge, EmptyNote, ResultBanner, type ButtonVariant } from '../components/ui'
 import { cx } from '../lib/cx'
 import { TELEGRAM_URL } from '../data/catalog'
 import { checkPayment, connectInstagram, payInApp, payOnline, reloadPosts, startSignIn, useApp, type Page, type Purchase } from '../data/store'
 import { formatNumber, parseDate } from '../i18n'
 import { EMPTY } from '../i18n/empty'
 import { liveText } from '../i18n/live'
+import { plansText } from '../i18n/plans'
 
 /*
  * What only the live app shows (rendered under `__LIVE__ &&`, so the demo builds leave it out): the page's
@@ -111,9 +111,9 @@ function openApp(link: string): void {
 }
 
 /**
- * Paying a waiting order with FastPay, on its summary: the FastPay app (on a phone, a button that opens the app
- * at the payment; on a computer, a button that shows FastPay's QR to scan with it) and FastPay's website, the
- * other way. A payment in the app is made only when asked for (the button), then its link and QR stay the same
+ * Paying a waiting order with FastPay, on its summary (the lower part of its first card, under the amount): the
+ * FastPay app (on a phone, a button that opens the app at the payment; on a computer, a button that shows
+ * FastPay's QR to scan with it) and FastPay's website, the other way. A payment in the app is made only when asked for (the button), then its link and QR stay the same
  * for a while. Once the app may be paying, the summary asks every few seconds while it is in view, and at once
  * when it comes back into view (back from the app); paid, `onPaid`; cancelled meanwhile (its QR declined in the
  * app, say), `onCancelled`. Below 1,000 dinars, or when FastPay cannot make a QR now, its website only.
@@ -189,23 +189,18 @@ export function FastpayPanel({ order, onPaid, onCancelled }: { order: Purchase; 
     )
 
   return (
-    <section data-qa="fastpay-panel" data-way={appWay ? (phone ? 'app' : 'qr') : 'web'} aria-labelledby="fastpay-panel-title" className="mt-6 rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
-      <div className="flex items-center gap-3">
-        <BrandMark brand="fastpay" size={44} className="shrink-0 rounded-[12px]" fallback={<Wallet size={24} className="text-icon" />} />
-        <div className="min-w-0 flex-1">
-          <h2 id="fastpay-panel-title" className="text-body text-fg">
-            {l.pay}
-          </h2>
-          {appWay && <p className="text-label text-fg-2">{phone ? l.appBody : l.scanBody}</p>}
-        </div>
-      </div>
+    <section data-qa="fastpay-panel" data-way={appWay ? (phone ? 'app' : 'qr') : 'web'} aria-labelledby="fastpay-panel-title" className="border-t border-line p-5">
+      <h2 id="fastpay-panel-title" className="text-body text-fg">
+        {l.pay}
+      </h2>
+      {appWay && <p className="mt-1 text-label text-fg-2">{phone ? l.appBody : l.scanBody}</p>}
       {appWay &&
         (phone ? (
           appButton(l.openApp)
         ) : app?.qr ? (
           <div className="mt-4 flex justify-center">
             {/* FastPay's own QR picture, on white whatever the theme, so the app's camera reads it. */}
-            <div data-qa="fastpay-qr" className="flex size-52 items-center justify-center rounded-card border border-line bg-white p-3 shadow-card">
+            <div data-qa="fastpay-qr" className="flex size-52 items-center justify-center rounded-card border border-line bg-white p-3">
               <img src={app.qr} alt={l.qrAlt} width={184} height={184} className="size-full object-contain" />
             </div>
           </div>
@@ -223,51 +218,105 @@ export function FastpayPanel({ order, onPaid, onCancelled }: { order: Purchase; 
   )
 }
 
-/** In Plans while the page's order waits for its payment: nothing else to buy, and where to pay. */
+/**
+ * In Plans while the page's order waits for its payment, in place of the packages: one card (no wider than an
+ * order's summary) with the package and its price; where the order is, as three steps; and the way to pay (FastPay
+ * on: to its summary, where it is paid; otherwise support on Telegram), with support (when FastPay is on) and
+ * cancelling under it, side by side.
+ */
 export function PendingOrder({ order }: { order: Purchase }) {
   const { t, lang } = useSettings()
   const l = liveText[lang]
-  // FastPay on: it is paid here, at once; another way through support.
+  // FastPay on: it is paid on its summary, at once; another way through support.
   const online = useApp().fastpay
   return (
-    <div data-qa="plans-pending" role="note" className="flex gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
-      <span className="flex size-control shrink-0 items-center justify-center rounded-control bg-warn-tint text-warn">
-        <Clock size={22} />
-      </span>
-      <div className="min-w-0 flex-1">
-        {/* Which package and what it costs, above the title (as the plan card names its page). */}
-        <p data-qa="pending-order-package" className="text-caption text-fg-3">
-          {t.packages[order.packageId]} · <bdi className="tabular-nums">{t.common.price(formatNumber(order.amount))}</bdi>
-        </p>
-        <p className="mt-0.5 text-label text-fg">{l.pendingTitle}</p>
-        <p className="mt-1 text-label text-fg-2">{online ? l.fastpay.pendingBody : l.pendingBody}</p>
-        {/* The buttons: one above the other on a phone; side by side on a wider screen, cancelling at the far end. */}
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-          {/* Paid on its summary: the FastPay app, its QR, or its website. */}
-          {online && (
-            <Link to={`/plans/history/${order.id}`} data-qa="fastpay-pay" className={buttonClass('primary')}>
-              <Wallet size={18} />
-              {l.fastpay.pay}
-            </Link>
-          )}
-          <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary')}>
+    <section data-qa="plans-pending" aria-label={l.pendingTitle} className="max-w-[560px] rounded-card border border-line bg-surface p-5 shadow-card">
+      <p data-qa="pending-order-package" className="flex items-baseline justify-between gap-4">
+        <span className="min-w-0 text-title-sm text-fg">{t.packages[order.packageId]}</span>
+        <bdi className="shrink-0 text-title-sm text-fg tabular-nums">{t.common.price(formatNumber(order.amount))}</bdi>
+      </p>
+      <OrderSteps />
+      {online ? (
+        <>
+          <Link to={`/plans/history/${order.id}`} data-qa="fastpay-pay" className={buttonClass('primary', 'mt-6 w-full')}>
+            <Wallet size={18} />
+            {l.fastpay.pay}
+          </Link>
+          {/* Side by side, as wide as each other (one above the other on a phone too narrow for both). */}
+          <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-3">
+            <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" data-qa="pending-contact" className={buttonClass('secondary')}>
+              <Send size={16} className="text-icon" />
+              {plansText[lang].receipt.support}
+            </a>
+            <CancelOrderButton order={order} label={l.cancelOrder.short} />
+          </div>
+        </>
+      ) : (
+        <>
+          <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" data-qa="pending-contact" className={buttonClass('primary', 'mt-6 w-full')}>
+            <Send size={16} />
             {l.contact}
           </a>
-          <CancelOrderButton order={order} className="sm:ms-auto" />
-        </div>
-      </div>
-    </div>
+          <CancelOrderButton order={order} className="mt-3 w-full" />
+        </>
+      )}
+    </section>
   )
 }
 
-/** Cancels an order that waits for its payment, for a customer who does not want to pay it (asked first). */
-export function CancelOrderButton({ order, className }: { order: Purchase; className?: string }) {
+/** A step's mark and the colour of its name: done (a blue tick), now (a blue ring round a dot), next (a grey ring). */
+const STEP = {
+  done: { mark: 'bg-accent text-on-accent', name: 'text-fg-2' },
+  now: { mark: 'border-2 border-accent bg-surface', name: 'text-fg' },
+  next: { mark: 'border-2 border-line-strong bg-surface', name: 'text-fg-3' },
+} as const
+
+/**
+ * Where a waiting order is: sent (done), its payment (now) and the plan on (next). Three 20px round marks, the first
+ * at the card's start edge, the second in its middle, the third at its end edge, each over its name (lined up with
+ * it); joined by 2px lines 4px clear of the marks, blue as far as the step it is at. The lines are drawn in the
+ * list's frame (50% is its middle): the first from 24px in to 14px before the middle, the second from 14px past it
+ * to 24px before the end.
+ */
+function OrderSteps() {
+  const { lang } = useSettings()
+  const s = liveText[lang].steps
+  const steps = [
+    { name: s.order, state: 'done', align: 'items-start', line: 'start-6 bg-accent' },
+    { name: s.payment, state: 'now', align: 'items-center', line: 'start-[calc(50%_+_14px)] bg-line-strong' },
+    { name: s.active, state: 'next', align: 'items-end', line: null },
+  ] as const
+  return (
+    <ol data-qa="pending-steps" aria-label={s.label} className="relative mt-6 grid grid-cols-3">
+      {steps.map((step) => (
+        <li key={step.name} data-state={step.state} aria-current={step.state === 'now' ? 'step' : undefined} className={cx('flex flex-col', step.align)}>
+          {step.line && <span aria-hidden="true" data-qa="step-line" className={cx('absolute top-[9px] h-0.5 w-[calc(50%_-_38px)] rounded-full', step.line)} />}
+          <span aria-hidden="true" data-qa="step-mark" data-round data-tone={step.state} className={cx('flex size-5 items-center justify-center rounded-full', STEP[step.state].mark)}>
+            {step.state === 'done' && <Check size={12} />}
+            {step.state === 'now' && <span data-round className="size-2 rounded-full bg-accent" />}
+          </span>
+          <span className={cx('mt-2 text-caption', STEP[step.state].name)}>
+            {step.name}
+            {step.state === 'done' && <span className="sr-only"> ({s.done})</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/**
+ * Cancels an order that waits for its payment, for a customer who does not want to pay it (asked first). Outlined
+ * in red, or (`ghostDanger`) its red words alone, as a quiet link beside support; `label` for a shorter name where
+ * it shares a line with support.
+ */
+export function CancelOrderButton({ order, className, variant = 'danger', label }: { order: Purchase; className?: string; variant?: 'danger' | 'ghostDanger'; label?: string }) {
   const { lang } = useSettings()
   const { openOverlay } = useRouterActions()
   return (
-    <button type="button" onClick={() => openOverlay('confirm', `cancelOrder:${order.id}`)} data-qa="order-cancel" className={buttonClass('danger', className)}>
-      <X size={18} />
-      {liveText[lang].cancelOrder.button}
+    <button type="button" onClick={() => openOverlay('confirm', `cancelOrder:${order.id}`)} data-qa="order-cancel" data-tone="bad" className={buttonClass(variant, className)}>
+      <X size={16} />
+      {label ?? liveText[lang].cancelOrder.button}
     </button>
   )
 }
@@ -284,26 +333,23 @@ export function FastpayResult({ result, how, page, endsAt, onCheck }: { result: 
   const title = result === 'checking' ? l.checking : result === 'paid' ? l.paid : unconfirmed ? l.unconfirmed : l.cancelled
   // The date kept on one line.
   const body = result === 'paid' ? (page && endsAt ? l.paidBody(page, t.formatDate(parseDate(endsAt)).replace(/ /g, '\u00a0')) : '') : result === 'waiting' ? (unconfirmed ? l.unconfirmedBody : l.cancelledBody) : ''
+  const mark =
+    result === 'checking' ? (
+      <LoaderMark size={24} />
+    ) : result === 'paid' ? (
+      <CheckBadge size={24} className="animate-pop" />
+    ) : (
+      <span data-tone="warn" className="inline-flex">
+        <Clock size={20} className="text-warn" />
+      </span>
+    )
   return (
-    <div data-qa="fastpay-result" data-state={state} role="status" aria-live="polite" className="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
-      {result === 'checking' ? (
-        <LoaderMark size={32} className="shrink-0" />
-      ) : result === 'paid' ? (
-        <CheckBadge size={32} className="animate-pop" />
-      ) : (
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-warn-tint text-warn">
-          <Clock size={18} />
-        </span>
-      )}
-      <div className="min-w-0 flex-1 basis-48">
-        <p className="text-label text-fg">{title}</p>
-        {body && <p className="text-label text-fg-2">{body}</p>}
-      </div>
+    <ResultBanner qa="fastpay-result" state={state} mark={mark} title={title} body={body}>
       {unconfirmed && (
-        <button type="button" onClick={onCheck} data-qa="fastpay-check" className={buttonClass('secondary')}>
+        <button type="button" onClick={onCheck} data-qa="fastpay-check" className={buttonClass('secondary', 'mt-3')}>
           {l.checkAgain}
         </button>
       )}
-    </div>
+    </ResultBanner>
   )
 }

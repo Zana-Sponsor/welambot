@@ -202,6 +202,8 @@ export interface Messages {
     needTemplate: string
     saveAndActivate: string
     manage: string
+    /** The sheet's first group: the post the replies are for (a reel says card.reel). */
+    post: string
   }
   /** A template in the list: its replies, its extras, its questions (paid plans), where it is used. */
   summary: { replies: N; tag: string; dm: string; voice: string; images: N; topics: N; usedBy: N }

@@ -6,7 +6,7 @@ import { MediaArt } from '../components/MediaArt'
 import { PageAvatar } from '../components/PageAvatar'
 import { Switch, toast } from '../components/ui'
 import { setAutoLike, togglePost, type Page, type Post } from '../data/store'
-import { parseDate } from '../i18n'
+import { parseDate, type Messages } from '../i18n'
 import { cx } from '../lib/cx'
 
 /** True for one short animation when a value turns on (not when the card first appears already on). */
@@ -19,6 +19,20 @@ function usePop(on: boolean): [boolean, () => void] {
     previous.current = on
   }, [on])
   return [pop, () => setPop(false)]
+}
+
+/**
+ * A post's state (scheduled, on or off) and when it was published (or will be: its day and time), as its card and
+ * the reply sheet say them: a day of this year without its year.
+ */
+export function postStateLine(t: Messages, post: Pick<Post, 'date' | 'scheduledAt' | 'active'>): { state: string; when: string } {
+  const published = parseDate(post.date)
+  const when = post.scheduledAt
+    ? t.formatDayTime(new Date(post.scheduledAt))
+    : published.getFullYear() === new Date().getFullYear()
+      ? t.formatDay(published)
+      : t.formatDate(published)
+  return { state: post.scheduledAt ? t.media.scheduled : post.active ? t.card.active : t.card.inactive, when }
 }
 
 /** One action of the row under a post, as the platforms draw theirs: flat, its icon solid and blue when on. */
@@ -45,12 +59,7 @@ export const PostCard = memo(function PostCard({
   const { t } = useSettings()
   const { openOverlay } = useRouterActions()
   const instagram = page.platform === 'instagram'
-  const published = parseDate(post.date)
-  const when = post.scheduledAt
-    ? t.formatDayTime(new Date(post.scheduledAt))
-    : published.getFullYear() === new Date().getFullYear()
-      ? t.formatDay(published)
-      : t.formatDate(published)
+  const { state, when } = postStateLine(t, post)
   const [likePop, endLikePop] = usePop(post.autoLike)
   const [replyPop, endReplyPop] = usePop(post.active)
 
@@ -145,7 +154,7 @@ export const PostCard = memo(function PostCard({
           {/* Under the name, where the platform has the time: this post's state, then when it was (or will be)
               published; one quiet grey line, on or off alike (the switch says which at a glance). */}
           <p data-qa="post-state" className="flex flex-wrap items-center gap-x-1.5 text-caption text-fg-3">
-            <span>{post.scheduledAt ? t.media.scheduled : post.active ? t.card.active : t.card.inactive}</span>
+            <span>{state}</span>
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">{when}</span>
           </p>

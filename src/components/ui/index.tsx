@@ -428,6 +428,23 @@ export function EmptyNote({ text, retry, compact = false, qa = 'empty-note', cla
   )
 }
 
+/**
+ * What just happened, on top of a summary (a purchase made, a payment checked): its mark in a 24px place (a ✓, the
+ * loading ring, a clock), what happened in 16px and one line under it; `children`: its one button, under them.
+ */
+export function ResultBanner({ qa, state, mark, title, body, children }: { qa: string; state?: string; mark: ReactNode; title: string; body?: string; children?: ReactNode }) {
+  return (
+    <div data-qa={qa} data-state={state} role="status" aria-live="polite" className="mb-4 flex items-start gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
+      <span className="flex size-6 shrink-0 items-center justify-center">{mark}</span>
+      <div className="min-w-0 flex-1">
+        <p className="text-body text-fg">{title}</p>
+        {body && <p className="mt-0.5 text-label text-fg-2">{body}</p>}
+        {children}
+      </div>
+    </div>
+  )
+}
+
 export interface EmptyAction {
   label: string
   /** A screen to go to, or what the button does. */

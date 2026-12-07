@@ -175,6 +175,7 @@ export const en: Messages = {
     needTemplate: 'To turn this post on, choose a template first.',
     saveAndActivate: 'Save and turn on',
     manage: 'Manage templates',
+    post: 'Post',
   },
   summary: {
     replies: (n) => s(n, 'reply', 'replies'),

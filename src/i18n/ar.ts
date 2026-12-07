@@ -197,6 +197,7 @@ export const ar: Messages = {
     needTemplate: 'لتفعيل هذا المنشور، اختر قالبًا أولًا.',
     saveAndActivate: 'حفظ وتشغيل',
     manage: 'إدارة القوالب',
+    post: 'المنشور',
   },
   summary: {
     replies: (n) => plural(n, { one: 'نص واحد', two: 'نصان', few: '{n} نصوص', many: '{n} نصًّا', other: '{n} نص' }),

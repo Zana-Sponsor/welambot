@@ -1,9 +1,9 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { ArrowLeftRight, CalendarPlus, Clock, Info, Receipt, Send, Tag, Wallet } from '../components/icons'
+import { ArrowLeftRight, CalendarPlus, Clock, Receipt, Send, Tag, Wallet } from '../components/icons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
-import { buttonClass, CARD_PRESS, CheckBadge, EmptyNote, EmptyState, RadioMark, ScreenHeader, Tabs, toast } from '../components/ui'
+import { buttonClass, CARD_PRESS, CheckBadge, EmptyNote, EmptyState, RadioMark, ResultBanner, ScreenHeader, Tabs, toast } from '../components/ui'
 import { findPackage, freeOffer, isUnlimited, onSale, paidPackages, priceOf, saleOf, TELEGRAM_URL, usePackages, type Package, type PackageId } from '../data/catalog'
 import {
   activateFreePlan,
@@ -38,7 +38,7 @@ import { CancelOrderButton, FastpayPanel, FastpayResult, PendingOrder } from './
 import { cx } from '../lib/cx'
 import { freeMessage, yearMonthDay } from './Home'
 import { TransferPanel } from './TransferPanel'
-import { badgeOf, DotList, lengthOf, limitText, limitValue, PackageBadge, PackageIcon, PackageTag, perMonthText, WasPrice, type BadgeKind } from './packages'
+import { badgeOf, DotList, lengthOf, limitText, limitValue, perMonthText, WasPrice, type BadgeKind } from './packages'
 
 /**
  * Plans for the selected page. While its plan runs: its plan card, nothing to buy (a new package is chosen once
@@ -591,19 +591,27 @@ function ChoosePackage({ page, info, offer, onOfferEnd }: { page: Page; info: Pl
   )
 }
 
-const STATUS_TONE: Record<PurchaseStatus, string> = {
-  paid: 'bg-tint text-accent-text',
-  pending: 'bg-warn-tint text-warn',
-  refunded: 'bg-subtle text-fg-2',
+/** Each state's dot: paid blue, awaiting payment amber, refunded grey. */
+const STATUS_DOT: Record<PurchaseStatus, string> = {
+  paid: 'bg-accent',
+  pending: 'bg-warn',
+  refunded: 'bg-fg-3',
 }
 
-/** Paid (✓), awaiting payment (clock) or refunded, as a small pill. */
-function StatusPill({ status }: { status: PurchaseStatus }) {
+/**
+ * Paid, awaiting payment or refunded: a quiet tag, its words after a small dot of its colour (as the plan card says
+ * its state). In a list 24px with a 6px dot; `large` (a summary's head) 28px with an 8px dot.
+ */
+export function StatusPill({ status, large = false }: { status: PurchaseStatus; large?: boolean }) {
   const { lang } = useSettings()
   const w = plansText[lang]
   return (
-    <span data-qa="order-status" data-status={status} className={cx('inline-flex h-6 items-center gap-1 rounded-mark px-2 text-caption', STATUS_TONE[status])}>
-      {status === 'paid' ? <CheckBadge size={12} /> : status === 'pending' ? <Clock size={12} /> : null}
+    <span
+      data-qa="order-status"
+      data-status={status}
+      className={cx('inline-flex shrink-0 items-center rounded-mark bg-subtle text-fg', large ? 'h-7 gap-2 px-2.5 text-label' : 'h-6 gap-1.5 px-2 text-caption')}
+    >
+      <span aria-hidden="true" data-round="" className={cx('shrink-0 rounded-pill', large ? 'size-2' : 'size-1.5', STATUS_DOT[status])} />
       {w.history.status[status]}
     </span>
   )
@@ -674,14 +682,18 @@ function History({ purchases }: { purchases: Purchase[] }) {
   )
 }
 
-/** Label and value rows of a summary card. */
+/**
+ * Label and value rows of a summary card, inside a list that draws the hairlines between them (divide-y): each at
+ * least 48px tall, 20px in from the card's sides, the label in the second grey at the start and the value at the
+ * end; a long value (an order's number) breaks onto a second line rather than spilling.
+ */
 function Rows({ rows }: { rows: [string, string][] }) {
   return (
     <>
       {rows.map(([label, value]) => (
-        <div key={label} className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 text-label last:border-b-0">
-          <dt className="text-fg-2">{label}</dt>
-          <dd className="min-w-0 break-words text-end text-fg tabular-nums">
+        <div key={label} className="flex min-h-12 items-center justify-between gap-4 px-5 py-3 text-label">
+          <dt className="shrink-0 text-fg-2">{label}</dt>
+          <dd className="min-w-0 text-end text-fg tabular-nums [overflow-wrap:anywhere]">
             <bdi>{value}</bdi>
           </dd>
         </div>
@@ -709,11 +721,13 @@ function backFromFastpay(): 'done' | 'cancel' | null {
 }
 
 /**
- * The order summary for one package (/plans/checkout/<package>), with its own address so back and reload
- * work: what is bought, for which page, for how long, the total, and the button that pays (demo) or sends the
- * order (live). Done, it goes on to the purchase's summary. A page that cannot buy now goes back to Plans.
- * Live with FastPay: the button pays online (the order is placed, and its summary offers the FastPay app, its
- * QR or its website), and the order can still be sent to be paid another way, through support.
+ * The order summary for one package (/plans/checkout/<package>), with its own address so back and reload work:
+ * one card (what is ordered: the package, its tag, its posts and length; for which page, how long, how many posts;
+ * with an offer, the usual price and what it takes off; the total), then how it is paid and one button. Done, it
+ * goes on to the purchase's summary; a page that cannot buy now goes back to Plans. The demo pays at once. Live
+ * with FastPay: two ways, each a row of one list (FastPay, chosen at first: paid online, its summary then offers
+ * the FastPay app, its QR or its website; or another way: the order is sent and Welambot's team gets in touch),
+ * the button saying which. Live without FastPay: the order is sent.
  */
 function CheckoutScreen({ page, packageId, onOfferEnd }: { page: Page; packageId: string; onOfferEnd: () => void }) {
   const { t, lang } = useSettings()
@@ -722,6 +736,8 @@ function CheckoutScreen({ page, packageId, onOfferEnd }: { page: Page; packageId
   const { navigate, back } = useRouterActions()
   // Which way it is being bought: paid online with FastPay, or another way (and the demo: at once).
   const [paying, setPaying] = useState<'online' | 'other' | null>(null)
+  // The way chosen in the list (live, with FastPay).
+  const [method, setMethod] = useState<'online' | 'other'>('online')
   const placed = useRef(false)
   const pkg = findPackage(packageId)
   const { packages } = usePackages()
@@ -747,14 +763,17 @@ function CheckoutScreen({ page, packageId, onOfferEnd }: { page: Page; packageId
 
   // Live, this sends an order that Welambot activates once paid (with FastPay: paid online); the demo pays at once.
   const online = __LIVE__ && app.fastpay
-  const main = online ? 'online' : 'other'
+  const way = online ? method : 'other'
   const words = __LIVE__
     ? (() => {
         const l = liveText[lang]
-        if (online) return { note: extendsTo ? w.offer.note : l.fastpay.note, pay: l.fastpay.pay, paying: l.fastpay.opening }
-        return { note: extendsTo ? w.offer.note : l.checkoutNote, pay: l.order, paying: l.ordering }
+        if (way === 'online') return { note: l.fastpay.note, pay: l.fastpay.pay, paying: l.fastpay.opening }
+        return { note: l.checkoutNote, pay: l.order, paying: l.ordering }
       })()
-    : { note: extendsTo ? w.offer.note : w.checkout.note, pay: w.checkout.pay, paying: w.checkout.paying }
+    : { note: w.checkout.note, pay: w.checkout.pay, paying: w.checkout.paying }
+  // Under the card: an offer's months on the end of the plan; otherwise, with one way only, what happens next (with
+  // two, each says it in its own row).
+  const note = extendsTo ? w.offer.note : online ? null : words.note
 
   const pay = async (how: 'online' | 'other') => {
     if (paying) return
@@ -778,30 +797,27 @@ function CheckoutScreen({ page, packageId, onOfferEnd }: { page: Page; packageId
     <div data-qa="checkout" className="max-w-[560px]">
       <ScreenHeader title={w.checkout.title} back={{ label: t.common.back, onClick: () => back('/plans') }} />
       <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
-        {/* The weekly offer on this order: its name and the time it has left, on its blue band. */}
+        {/* The weekly offer on this order: its name and the time it has left, on a soft blue line. */}
         {weekly && (
-          <div data-qa="checkout-weekly" className="flex items-center gap-2.5 bg-accent px-4 py-2.5 text-label text-on-accent sm:px-5">
-            <Tag size={18} className="shrink-0 text-on-accent" />
-            <span className="min-w-0 flex-1">{w.weekly.title}</span>
-            <CountdownText endsAt={weekly.endsAt} onEnd={onOfferEnd} className="text-label text-on-accent" />
+          <div data-qa="checkout-weekly" className="flex min-h-11 items-center justify-between gap-3 bg-tint px-5 py-2.5 text-label text-accent-text">
+            <span className="min-w-0">{w.weekly.title}</span>
+            <CountdownText endsAt={weekly.endsAt} onEnd={onOfferEnd} className="text-label text-accent-text" />
           </div>
         )}
-        {/* What is ordered: the package, its posts and length; its details and the price below. */}
-        <div className="flex items-center gap-3 p-4 sm:px-5">
-          <PackageIcon pkg={pkg} size={48} />
-          <div className="min-w-0 flex-1">
-            <p className="text-title-sm text-fg">
+        {/* What is ordered: the package and its tag (an admin's offer, best package, lowest price), its posts and length. */}
+        <div className="px-5 pb-4 pt-5">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-title-sm text-fg">
               <span className="sr-only">{w.checkout.package}: </span>
               {t.packages[pkg.id]}
-            </p>
-            <p className="text-caption text-fg-3">
-              {limitText(t, pkg.postLimit)} · {lengthOf(t, pkg)}
-            </p>
-          </div>
-          {/* The badge it wore in the list (an admin's offer, best package, lowest price); otherwise its offer or saving. */}
-          {badge ? <PackageBadge kind={badge} t={t} /> : weekly ? null : <PackageTag pkg={pkg} t={t} />}
+            </span>
+            {badge && <PackageRowTag kind={badge} />}
+          </p>
+          <p className="mt-0.5 text-caption text-fg-3">
+            {limitText(t, pkg.postLimit)} · {lengthOf(t, pkg)}
+          </p>
         </div>
-        <dl className="border-t border-line">
+        <dl className="divide-y divide-line border-t border-line">
           <Rows
             rows={[
               [w.checkout.page, page.name],
@@ -810,16 +826,16 @@ function CheckoutScreen({ page, packageId, onOfferEnd }: { page: Page; packageId
               ...(extendsTo ? ([[w.offer.planEnds, t.formatDate(extendsTo)]] as [string, string][]) : []),
             ]}
           />
-          {/* With an offer: the usual price, and what the offer takes off it (two rows of the list, one block). */}
+          {/* With an offer: the usual price, and what the offer takes off it. */}
           {special !== null && (
             <>
-              <div data-qa="checkout-discount" className="flex items-center justify-between gap-3 border-t border-line px-4 pt-3 text-label sm:px-5">
+              <div data-qa="checkout-discount" className="flex min-h-12 items-center justify-between gap-4 px-5 py-3 text-label">
                 <dt className="text-fg-2">{w.weekly.listPrice}</dt>
                 <dd className="text-fg tabular-nums">
                   <bdi>{t.common.price(formatNumber(usual))}</bdi>
                 </dd>
               </div>
-              <div data-qa="checkout-discount" className="flex items-center justify-between gap-3 px-4 pb-3 pt-2 text-label sm:px-5">
+              <div data-qa="checkout-discount" className="flex min-h-12 items-center justify-between gap-4 px-5 py-3 text-label">
                 <dt className="text-accent-text">{weekly ? w.weekly.discount(weekly.percent) : t.packages.special}</dt>
                 <dd className="text-accent-text tabular-nums">
                   <bdi dir="ltr">−{t.common.price(formatNumber(off))}</bdi>
@@ -827,16 +843,17 @@ function CheckoutScreen({ page, packageId, onOfferEnd }: { page: Page; packageId
               </div>
             </>
           )}
-          <div data-qa="checkout-total" className="flex items-center justify-between gap-3 border-t border-line bg-subtle px-4 py-4 sm:px-5">
-            <dt className="text-body text-fg">{w.checkout.price}</dt>
+          {/* The total, larger, on the last line; what a month comes to under it. */}
+          <div data-qa="checkout-total" className="flex items-start justify-between gap-4 px-5 py-4">
+            <dt className="pt-1 text-body text-fg">{w.checkout.price}</dt>
             <dd className="text-end">
               <span className="block text-title text-fg tabular-nums">
                 <bdi>{t.common.price(formatNumber(priceOf(shown)))}</bdi>
               </span>
               {/* A sale everyone has: the usual price crossed out (an offer's is set out in the lines above). */}
-              {special === null && <WasPrice pkg={shown} t={t} className="block text-caption" />}
+              {special === null && <WasPrice pkg={shown} t={t} small className="block" />}
               {monthly && (
-                <span data-qa="per-month" className="block text-caption text-accent-text tabular-nums">
+                <span data-qa="per-month" className="block text-caption text-fg-3 tabular-nums">
                   {monthly}
                 </span>
               )}
@@ -844,36 +861,60 @@ function CheckoutScreen({ page, packageId, onOfferEnd }: { page: Page; packageId
           </div>
         </dl>
       </section>
-      <p className="mt-3 flex items-start gap-2.5 text-caption text-fg-2">
-        <Info size={16} className="mt-px shrink-0 text-icon" />
-        <span>{words.note}</span>
-      </p>
-      {/* Pay, then Cancel: on a phone each its full width, Pay first. */}
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-        <button type="button" onClick={() => void pay(main)} data-qa="pay" aria-busy={paying === main} className={buttonClass('primary', 'sm:min-w-56')}>
-          {paying === main ? <LoaderMark size={22} inverse /> : online && <Wallet size={18} />}
-          {paying === main ? words.paying : words.pay}
-        </button>
-        <button type="button" onClick={() => back('/plans')} disabled={paying !== null} data-qa="checkout-cancel" className={buttonClass('secondary', 'sm:min-w-32')}>
-          {t.common.cancel}
-        </button>
-      </div>
-      {/* With FastPay: the order can still be sent and paid another way, through support. */}
-      {__LIVE__ && online && (
-        <button type="button" onClick={() => void pay('other')} disabled={paying !== null} data-qa="pay-other-way" aria-busy={paying === 'other'} className={buttonClass('ghost', 'mt-2 w-full sm:w-auto')}>
-          {paying === 'other' && <LoaderMark size={18} />}
-          {paying === 'other' ? liveText[lang].ordering : liveText[lang].fastpay.otherWay}
-        </button>
+      {note && (
+        <p data-qa="checkout-note" className="mt-3 text-caption text-fg-2">
+          {note}
+        </p>
       )}
+      {/* Live, with FastPay: how it is paid, each way a row with one line on what happens. */}
+      {__LIVE__ && online && (
+        <section aria-labelledby="pay-method-title" className="mt-6">
+          <h2 id="pay-method-title" className="text-title-sm text-fg">
+            {w.receipt.method}
+          </h2>
+          <div role="radiogroup" aria-labelledby="pay-method-title" className="mt-3 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
+            {(['online', 'other'] as const).map((option) => {
+              const selected = method === option
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={paying !== null}
+                  onClick={() => setMethod(option)}
+                  data-qa={option === 'online' ? 'pay-fastpay' : 'pay-other-way'}
+                  className={cx(
+                    'flex min-h-16 w-full items-center gap-3 px-4 py-2.5 text-start transition-colors duration-150 ease-soft disabled:cursor-default',
+                    selected ? 'bg-tint' : 'bg-surface hover:bg-subtle active:bg-subtle',
+                  )}
+                >
+                  <RadioMark selected={selected} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-body text-fg">{option === 'online' ? 'FastPay' : liveText[lang].fastpay.otherWay}</span>
+                    <span className="block text-caption text-fg-3">{option === 'online' ? liveText[lang].fastpay.note : liveText[lang].checkoutNote}</span>
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      )}
+      {/* One button: across a phone, its own width (at least 288px) from 640px. */}
+      <button type="button" onClick={() => void pay(way)} data-qa="pay" aria-busy={paying !== null} className={buttonClass('primary', 'mt-6 w-full sm:w-auto sm:min-w-72')}>
+        {paying ? <LoaderMark size={22} inverse /> : way === 'online' && <Wallet size={18} />}
+        {paying ? words.paying : words.pay}
+      </button>
     </div>
   )
 }
 
 /**
- * One purchase's summary (/plans/history/<order>): its status and amount, then the order's details. Right
- * after buying it opens with the result on top. Awaiting payment: the way to support, and (live, with FastPay)
- * the button that pays it online. Back from FastPay, the server is asked whether it was paid, and the answer
- * shows on top.
+ * One purchase's summary (/plans/history/<order>), the way to pay first: a card with its state (a quiet tag), the
+ * amount large and the package and its months, and (awaiting payment, live with FastPay) under them in the same
+ * card the ways to pay it online; then the order's details as rows in a card of their own; then (awaiting
+ * payment) support and cancelling as two quiet links on one line. Right after buying it opens with the result on
+ * top; back from FastPay, the server is asked whether it was paid, and the answer shows on top.
  */
 function ReceiptScreen({ id }: { id: string }) {
   const { t, lang } = useSettings()
@@ -966,55 +1007,43 @@ function ReceiptScreen({ id }: { id: string }) {
       {header}
       {__LIVE__ && result && <FastpayResult result={result} how={fastpay} page={page?.name ?? ''} endsAt={info?.endsAt ?? null} onCheck={() => void checkAgain()} />}
       {fresh && (
-        <div data-qa="checkout-success" role="status" className="mb-4 flex items-center gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
-          <CheckBadge size={32} className="animate-pop" />
-          <div className="min-w-0">
-            <p className="text-label text-fg">{__LIVE__ ? liveText[lang].ordered : w.checkout.success}</p>
-            <p className="text-label text-fg-2">
-              {__LIVE__ ? liveText[lang].orderedBody(page?.name ?? '') : page && info?.endsAt ? w.checkout.successBody(page.name, t.formatDate(parseDate(info.endsAt))) : ''}
-            </p>
-          </div>
-        </div>
+        <ResultBanner
+          qa="checkout-success"
+          mark={<CheckBadge size={24} className="animate-pop" />}
+          title={__LIVE__ ? liveText[lang].ordered : w.checkout.success}
+          body={__LIVE__ ? liveText[lang].orderedBody(page?.name ?? '') : page && info?.endsAt ? w.checkout.successBody(page.name, t.formatDate(parseDate(info.endsAt))) : ''}
+        />
       )}
-      <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
-        {/* The purchase at a glance: the package's sign, what was paid, the package and its months, its state. */}
-        <div className="flex flex-col items-center px-4 pb-5 pt-6 text-center">
-          {pkg && <PackageIcon pkg={pkg} size={56} />}
-          <p data-qa="receipt-amount" className="mt-3 text-display-sm text-fg tabular-nums">
+      <section data-qa="receipt-summary" className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
+        {/* The purchase at a glance: its state, what was paid (large), the package and its months. */}
+        <div className="p-5">
+          <StatusPill status={status} large />
+          <p data-qa="receipt-amount" className="mt-4 text-display-sm text-fg tabular-nums">
             <bdi>{t.common.price(formatNumber(purchase.amount))}</bdi>
           </p>
           <p className="text-label text-fg-2">
             {t.packages[purchase.packageId]} · {t.common.months(purchase.months ?? pkg?.months ?? 1)}
           </p>
-          <span className="mt-3">
-            <StatusPill status={status} />
-          </span>
         </div>
-        <dl className="border-t border-line">
-          <Rows rows={rows} />
-        </dl>
+        {/* Live, with FastPay, awaiting payment: paid online right here (unless it is being checked, or may already be paid). */}
+        {status === 'pending' && __LIVE__ && payable && <FastpayPanel order={purchase} onPaid={paidNow} onCancelled={appCancelled} />}
       </section>
-      {status === 'pending' &&
-        (__LIVE__ && payable ? (
-          // Paid online here (unless it is being checked, or may already be paid); support, quietly, below.
-          <>
-            <FastpayPanel order={purchase} onPaid={paidNow} onCancelled={appCancelled} />
-            <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" data-qa="receipt-support" className={buttonClass('ghost', 'mt-2 w-full')}>
-              <Send size={18} />
-              {w.receipt.support}
-            </a>
-            {/* Not wanted after all: cancelled (asked first; the server asks FastPay before it cancels). */}
-            <CancelOrderButton order={purchase} className="mt-2 w-full" />
-          </>
-        ) : (
-          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-            <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" data-qa="receipt-support" className={buttonClass('secondary', 'sm:min-w-40')}>
-              <Send size={18} className="text-icon" />
-              {w.receipt.support}
-            </a>
-            {__LIVE__ && result !== 'checking' && <CancelOrderButton order={purchase} className="sm:ms-auto sm:min-w-40" />}
-          </div>
-        ))}
+      {/* The order's details. */}
+      <dl data-qa="receipt-details" className="mt-4 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
+        <Rows rows={rows} />
+      </dl>
+      {/* Awaiting payment, quietly, on one line: support at the start; cancelling the order at the end (asked first;
+          the server asks FastPay before it cancels), not while a payment is being checked. Their words line up
+          with the cards' (20px in). */}
+      {status === 'pending' && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 px-1">
+          <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" data-qa="receipt-support" className={buttonClass('ghost')}>
+            <Send size={16} className="text-icon" />
+            {w.receipt.support}
+          </a>
+          {__LIVE__ && result !== 'checking' && <CancelOrderButton order={purchase} variant="ghostDanger" />}
+        </div>
+      )}
     </div>
   )
 }

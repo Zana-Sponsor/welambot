@@ -197,6 +197,7 @@ export const ckb: Messages = {
     needTemplate: 'بۆ ئەوەی ئەم پۆستە چالاک بکەیت، سەرەتا قاڵبێک هەڵبژێرە.',
     saveAndActivate: 'پاشەکەوتکردن و چالاککردن',
     manage: 'بەڕێوەبردنی قاڵبەکان',
+    post: 'پۆست',
   },
   summary: {
     replies: (n) => `${n} دەق`,

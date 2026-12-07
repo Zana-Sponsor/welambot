@@ -238,11 +238,12 @@ export function packageSaving(pkg: Package, packages: readonly Package[] = state
   return monthly ? Math.max(0, priceOf(monthly) * pkg.months - priceOf(pkg)) : 0
 }
 
-// Samples until the real ones are confirmed: the phone number, the social accounts (and the address in src/i18n).
+// Samples until the real ones are confirmed: the phone number and the Facebook account (and the address in
+// src/i18n). The Telegram account is the real one.
 export const CONTACT = {
   phone: '+964 7XX XXX XXXX',
   email: 'support@welambot.com',
-  telegram: '@welambot',
+  telegram: '@WelamBotSupport',
   facebook: 'https://www.facebook.com/welambot',
 }
 

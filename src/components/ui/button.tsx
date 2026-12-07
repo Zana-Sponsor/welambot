@@ -28,8 +28,8 @@ export const CARD_PRESS = 'transition-[background-color,border-color,box-shadow]
  * little softer than the field's 8), 16px of room either side of its words and never narrower than 96px, so a
  * short label ("New template") is not a stubby block. An icon in it is 16px, 8px from the words. Only the colour
  * says what kind it is: primary solid blue, secondary white in a light hairline frame, danger the same with red
- * words (mark it data-tone="bad" so its icon is red too), ghost words alone, destructive solid red (the confirm
- * of a destructive dialog). Shadows are a light 1px contact shadow (index.css --shadow-button*), with a faint
+ * words (mark it data-tone="bad" so its icon is red too), ghost words alone (ghostDanger: in red, for a quiet way
+ * to undo something, such as cancelling an order), destructive solid red (the confirm of a destructive dialog). Shadows are a light 1px contact shadow (index.css --shadow-button*), with a faint
  * hairline of light on solid ones and a soft inset when pressed. A button that cannot be
  * used now is drawn quiet, in the subtle fill with grey words (not faded, so it stays readable as itself); one
  * that is busy keeps its colours, shows the loading ring, and takes no second tap. `icon` is a square button
@@ -47,6 +47,7 @@ export const buttonVariants = cva(
         primary: 'wb-solid bg-accent text-on-accent shadow-button-solid hover:bg-accent-hover active:bg-accent-press active:shadow-pressed',
         secondary: 'wb-quiet border border-line bg-surface text-fg shadow-button hover:bg-subtle active:bg-tint active:shadow-pressed',
         ghost: 'wb-ghost text-accent-text hover:bg-tint active:bg-tint',
+        ghostDanger: 'wb-ghost text-danger hover:bg-danger-tint active:bg-danger-tint',
         danger: 'wb-quiet border border-line bg-surface text-danger shadow-button hover:bg-danger-tint active:bg-danger-tint active:shadow-pressed',
         destructive: 'wb-solid bg-danger text-bg shadow-button-danger hover:opacity-90 active:opacity-90 active:shadow-pressed',
       },

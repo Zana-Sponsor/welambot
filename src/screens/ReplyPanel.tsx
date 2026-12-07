@@ -8,11 +8,17 @@ import { buttonClass, EmptyNote, RadioMark, toast } from '../components/ui'
 import { assignTemplate, useApp, useFreezableApp, type Post } from '../data/store'
 import { EMPTY } from '../i18n/empty'
 import { cx } from '../lib/cx'
+import { postStateLine } from './PostCard'
 import { loadEditor, TemplateEditor, templateSummary } from './templateParts'
 
 const TITLE_ID = 'reply-title'
 
-/** Pick a template for a post, or make one right here, then save (and turn the post on). */
+/**
+ * Pick a template for a post, or make one right here, then save (and turn the post on). The sheet, as grouped
+ * settings: on the page's grey, the post (its picture, page, state and date) as one white row, then the templates
+ * as one white list (64px rows, the chosen one tinted) ending with "new template", each under its label (the
+ * way to every template at the end of its line); Save and Cancel at its foot.
+ */
 function ReplyContent({ postId, activate, onDone }: { postId: string; activate: boolean; onDone: () => void }) {
   const [app, freeze] = useFreezableApp()
   const post = app.posts.find((p) => p.id === postId)
@@ -65,68 +71,105 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
     else toast(activate && result === 'on' ? t.toast.activated : t.toast.saved)
   }
 
+  const page = app.pages.find((item) => item.id === post.pageId)
+  const name = page ? (page.platform === 'instagram' && page.handle ? page.handle : page.name) : ''
+  const { state, when } = postStateLine(t, post)
+
   return (
     <>
       <PanelHeader id={TITLE_ID} title={t.reply.title} onClose={onDone} closeLabel={t.common.close} />
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
-        <div className="flex items-center gap-3 rounded-control bg-subtle p-2.5 pe-4">
-          <div aria-hidden="true" className="w-12 shrink-0 overflow-hidden rounded-mark">
-            <MediaArt type={post.type} label={post.caption} thumb src={post.image} />
-          </div>
-          <p dir="auto" className="line-clamp-2 min-w-0 flex-1 text-start text-label text-fg-2 [overflow-wrap:anywhere]">
-            {post.caption}
-          </p>
-        </div>
-        {activate && !post.templateId && <p className="mt-4 rounded-control bg-tint px-4 py-3 text-label text-fg">{t.reply.needTemplate}</p>}
-        <h3 id="reply-choose" className="mb-2.5 mt-5 text-label text-fg">
-          {t.reply.choose}
-        </h3>
-        {/* The templates and "new template" as one rounded group. */}
-        <div className="overflow-hidden rounded-control border border-line">
-          {app.templates.length === 0 ? (
-            <EmptyNote qa="reply-templates-empty" text={EMPTY.templates} compact />
-          ) : (
-            <div role="radiogroup" aria-labelledby="reply-choose" className="divide-y divide-line">
-              {app.templates.map((template) => {
-                const selected = template.id === choice
-                return (
-                  <button
-                    key={template.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    data-qa="template-option"
-                    data-template={template.id}
-                    onClick={() => setChoice(template.id)}
-                    className={cx('flex w-full items-center gap-3 p-4 text-start transition-colors duration-100', selected ? 'bg-tint' : 'bg-surface hover:bg-subtle')}
-                  >
-                    <RadioMark selected={selected} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-label text-fg">{template.name}</span>
-                      <span className="block text-caption text-fg-3">{templateSummary(template, t)}</span>
-                    </span>
-                  </button>
-                )
-              })}
+      {/* Two groups on the page's grey, each a label (40px line, its words 16px in, as the rows' are) over a white
+          card: the post, then the templates. */}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-canvas px-4 pb-6 pt-2">
+        <section aria-labelledby="reply-post-title">
+          <h3 id="reply-post-title" className="flex h-10 items-center px-4 text-label text-fg-2">
+            {post.type === 'reel' ? t.card.reel : t.reply.post}
+          </h3>
+          {/* Which post: its picture, its page, and its state and date, as its card's header says them (its words
+              are not shown, as on the card). One 64px row. */}
+          <div data-qa="reply-post" className="flex min-h-16 items-center gap-3 rounded-card border border-line bg-surface px-4 py-2">
+            <div aria-hidden="true" className="w-12 shrink-0 overflow-hidden rounded-control">
+              <MediaArt type={post.type} label={post.caption} thumb src={post.image} />
             </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-body text-fg">
+                <bdi>{name}</bdi>
+              </p>
+              <p className="flex flex-wrap items-center gap-x-1.5 text-caption text-fg-3">
+                <span>{state}</span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">{when}</span>
+              </p>
+            </div>
+          </div>
+        </section>
+        <section aria-labelledby="reply-choose" className="mt-3">
+          {/* Its label, and the way to every template at the line's end. */}
+          <div className="flex h-10 items-center justify-between gap-3 pe-2 ps-4">
+            <h3 id="reply-choose" className="text-label text-fg-2">
+              {t.reply.choose}
+            </h3>
+            <button
+              type="button"
+              onClick={() => navigate('/templates')}
+              data-qa="reply-manage"
+              className="inline-flex h-control shrink-0 items-center rounded-control px-2 text-label text-accent-text transition-colors duration-150 ease-soft hover:bg-tint"
+            >
+              {t.reply.manage}
+            </button>
+          </div>
+          {/* The templates, each a 64px row, and "new template" last. */}
+          <div className="overflow-hidden rounded-card border border-line bg-surface">
+            {app.templates.length === 0 ? (
+              <EmptyNote qa="reply-templates-empty" text={EMPTY.templates} compact />
+            ) : (
+              <div role="radiogroup" aria-labelledby="reply-choose" className="divide-y divide-line">
+                {app.templates.map((template) => {
+                  const selected = template.id === choice
+                  return (
+                    <button
+                      key={template.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      data-qa="template-option"
+                      data-template={template.id}
+                      onClick={() => setChoice(template.id)}
+                      className={cx(
+                        'flex min-h-16 w-full items-center gap-3 px-4 py-2.5 text-start transition-colors duration-150 ease-soft',
+                        selected ? 'bg-tint' : 'bg-surface hover:bg-subtle active:bg-subtle',
+                      )}
+                    >
+                      <RadioMark selected={selected} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-body text-fg">{template.name}</span>
+                        <span className="block text-caption text-fg-3">{templateSummary(template, t)}</span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setMode('create')}
+              data-qa="new-template"
+              className="flex min-h-14 w-full items-center gap-3 border-t border-line bg-surface px-4 text-body text-accent-text transition-colors duration-150 ease-soft hover:bg-tint"
+            >
+              {/* The plus in the 22px column of the round marks above. */}
+              <span className="inline-flex w-[22px] shrink-0 justify-center">
+                <Plus size={20} className="text-icon" />
+              </span>
+              {t.reply.newTemplate}
+            </button>
+          </div>
+          {/* Turning the post on: a template first, said under the group. */}
+          {activate && !post.templateId && (
+            <p data-qa="reply-need" className="px-4 pt-2 text-caption text-fg-2">
+              {t.reply.needTemplate}
+            </p>
           )}
-          <button
-            type="button"
-            onClick={() => setMode('create')}
-            data-qa="new-template"
-            className="flex h-14 w-full items-center gap-3 border-t border-line bg-surface px-4 text-label text-accent-text transition-colors duration-100 hover:bg-tint"
-          >
-            <Plus size={20} className="text-icon" />
-            {t.reply.newTemplate}
-          </button>
-        </div>
-        <button
-          type="button"
-          onClick={() => navigate('/templates')}
-          className="-ms-2 mt-2 inline-flex h-control items-center rounded-control px-2 text-label text-accent-text transition-colors duration-100 hover:bg-tint"
-        >
-          {t.reply.manage}
-        </button>
+        </section>
       </div>
       <div className="flex gap-3 border-t border-line p-4 pb-[max(16px,env(safe-area-inset-bottom))]">
         <button type="button" onClick={save} disabled={!choice} data-qa="reply-save" className={buttonClass('primary', 'flex-1')}>

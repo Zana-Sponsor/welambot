@@ -30,8 +30,9 @@ export interface LiveMessages {
   ordered: string
   orderedBody: (page: string) => string
   pendingTitle: string
-  pendingBody: string
   contact: string
+  /** The waiting order's three steps in Plans: their list's name; sent, its payment, the plan on; said after one that is done. */
+  steps: { label: string; order: string; payment: string; active: string; done: string }
   pending: string
   refunded: string
   /** Paying an order online with FastPay (once the server has its keys), and coming back from its page. */
@@ -39,8 +40,8 @@ export interface LiveMessages {
     note: string
     pay: string
     opening: string
+    /** The order summary's other way to pay (sent, then paid through Welambot's team), beside FastPay. */
     otherWay: string
-    pendingBody: string
     checking: string
     paid: string
     paidBody: (page: string, date: string) => string
@@ -64,6 +65,8 @@ export interface LiveMessages {
   /** A customer who does not want to pay cancels an order that waits for its payment (asked first). */
   cancelOrder: {
     button: string
+    /** Its name where it shares a line with support. */
+    short: string
     title: string
     body: (pkg: string, price: string) => string
     special: string
@@ -136,16 +139,15 @@ const ckb: LiveMessages = {
   ordered: 'داواکارییەکە نێردرا',
   orderedBody: (page) => `بەم زووانە بۆ پارەدان پەیوەندیت پێوە دەکەین؛ پلانی ${page} دوای پارەدان چالاک دەبێت.`,
   pendingTitle: 'داواکارییەکەت چاوەڕێی پارەدانە',
-  pendingBody: 'داواکارییەکەت تۆمارکرا! پەیوەندیمان پێوە بکە بۆ تەواوکردنی پڕۆسەی پارەدان.',
   contact: 'پەیوەندی لە تێلێگرام',
+  steps: { label: 'قۆناغەکانی داواکاری', order: 'داواکاری', payment: 'پارەدان', active: 'چالاکبوون', done: 'تەواوبوو' },
   pending: 'چاوەڕێی پارەدان',
   refunded: 'گەڕێندرایەوە',
   fastpay: {
     note: 'پارەدان لە پەڕەی پارێزراوی FastPay؛ پلانەکەت یەکسەر چالاک دەبێت.',
     pay: 'پارەدان بە FastPay',
     opening: 'FastPay دەکرێتەوە…',
-    otherWay: 'ناردنی داواکاری و پارەدان بە ڕێگایەکی تر',
-    pendingBody: 'بە FastPay پارەکەی بدە تا پلانەکەت یەکسەر چالاک بێت، یان بۆ ڕێگایەکی تری پارەدان پەیوەندیمان پێوە بکە.',
+    otherWay: 'ڕێگایەکی تر',
     checking: 'پارەدانەکەت لە FastPay دەپشکنرێت…',
     paid: 'پارەکە وەرگیرا',
     paidBody: (page, date) => `سوپاس! پلانی ${page} چالاکە تا ${date}.`,
@@ -166,6 +168,7 @@ const ckb: LiveMessages = {
   },
   cancelOrder: {
     button: 'هەڵوەشاندنەوەی داواکاری',
+    short: 'هەڵوەشاندنەوە',
     title: 'داواکارییەکە هەڵدەوەشێنیتەوە؟',
     body: (pkg, price) => `داواکاریی ${pkg} (${price}) هەڵدەوەشێتەوە و هیچ پارەیەکت لێ وەرناگیرێت. هەر کاتێک بتەوێت دەتوانیت داواکارییەکی نوێ بکەیت.`,
     special: 'ئۆفەرە تایبەتەکەش دەگەڕێتەوە بۆ پەیجەکەت تا کاتەکەی تەواو دەبێت.',
@@ -238,16 +241,15 @@ const ar: LiveMessages = {
   ordered: 'أُرسل الطلب',
   orderedBody: (page) => `سنتواصل معك للدفع؛ وتُفعَّل خطة ${page} فور وصول المبلغ.`,
   pendingTitle: 'طلبك بانتظار الدفع',
-  pendingBody: 'تم تسجيل طلبك! تواصل معنا لإكمال عملية الدفع.',
   contact: 'تواصل على تيليجرام',
+  steps: { label: 'مراحل الطلب', order: 'الطلب', payment: 'الدفع', active: 'التفعيل', done: 'مكتمل' },
   pending: 'بانتظار الدفع',
   refunded: 'مُسترد',
   fastpay: {
     note: 'الدفع في صفحة FastPay الآمنة؛ وتُفعَّل خطتك فورًا.',
     pay: 'الدفع عبر FastPay',
     opening: 'جارٍ فتح FastPay…',
-    otherWay: 'إرسال الطلب والدفع بطريقة أخرى',
-    pendingBody: 'ادفع عبر FastPay لتُفعَّل خطتك فورًا، أو تواصل معنا للدفع بطريقة أخرى.',
+    otherWay: 'طريقة أخرى',
     checking: 'جارٍ التحقق من دفعتك لدى FastPay…',
     paid: 'تم استلام الدفعة',
     paidBody: (page, date) => `شكرًا لك! خطة ${page} فعّالة حتى ${date}.`,
@@ -268,6 +270,7 @@ const ar: LiveMessages = {
   },
   cancelOrder: {
     button: 'إلغاء الطلب',
+    short: 'إلغاء الطلب',
     title: 'هل تريد إلغاء الطلب؟',
     body: (pkg, price) => `سيُلغى طلب ${pkg} (${price}) ولن يُؤخذ منك أي مبلغ. يمكنك تقديم طلب جديد متى شئت.`,
     special: 'ويعود العرض الخاص إلى صفحتك حتى انتهاء مدته.',
@@ -340,16 +343,15 @@ const en: LiveMessages = {
   ordered: 'Order sent',
   orderedBody: (page) => `We'll contact you about the payment; ${page}'s plan starts as soon as it's paid.`,
   pendingTitle: 'Your order is waiting for payment',
-  pendingBody: 'Your order is registered! Contact us to complete the payment.',
   contact: 'Message on Telegram',
+  steps: { label: 'Order steps', order: 'Order', payment: 'Payment', active: 'Active', done: 'done' },
   pending: 'Waiting for payment',
   refunded: 'Refunded',
   fastpay: {
     note: "You pay on FastPay's secure page; your plan starts at once.",
     pay: 'Pay with FastPay',
     opening: 'Opening FastPay…',
-    otherWay: 'Send the order and pay another way',
-    pendingBody: 'Pay with FastPay and your plan starts at once, or contact us to pay another way.',
+    otherWay: 'Another way',
     checking: 'Checking your payment with FastPay…',
     paid: 'Payment received',
     paidBody: (page, date) => `Thank you! ${page}'s plan is active until ${date}.`,
@@ -370,6 +372,7 @@ const en: LiveMessages = {
   },
   cancelOrder: {
     button: 'Cancel order',
+    short: 'Cancel order',
     title: 'Cancel this order?',
     body: (pkg, price) => `The ${pkg} order (${price}) will be cancelled and nothing will be charged. You can place a new order any time.`,
     special: 'Your special offer comes back to your page while it lasts.',
