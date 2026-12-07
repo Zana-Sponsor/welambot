@@ -62,10 +62,14 @@ class FakeGraph {
   async longLived() {
     return 'LONG'
   }
+  // Another Facebook account, and one whose sign-in brings no page (none chosen in Facebook's window).
+  person = null
+  noPages = false
   async me() {
-    return { id: 'fbu_live', name: 'شیلان ئەحمەد' }
+    return this.person ?? { id: 'fbu_live', name: 'شیلان ئەحمەد' }
   }
   async pages() {
+    if (this.noPages) return []
     return [{ id: PAGE_FB, name: 'شیلان شۆپ', username: 'shilanshop', link: 'https://www.facebook.com/shilanshop', accessToken: 'PAGE-TOKEN', tasks: ['MODERATE', 'MESSAGING', 'CREATE_CONTENT'] }]
   }
   async businesses() {
@@ -1290,6 +1294,53 @@ async function main() {
       const bad = unexpected(log, [/\/v1\/packages: net::ERR_ABORTED/])
       check('Deleting the account: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
       await context.close()
+    })
+
+    await step('A sign-in that brings no page: one card, what happened and the ways to connect them', async () => {
+      graph.person = { id: 'fbu_nopages', name: 'Nobody Pages' }
+      graph.noPages = true
+      try {
+        const { context, page } = await openPage({ width: 390, route: '/login', api, waitFor: '[data-qa=login]' })
+        await standInFacebook(context)
+        await page.click('[data-qa=facebook-login]')
+        const arrived = await page
+          .locator('[data-qa=no-pages]')
+          .waitFor({ timeout: 8000 })
+          .then(() => true)
+          .catch(() => false)
+        if (!arrived) {
+          await shot(page, 'select-page-none-missing')
+          const where = await page.evaluate(() => ({ url: location.pathname + location.search, screens: [...document.querySelectorAll('[data-qa]')].slice(0, 12).map((el) => el.dataset.qa) }))
+          check('No page brought: the page picker shows its card', false, JSON.stringify(where))
+          await context.close()
+          return
+        }
+        const card = await page.evaluate(() => {
+          const box = (selector) => document.querySelector(selector)?.getBoundingClientRect()
+          const section = box('[data-qa=no-pages]')
+          const [pages, instagram] = [box('[data-qa=connect-pages]'), box('[data-qa=connect-instagram]')]
+          return {
+            title: document.querySelector('[data-qa=no-pages] h1#screen-title')?.textContent.trim(),
+            // The card is the screen: no other heading, no mark of its own.
+            headings: document.querySelectorAll('main h1, main h2').length,
+            logos: document.querySelectorAll('main svg.text-logo').length,
+            width: section && Math.round(section.width),
+            // The main way first, full width (24px in from the card's edges); Instagram under it, as wide.
+            buttons: Boolean(pages) && Math.round(pages.width) === Math.round(section.width) - 50 && (!instagram || (instagram.top > pages.bottom && Math.abs(instagram.width - pages.width) < 1)),
+            primary: document.querySelector('[data-qa=connect-pages]')?.classList.contains('wb-solid'),
+          }
+        })
+        check(
+          'No page brought: one card as wide as the content, its heading the screen’s only one (no list, no second mark), then sign in again (main) and Instagram, full width',
+          card.title === 'هیچ پەیجێک نەبەسترایەوە' && card.headings === 1 && card.logos === 0 && card.width === 358 && card.buttons && card.primary,
+          JSON.stringify(card),
+        )
+        await shot(page, 'select-page-none')
+        await context.close()
+      } finally {
+        graph.person = null
+        graph.noPages = false
+      }
     })
 
     await step('A sign-in that came back without signing in says why', async () => {

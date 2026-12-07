@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
-import { ChevronRight, Flag, LogIn, Search } from '../components/icons'
+import { ChevronRight, LogIn, Search } from '../components/icons'
 import { Logo } from '../components/Logo'
 import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, PlanBadge } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
@@ -99,7 +99,11 @@ export function LoginScreen() {
   )
 }
 
-/** After the first sign-in: the page to manage. It can be changed later from the menu in one click. */
+/**
+ * After the first sign-in: the page to manage (it can be changed later from the menu in one click). Its name and
+ * one line, centred, then the pages as one list, as wide as the sign-in card (the header's mark is the screen's
+ * only one). Live, when Facebook's sign-in brought no page, that card alone instead (see NoPages).
+ */
 export function SelectPageScreen() {
   const { t } = useSettings()
   const app = useApp()
@@ -111,47 +115,51 @@ export function SelectPageScreen() {
     <div data-qa="select-page" className="flex min-h-dvh flex-col bg-canvas">
       <PublicHeader canvas back={switching ? { label: t.common.back, onClick: () => back('/home') } : undefined} />
       <main id="main" tabIndex={-1} className="flex flex-1 items-center justify-center px-4 pb-16 pt-6 outline-none sm:py-12">
-        <div className="w-full max-w-[480px]">
-          <div className="flex flex-col items-center text-center">
-            <Logo variant="mark" height={48} decorative />
-            <h1 id="screen-title" tabIndex={-1} className="mt-5 text-title text-fg outline-none">
-              {t.selectPage.title}
-            </h1>
-            <p className="mt-2 text-label text-fg-2">{t.selectPage.body}</p>
-          </div>
-          {__LIVE__ && app.pages.length === 0 && <NoPages />}
-          <ul className="mt-7 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card empty:hidden">
-            {app.pages.map((page) => {
-              const current = page.id === app.selectedPageId
-              return (
-                <li key={page.id}>
-                  <button
-                    type="button"
-                    data-qa="select-page-option"
-                    data-page={page.id}
-                    aria-current={current || undefined}
-                    onClick={() => {
-                      selectPage(page.id)
-                      navigate(safeNext() ?? '/home', { replace: true })
-                    }}
-                    className={cx('flex min-h-[72px] w-full items-center gap-3 px-4 py-3 text-start hover:bg-subtle active:bg-tint', CARD_PRESS)}
-                  >
-                    <PageAvatar page={page} size={44} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block break-words text-label text-fg">
-                        <bdi>{page.name}</bdi>
-                      </span>
-                      <span className="block text-caption text-fg-2">{planLine(planInfo(app, page), t)}</span>
-                    </span>
-                    <PlanBadge kind={planKind(page)} />
-                    <span className="inline-flex size-5.5 shrink-0 items-center justify-center">
-                      {current ? <CheckBadge qa="selected" size={22} /> : <ChevronRight size={20} className="shrink-0 text-icon rtl:rotate-180" />}
-                    </span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+        <div className="w-full max-w-[440px]">
+          {__LIVE__ && app.pages.length === 0 ? (
+            <NoPages />
+          ) : (
+            <>
+              <div className="text-center">
+                <h1 id="screen-title" tabIndex={-1} className="text-title text-fg outline-none">
+                  {t.selectPage.title}
+                </h1>
+                <p className="mt-2 text-label text-fg-2">{t.selectPage.body}</p>
+              </div>
+              <ul className="mt-6 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
+                {app.pages.map((page) => {
+                  const current = page.id === app.selectedPageId
+                  return (
+                    <li key={page.id}>
+                      <button
+                        type="button"
+                        data-qa="select-page-option"
+                        data-page={page.id}
+                        aria-current={current || undefined}
+                        onClick={() => {
+                          selectPage(page.id)
+                          navigate(safeNext() ?? '/home', { replace: true })
+                        }}
+                        className={cx('flex min-h-[72px] w-full items-center gap-3 px-4 py-3 text-start hover:bg-subtle active:bg-tint', CARD_PRESS)}
+                      >
+                        <PageAvatar page={page} size={44} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block break-words text-label text-fg">
+                            <bdi>{page.name}</bdi>
+                          </span>
+                          <span className="block text-caption text-fg-2">{planLine(planInfo(app, page), t)}</span>
+                        </span>
+                        <PlanBadge kind={planKind(page)} />
+                        <span className="inline-flex size-5.5 shrink-0 items-center justify-center">
+                          {current ? <CheckBadge qa="selected" size={22} /> : <ChevronRight size={20} className="shrink-0 text-icon rtl:rotate-180" />}
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
+          )}
         </div>
       </main>
     </div>
@@ -159,34 +167,30 @@ export function SelectPageScreen() {
 }
 
 /**
- * Live: Facebook's sign-in brought no page (none chosen in its window): sign in again to choose them, or
- * connect an Instagram account instead (when this account is offered it).
+ * Live: Facebook's sign-in brought no page (none chosen in its window). One card, as the sign-in's: what happened
+ * (the screen's heading) and what to do, centred, then the ways, full width: sign in again to choose the pages
+ * (the main one), or connect an Instagram account instead (when this account is offered it).
  */
 function NoPages() {
   const { t, lang } = useSettings()
   const app = useApp()
   const l = liveText[lang]
   return (
-    <EmptyState
-      qa="no-pages"
-      icon={Flag}
-      title={l.noPages}
-      body={l.noPagesBody}
-      className="mt-6"
-      actions={
-        <>
-          <button type="button" onClick={() => startSignIn('/home')} className={buttonClass('primary')}>
-            {l.connectPages}
-          </button>
-          {app.instagram && (
-            <button type="button" data-qa="connect-instagram" onClick={() => connectInstagram('/home')} className={buttonClass('secondary')}>
-              <BrandMark brand="instagram" size={20} />
-              {t.pages.addInstagram}
-            </button>
-          )}
-        </>
-      }
-    />
+    <section data-qa="no-pages" aria-labelledby="screen-title" className="rounded-panel border border-line bg-surface p-6 text-center shadow-card sm:p-8">
+      <h1 id="screen-title" tabIndex={-1} className="text-title text-fg outline-none">
+        {l.noPages}
+      </h1>
+      <p className="mt-2 text-label text-fg-2">{l.noPagesBody}</p>
+      <button type="button" data-qa="connect-pages" onClick={() => startSignIn('/home')} className={buttonClass('primary', 'mt-6 w-full')}>
+        {l.connectPages}
+      </button>
+      {app.instagram && (
+        <button type="button" data-qa="connect-instagram" onClick={() => connectInstagram('/home')} className={buttonClass('secondary', 'mt-3 w-full')}>
+          <BrandMark brand="instagram" size={20} />
+          {t.pages.addInstagram}
+        </button>
+      )}
+    </section>
   )
 }
 

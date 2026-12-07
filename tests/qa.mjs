@@ -863,6 +863,22 @@ async function signInFlows() {
     check('First sign-in asks which page to manage, with each page’s plan', options.length === 4 && options[0].text.includes('23'), JSON.stringify(options.map((o) => o.text)))
     const marks = await page.evaluate(() => [...document.querySelectorAll('[data-qa=select-page-option]')].map((b) => b.querySelector('[data-qa=platform-badge]')?.dataset.platform ?? 'facebook'))
     check('…an Instagram account among them, with Instagram’s mark on its picture (Facebook pages without one)', marks.join() === 'facebook,facebook,facebook,instagram', marks.join())
+    const picker = await page.evaluate(() => {
+      const visible = (el) => el && el.getBoundingClientRect().width > 0
+      const mark = [...document.querySelectorAll('header svg.text-logo')].find(visible)?.getBoundingClientRect()
+      const language = document.querySelector('header [data-qa=language-select]')?.getBoundingClientRect()
+      const list = document.querySelector('[data-qa=select-page] main ul')?.getBoundingClientRect()
+      const width = document.documentElement.clientWidth
+      return {
+        // The header's two ends on the content's edges, 16px in: the mark (right to left: its right edge), the language box.
+        mark: mark && Math.round((width - mark.right) * 10) / 10,
+        language: language && Math.round(language.left * 10) / 10,
+        // The header's mark is the screen's only one; the list as wide as the content (the sign-in card's width at most).
+        logos: document.querySelectorAll('[data-qa=select-page] main svg.text-logo').length,
+        list: list && Math.round(list.width),
+      }
+    })
+    check('The page picker: the header’s mark and language box 16px in from either edge, no second mark, the list as wide as the content', picker.mark === 16 && picker.language === 16 && picker.logos === 0 && picker.list === 358, JSON.stringify(picker))
     await page.click('[data-qa=select-page-option][data-page=p1]')
     await page.waitForURL('**/templates')
     check('…then continues to the screen that was asked for', (await count(page, '[data-qa=templates-screen]')) === 1)
