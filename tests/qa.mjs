@@ -2310,41 +2310,33 @@ async function planFlows() {
       radios.map((r) => r.id).join() === 'basic,pro2,pro3' && radios.find((r) => r.checked === 'true')?.id === 'pro3',
       JSON.stringify(radios.map(({ id, checked }) => [id, checked])),
     )
-    const chosenSummary = await page.evaluate(() => {
-      const box = document.querySelector('[data-qa=package-summary]')
-      return { id: box?.dataset.package ?? '', text: box?.innerText.replace(/\s+/g, ' ') ?? '', checks: box?.querySelectorAll('li svg[data-icon=check]').length ?? 0 }
-    })
     check(
-      'The chosen package said in full under the tiles: its price large, unlimited posts and reels, its 3 months, each line with a ✓',
-      chosenSummary.id === 'pro3' && chosenSummary.text.includes('35,000') && chosenSummary.text.includes('پۆست و ڕیڵی بێ سنوور') && chosenSummary.text.includes('3 مانگ') && chosenSummary.checks === 2,
-      JSON.stringify(chosenSummary),
+      'One list, each package a row: its name, its price (15,000, 25,000, 35,000); no card repeating the chosen one',
+      radios.map((r) => r.text).every((text, i) => text.includes(['یەک مانگ', 'دوو مانگ', 'سێ مانگ'][i]) && text.includes(['15,000', '25,000', '35,000'][i])) && (await count(page, '[data-qa=package-summary]')) === 0,
+      JSON.stringify(radios.map((r) => r.text)),
     )
-    // The 3 months is the best package and also the lowest price a month: one badge, "best package".
-    check('Badges as the world’s apps show them: “best package” on the 3 months', radios.map((r) => r.badge).join() === ',,best', radios.map((r) => r.badge).join())
-    check('Every tile the same height', new Set(radios.map((r) => r.height)).size === 1, radios.map((r) => r.height).join(' '))
+    // The 3 months is the best package and also the lowest price a month: one tag, "best package".
+    check('Tags as the world’s apps show them: “best package” on the 3 months', radios.map((r) => r.badge).join() === ',,best', radios.map((r) => r.badge).join())
+    check('Every row the same height (64px)', radios.every((r) => r.height === 64), radios.map((r) => r.height).join(' '))
     const perMonth = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-qa=package-option]')].map((b) => [b.dataset.package, b.querySelector('[data-qa=per-month]')?.textContent ?? ''])))
     check(
       'The 2 and 3 months say what a month comes to (to the nearest hundred): 12,500 and 11,700',
       perMonth.pro2 === 'مانگانە 12,500 د.ع' && perMonth.pro3 === 'مانگانە 11,700 د.ع' && !perMonth.basic && !perMonth.free,
       JSON.stringify(perMonth),
     )
-    check('Shared features are listed once under the cards', (await count(page, '[data-qa=plans-screen] li')) >= 4)
+    const shared = await page.evaluate(() => [...document.querySelectorAll('[data-qa=plans-includes] li')].map((li) => li.innerText.trim()))
+    check('Shared features are listed once under the list, unlimited posts and reels first (every package listed has them)', shared.length === 6 && shared[0] === 'پۆست و ڕیڵی بێ سنوور', JSON.stringify(shared))
     await page.click('[data-qa=package-option][data-package=basic]')
     check('Choosing another package moves the ✓', (await page.getAttribute('[data-package=basic]', 'aria-checked')) === 'true' && (await count(page, '[data-package=basic] [data-qa=selected]')) === 1 && (await count(page, '[data-qa=plans-screen] [data-qa=selected]')) === 1)
     const buy = await page.evaluate(() => {
       const button = document.querySelector('[data-qa=buy]')
       const r = button.getBoundingClientRect()
-      const summary = document.querySelector('[data-qa=package-summary]').getBoundingClientRect()
-      const tiles = document.querySelector('[role=radiogroup][aria-labelledby=packages-title]').getBoundingClientRect()
+      const list = document.querySelector('[role=radiogroup][aria-labelledby=packages-title]').getBoundingClientRect()
       let pinned = false
       for (let el = button; el; el = el.parentElement) pinned ||= ['sticky', 'fixed'].includes(getComputedStyle(el).position)
-      return { bottom: Math.round(r.bottom), gap: Math.round(r.top - summary.bottom), summaryGap: Math.round(summary.top - tiles.bottom), pinned }
+      return { bottom: Math.round(r.bottom), gap: Math.round(r.top - list.bottom), pinned }
     })
-    check(
-      'Phones: the chosen package’s summary 20px under the tiles, the button 16px under it, in the flow (not pinned), in view without scrolling',
-      !buy.pinned && buy.summaryGap === 20 && buy.gap === 16 && buy.bottom <= 844,
-      JSON.stringify(buy),
-    )
+    check('Phones: the button 16px under the list, in the flow (not pinned), in view without scrolling', !buy.pinned && buy.gap === 16 && buy.bottom <= 844, JSON.stringify(buy))
     check('This page has no purchases yet: its history is empty (each page keeps its own)', await (async () => {
       await page.click('[data-qa=plans-tabs] [data-value=history]')
       await page.waitForURL('**/plans/history')
@@ -2412,12 +2404,12 @@ async function planFlows() {
     check('A new account’s page: the free plan first, then 1, 2 and 3 months; the best package (3 months) is chosen', radios.join() === 'free:false,basic:false,pro2:false,pro3:true', radios.join())
     await page.click('[data-qa=package-option][data-package=free]')
     const row = (await text(page, '[data-qa=package-option][data-package=free]')).replace(/\s+/g, ' ')
-    const said = (await text(page, '[data-qa=package-summary]')).replace(/\s+/g, ' ')
+    const shared = await page.evaluate(() => [...document.querySelectorAll('[data-qa=plans-includes] li')].map((li) => li.innerText.trim()))
     const button = await text(page, '[data-qa=buy]')
     check(
-      'The free plan’s tile (its 30 days) and its summary (its 10 posts, its 30 days); the button starts it (no order summary)',
-      row.includes('30') && said.includes('10') && said.includes('30') && button.includes('بێبەرامبەر'),
-      `${row} · ${said} · ${button}`,
+      'The free plan’s row says its 30 days and its 10 posts (so “unlimited” is not among what every package has); the button starts it (no order summary)',
+      row.includes('30 ڕۆژ') && row.includes('10 پۆستی چالاک') && !shared.includes('پۆست و ڕیڵی بێ سنوور') && button.includes('بێبەرامبەر'),
+      `${row} · ${shared.join(' | ')} · ${button}`,
     )
     await page.click('[data-qa=buy]')
     await page.locator('[data-qa=plan-card][data-status=active]').waitFor()
@@ -2571,8 +2563,8 @@ async function planFlows() {
       JSON.stringify({ before: before.time, after: after.time, title: before.title, percent: before.percent, timer: before.timer }),
     )
     check(
-      'Every package 10% off, its usual price crossed out: 13,500, 22,500 and 31,500; the badges stay the packages’ own (the best package), and every card is one height',
-      before.options.basic?.price === '13,500' && before.options.pro2?.price === '22,500' && before.options.pro3?.price === '31,500' && before.options.basic.was.includes('15,000') && before.options.pro3.was.includes('35,000') && before.options.pro3.badge === 'best' && !before.options.basic.badge && new Set(Object.values(before.options).map((o) => o.height)).size === 1 && before.buy.includes('31,500'),
+      'Every package 10% off, its usual price crossed out under it: 13,500, 22,500 and 31,500; the tags stay the packages’ own (the best package), and every row is 64px',
+      before.options.basic?.price === '13,500' && before.options.pro2?.price === '22,500' && before.options.pro3?.price === '31,500' && before.options.basic.was.includes('15,000') && before.options.pro3.was.includes('35,000') && before.options.pro3.badge === 'best' && !before.options.basic.badge && Object.values(before.options).every((o) => o.height === 64) && before.buy.includes('31,500'),
       JSON.stringify({ options: before.options, buy: before.buy }),
     )
     await page.click('[data-qa=buy]')
