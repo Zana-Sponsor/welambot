@@ -194,6 +194,7 @@ describe('plans', () => {
       userId: 'usr_1',
       packageId: 'pro3',
       price: 25000,
+      percent: null,
       note: '',
       endsAt: new Date('2026-11-30T20:59:59Z'),
       status: 'open',

@@ -1,21 +1,19 @@
 import assert from 'node:assert/strict'
 import { createHmac, randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, test } from 'node:test'
-import { APP_TEXTS, CARD_SEPARATOR } from '../src/answers.ts'
+import { APP_TEXTS } from '../src/answers.ts'
 import { GraphError } from '../src/graph.ts'
 import { OFFER_LIFE_MS, tapsIn } from '../src/replies.ts'
 import { restSteps, SEQUENCE_MAX } from '../src/sequence.ts'
-import { FORM_WORDS } from '../src/shop.ts'
-import type { OfferRest, TemplateProduct } from '../src/types.ts'
+import type { OfferRest } from '../src/types.ts'
 import { FakeGraph, IG_ACCOUNT, IG_MEDIA, PAGE_FB, POST } from './fake-graph.ts'
 import { jpeg, wav } from './fixtures.ts'
 import { call, type Running, SITE, startApp } from './helpers.ts'
 
 /*
- * Private replies made of blocks (text, voice, pictures, products): the recordings (WAV) and products a template
- * holds, checked; the first message each first block gives on Facebook and Instagram; what the buyer's first tap
- * brings, once, in the owner's order; a card's «More pictures» and «Order»; and what is kept in the log.
- * With the fake Meta of fake-graph.ts.
+ * Private replies made of blocks (text, voice, pictures): the recordings (WAV) a template holds, checked; the
+ * first message each first block gives on Facebook and Instagram; what the buyer's first tap brings, once, in the
+ * owner's order; and what is kept in the log. With the fake Meta of fake-graph.ts.
  */
 
 const SECRET = 'test-app-secret'
@@ -34,7 +32,6 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  await app.app.desk.idle()
   await app.close()
 })
 
@@ -94,9 +91,8 @@ const messaging = (who: Who, event: Record<string, unknown>) => {
 const quick = (payload: string, who: Who = {}) => messaging(who, { message: { mid: who.mid ?? `q_${++counter}`, text: 'tap', quick_reply: { payload } } })
 /** A tap on a card's button (a `messaging_postbacks` event). */
 const postback = (payload: string, who: Who = {}) => messaging(who, { postback: { mid: who.mid ?? `p_${++counter}`, title: 'tap', payload } })
-/** The buyer's own words (an answer to the order form, or a first reply: with a quick reply's payload when they tapped a form's button). */
-const chat = (text: string, who: Who & { payload?: string } = {}) =>
-  messaging(who, { message: { mid: who.mid ?? `c_${++counter}`, text, ...(who.payload ? { quick_reply: { payload: who.payload } } : {}) } })
+/** The buyer's own words (a first reply). */
+const chat = (text: string, who: Who = {}) => messaging(who, { message: { mid: who.mid ?? `c_${++counter}`, text } })
 
 const as = (cookie: string) => ({
   get: (path: string) => call(app.base, 'GET', path, { cookie }),
@@ -117,8 +113,6 @@ async function activity() {
 
 // ------------------------------------------------------------------ a seller with a page, pictures and recordings
 
-const ORDER = { on: true, category: 'clothing', words: ['دەمەوێت', 'اريد', 'order'], product: 'Winter coat', price: '45,000 IQD', fields: ['size', 'color', 'quantity'], sizes: ['S', 'M', 'L'], colors: ['Black', 'Red'], cities: ['Erbil', 'Duhok'] }
-
 interface Seller {
   me: ReturnType<typeof as>
   pageId: string
@@ -126,7 +120,7 @@ interface Seller {
   voice: string
   voiceAr: string
   /** Makes a template with these fields and switches the page's post on with it; returns its JSON. */
-  publish(fields: Record<string, unknown>): Promise<{ id: string; products: { id: string; name: string; images: { id: string }[] }[]; [key: string]: unknown }>
+  publish(fields: Record<string, unknown>): Promise<{ id: string; [key: string]: unknown }>
   platform: 'facebook' | 'instagram'
 }
 
@@ -168,9 +162,6 @@ async function seller({ platform = 'facebook', paid = true, pictures = 6 }: { pl
   }
 }
 
-/** A product as the app sends it. */
-const product = (name: string, pictures: string[], extra: Record<string, unknown> = {}) => ({ name, price: '25,000 IQD', line: 'Warm and soft', images: pictures, ...extra })
-
 const mediaUrl = (id: string) => `${API}/v1/media/${id}`
 
 type Sent = { text?: string; attachment?: { type: string; url: string }; cards?: { title: string; subtitle: string; imageUrl: string; buttons: { title: string; payload: string }[] }[]; quickReplies?: { title: string; payload: string }[] }
@@ -191,8 +182,6 @@ function sequence(from = 0) {
         return [[(call.args[4] as { type: string }).type, (call.args[4] as { url: string }).url]]
       case 'sendImages':
         return [['images', call.args[4]]]
-      case 'sendCards':
-        return [['card', (call.args[4] as { title: string }[])[0]?.title]]
       default:
         return []
     }
@@ -270,9 +259,9 @@ describe('voice recordings: WAV files, checked', () => {
   })
 })
 
-// ------------------------------------------------------------------ the template's blocks, voice and products, checked
+// ------------------------------------------------------------------ the template's blocks and voice, checked
 
-describe('a template’s blocks, voice and products, checked', () => {
+describe('a template’s blocks and voice, checked', () => {
   test('blocks come in the owner’s order, each kind once, with what each carries; content without its block, or without the message, is refused', async () => {
     const owner = await seller()
     const { me, pictures, voice } = owner
@@ -291,8 +280,6 @@ describe('a template’s blocks, voice and products, checked', () => {
     await refused({ blocks: ['text'], images: [pictures[0]] }, 'images', 400)
     await refused({ blocks: ['voice'] }, 'voice')
     await refused({ blocks: ['text'], voice: { media: voice } }, 'voice')
-    await refused({ blocks: ['products'] }, 'products')
-    await refused({ blocks: ['text'], products: [product('Coat', [pictures[0] as string])] }, 'products')
     await refused({ dm: false, blocks: ['text'], voice: { media: voice } }, 'voice')
     await refused({ headline: 'x'.repeat(81) }, 'headline')
     await refused({ moreButton: 'x'.repeat(21) }, 'moreButton')
@@ -320,7 +307,7 @@ describe('a template’s blocks, voice and products, checked', () => {
     // For an app tab opened before blocks: what it reads.
     assert.deepEqual([template.dmSend, template.imageButton], ['both', 'Listen'])
 
-    // An update that leaves voice, products and the headline out keeps them.
+    // An update that leaves the voice and the headline out keeps them.
     const updated = await me.put(`/v1/my/templates/${template.id}`, { ...base, name: 'T2', blocks: ['voice', 'text', 'images'], images: [pictures[0]] })
     assert.equal(updated.status, 200, JSON.stringify(updated.body))
     assert.deepEqual([updated.body.template.voice.media.id, updated.body.template.headline, updated.body.template.moreButton, updated.body.template.images.length], [voice, 'Voice first', 'Listen', 1])
@@ -330,77 +317,21 @@ describe('a template’s blocks, voice and products, checked', () => {
     assert.equal(without.body.template.voice, null)
   })
 
-  test('products: at most 10, 1 to 5 of the owner’s own pictures each, a name, price and line that fit a card, their own sizes and colours, in stock or not', async () => {
-    const owner = await seller()
-    const { me, pictures } = owner
-    const base = { name: 'T', replies: ['Hi'], tag: false, dm: true, dmText: 'Price', blocks: ['products'] }
-    const refused = async (products: unknown, field: string, status = 400) => {
-      const answer = await me.post('/v1/my/templates', { ...base, products })
-      assert.equal(answer.status, status, JSON.stringify(answer.body))
-      assert.equal(answer.body.field, field)
-    }
-    const [one, two] = pictures as [string, string]
-    await refused([], 'products')
-    await refused('coat', 'products')
-    await refused(Array.from({ length: 11 }, (_, index) => product(`Kind ${index}`, [one])), 'products')
-    await refused([product('', [one])], 'products.0.name')
-    await refused([product('x'.repeat(81), [one])], 'products.0.name')
-    await refused([product('Coat', [])], 'products.0.images')
-    await refused([product('Coat', pictures.slice(0, 6))], 'products.0.images')
-    await refused([product('Coat', [one, one])], 'products.0.images')
-    await refused([product('Coat', ['x.jpg'])], 'products.0.images')
-    await refused([product('Coat', [one], { price: 'x'.repeat(41) })], 'products.0.price')
-    await refused([product('Coat', [one], { price: '25,000 IQD', line: 'x'.repeat(70) })], 'products.0.line')
-    await refused([product('Coat', [one], { price: '25,000 IQD', lineAr: 'x'.repeat(70) })], 'products.0.lineAr')
-    await refused([product('Coat', [one], { sizes: Array.from({ length: 13 }, (_, index) => `S${index}`) })], 'products.0.sizes')
-    await refused([product('Coat', [one], { colors: ['x'.repeat(21)] })], 'products.0.colors')
-    await refused([product('Coat', [one], { inStock: 'yes' })], 'products.0.inStock')
-    await refused([product('Coat', [one], { id: 'pr_zz' })], 'products.0.id')
-    await refused([product('Coat', [one], { id: 'pr_0a0a0a0a' }), product('Hat', [two], { id: 'pr_0a0a0a0a' })], 'products.1.id')
-    await refused([product('Coat', [one], { colour: 'red' })], 'products.0.colour')
-    await refused([product('Coat', [`${'z'.repeat(22)}.jpg`])], 'images', 404)
-
-    const made = await me.post('/v1/my/templates', {
-      ...base,
-      headline: 'Winter coats',
-      products: [
-        product('Coat', [one, two], { price: '45,000 IQD', line: 'Warm', nameAr: 'معطف', lineAr: 'دافئ', sizes: ['S', 'M'], colors: ['Black'] }),
-        product('Hat', [pictures[2] as string], { inStock: false }),
-        product('Scarf', [pictures[3] as string], { price: '' }),
-      ],
-    })
-    assert.equal(made.status, 201, JSON.stringify(made.body))
-    const [coat, hat, scarf] = made.body.template.products
-    assert.match(coat.id, /^pr_[0-9a-f]{8}$/, 'a product without an id gets one')
-    assert.deepEqual([coat.name, coat.nameAr, coat.price, coat.line, coat.lineAr, coat.sizes, coat.colors, coat.inStock], ['Coat', 'معطف', '45,000 IQD', 'Warm', 'دافئ', ['S', 'M'], ['Black'], true])
-    assert.deepEqual(coat.images, [{ id: one, url: mediaUrl(one) }, { id: two, url: mediaUrl(two) }], 'the first is the card’s picture')
-    assert.deepEqual([hat.inStock, hat.sizes, hat.colors, hat.nameAr], [false, null, null, ''])
-    assert.equal(scarf.price, '')
-    // The same ids come back on an update that keeps the products (the app sends them back).
-    const kept = await me.put(`/v1/my/templates/${made.body.template.id}`, { ...base, products: made.body.template.products.map((item: { id: string; images: { id: string }[] }) => ({ ...item, images: item.images.map((image) => image.id) })) })
-    assert.equal(kept.status, 200, JSON.stringify(kept.body))
-    assert.deepEqual(kept.body.template.products.map((item: { id: string }) => item.id), [coat.id, hat.id, scarf.id])
-    // Ten products fit.
-    const ten = await me.post('/v1/my/templates', { ...base, products: Array.from({ length: 10 }, (_, index) => product(`Kind ${index}`, [pictures[index % 5] as string])) })
-    assert.equal(ten.status, 201, JSON.stringify(ten.body))
-    // A product's two lines share one card: 80 characters in all, price and line joined by " · ".
-    const edge = await me.post('/v1/my/templates', { ...base, products: [product('Coat', [one], { price: '45,000 IQD', line: 'x'.repeat(80 - '45,000 IQD'.length - CARD_SEPARATOR.length) })] })
-    assert.equal(edge.status, 201, JSON.stringify(edge.body))
-  })
-
-  test('with products, the order form needs no product of its own (each product brings its name and price)', async () => {
+  test('an app tab opened before products and order forms were taken out: what it still sends of them is left out', async () => {
     const { me, pictures } = await seller()
     const base = { name: 'T', replies: ['Hi'], tag: false, dm: true, dmText: 'Price' }
-    const form = { ...ORDER, product: '', price: '' }
-    const without = await me.post('/v1/my/templates', { ...base, blocks: ['text'], order: form })
-    assert.equal(without.status, 400)
-    assert.equal(without.body.field, 'order.product')
-    const withProducts = await me.post('/v1/my/templates', { ...base, blocks: ['products'], products: [product('Coat', [pictures[0] as string])], order: form })
-    assert.equal(withProducts.status, 201, JSON.stringify(withProducts.body))
-    assert.equal(withProducts.body.template.order.product, '')
+    // A message left with no block is refused, as any other.
+    const alone = await me.post('/v1/my/templates', { ...base, blocks: ['products'], products: [{ name: 'Coat', images: [pictures[0]] }] })
+    assert.equal(alone.status, 400, JSON.stringify(alone.body))
+    assert.equal(alone.body.field, 'blocks')
+    const made = await me.post('/v1/my/templates', { ...base, blocks: ['text', 'products'], products: [{ name: 'Coat', images: [pictures[0]] }], order: { on: true, words: ['order'] } })
+    assert.equal(made.status, 201, JSON.stringify(made.body))
+    assert.deepEqual([made.body.template.blocks, 'products' in made.body.template, 'order' in made.body.template], [['text'], false, false])
+    const kept = await app.store.findTemplate(made.body.template.id)
+    assert.ok(kept && !('products' in kept) && !('order' in kept), 'nothing of them is kept')
   })
 
-  test('the pictures, recordings and products a template uses are the owner’s own, however they are sent', async () => {
+  test('the pictures and recordings a template uses are the owner’s own, however they are sent', async () => {
     const { me, pictures } = await seller()
     // Someone else uploads a picture and a recording.
     const theirs = { id: `${randomBytes(16).toString('base64url')}.jpg`, ownerId: 'usr_stranger', type: 'image/jpeg' as const, size: 10, width: 20, height: 20, seconds: 0, data: Buffer.alloc(10), createdAt: app.clock.now() }
@@ -411,7 +342,6 @@ describe('a template’s blocks, voice and products, checked', () => {
     for (const fields of [
       { blocks: ['images'], images: [theirs.id] },
       { blocks: ['voice'], voice: { media: theirVoice.id } },
-      { blocks: ['products'], products: [product('Coat', [theirs.id])] },
       { blocks: ['text'], topics: [{ kind: 'price', words: ['x'], replies: ['y'], blocks: ['voice'], voice: { media: theirVoice.id } }] },
     ]) {
       const answer = await me.post('/v1/my/templates', { ...base, ...fields })
@@ -421,57 +351,38 @@ describe('a template’s blocks, voice and products, checked', () => {
   })
 })
 
+
 // ------------------------------------------------------------------ what the pure functions do
 
 describe('what follows a tap, as functions', () => {
-  const item = (id: string, extra: Partial<TemplateProduct> = {}): TemplateProduct => ({ id, name: id, nameAr: '', price: '1,000', line: '', lineAr: '', images: [`${'a'.repeat(22)}.jpg`], sizes: null, colors: null, inStock: true, ...extra })
-  const ids = Array.from({ length: 10 }, (_, index) => `pr_0000000${index}`)
-  const products = ids.map((id) => item(id))
-  const context = { platform: 'facebook' as const, lang: 'ckb' as const, offerId: `io_${'a'.repeat(24)}`, products, order: true, mediaUrl: (id: string) => `${API}/v1/media/${id}` }
-  const rest = (parts: Partial<OfferRest>): OfferRest => ({ blocks: [], text: '', voice: null, images: [], products: [], order: false, ...parts })
+  const context = { mediaUrl: (id: string) => `${API}/v1/media/${id}` }
+  const rest = (parts: Partial<OfferRest>): OfferRest => ({ blocks: [], text: '', voice: null, images: [], ...parts })
 
   test('the blocks go in the owner’s order, one message each; a block with nothing to send is left out', () => {
-    const steps = restSteps(rest({ blocks: ['voice', 'text', 'images', 'products'], text: 'Hello', voice: `${'v'.repeat(22)}.wav`, images: [`${'a'.repeat(22)}.jpg`, `${'b'.repeat(22)}.jpg`], products: ids.slice(0, 2) }), context)
-    assert.deepEqual(steps.map((step) => step.kind), ['voice', 'text', 'images', 'card', 'card'])
+    const steps = restSteps(rest({ blocks: ['voice', 'text', 'images'], text: 'Hello', voice: `${'v'.repeat(22)}.wav`, images: [`${'a'.repeat(22)}.jpg`, `${'b'.repeat(22)}.jpg`] }), context)
+    assert.deepEqual(steps.map((step) => step.kind), ['voice', 'text', 'images'])
     assert.deepEqual(restSteps(rest({ blocks: ['text', 'voice', 'images'], text: ' ', voice: null, images: [] }), context), [])
     // Pictures the owner deleted are skipped; the others go.
-    const partly = restSteps(rest({ blocks: ['images'], images: [`${'a'.repeat(22)}.jpg`, `${'b'.repeat(22)}.jpg`] }), { ...context, mediaUrl: (id) => (id.startsWith('a') ? `${API}/v1/media/${id}` : null) })
+    const partly = restSteps(rest({ blocks: ['images'], images: [`${'a'.repeat(22)}.jpg`, `${'b'.repeat(22)}.jpg`] }), { mediaUrl: (id) => (id.startsWith('a') ? `${API}/v1/media/${id}` : null) })
     assert.deepEqual(partly.map((step) => (step.kind === 'images' ? step.urls.length : 0)), [1])
+    // An offer kept before products were taken out may still name their block: nothing goes for it.
+    const old = rest({ blocks: ['products', 'text'] as unknown as OfferRest['blocks'], text: 'Hello', images: [`${'a'.repeat(22)}.jpg`] })
+    assert.deepEqual(restSteps(old, context), [{ kind: 'text', text: 'Hello' }])
   })
 
-  test('a sequence is at most 15 messages: the order line keeps its place', () => {
-    const many = restSteps(rest({ blocks: ['products', 'products', 'products'], products: ids }), context)
-    assert.equal(many.length, SEQUENCE_MAX)
-    const closing = restSteps(rest({ blocks: ['products', 'products', 'products'], products: ids, order: true }), context)
-    assert.equal(closing.length, SEQUENCE_MAX - 1, 'room for the order line')
-    // The most a template can make: voice, text, pictures, ten cards.
-    const most = restSteps(rest({ blocks: ['text', 'voice', 'images', 'products'], text: 'x', voice: `${'v'.repeat(22)}.wav`, images: [`${'a'.repeat(22)}.jpg`], products: ids }), context)
-    assert.equal(most.length, 13)
-  })
-
-  test('cards: in stock only, each with its own buttons; nothing in stock: one line', () => {
-    const stock = [item('pr_00000001'), item('pr_00000002', { inStock: false }), item('pr_00000003', { images: [`${'a'.repeat(22)}.jpg`, `${'b'.repeat(22)}.jpg`] })]
-    const steps = restSteps(rest({ blocks: ['products'], products: stock.map((entry) => entry.id) }), { ...context, products: stock })
-    assert.deepEqual(steps.map((step) => (step.kind === 'card' ? step.productId : step.kind)), ['pr_00000001', 'pr_00000003'])
-    const payloads = steps.map((step) => (step.kind === 'card' ? step.card.buttons.map((button) => button.payload) : []))
-    assert.deepEqual(payloads[0], [`WB_BUY:${context.offerId}:pr_00000001`], 'one picture: no «More pictures»')
-    assert.deepEqual(payloads[1], [`WB_BUY:${context.offerId}:pr_00000003`, `WB_PICS:${context.offerId}:pr_00000003`])
-    // No form (or Instagram): no «Order».
-    const plain = restSteps(rest({ blocks: ['products'], products: ['pr_00000003'] }), { ...context, products: stock, order: false })
-    assert.deepEqual(plain.map((step) => (step.kind === 'card' ? step.card.buttons.map((button) => button.payload) : [])), [[`WB_PICS:${context.offerId}:pr_00000003`]])
-    const none = restSteps(rest({ blocks: ['products'], products: ['pr_00000002'] }), { ...context, products: stock })
-    assert.deepEqual(none, [{ kind: 'text', text: APP_TEXTS.ckb.soldOut }])
-    // A product taken out of the template since the offer was made is not sent.
-    assert.deepEqual(restSteps(rest({ blocks: ['products'], products: ['pr_0000dead'] }), { ...context, products: stock }), [{ kind: 'text', text: APP_TEXTS.ckb.soldOut }])
+  test('a sequence is at most 3 messages: the text, the voice note and the pictures', () => {
+    assert.equal(SEQUENCE_MAX, 3)
+    const most = restSteps(rest({ blocks: ['text', 'voice', 'images'], text: 'x', voice: `${'v'.repeat(22)}.wav`, images: [`${'a'.repeat(22)}.jpg`] }), context)
+    assert.equal(most.length, SEQUENCE_MAX)
   })
 
   test('the app’s own button titles fit Messenger’s 20 characters in both languages', () => {
     for (const words of Object.values(APP_TEXTS)) {
-      for (const title of [words.imagesButton, words.orderButton, words.listen, words.readMore, words.seeAll, words.morePictures]) assert.ok([...title].length <= 20, title)
+      for (const title of [words.imagesButton, words.listen, words.readMore]) assert.ok([...title].length <= 20, title)
     }
-    for (const words of Object.values(FORM_WORDS)) for (const title of Object.values(words.buttons)) assert.ok([...title].length <= 20, title)
   })
 })
+
 
 
 // ------------------------------------------------------------------ one comment, answered; one tap, answered
@@ -487,20 +398,7 @@ async function press(body: unknown) {
   const before = graph.calls.length
   await notify(body)
   await app.app.replier.idle()
-  await app.app.desk.idle()
   return sequence(before)
-}
-
-/** The buyer's words to the order form, answered: what the page said. */
-async function say(text: string, who: Who & { payload?: string } = {}) {
-  const before = graph.named('sendMessage').length
-  await notify(chat(text, who))
-  await app.app.replier.idle()
-  await app.app.desk.idle()
-  return graph
-    .named('sendMessage')
-    .slice(before)
-    .map((entry) => entry.args[3] as { text: string; buttons?: { title: string; payload: string }[]; askPhone?: boolean })
 }
 
 /** The offer a comment made (the only one, unless the test made more). */
@@ -510,27 +408,14 @@ const theOffer = () => {
   return offer
 }
 
-/** The cards Meta was given, in order (each message carries one). */
-const cardsSent = () => graph.named('sendCards').map((entry) => (entry.args[4] as NonNullable<Sent['cards']>)[0] as NonNullable<Sent['cards']>[number])
-
-/** The fields of a template with every kind of block: a text, a recording (and an Arabic one), three pictures and two products; only what the blocks use. */
+/** The fields of a template with every kind of block: a text, a recording (and an Arabic one) and three pictures; only what the blocks use. */
 function everything(owner: Seller, extra: Record<string, unknown> = {}) {
-  const [p0, p1, p2, c1, c2, c3] = owner.pictures as [string, string, string, string, string, string]
-  const blocks = (extra.blocks as string[] | undefined) ?? ['text', 'voice', 'images', 'products']
+  const [p0, p1, p2] = owner.pictures as [string, string, string]
+  const blocks = (extra.blocks as string[] | undefined) ?? ['text', 'voice', 'images']
   return {
     blocks,
     ...(blocks.includes('voice') ? { voice: { media: owner.voice, mediaAr: owner.voiceAr } } : {}),
     ...(blocks.includes('images') ? { images: [p0, p1, p2] } : {}),
-    ...(blocks.includes('products')
-      ? {
-          products: [
-            product('Coat', [c1, c2, c3], { price: '45,000 IQD', line: 'Warm and soft', nameAr: 'معطف', lineAr: 'دافئ وناعم', sizes: ['S', 'M'], colors: ['Navy', 'Olive'] }),
-            product('Hat', [p0], { price: '12,000 IQD', line: 'Wool' }),
-          ],
-        }
-      : {}),
-    // The order form needs a product of its own unless the products carry theirs.
-    ...(blocks.includes('products') ? { order: { ...ORDER, product: '', price: '' } } : {}),
     ...extra,
   }
 }
@@ -538,10 +423,11 @@ function everything(owner: Seller, extra: Record<string, unknown> = {}) {
 const urlOf = mediaUrl
 const text = (value: string): [string, string] => ['text', value]
 
+
 describe('the first message, by the owner’s first block: Facebook', () => {
-  test('text first: the text with the next block’s button; one tap brings the voice, the pictures and a card for each product, once', async () => {
+  test('text first: the text with the next block’s button; one tap brings the voice and the pictures, once', async () => {
     const owner = await seller()
-    const made = await owner.publish(everything(owner))
+    await owner.publish(everything(owner))
     await comment(owner, 'c_1')
     const first = firstMessage()
     assert.equal(first.text, 'The price is 25,000 IQD.')
@@ -553,45 +439,29 @@ describe('the first message, by the owner’s first block: Facebook', () => {
     // What waits for the first tap: the other blocks (not the first, shown), what each carries, a week's time.
     const offer = theOffer()
     assert.deepEqual([offer.status, offer.progress, offer.restSentAt, offer.recipientId, offer.platform], ['pending', 0, null, 'psid_77', 'facebook'])
-    assert.deepEqual(offer.rest?.blocks, ['voice', 'images', 'products'])
-    assert.deepEqual([offer.rest?.voice, offer.rest?.images.length, offer.rest?.products, offer.rest?.order], [owner.voice, 3, made.products.map((item) => item.id), false])
+    assert.deepEqual(offer.rest?.blocks, ['voice', 'images'])
+    assert.deepEqual([offer.rest?.voice, offer.rest?.images.length], [owner.voice, 3])
     assert.equal(offer.expiresAt?.getTime(), (app.store.replyJobList()[0] as { createdAt: Date }).createdAt.getTime() + OFFER_LIFE_MS, 'a week from the comment, as Meta allows')
 
     const sent = await press(quick(payload))
     assert.deepEqual(sent, [
       ['audio', urlOf(owner.voice)],
       ['images', owner.pictures.slice(0, 3).map(urlOf)],
-      ['card', 'Coat'],
-      ['card', 'Hat'],
     ])
-    // Each product its own card: its first picture, name, price and line, «Order» and (with more pictures) «More pictures».
-    const [coat, hat] = made.products
-    const [coatCard, hatCard] = cardsSent()
-    assert.deepEqual(coatCard, {
-      title: 'Coat',
-      subtitle: '45,000 IQD · Warm and soft',
-      imageUrl: urlOf(owner.pictures[3] as string),
-      buttons: [
-        { title: APP_TEXTS.ckb.orderButton, payload: `WB_BUY:${offer.id}:${coat?.id}` },
-        { title: APP_TEXTS.ckb.morePictures, payload: `WB_PICS:${offer.id}:${coat?.id}` },
-      ],
-    })
-    assert.deepEqual(hatCard?.buttons, [{ title: APP_TEXTS.ckb.orderButton, payload: `WB_BUY:${offer.id}:${hat?.id}` }], 'one picture: no «More pictures»')
-    assert.equal(hatCard?.subtitle, '12,000 IQD · Wool')
     assert.deepEqual(graph.named('sendAttachment')[0]?.args.slice(0, 4), ['facebook', PAGE_FB, 'PAGE-TOKEN-1001', 'psid_77'])
-    assert.deepEqual([theOffer().status, theOffer().progress], ['sent', 4])
+    assert.deepEqual([theOffer().status, theOffer().progress], ['sent', 2])
     assert.ok(theOffer().restSentAt, 'the first tap is kept')
 
-    // The same notification twice, and the tap again after it all went: no second sequence; the second tap brings the cards only.
+    // The same notification twice, and the tap again after it all went: nothing more.
     const again = quick(payload, { mid: 'dup_1' })
-    assert.deepEqual(await press(again), [['card', 'Coat'], ['card', 'Hat']])
+    assert.deepEqual(await press(again), [])
     assert.deepEqual(await press(again), [], 'the same message id is the same tap')
-    assert.deepEqual(await press(quick(payload)), [['card', 'Coat'], ['card', 'Hat']])
+    assert.deepEqual(await press(quick(payload)), [])
     assert.equal(graph.named('sendAttachment').length, 1)
     assert.equal(graph.named('sendImages').length, 1)
     // The log: kinds and counts, no ids, no words of the buyer.
     const log = (await activity()).filter((entry) => entry.action === 'facebook.sequence')
-    assert.deepEqual(log.map((entry) => [entry.details.status, entry.details.messages, entry.details.skipped]), [['sent', 4, 0]])
+    assert.deepEqual(log.map((entry) => [entry.details.status, entry.details.messages, entry.details.skipped]), [['sent', 2, 0]])
     const dump = JSON.stringify(await activity())
     for (const secret of ['psid_77', 'Sara', 'How much', 'PAGE-TOKEN']) assert.ok(!dump.includes(secret), secret)
   })
@@ -690,81 +560,21 @@ describe('the first message, by the owner’s first block: Facebook (continued)'
     assert.deepEqual(theOffer().rest?.images, [p0, p1], 'all of them, as the first message showed none')
     assert.deepEqual(await press(quick(continuePayload(line))), [['images', [urlOf(p0), urlOf(p1)]], text('The price is 25,000 IQD.')])
   })
-
-  test('products first, several: a cover card with the headline and the count, the lowest price and «See all kinds»; the cards after the tap, then the other blocks', async () => {
-    const owner = await seller()
-    const made = await owner.publish(everything(owner, { blocks: ['products', 'text'], headline: 'Winter coats' }))
-    await comment(owner, 'c_1')
-    const [cover] = firstMessage().cards ?? []
-    assert.deepEqual(cover, {
-      title: `Winter coats${' · '}${APP_TEXTS.ckb.kinds(2)}`,
-      subtitle: APP_TEXTS.ckb.fromPrice('12,000 IQD'),
-      imageUrl: urlOf(owner.pictures[3] as string),
-      buttons: [{ title: APP_TEXTS.ckb.seeAll, payload: cover?.buttons[0]?.payload ?? '' }],
-    })
-    assert.deepEqual(theOffer().rest?.blocks, ['products', 'text'])
-    assert.deepEqual(theOffer().rest?.products, made.products.map((item) => item.id))
-    assert.deepEqual(await press(postback(cover?.buttons[0]?.payload ?? '')), [['card', 'Coat'], ['card', 'Hat'], text('The price is 25,000 IQD.')])
-  })
-
-  test('products first, one kind: its complete card (picture, words, «Order», «More pictures») and the next block’s button', async () => {
-    const owner = await seller()
-    const [coat] = (await owner.publish(everything(owner, { blocks: ['products', 'text'], products: [product('Coat', owner.pictures.slice(3, 6), { price: '45,000 IQD', line: 'Warm and soft' })] }))).products
-    await comment(owner, 'c_1')
-    const [card] = firstMessage().cards ?? []
-    const offer = theOffer()
-    assert.deepEqual(card, {
-      title: 'Coat',
-      subtitle: '45,000 IQD · Warm and soft',
-      imageUrl: urlOf(owner.pictures[3] as string),
-      buttons: [
-        { title: APP_TEXTS.ckb.orderButton, payload: `WB_BUY:${offer.id}:${coat?.id}` },
-        { title: APP_TEXTS.ckb.morePictures, payload: `WB_PICS:${offer.id}:${coat?.id}` },
-        { title: APP_TEXTS.ckb.readMore, payload: `WB_MORE:${offer.id}` },
-      ],
-    })
-    assert.deepEqual(offer.rest?.products, [], 'the card was complete: no cards after the tap')
-    assert.deepEqual(await press(postback(`WB_MORE:${offer.id}`)), [text('The price is 25,000 IQD.')])
-  })
-
-  test('products first with nothing in stock: one line; and the other blocks go on a tap', async () => {
-    const owner = await seller()
-    await owner.publish(everything(owner, { blocks: ['products', 'text'], products: [product('Coat', [owner.pictures[3] as string], { inStock: false })] }))
-    await comment(owner, 'c_1')
-    const first = firstMessage()
-    assert.equal(first.text, APP_TEXTS.ckb.soldOut)
-    assert.deepEqual(await press(quick(continuePayload(first))), [text('The price is 25,000 IQD.')])
-  })
-
-  test('a comment that asks to order, with products: the products first, «Order» on every card', async () => {
-    const owner = await seller()
-    const made = await owner.publish(everything(owner, { blocks: ['products'], headline: 'Winter coats' }))
-    await comment(owner, 'c_1', 'دەمەوێت')
-    assert.equal(graph.named('reply')[0]?.args[2], APP_TEXTS.ckb.orderReply)
-    const [cover] = firstMessage().cards ?? []
-    assert.equal(cover?.title, `Winter coats · ${APP_TEXTS.ckb.kinds(2)}`)
-    assert.deepEqual(await press(postback(cover?.buttons[0]?.payload ?? '')), [['card', 'Coat'], ['card', 'Hat']])
-    assert.ok(cardsSent().every((card) => card.buttons[0]?.payload.startsWith('WB_BUY:')), 'every card has «Order»')
-    assert.equal(made.products.length, 2)
-  })
 })
 
+
 describe('the first message, by the owner’s first block: Instagram', () => {
-  test('text first: the text with the next block’s button; after the tap the voice note, the pictures and cards (no «Order» on Instagram)', async () => {
+  test('text first: the text with the next block’s button; after the tap the voice note and the pictures', async () => {
     const owner = await seller({ platform: 'instagram' })
-    const made = await owner.publish(everything(owner))
+    await owner.publish(everything(owner))
     await comment(owner, '18000000000000001')
     const first = firstMessage()
     assert.equal(first.text, 'The price is 25,000 IQD.')
     assert.deepEqual(first.quickReplies?.map((reply) => reply.title), [APP_TEXTS.ckb.listen])
     assert.deepEqual([theOffer().platform, theOffer().recipientId], ['instagram', 'igsid_5'])
     const sent = await press(quick(continuePayload(first), { platform: 'instagram' }))
-    assert.deepEqual(sent, [['audio', urlOf(owner.voice)], ['images', owner.pictures.slice(0, 3).map(urlOf)], ['card', 'Coat'], ['card', 'Hat']])
+    assert.deepEqual(sent, [['audio', urlOf(owner.voice)], ['images', owner.pictures.slice(0, 3).map(urlOf)]])
     for (const call of graph.calls.filter((entry) => entry.name.startsWith('send') && entry.name !== 'sendMessage')) assert.equal(call.args[0], 'instagram', call.name)
-    const [coat, hat] = cardsSent()
-    const offer = theOffer()
-    assert.deepEqual(coat?.buttons, [{ title: APP_TEXTS.ckb.morePictures, payload: `WB_PICS:${offer.id}:${made.products[0]?.id}` }], 'no «Order»: ordering is Facebook’s')
-    assert.deepEqual(hat?.buttons, [], 'one picture: no button at all')
     assert.equal(graph.named('sendMessage').length, 0)
   })
 
@@ -788,37 +598,11 @@ describe('the first message, by the owner’s first block: Instagram', () => {
     assert.deepEqual(first.quickReplies?.map((reply) => reply.title), [APP_TEXTS.ckb.imagesButton])
     assert.deepEqual(await press(quick(continuePayload(first), { platform: 'instagram' })), [['images', [p0, p1, p2].map(urlOf)], text('The price is 25,000 IQD.')])
   })
-
-  test('products first, several: the cover as words with «See all kinds»; one kind: its name and line with «More pictures» (all its pictures)', async () => {
-    const owner = await seller({ platform: 'instagram' })
-    await owner.publish(everything(owner, { blocks: ['products'], headline: 'Winter coats' }))
-    await comment(owner, '18000000000000001')
-    const first = firstMessage()
-    assert.equal(first.text, `Winter coats · ${APP_TEXTS.ckb.kinds(2)}\n${APP_TEXTS.ckb.fromPrice('12,000 IQD')}`)
-    assert.deepEqual(first.quickReplies?.map((reply) => reply.title), [APP_TEXTS.ckb.seeAll])
-    assert.deepEqual(await press(quick(continuePayload(first), { platform: 'instagram' })), [['card', 'Coat'], ['card', 'Hat']])
-  })
-
-  test('products first, one kind: its name and line as words with «More pictures»; that button brings all its pictures (the first was not shown)', async () => {
-    const owner = await seller({ platform: 'instagram' })
-    const [coat] = (await owner.publish(everything(owner, { blocks: ['products', 'text'], products: [product('Coat', owner.pictures.slice(3, 6), { price: '45,000 IQD', line: 'Warm and soft' })] }))).products
-    await comment(owner, '18000000000000001')
-    const first = firstMessage()
-    const offer = theOffer()
-    assert.deepEqual(first, {
-      text: 'Coat · 45,000 IQD · Warm and soft',
-      quickReplies: [
-        { title: APP_TEXTS.ckb.morePictures, payload: `WB_PICS:${offer.id}:${coat?.id}` },
-        { title: APP_TEXTS.ckb.readMore, payload: `WB_MORE:${offer.id}` },
-      ],
-    })
-    assert.deepEqual(await press(quick(`WB_PICS:${offer.id}:${coat?.id}`, { platform: 'instagram' })), [['images', owner.pictures.slice(3, 6).map(urlOf)]], 'all three, and no «Order» line on Instagram')
-    assert.deepEqual(await press(quick(`WB_MORE:${offer.id}`, { platform: 'instagram' })), [text('The price is 25,000 IQD.')])
-  })
 })
 
+
 describe('plans and pages that cannot take every block', () => {
-  test('the free plan: voice and products are kept in the template but never sent; the pictures still are, in Kurdish', async () => {
+  test('the free plan: the voice is kept in the template but never sent; the pictures still are, in Kurdish', async () => {
     const owner = await seller({ paid: false })
     await owner.publish(everything(owner))
     await comment(owner, 'c_1')
@@ -826,7 +610,6 @@ describe('plans and pages that cannot take every block', () => {
     assert.equal(first.text, 'The price is 25,000 IQD.')
     assert.deepEqual(first.quickReplies?.map((reply) => reply.title), [APP_TEXTS.ckb.imagesButton], 'the next block that goes is the pictures')
     assert.deepEqual(theOffer().rest?.blocks, ['images'])
-    assert.deepEqual(theOffer().rest?.products, [])
     assert.equal(theOffer().rest?.voice, null)
     assert.deepEqual(await press(quick(continuePayload(first))), [['images', owner.pictures.slice(0, 3).map(urlOf)]])
     // Arabic needs the paid plan: a comment in Arabic still gets the Kurdish words.
@@ -859,13 +642,13 @@ describe('plans and pages that cannot take every block', () => {
       const saved = await owner.me.put(`/v1/my/templates/${templateId}`, { name: 'Shop', replies: ['Thank you!'], tag: false, dm: true, dmText: 'The price is 25,000 IQD.', ...fields })
       assert.equal(saved.status, 200, JSON.stringify(saved.body))
     }
-    await edit({ blocks: ['voice', 'text'], voice: { media: owner.voice }, images: [], products: [] })
+    await edit({ blocks: ['voice', 'text'], voice: { media: owner.voice }, images: [] })
     await notify(fbComment('c_2'))
     await app.app.replier.idle()
     assert.deepEqual(privateReplies()[1], { attachment: { type: 'audio', url: urlOf(owner.voice) } }, 'the voice note itself needs no button')
 
-    // Pictures or products first: nothing that could go without a tap, so no private message at all (the public reply still goes).
-    await edit({ blocks: ['images'], images: owner.pictures.slice(0, 2), voice: null, products: [] })
+    // Pictures first: nothing that could go without a tap, so no private message at all (the public reply still goes).
+    await edit({ blocks: ['images'], images: owner.pictures.slice(0, 2), voice: null })
     await notify(fbComment('c_3'))
     await app.app.replier.idle()
     assert.equal(privateReplies().length, 2)
@@ -873,178 +656,6 @@ describe('plans and pages that cannot take every block', () => {
   })
 })
 
-describe('after the first message: a card’s «More pictures» and «Order»', () => {
-  /** Facebook, a paid page: the template with every block, the first comment answered and the first tap taken (the cards are out). */
-  async function cardsOut(fields: Record<string, unknown> = {}) {
-    const owner = await seller()
-    const made = await owner.publish(everything(owner, fields))
-    await comment(owner, 'c_1')
-    await press(quick(continuePayload(firstMessage())))
-    const [coat, hat] = made.products
-    return { owner, made, offer: theOffer(), coat: coat as (typeof made.products)[number], hat: hat as (typeof made.products)[number] }
-  }
-
-  test('«More pictures» brings the other pictures in one message, then the line with «Order» (the card showed the first)', async () => {
-    const { owner, offer, coat } = await cardsOut()
-    const before = graph.calls.length
-    await notify(postback(`WB_PICS:${offer.id}:${coat.id}`))
-    await app.app.replier.idle()
-    assert.deepEqual(sequence(before), [['images', owner.pictures.slice(4, 6).map(urlOf)], text(APP_TEXTS.ckb.pictureLine('Coat', '45,000 IQD'))])
-    assert.ok(graph.calls.slice(before).filter((entry) => entry.name.startsWith('send')).every((entry) => entry.args[entry.name === 'sendMessage' ? 2 : 3] === 'psid_77'), 'to the buyer')
-    assert.deepEqual((graph.named('sendMessage').at(-1)?.args[3] as { buttons: unknown }).buttons, [{ title: APP_TEXTS.ckb.orderButton, payload: `WB_BUY:${offer.id}:${coat.id}` }])
-    // Again: the same pictures again (the buyer asked again), never more.
-    assert.deepEqual((await press(postback(`WB_PICS:${offer.id}:${coat.id}`))).map(([kind]) => kind), ['images', 'text'])
-  })
-
-  test('«More pictures» for a kind with one picture, for a product the template no longer has, or an offer that is not there: nothing', async () => {
-    const { offer, hat, coat } = await cardsOut()
-    assert.deepEqual(await press(postback(`WB_PICS:${offer.id}:${hat.id}`)), [], 'one picture: the card showed it')
-    assert.deepEqual(await press(postback(`WB_PICS:${offer.id}:pr_00000000`)), [])
-    assert.deepEqual(await press(postback(`WB_PICS:io_${'0'.repeat(24)}:${coat.id}`)), [])
-  })
-
-  /** A tap on a card's «Order», answered: what the page said to the buyer since. */
-  async function ordered(payload: string, who: Who = {}) {
-    const before = graph.named('sendMessage').length
-    await notify(postback(payload, who))
-    await app.app.replier.idle()
-    await app.app.desk.idle()
-    return graph
-      .named('sendMessage')
-      .slice(before)
-      .map((entry) => entry.args[3] as { text: string; buttons?: { title: string; payload: string }[]; askPhone?: boolean })
-  }
-
-  test('«Order» starts the order form for that kind: its own name and price, its own sizes and colours; the placed order keeps them', async () => {
-    const { owner, offer, coat } = await cardsOut()
-    let out = await ordered(`WB_BUY:${offer.id}:${coat.id}`, { mid: 'buy_1' })
-    assert.equal(out.length, 1)
-    assert.ok(out[0]?.text.endsWith(FORM_WORDS.ckb.phone))
-    assert.equal(out[0]?.askPhone, true)
-    const started = app.store.shopOrderList()[0]
-    assert.deepEqual([started?.product, started?.price, started?.productId, started?.status, started?.buyerName, started?.lang], ['Coat', '45,000 IQD', coat.id, 'incomplete', 'Sara Ali', 'ckb'])
-    // The same card tapped twice (Meta sends the notification again): one order.
-    assert.deepEqual(await ordered(`WB_BUY:${offer.id}:${coat.id}`, { mid: 'buy_1' }), [], 'the same message id again')
-
-    out = await say('07501234567')
-    assert.equal(out[0]?.text, FORM_WORDS.ckb.city)
-    out = await say('Erbil', { payload: 'WB_ANS:v:Erbil' })
-    assert.equal(out[0]?.text, FORM_WORDS.ckb.address)
-    out = await say('Azadi street 12')
-    assert.equal(out[0]?.text, FORM_WORDS.ckb.questions.size)
-    assert.deepEqual(out[0]?.buttons?.map((button) => button.title), ['S', 'M', FORM_WORDS.ckb.buttons.cancel], 'the kind’s own sizes, not the form’s S, M and L')
-    out = await say('M', { payload: 'WB_ANS:v:M' })
-    assert.equal(out[0]?.text, FORM_WORDS.ckb.questions.color)
-    assert.deepEqual(out[0]?.buttons?.map((button) => button.title), ['Navy', 'Olive', FORM_WORDS.ckb.buttons.cancel], 'the kind’s own colours')
-    out = await say('Olive', { payload: 'WB_ANS:v:Olive' })
-    assert.equal(out[0]?.text, FORM_WORDS.ckb.questions.quantity)
-    out = await say('2')
-    assert.ok(out[0]?.text.includes('Coat — 45,000 IQD'), 'the summary names the kind and its price')
-    out = await say('yes', { payload: 'WB_ANS:yes' })
-    const placed = app.store.shopOrderList()[0]
-    assert.equal(out[0]?.text, FORM_WORDS.ckb.placed(placed?.code ?? ''))
-    assert.deepEqual([placed?.product, placed?.price, placed?.size, placed?.color, placed?.quantity, placed?.status, placed?.productId], ['Coat', '45,000 IQD', 'M', 'Olive', 2, 'received', coat.id])
-    // The owner's list shows the kind it was for, and the owner can change the kind’s price afterwards without touching the order.
-    const list = await owner.me.get(`/v1/my/shop-orders?pageId=${owner.pageId}`)
-    assert.deepEqual([list.body.orders[0].product, list.body.orders[0].price], ['Coat', '45,000 IQD'])
-  })
-
-  test('«Order» on another kind while one is being filled starts that kind’s form from the start; a kind without sizes asks the form’s own', async () => {
-    const { offer, coat, hat } = await cardsOut()
-    await ordered(`WB_BUY:${offer.id}:${coat.id}`)
-    await say('07501234567')
-    const out = await ordered(`WB_BUY:${offer.id}:${hat.id}`)
-    assert.ok(out[0]?.text.endsWith(FORM_WORDS.ckb.phone), 'the new kind begins with the phone')
-    const orders = app.store.shopOrderList()
-    assert.equal(orders.length, 1, 'the unfinished one was dropped')
-    assert.deepEqual([orders[0]?.product, orders[0]?.productId, orders[0]?.phone], ['Hat', hat.id, null])
-    await say('07501234567')
-    await say('Erbil', { payload: 'WB_ANS:v:Erbil' })
-    const size = await say('Azadi street 12')
-    assert.deepEqual(size[0]?.buttons?.map((button) => button.title), ['S', 'M', 'L', FORM_WORDS.ckb.buttons.cancel])
-  })
-
-  test('«Order» for an Arabic buyer: the kind’s Arabic name and the Arabic form', async () => {
-    const owner = await seller()
-    const made = await owner.publish(everything(owner))
-    graph.recipientId = 'psid_88'
-    await notify(fbComment('c_ar', 'هذا جميل جداً', 'psid_88'))
-    await app.app.replier.idle()
-    await press(quick(continuePayload(firstMessage()), { from: 'psid_88' }))
-    const [coat] = made.products
-    const card = cardsSent()[0]
-    assert.deepEqual([card?.title, card?.subtitle], ['معطف', '45,000 IQD · دافئ وناعم'])
-    assert.deepEqual(card?.buttons.map((button) => button.title), [APP_TEXTS.ar.orderButton, APP_TEXTS.ar.morePictures])
-    const out = await ordered(`WB_BUY:${theOffer().id}:${coat?.id}`, { from: 'psid_88' })
-    assert.ok(out[0]?.text.endsWith(FORM_WORDS.ar.phone))
-    assert.deepEqual([app.store.shopOrderList()[0]?.product, app.store.shopOrderList()[0]?.lang], ['معطف', 'ar'])
-  })
-
-  test('a kind that has run out since the card went: the buyer is told and shown the kinds still in stock; nothing is ordered', async () => {
-    const { owner, made, offer, coat, hat } = await cardsOut()
-    const inputs = made.products.map((item) => ({ ...item, images: item.images.map((image) => image.id), inStock: item.name !== 'Coat' }))
-    const saved = await owner.me.put(`/v1/my/templates/${made.id}`, { name: 'Shop', replies: ['Thank you!'], tag: false, dm: true, dmText: 'The price is 25,000 IQD.', ...everything(owner, { products: inputs }) })
-    assert.equal(saved.status, 200, JSON.stringify(saved.body))
-    const cards = graph.named('sendCards').length
-    const out = await ordered(`WB_BUY:${offer.id}:${coat.id}`)
-    assert.deepEqual(out.map((message) => message.text), [APP_TEXTS.ckb.ranOut])
-    assert.equal(graph.named('sendCards').length, cards + 1, 'the kind that is left')
-    assert.equal(cardsSent().at(-1)?.title, 'Hat')
-    assert.deepEqual(app.store.shopOrderList(), [])
-    // The kind in stock is still orderable.
-    assert.ok((await ordered(`WB_BUY:${offer.id}:${hat.id}`))[0]?.text.endsWith(FORM_WORDS.ckb.phone))
-
-    // Everything out of stock: one line, no cards.
-    await app.store.deleteShopOrder(app.store.shopOrderList()[0]?.id ?? '')
-    const none = made.products.map((item) => ({ ...item, images: item.images.map((image) => image.id), inStock: false }))
-    assert.equal((await owner.me.put(`/v1/my/templates/${made.id}`, { name: 'Shop', replies: ['Thank you!'], tag: false, dm: true, dmText: 'The price is 25,000 IQD.', ...everything(owner, { products: none }) })).status, 200)
-    const calls = graph.named('sendCards').length
-    assert.deepEqual((await ordered(`WB_BUY:${offer.id}:${hat.id}`)).map((message) => message.text), [APP_TEXTS.ckb.soldOut])
-    assert.equal(graph.named('sendCards').length, calls)
-    // And a kind taken out of the template: the same answer.
-    assert.deepEqual((await ordered(`WB_BUY:${offer.id}:pr_00000000`)).map((message) => message.text), [APP_TEXTS.ckb.soldOut])
-  })
-
-  test('the order form switched off since: the buyer is told it is not available, and nothing is started', async () => {
-    const { owner, made, offer, coat } = await cardsOut()
-    const inputs = made.products.map((item) => ({ ...item, images: item.images.map((image) => image.id) }))
-    assert.equal((await owner.me.put(`/v1/my/templates/${made.id}`, { name: 'Shop', replies: ['Thank you!'], tag: false, dm: true, dmText: 'The price is 25,000 IQD.', ...everything(owner, { products: inputs, order: { ...ORDER, on: false, product: '', price: '' } }) })).status, 200)
-    const out = await ordered(`WB_BUY:${offer.id}:${coat.id}`)
-    assert.deepEqual(out.map((message) => message.text), [FORM_WORDS.ckb.unavailable])
-    assert.deepEqual(app.store.shopOrderList(), [])
-  })
-
-  test('someone else’s tap, or one after the week: one polite line and nothing else (no order, no pictures, no cards)', async () => {
-    const { offer, coat } = await cardsOut()
-    const before = graph.calls.length
-    const stranger = { from: 'psid_99' }
-    for (const body of [postback(`WB_BUY:${offer.id}:${coat.id}`, stranger), postback(`WB_PICS:${offer.id}:${coat.id}`, stranger), quick(`WB_MORE:${offer.id}`, stranger)]) await press(body)
-    const lines = graph.calls.slice(before)
-    assert.deepEqual(lines.map((entry) => [entry.name, entry.args[2], (entry.args[3] as { text: string }).text]), Array.from({ length: 3 }, () => ['sendMessage', 'psid_99', APP_TEXTS.ckb.expired]))
-    assert.deepEqual(app.store.shopOrderList(), [])
-    // The week passes: the commenter's own tap is late.
-    app.clock.advance(OFFER_LIFE_MS + 60_000)
-    const late = graph.calls.length
-    assert.deepEqual(await press(postback(`WB_BUY:${offer.id}:${coat.id}`)), [text(APP_TEXTS.ckb.expired)])
-    assert.deepEqual(await press(quick(`WB_MORE:${offer.id}`)), [text(APP_TEXTS.ckb.expired)])
-    assert.equal(graph.calls.slice(late).filter((entry) => entry.name !== 'sendMessage').length, 0)
-    assert.deepEqual(app.store.shopOrderList(), [])
-    const results = (await activity()).filter((entry) => entry.action === 'facebook.tap').map((entry) => entry.details.result)
-    assert.deepEqual([...new Set(results)].sort(), ['expired', 'other_person'])
-  })
-
-  test('a tap from the other platform, or on an offer nobody made, is ignored without a word', async () => {
-    const { offer, coat } = await cardsOut()
-    const before = graph.calls.length
-    assert.deepEqual(await press(quick(`WB_MORE:${offer.id}`, { platform: 'instagram' })), [])
-    assert.deepEqual(await press(postback(`WB_BUY:io_${'1'.repeat(24)}:${coat.id}`)), [])
-    assert.deepEqual(await press(postback(`WB_BUY:${offer.id}`)), [], 'a button that names no kind')
-    assert.deepEqual(await press(postback('WB_BUY:oops')), [])
-    assert.deepEqual(graph.calls.slice(before).filter((entry) => entry.name.startsWith('send')), [])
-    const results = (await activity()).filter((entry) => entry.action === 'facebook.tap').map((entry) => entry.details.result)
-    assert.deepEqual(results.sort(), ['mismatch', 'unknown'])
-  })
-})
 
 describe('a written reply instead of a tap', () => {
   test('the buyer’s first written reply brings the other blocks, once, as the first tap would; the next words bring nothing', async () => {
@@ -1054,13 +665,11 @@ describe('a written reply instead of a tap', () => {
     assert.deepEqual(await press(chat('سڵاو')), [
       ['audio', urlOf(owner.voice)],
       ['images', owner.pictures.slice(0, 3).map(urlOf)],
-      ['card', 'Coat'],
-      ['card', 'Hat'],
     ])
     assert.equal(theOffer().status, 'sent')
     assert.deepEqual(await press(chat('سوپاس')), [], 'once')
-    // The first button, tapped after the words, only brings the cards again (the text and voice went).
-    assert.deepEqual(await press(quick(continuePayload(firstMessage()))), [['card', 'Coat'], ['card', 'Hat']])
+    // The first button, tapped after the words: nothing more (the blocks went).
+    assert.deepEqual(await press(quick(continuePayload(firstMessage()))), [])
   })
 
   test('the tap and the words together bring the blocks once between them', async () => {
@@ -1081,29 +690,15 @@ describe('a written reply instead of a tap', () => {
     assert.deepEqual(await press(chat('hello', { platform: 'instagram' })), [['audio', urlOf(owner.voice)], ['images', owner.pictures.slice(0, 3).map(urlOf)]])
   })
 
-  test('someone else’s words, the account’s own message, words after the week, or an answer to a form under way bring nothing', async () => {
+  test('someone else’s words, the account’s own message, or words after the week bring nothing', async () => {
     const owner = await seller()
-    const made = await owner.publish(everything(owner, { blocks: ['products', 'text'], products: [product('Coat', owner.pictures.slice(3, 6), { price: '45,000 IQD', line: 'Warm' })] }))
+    await owner.publish(everything(owner, { blocks: ['images', 'text'] }))
     await comment(owner, 'c_1')
     assert.deepEqual(await press(chat('سڵاو', { from: 'psid_99' })), [], 'another person')
     assert.deepEqual(await press(chat('سڵاو', { from: PAGE_FB })), [], 'the page’s own message')
     assert.equal(theOffer().status, 'pending')
-
-    // The buyer starts the order from the card: their words are the form's answers, and the blocks never go into the middle of it.
-    const coat = made.products[0]
-    const card = (firstMessage().cards ?? [])[0]
-    const buy = card?.buttons[0]?.payload ?? ''
-    assert.equal(buy, `WB_BUY:${theOffer().id}:${coat?.id}`)
-    await notify(postback(buy))
-    await app.app.replier.idle()
-    await app.app.desk.idle()
-    const out = await say('07501234567')
-    assert.equal(out[0]?.text, FORM_WORDS.ckb.city)
-    assert.ok(graph.named('sendMessage').every((entry) => (entry.args[3] as { text: string }).text !== 'The price is 25,000 IQD.'), 'not in the middle of the form')
-    assert.equal(theOffer().status, 'pending')
-    // The form ends (the buyer cancels): the next words are a first reply again, and bring what waited.
-    assert.equal((await say('x', { payload: 'WB_ANS:cancel' }))[0]?.text, FORM_WORDS.ckb.cancelled)
-    assert.deepEqual(await press(chat('سڵاو')), [text('The price is 25,000 IQD.')])
+    // The buyer's own words bring what waited.
+    assert.deepEqual(await press(chat('سڵاو')), [['images', owner.pictures.slice(1, 3).map(urlOf)], text('The price is 25,000 IQD.')])
 
     // A week after the comment, a first reply brings nothing (Meta’s time for the private reply is over).
     await comment(owner, 'c_2')
@@ -1112,39 +707,6 @@ describe('a written reply instead of a tap', () => {
   })
 })
 
-describe('the order line that closes a sequence', () => {
-  test('with the order form on and no products block: the form’s own product and its «Order» button after the last block', async () => {
-    const owner = await seller()
-    await owner.publish({ blocks: ['text', 'images'], images: owner.pictures.slice(0, 2), order: ORDER })
-    await comment(owner, 'c_1')
-    const sent = await press(quick(continuePayload(firstMessage())))
-    assert.deepEqual(sent, [['images', owner.pictures.slice(0, 2).map(urlOf)], text(APP_TEXTS.ckb.closing('Winter coat', '45,000 IQD'))])
-    const line = graph.named('sendMessage').at(-1)?.args[3] as { text: string; buttons: { title: string; payload: string }[] }
-    assert.equal(line.buttons[0]?.title, APP_TEXTS.ckb.orderButton)
-    assert.match(line.buttons[0]?.payload ?? '', /^WB_ORD:oo_[0-9a-f]{24}$/)
-    assert.equal(app.store.orderOfferList().length, 1, 'the line made its order offer')
-    // The tap starts the form for the form's own product.
-    const out = await say('x', { payload: line.buttons[0]?.payload ?? '' })
-    assert.ok(out[0]?.text.endsWith(FORM_WORDS.ckb.phone))
-    assert.deepEqual([app.store.shopOrderList()[0]?.product, app.store.shopOrderList()[0]?.price, app.store.shopOrderList()[0]?.productId], ['Winter coat', '45,000 IQD', null])
-  })
-
-  test('no line when the form is off, when products carry their own «Order», or on Instagram', async () => {
-    const off = await seller()
-    await off.publish({ blocks: ['text', 'images'], images: off.pictures.slice(0, 2), order: { ...ORDER, on: false } })
-    await comment(off, 'c_1')
-    assert.deepEqual(await press(quick(continuePayload(firstMessage()))), [['images', off.pictures.slice(0, 2).map(urlOf)]])
-    assert.deepEqual(app.store.orderOfferList(), [])
-  })
-
-  test('Instagram: no ordering at all (the form is Facebook’s)', async () => {
-    const owner = await seller({ platform: 'instagram' })
-    await owner.publish({ blocks: ['text', 'images'], images: owner.pictures.slice(0, 2), order: ORDER })
-    await comment(owner, '18000000000000001')
-    assert.deepEqual(await press(quick(continuePayload(firstMessage()), { platform: 'instagram' })), [['images', owner.pictures.slice(0, 2).map(urlOf)]])
-    assert.deepEqual(app.store.orderOfferList(), [])
-  })
-})
 
 /** Waits (at most 3 seconds) for something done in the background, without waiting for the retry timers `idle()` would wait for. */
 async function until(check: () => boolean | Promise<boolean>, what: string) {
@@ -1165,22 +727,11 @@ describe('when Meta says no, or has a hiccup, in the middle of a sequence', () =
   }
   const sequenceLog = async () => (await activity()).filter((entry) => entry.action === 'facebook.sequence').map((entry) => entry.details)
 
-  test('a card Meta will not take is skipped (the others go and the sequence is sent); only kinds and codes are logged', async () => {
-    const { payload } = await waiting()
-    graph.fail('sendCards', new GraphError(400, 100, null, '(#100) Invalid parameter: Sara Ali'))
-    await press(quick(payload))
-    assert.equal(graph.named('sendCards').length, 2, 'the second card was still tried')
-    assert.deepEqual([theOffer().status, theOffer().progress, theOffer().error], ['sent', 4, null])
-    assert.deepEqual((await sequenceLog()).map((log) => [log.status, log.messages, log.skipped]), [['sent', 3, 1]])
-    assert.ok(!JSON.stringify(await activity()).includes('Sara Ali'), 'Meta’s own words are not kept')
-  })
-
-  test('a voice note, pictures or a card Meta refuses for another reason end the sequence, kept as failed with the code; a second tap does not start it again', async () => {
+  test('a voice note or pictures Meta refuses end the sequence, kept as failed with the code (only kinds and codes are logged); a second tap does not start it again', async () => {
     for (const [name, error, error_] of [
       ['sendAttachment', new GraphError(400, 100, 2018047, 'Upload attachment failure'), 'graph_100'],
-      ['sendImages', new GraphError(400, 100, null, '(#100) Invalid parameter'), 'graph_100'],
-      ['sendCards', new GraphError(400, 100, 33, 'Object does not exist'), 'graph_100'],
-      ['sendCards', new GraphError(400, 200, null, 'Permissions error'), 'graph_200'],
+      ['sendImages', new GraphError(400, 100, null, '(#100) Invalid parameter: Sara Ali'), 'graph_100'],
+      ['sendImages', new GraphError(400, 200, null, 'Permissions error'), 'graph_200'],
     ] as const) {
       await app.close()
       graph = new FakeGraph()
@@ -1196,6 +747,7 @@ describe('when Meta says no, or has a hiccup, in the middle of a sequence', () =
       const calls = graph.calls.length
       assert.deepEqual(await press(quick(payload)), [], 'a failed sequence is not started again by a tap')
       assert.equal(graph.calls.length, calls)
+      assert.ok(!JSON.stringify(await activity()).includes('Sara Ali'), 'Meta’s own words are not kept')
     }
   })
 
@@ -1211,8 +763,7 @@ describe('when Meta says no, or has a hiccup, in the middle of a sequence', () =
     await until(() => theOffer().status === 'sent', 'the retry')
     assert.equal(graph.named('sendAttachment').length, 1, 'the voice note is not sent twice')
     assert.equal(graph.named('sendImages').length, 2, 'the failed try and the retry')
-    assert.deepEqual(graph.named('sendCards').length, 2)
-    assert.equal(theOffer().progress, 4)
+    assert.equal(theOffer().progress, 2)
     app.app.replier.stop()
   })
 
@@ -1240,7 +791,7 @@ describe('when Meta says no, or has a hiccup, in the middle of a sequence', () =
     assert.deepEqual([theOffer().status, theOffer().error], ['failed', 'token_gone'])
   })
 
-  test('a tap or words while the sequence is going do nothing; the sequence itself is once, the cards again only after it went', async () => {
+  test('a tap or words while the sequence is going do nothing; the sequence itself is once', async () => {
     const { payload } = await waiting()
     // While it is going (taken by the first tap, not yet sent): neither a button nor words start a second one.
     await app.store.updateReplyOffer(theOffer().id, { status: 'sending' }, app.clock.now())
@@ -1254,28 +805,15 @@ describe('when Meta says no, or has a hiccup, in the middle of a sequence', () =
     await app.app.replier.idle()
     assert.equal(graph.named('sendAttachment').length, 1)
     assert.equal(graph.named('sendImages').length, 1)
-    assert.ok(graph.named('sendCards').length <= 6, 'and at most the cards again for a tap that came after it')
   })
 
-  test('a kind taken out of the template since the first message is not sent', async () => {
+  test('what was offered stays what was offered (the blocks, their order, the first message’s words)', async () => {
     const { owner, payload } = await waiting()
     const template = (await owner.me.get('/v1/my/state')).body.templates[0]
-    const [coat, hat] = template.products
-    const inputs = [hat].map((item: { images: { id: string }[] }) => ({ ...item, images: item.images.map((image) => image.id) }))
-    const saved = await owner.me.put(`/v1/my/templates/${template.id}`, { name: 'Shop', replies: ['Thank you!'], tag: false, dm: true, dmText: 'The price is 25,000 IQD.', ...everything(owner, { products: inputs }) })
+    // The owner reorders the blocks and rewrites the text after the comment.
+    const saved = await owner.me.put(`/v1/my/templates/${template.id}`, { name: 'Shop', replies: ['Thank you!'], tag: false, dm: true, dmText: 'A new text', ...everything(owner, { blocks: ['images', 'text', 'voice'] }) })
     assert.equal(saved.status, 200, JSON.stringify(saved.body))
-    assert.deepEqual(await press(quick(payload)), [['audio', urlOf(owner.voice)], ['images', owner.pictures.slice(0, 3).map(urlOf)], ['card', 'Hat']])
-    assert.ok(!JSON.stringify(graph.named('sendCards')).includes(coat.id))
-  })
-
-  test('what was offered stays what was offered (the blocks, their order, the first message’s words); the cards show the kinds as they are now (price, stock)', async () => {
-    const { owner, payload } = await waiting()
-    const template = (await owner.me.get('/v1/my/state')).body.templates[0]
-    const inputs = template.products.map((item: { name: string; images: { id: string }[] }) => ({ ...item, images: item.images.map((image) => image.id), ...(item.name === 'Coat' ? { price: '40,000 IQD' } : {}) }))
-    // The owner reorders the blocks, rewrites the text and lowers a price after the comment.
-    const saved = await owner.me.put(`/v1/my/templates/${template.id}`, { name: 'Shop', replies: ['Thank you!'], tag: false, dm: true, dmText: 'A new text', ...everything(owner, { blocks: ['products', 'text', 'voice', 'images'], products: inputs }) })
-    assert.equal(saved.status, 200, JSON.stringify(saved.body))
-    assert.deepEqual((await press(quick(payload))).map(([kind]) => kind), ['audio', 'images', 'card', 'card'], 'the order of the first message')
-    assert.equal(cardsSent()[0]?.subtitle, '40,000 IQD · Warm and soft', 'the price now')
+    assert.deepEqual((await press(quick(payload))).map(([kind]) => kind), ['audio', 'images'], 'the order of the first message')
+    assert.ok(!graph.named('sendMessage').some((entry) => (entry.args[3] as { text: string }).text === 'A new text'), 'the text was the first message: not sent again')
   })
 })

@@ -9,7 +9,8 @@ import { CONTACT, freeOffer, onSale, TELEGRAM_URL, usePackages, type Package } f
 import { ScreenLoader } from '../components/Loader'
 import { useApp } from '../data/store'
 import { cx } from '../lib/cx'
-import { LanguageSelect, PublicHeader } from '../shell/PublicHeader'
+import { PublicHeader } from '../shell/PublicHeader'
+import { SiteFooter } from '../shell/SiteFooter'
 import { badgeOf, cardLines, PackageCard, PackageIncludes } from './packages'
 
 const SECTIONS = ['how', 'packages', 'contact', 'about'] as const
@@ -73,7 +74,7 @@ function Partners() {
                   data-qa="partner"
                   data-partner={partner.brand}
                   className={cx(
-                    'me-3 flex h-12 shrink-0 items-center gap-2.5 rounded-pill border border-line bg-surface ps-2.5 pe-4.5 shadow-card lg:me-5 lg:h-16 lg:gap-3 lg:ps-3 lg:pe-6 motion-reduce:mx-1.5 lg:motion-reduce:mx-2',
+                    'me-3 flex h-12 shrink-0 items-center gap-2.5 rounded-control border border-line bg-surface ps-2.5 pe-4.5 shadow-card lg:me-5 lg:h-16 lg:gap-3 lg:ps-3 lg:pe-6 motion-reduce:mx-1.5 lg:motion-reduce:mx-2',
                     index >= PARTNERS.length && 'motion-reduce:hidden',
                   )}
                 >
@@ -92,17 +93,6 @@ function Partners() {
         <span className="pointer-events-none absolute inset-y-0 right-0 w-[14%] bg-linear-to-l from-bg to-transparent motion-reduce:hidden" />
       </div>
     </section>
-  )
-}
-
-const ABOUT_LINK = 'inline-flex min-h-11 min-w-11 items-center text-label text-fg-2 transition-colors duration-100 hover:text-fg'
-
-function AboutGroup({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div>
-      <h3 className="text-label text-fg">{title}</h3>
-      <ul className="mt-1.5">{children}</ul>
-    </div>
   )
 }
 
@@ -187,7 +177,7 @@ function HowItWorks() {
                       aria-hidden="true"
                       data-round=""
                       className={cx(
-                        'flex size-10 shrink-0 items-center justify-center rounded-pill text-body tabular-nums',
+                        'flex size-10 shrink-0 items-center justify-center rounded-control text-body tabular-nums',
                         selected ? 'bg-accent text-on-accent' : 'bg-tint text-accent-text',
                       )}
                     >
@@ -257,7 +247,7 @@ export function LandingScreen() {
             <ul className="flex items-center justify-center gap-1">
               {SECTIONS.map((id) => (
                 <li key={id}>
-                  <SectionLink id={id} className="inline-flex h-11 items-center px-3 text-label text-fg-2 transition-colors duration-100 hover:text-fg">
+                  <SectionLink id={id} className="inline-flex h-control items-center px-3 text-label text-fg-2 transition-colors duration-100 hover:text-fg">
                     {t.landing.nav[id]}
                   </SectionLink>
                 </li>
@@ -277,7 +267,7 @@ export function LandingScreen() {
         <section aria-labelledby="screen-title" className="mx-auto grid max-w-[1200px] items-center gap-12 px-4 pb-16 pt-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-16 lg:px-8 lg:pb-24 lg:pt-14">
           <div>
             <p className="mb-6 flex flex-wrap items-center gap-2 text-label text-fg">
-              <span className="inline-flex h-10 items-center gap-2 rounded-pill border border-line bg-surface pe-4 ps-2 shadow-card">
+              <span className="inline-flex h-10 items-center gap-2 rounded-control border border-line bg-surface pe-4 ps-2 shadow-card">
                 <BrandMark brand="facebook" size={24} />
                 {facebook}
               </span>
@@ -288,10 +278,10 @@ export function LandingScreen() {
             <p className="mt-5 max-w-[560px] text-body text-fg-2 lg:text-title-sm">{t.landing.heroBody}</p>
             {/* Two buttons of one width, side by side (they share the row equally on phones). */}
             <div className="mt-8 grid grid-cols-2 gap-3 sm:flex">
-              <Link to={start} data-qa="hero-start" className={buttonClass('primary', 'h-12 px-6 text-body sm:min-w-44')}>
+              <Link to={start} data-qa="hero-start" className={buttonClass('primary', 'sm:min-w-44')}>
                 {signedIn ? t.landing.openApp : t.landing.start}
               </Link>
-              <SectionLink id="packages" className={buttonClass('secondary', 'h-12 px-6 text-body sm:min-w-44')}>
+              <SectionLink id="packages" className={buttonClass('secondary', 'sm:min-w-44')}>
                 {t.landing.heroSecondary}
               </SectionLink>
             </div>
@@ -322,7 +312,7 @@ export function LandingScreen() {
                   lines={lines}
                   badge={badgeOf(pkg, packages)}
                   action={
-                    <Link to={startFor(pkg)} data-qa="package-start" className={buttonClass(pkg.recommended ? 'primary' : 'secondary', 'mt-6 h-12 w-full text-body')}>
+                    <Link to={startFor(pkg)} data-qa="package-start" className={buttonClass(pkg.recommended ? 'primary' : 'secondary', 'mt-6 w-full')}>
                       {pkg.free ? t.landing.startFree : t.landing.start}
                     </Link>
                   }
@@ -371,54 +361,8 @@ export function LandingScreen() {
         </Section>
       </main>
 
-      {/*
-        About: the policies, where to follow Welambot, and the address, in three even columns (two on phones,
-        the address under them). No logo or name here (the bar above carries them) and no extra icons; Telegram
-        and the phone are in Contact, so they are not repeated.
-      */}
-      <footer id="about" aria-labelledby="about-title" className="scroll-mt-16 border-t border-line bg-subtle">
-        <h2 id="about-title" className="sr-only">
-          {t.landing.aboutTitle}
-        </h2>
-        <div className="mx-auto grid max-w-[1200px] grid-cols-2 gap-x-6 gap-y-8 px-4 py-10 sm:grid-cols-3 lg:gap-x-8 lg:px-8 lg:py-14">
-          <AboutGroup title={t.landing.policiesTitle}>
-            <li>
-              <Link to="/privacy" className={ABOUT_LINK}>
-                {t.legal.privacy}
-              </Link>
-            </li>
-            <li>
-              <Link to="/terms" className={ABOUT_LINK}>
-                {t.legal.terms}
-              </Link>
-            </li>
-            <li>
-              <Link to="/terms#refunds" className={ABOUT_LINK}>
-                {t.legal.refunds}
-              </Link>
-            </li>
-          </AboutGroup>
-          <AboutGroup title={t.landing.socialTitle}>
-            <li>
-              <a href={CONTACT.facebook} target="_blank" rel="noopener noreferrer" data-qa="about-social" className={ABOUT_LINK}>
-                {facebook}
-              </a>
-            </li>
-          </AboutGroup>
-          <div className="col-span-2 sm:col-span-1">
-            <h3 className="text-label text-fg">{t.landing.addressTitle}</h3>
-            <address data-qa="about-address" className="mt-1.5 py-[11px] text-label not-italic text-fg-2">
-              {t.landing.address}
-            </address>
-          </div>
-        </div>
-        <div className="border-t border-line">
-          <div className="mx-auto flex max-w-[1200px] flex-col-reverse gap-4 px-4 py-6 sm:flex-row sm:items-center sm:justify-between lg:px-8">
-            <p className="text-caption text-fg-3">{t.landing.rights}</p>
-            <LanguageSelect className="self-start sm:self-auto" />
-          </div>
-        </div>
-      </footer>
+      {/* The policies, social media, the address and the language: the footer Home ends with too. */}
+      <SiteFooter id="about" className="scroll-mt-16" />
     </div>
   )
 }

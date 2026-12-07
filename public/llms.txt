@@ -1,0 +1,39 @@
+# Welambot
+
+> Welambot is a web app that automatically replies to comments on Facebook pages. It can also send the commenter a private message and like the comment. It is available in Kurdish (Sorani), Arabic and English.
+
+Welambot works for the people who manage a Facebook page: you choose the posts and reels, write your own replies, and Welambot answers every new comment for you. Replies continue even when the app is closed.
+
+## How it works
+
+1. Connect your page: log in with your Facebook account and choose the pages you want to manage. You must be an admin of those pages.
+2. Prepare a template: write your reply texts and, if you want, a private message. Each reply uses one of the texts.
+3. Turn on replies: turn the template on for a post or a reel. From then on, every new comment is answered.
+
+## What it can do
+
+- Reply automatically to new comments on the posts and reels you choose.
+- Use several reply texts in one template; each comment gets one of them.
+- Write the commenter's name at the start of the reply (optional).
+- Send the commenter a private message with text, pictures or voice (optional).
+- Like comments automatically.
+
+## Plans
+
+Each Facebook page has its own plan. A plan sets how many posts and reels can reply at the same time. Prices are in Iraqi dinars, paid in advance, and plans do not renew automatically.
+
+## Safety and privacy
+
+- Welambot logs in through Facebook and never receives your Facebook password.
+- Only the pages you choose are connected.
+- Welambot is not affiliated with, endorsed or sponsored by Meta. Facebook is a trademark of Meta Platforms, Inc.
+
+## Policies
+
+- [Privacy policy](https://welambot.com/privacy): what Welambot collects, how it is used and protected, and how to delete your data.
+- [Terms of use](https://welambot.com/terms): the rules for using Welambot, plans, payments and refunds. They are governed by the laws in force in the Kurdistan Region of Iraq.
+
+## Contact
+
+- Website: https://welambot.com
+- Email: support@welambot.com

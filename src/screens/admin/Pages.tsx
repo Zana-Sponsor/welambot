@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useSettings } from '../../app/settings'
 import { ScreenLoader } from '../../components/Loader'
 import { ExternalLink, Plus, Tag } from '../../components/icons'
-import { buttonClass, Field, inputClass, Segmented, toast } from '../../components/ui'
+import { buttonClass, Field, inputClass, Segmented, TextArea, toast } from '../../components/ui'
 import { cx } from '../../lib/cx'
 import { getPackages, isUnlimited, onSale, paidPackages } from '../../data/catalog'
 import { formatNumber } from '../../i18n'
@@ -219,7 +219,7 @@ function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null;
             </Fact>
             <Fact label={a.pages.url}>
               {page.url ? (
-                <a href={page.url} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex min-h-11 items-center gap-1.5 text-accent-text hover:underline">
+                <a href={page.url} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex min-h-control items-center gap-1.5 text-accent-text hover:underline">
                   <ExternalLink size={16} className="shrink-0 text-icon" />
                   {a.pages.open}
                 </a>
@@ -248,7 +248,11 @@ function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null;
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-caption text-fg-2">{a.pages.offerNow}</p>
-                <p className="text-label text-fg">{a.pages.offerLine(t.packages[offer.packageId], money(offer.price), dates.day(offer.endsAt))}</p>
+                <p className="text-label text-fg">
+                  {typeof offer.percent === 'number' && offer.percent > 0
+                    ? a.pages.weeklyLine(offer.percent, dates.dateTime(offer.endsAt))
+                    : a.pages.offerLine(offer.packageId ? t.packages[offer.packageId] : '', money(offer.price ?? 0), dates.day(offer.endsAt))}
+                </p>
                 {offer.note && (
                   <p dir="auto" className="mt-0.5 whitespace-pre-line text-caption text-fg-2">
                     {offer.note}
@@ -410,7 +414,7 @@ function SubForm({ title, hint, onSubmit, busy, error, submit, onCancel, childre
   return (
     <form onSubmit={onSubmit} data-qa={qa} className="flex flex-col gap-4 rounded-control border border-line bg-subtle p-4">
       <div>
-        <h3 className="text-title-sm text-fg">{title}</h3>
+        <h3 className="text-body text-fg">{title}</h3>
         {hint && <p className="mt-1 text-label text-fg-2">{hint}</p>}
       </div>
       {children}
@@ -491,13 +495,13 @@ function ActivatePlan({ page, onCancel, onDone }: { page: AdminPage; onCancel: (
                 value={months}
                 data-qa="activate-months"
                 onChange={(e) => setMonths(e.target.value.replace(/[^\d]/g, '').slice(0, 2))}
-                className={cx(inputClass(), 'h-12 tabular-nums rtl:text-right disabled:opacity-45')}
+                className={cx(inputClass(), 'h-control tabular-nums rtl:text-right disabled:opacity-45')}
               />
             )}
           </Field>
         )}
         <Field label={`${a.pages.endsAt} (${a.common.optional})`} hint={a.pages.endsAtHint}>
-          {({ id, describedBy }) => <input id={id} type="date" dir="ltr" value={endsAt} aria-describedby={describedBy} data-qa="activate-ends" onChange={(e) => setEndsAt(e.target.value)} className={cx(inputClass(), 'h-12 rtl:text-right')} />}
+          {({ id, describedBy }) => <input id={id} type="date" dir="ltr" value={endsAt} aria-describedby={describedBy} data-qa="activate-ends" onChange={(e) => setEndsAt(e.target.value)} className={cx(inputClass(), 'h-control rtl:text-right')} />}
         </Field>
       </div>
     </SubForm>
@@ -588,28 +592,18 @@ function SendOffer({ page, current, onCancel, onDone }: { page: AdminPage; curre
                 setPrice(e.target.value.replace(/[^\d]/g, '').slice(0, 9))
                 action.setError(null)
               }}
-              className={cx(inputClass(), 'h-12 tabular-nums rtl:text-right')}
+              className={cx(inputClass(), 'h-control tabular-nums rtl:text-right')}
             />
           )}
         </Field>
         <Field label={a.pages.offerEnds}>
-          {({ id }) => <input id={id} type="date" dir="ltr" required min={dayIn(0)} max={dayIn(365)} value={ends} data-qa="offer-ends" onChange={(e) => setEnds(e.target.value)} className={cx(inputClass(), 'h-12 rtl:text-right')} />}
+          {({ id }) => <input id={id} type="date" dir="ltr" required min={dayIn(0)} max={dayIn(365)} value={ends} data-qa="offer-ends" onChange={(e) => setEnds(e.target.value)} className={cx(inputClass(), 'h-control rtl:text-right')} />}
         </Field>
       </div>
       {pkg && !wrong && <OfferSummary price={pkg.price} sale={sale} perMonth={perMonthText(t, { ...pkg, salePrice: sale, saleEndsAt: null })} ends={ends} />}
       <Field label={`${a.pages.offerNote} (${a.common.optional})`} hint={a.pages.offerNoteHint}>
         {({ id, describedBy }) => (
-          <textarea
-            id={id}
-            dir="auto"
-            rows={2}
-            maxLength={300}
-            value={note}
-            aria-describedby={describedBy}
-            data-qa="offer-note"
-            onChange={(e) => setNote(e.target.value)}
-            className={cx(inputClass(), 'min-h-20 py-3')}
-          />
+          <TextArea id={id} dir="auto" maxLength={300} value={note} aria-describedby={describedBy} data-qa="offer-note" onChange={(e) => setNote(e.target.value)} />
         )}
       </Field>
     </SubForm>
@@ -640,9 +634,9 @@ function EditPage({ page, onCancel, onDone }: { page: AdminPage; onCancel: () =>
   const action = useSubmit(async () => (await admin.updatePage(page.id, { name: name.trim(), url: url.trim() || null })).page, onDone)
   return (
     <SubForm title={a.common.change} onSubmit={action.submit} busy={action.busy} error={action.error} submit={a.common.save} onCancel={onCancel} qa="page-edit-form">
-      <Field label={a.pages.name}>{({ id }) => <input id={id} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} className={cx(inputClass(), 'h-12')} />}</Field>
+      <Field label={a.pages.name}>{({ id }) => <input id={id} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} className={cx(inputClass(), 'h-control')} />}</Field>
       <Field label={`${a.pages.url} (${a.common.optional})`} hint={a.pages.urlHint}>
-        {({ id, describedBy }) => <input id={id} type="url" dir="ltr" maxLength={300} value={url} aria-describedby={describedBy} onChange={(e) => setUrl(e.target.value)} className={cx(inputClass(), 'h-12')} />}
+        {({ id, describedBy }) => <input id={id} type="url" dir="ltr" maxLength={300} value={url} aria-describedby={describedBy} onChange={(e) => setUrl(e.target.value)} className={cx(inputClass(), 'h-control')} />}
       </Field>
     </SubForm>
   )
@@ -734,9 +728,9 @@ function NewPageDialog({ open, onClose, onCreated }: { open: boolean; onClose: (
             { value: 'instagram', label: a.platforms.instagram },
           ]}
         />
-        <Field label={a.pages.name}>{({ id }) => <input id={id} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} data-qa="new-page-name" className={cx(inputClass(), 'h-12')} />}</Field>
+        <Field label={a.pages.name}>{({ id }) => <input id={id} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} data-qa="new-page-name" className={cx(inputClass(), 'h-control')} />}</Field>
         <Field label={`${a.pages.url} (${a.common.optional})`} hint={a.pages.urlHint}>
-          {({ id, describedBy }) => <input id={id} type="url" dir="ltr" maxLength={300} value={url} aria-describedby={describedBy} onChange={(e) => setUrl(e.target.value)} data-qa="new-page-url" className={cx(inputClass(), 'h-12')} />}
+          {({ id, describedBy }) => <input id={id} type="url" dir="ltr" maxLength={300} value={url} aria-describedby={describedBy} onChange={(e) => setUrl(e.target.value)} data-qa="new-page-url" className={cx(inputClass(), 'h-control')} />}
         </Field>
         <FormError text={error} />
       </form>

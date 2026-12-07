@@ -11,6 +11,7 @@ import {
   seedTemplates,
   type Notice,
   type Page,
+  type PagePlan,
   type Post,
   type Purchase,
   type SpecialOffer,
@@ -26,11 +27,6 @@ import type { PreparedVoice } from '../lib/wav'
 export type {
   MediaType,
   Notice,
-  ChoiceField,
-  ChoiceList,
-  OrderCategory,
-  OrderField,
-  OrderForm,
   Page,
   Platform,
   Post,
@@ -40,7 +36,6 @@ export type {
   Template,
   TemplateImage,
   TemplateMedia,
-  TemplateProduct,
   TemplateTopic,
   TemplateVoice,
   TopicBlock,
@@ -82,10 +77,11 @@ export interface AppState {
   instagram: boolean
   /** Live: orders can be paid online with FastPay (the server says, once its keys are set); the demo pays at once. */
   fastpay: boolean
-  /** Buyers' orders not looked at yet, per page (the Orders screen's count in the menu). */
-  newOrders: Record<string, number>
-  /** Live: grows each time the real-time line says an order changed on another device (the Orders screen reads it again). */
-  ordersChanged?: number
+  /**
+   * This account (its Facebook account) has had the free plan, so it is not offered again; live: the server
+   * says, and remembers it even after the account's data was deleted.
+   */
+  freeUsed: boolean
 }
 
 const STORAGE_KEY = 'welambot.demo.v5'
@@ -94,17 +90,18 @@ const DAY_MS = 86_400_000
 const LOCAL = { status: 'ready', postsFor: {}, syncError: null, instagram: true, fastpay: false } as const
 
 function seed(): AppState {
+  const pages = seedPages()
   return {
     session: null,
     selectedPageId: null,
-    pages: seedPages(),
+    pages,
     posts: seedPosts(),
     templates: seedTemplates(),
     purchases: seedPurchases(),
     notices: seedNotices(),
     offers: seedOffers(),
-    // The demo shop's two new orders (screens/Orders.tsx has them).
-    newOrders: { p1: 2 },
+    // The demo account has had the free plan (a page of it runs on it).
+    freeUsed: pages.some((page) => page.freeUsed),
     ...LOCAL,
   }
 }
@@ -124,12 +121,13 @@ const EMPTY: AppState = {
   syncError: null,
   instagram: false,
   fastpay: false,
-  newOrders: {},
+  // Not offered before the server says.
+  freeUsed: true,
 }
 
 /** As the server does when a plan ends: a page without a running plan has its posts off (each keeps its template). */
 function stopEnded(pages: readonly Page[], posts: Post[]): Post[] {
-  const ended = new Set(pages.filter((page) => !page.plan || daysUntil(page.plan.endsAt) < 0).map((page) => page.id))
+  const ended = new Set(pages.filter((page) => !page.plan || planOver(page.plan)).map((page) => page.id))
   return posts.some((post) => post.active && ended.has(post.pageId)) ? posts.map((post) => (post.active && ended.has(post.pageId) ? { ...post, active: false } : post)) : posts
 }
 
@@ -146,19 +144,16 @@ function load(): AppState {
       pages: data.pages as Page[],
       // A plan that ended while the demo was closed: its posts are off when it opens.
       posts: stopEnded(data.pages as Page[], data.posts as Post[]),
-      // Templates saved by an older demo: pictures as plain addresses, no blocks (text, pictures or both), no products.
-      templates: (data.templates as RawTemplate[]).map((template) => {
-        // An order form from before more questions: their lists empty.
-        const order = template.order
-          ? { ...template.order, ...Object.fromEntries((['models', 'sizes', 'ages', 'colors', 'flavors', 'weights', 'dates', 'cities'] as const).map((list) => [list, template.order?.[list] ?? []])) }
-          : (template.order ?? null)
-        return normalizeTemplate({ ...template, order })
-      }),
+      // Templates saved by an older demo: pictures as plain addresses, no blocks (text, pictures or both); or with
+      // products and an order form (taken out since).
+      templates: (data.templates as RawTemplate[]).map(normalizeTemplate),
       purchases: data.purchases as Purchase[],
-      notices: data.notices as Notice[],
+      // Without the notices of buyers' orders a demo kept before orders were taken out.
+      notices: (data.notices as Notice[]).filter((notice) => (notice.kind as string) !== 'newOrder'),
       // A demo saved before special offers: the seeded one.
       offers: Array.isArray(data.offers) ? (data.offers as SpecialOffer[]) : seedOffers(),
-      newOrders: data.newOrders && typeof data.newOrders === 'object' ? data.newOrders : { p1: 2 },
+      // A demo saved before the free plan was the account's: had, if a page of it had it.
+      freeUsed: typeof data.freeUsed === 'boolean' ? data.freeUsed : (data.pages as Page[]).some((page) => page.freeUsed),
       ...LOCAL,
     }
   } catch {
@@ -173,8 +168,8 @@ let saveTimer = 0
 function write() {
   saveTimer = 0
   try {
-    const { session, selectedPageId, pages, posts, templates, purchases, notices, offers, newOrders } = state
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ session, selectedPageId, pages, posts, templates, purchases, notices, offers, newOrders }))
+    const { session, selectedPageId, pages, posts, templates, purchases, notices, offers, freeUsed } = state
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ session, selectedPageId, pages, posts, templates, purchases, notices, offers, freeUsed }))
   } catch {
     // Storage full (large images) or unavailable: keep everything but the images.
     try {
@@ -191,7 +186,6 @@ const withoutFiles = (template: Template): Template => ({
   ...template,
   images: [],
   voice: null,
-  products: template.products.map((product) => ({ ...product, images: [] })),
   topics: template.topics?.map((topic) => ({ ...topic, images: [], voice: null })),
 })
 
@@ -219,15 +213,30 @@ function update(next: Partial<AppState>) {
   listeners.forEach((listener) => listener())
 }
 
+/** Out of view this long, the live account is read again on coming back. */
+const AWAY_MS = 60_000
+
 const live = __LIVE__ ? createLive({ get: () => state, set: update }) : null
 if (live) {
   void live.boot()
-  // While the app is open and in view: a buyer's new order and the notices, once a minute and on coming back.
+  // While the app is open and in view: the notices, once a minute and on coming back. Back after a minute or more
+  // out of view (the real-time line has closed by then, and a phone may keep the app asleep far longer): all the
+  // account shows (its pages and plans, purchases, offers and notices) again, as opening the app afresh would.
   const beat = () => {
     if (document.visibilityState === 'visible') void live.pulse()
   }
   window.setInterval(beat, 60_000)
-  document.addEventListener('visibilitychange', beat)
+  let hiddenAt = 0
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now()
+      return
+    }
+    const away = hiddenAt > 0 && Date.now() - hiddenAt >= AWAY_MS
+    hiddenAt = 0
+    if (away) void live.refreshAccount()
+    else beat()
+  })
 
   // Real time (data/realtime.ts, a download of its own): while someone is signed in, the server says at once what
   // changed, and the app asks for it then instead of waiting for the minute.
@@ -244,10 +253,6 @@ if (live) {
           if (cancelled) return
           stopLine = connectLive({
             notices: () => void live.pulse(true),
-            orders: () => {
-              update({ ordersChanged: (state.ordersChanged ?? 0) + 1 })
-              void live.pulse(true)
-            },
             account: () => void live.refreshAccount(),
           })
         })
@@ -296,6 +301,9 @@ export interface PlanInfo {
   pkg: Package | null
   daysLeft: number
   endsAt: string | null
+  /** The moments the plan started and ends (ISO); null without a plan. */
+  startsAtIso: string | null
+  endsAtIso: string | null
   limit: number
   used: number
 }
@@ -313,8 +321,47 @@ function todayIso(): string {
   const today = new Date()
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
 }
+/**
+ * A moment as the date and time a customer reads: Erbil's (live: the server counts plans there, whatever the
+ * device's time zone), this device's in the demo; for the formatters, which read a date's own fields.
+ */
+export function wallTime(iso: string): Date {
+  const at = new Date(iso)
+  if (!__LIVE__) return at
+  const erbil = new Date(at.getTime() + ERBIL_OFFSET_MS)
+  return new Date(erbil.getUTCFullYear(), erbil.getUTCMonth(), erbil.getUTCDate(), erbil.getUTCHours(), erbil.getUTCMinutes())
+}
+
 export function daysUntil(iso: string): number {
   return Math.round((parseDate(iso).getTime() - parseDate(todayIso()).getTime()) / DAY_MS)
+}
+
+/**
+ * The moment a plan ends: the server's own (live, and the demo's plans), or for a plan known only by its last
+ * day, that day's last minute.
+ */
+export function planEndMoment(plan: PagePlan): number {
+  return plan.endsAtIso ? Date.parse(plan.endsAtIso) : parseDate(plan.endsAt).getTime() + DAY_MS - 60_000
+}
+
+/** The moment a plan started: as kept, or its package's length before its end. */
+function planStartMoment(plan: PagePlan, pkg: Package | null): number {
+  if (plan.startsAtIso) return Date.parse(plan.startsAtIso)
+  const days = pkg?.free ? (pkg.days ?? 30) : (pkg?.months ?? 1) * 30
+  return planEndMoment(plan) - days * DAY_MS
+}
+
+/** Whether a plan has ended: at its very moment, as the server ends it (replies stop then), not at midnight. */
+export function planOver(plan: PagePlan, now = Date.now()): boolean {
+  return planEndMoment(plan) <= now
+}
+
+/** How much of a running plan's time is left, from 1 (just begun) to 0 (over). */
+export function planShareLeft(info: PlanInfo, now = Date.now()): number {
+  if (!info.startsAtIso || !info.endsAtIso || info.status === 'expired' || info.status === 'none') return 0
+  const start = Date.parse(info.startsAtIso)
+  const end = Date.parse(info.endsAtIso)
+  return end > start ? Math.min(1, Math.max(0, (end - now) / (end - start))) : 0
 }
 
 /** Whether a page's posts are here yet (always, in the demo). */
@@ -339,11 +386,20 @@ export function activeCount(s: AppState, pageId: string): number {
 
 export function planInfo(s: AppState, page: Page | undefined): PlanInfo {
   const used = page ? activeCount(s, page.id) : 0
-  if (!page?.plan) return { status: 'none', pkg: null, daysLeft: 0, endsAt: null, limit: 0, used }
+  if (!page?.plan) return { status: 'none', pkg: null, daysLeft: 0, endsAt: null, startsAtIso: null, endsAtIso: null, limit: 0, used }
   const pkg = findPackage(page.plan.packageId) ?? null
   const daysLeft = daysUntil(page.plan.endsAt)
-  const status: PlanStatus = daysLeft < 0 ? 'expired' : daysLeft <= 3 ? 'ending' : 'active'
-  return { status, pkg, daysLeft, endsAt: page.plan.endsAt, limit: status === 'expired' ? 0 : (page.plan.postLimit ?? pkg?.postLimit ?? 0), used }
+  const status: PlanStatus = planOver(page.plan) ? 'expired' : daysLeft <= 3 ? 'ending' : 'active'
+  return {
+    status,
+    pkg,
+    daysLeft,
+    endsAt: page.plan.endsAt,
+    startsAtIso: new Date(planStartMoment(page.plan, pkg)).toISOString(),
+    endsAtIso: new Date(planEndMoment(page.plan)).toISOString(),
+    limit: status === 'expired' ? 0 : (page.plan.postLimit ?? pkg?.postLimit ?? 0),
+    used,
+  }
 }
 
 export function selectedPage(s: AppState): Page | undefined {
@@ -355,17 +411,29 @@ export function selectedPage(s: AppState): Page | undefined {
  * Nothing is renewed or replaced early.
  */
 export function canBuyFor(page: Page): boolean {
-  return !page.plan || daysUntil(page.plan.endsAt) < 0
+  return !page.plan || planOver(page.plan)
 }
 
-/** The page's special offer while it lasts (an admin sent it; it is used once). */
+/** The page's special offer while it lasts (an admin's, or the weekly one; it is used once). */
 export function offerFor(s: AppState, pageId: string | undefined): SpecialOffer | null {
   return s.offers.find((offer) => offer.pageId === pageId && Date.parse(offer.endsAt) > Date.now()) ?? null
 }
 
-/** What the page pays for the package with its special offer, or null: another package, or a lower price for everyone. */
+/** Whether the offer is the weekly one (a percent off every paid package), not an admin's. */
+export const isWeeklyOffer = (offer: SpecialOffer | null): offer is SpecialOffer & { percent: number } => Boolean(offer && offer.percent !== null && offer.percent > 0)
+
+/** A price with `percent` off, in whole dinars, as the server works it out. */
+export const percentOff = (price: number, percent: number) => Math.round((price * (100 - percent)) / 100)
+
+/**
+ * What the page pays for the package with its special offer, or null: an admin's for another package, the free
+ * plan, or no lower than today's price. The weekly offer: its percent off today's price of any paid package.
+ */
 export function specialPriceOf(offer: SpecialOffer | null, pkg: Package | undefined): number | null {
-  return offer && pkg && onSale(pkg) && offer.packageId === pkg.id && offer.price < priceOf(pkg) ? offer.price : null
+  if (!offer || !pkg || !onSale(pkg) || pkg.free) return null
+  const today = priceOf(pkg)
+  const price = isWeeklyOffer(offer) ? percentOff(today, offer.percent) : offer.packageId === pkg.id ? offer.price : null
+  return price !== null && price < today ? price : null
 }
 
 /** A date some months later, on the same day or the month's last (as the server counts a plan's months). */
@@ -381,34 +449,61 @@ export function canBuyWith(s: AppState, page: Page, pkg: Package | undefined): b
   return canBuyFor(page) || specialPriceOf(offerFor(s, page.id), pkg) !== null
 }
 
-/** Whether the page can start its free plan now: an admin offers it, the page never had it, and no plan runs. */
+/** Whether a page gets the free plan when the account starts it: it never had it, and no plan runs on it. */
+export function freeEligible(page: Page): boolean {
+  return !page.freeUsed && canBuyFor(page)
+}
+
+/**
+ * Whether the free plan is offered: an admin offers it, this Facebook account has never had it, and a page of
+ * it can have it. It is started for all those pages at once.
+ */
+export function canActivateFree(s: AppState): boolean {
+  return Boolean(freeOffer()) && !s.freeUsed && s.pages.some(freeEligible)
+}
+
+/** Whether this page is offered the free plan now (with the account's other pages that can have it). */
 export function canStartFree(page: Page): boolean {
-  return Boolean(freeOffer()) && !page.freeUsed && canBuyFor(page)
+  return canActivateFree(state) && freeEligible(page)
 }
 
 export type FreeResult = 'ok' | 'used' | 'off' | 'hasPlan' | 'failed'
 
-/** Starts the page's free plan, for the days an admin set (live: on the server, which checks again). */
-export async function startFreePlan(pageId: string): Promise<FreeResult> {
-  const page = state.pages.find((p) => p.id === pageId)
+/**
+ * Starts the free plan, for the days an admin set, on every page of the account that can have it, all at once
+ * (live: on the server, which checks again and answers with the pages after); the screens show the running
+ * plans at once, without a reload.
+ */
+export async function activateFreePlan(): Promise<FreeResult> {
   const offer = freeOffer()
-  if (!page) return 'failed'
   if (!offer) return 'off'
-  if (!canBuyFor(page)) return 'hasPlan'
-  if (page.freeUsed) return 'used'
+  if (state.freeUsed) return 'used'
+  if (!state.pages.some(freeEligible)) return 'hasPlan'
   if (live) {
-    const code = await live.startFree(pageId)
-    return code === null ? 'ok' : code === 'free_used' ? 'used' : code === 'free_off' ? 'off' : code === 'has_plan' ? 'hasPlan' : 'failed'
+    const code = await live.startFreeAll()
+    return code === null ? 'ok' : code === 'free_used' ? 'used' : code === 'free_off' ? 'off' : code === 'has_plan' || code === 'no_pages' ? 'hasPlan' : 'failed'
   }
-  update({ pages: state.pages.map((p) => (p.id === pageId ? { ...p, plan: { packageId: offer.id, endsAt: isoInDays(offer.days), postLimit: offer.postLimit }, freeUsed: true } : p)) })
+  const now = Date.now()
+  const moments = { startsAtIso: new Date(now).toISOString(), endsAtIso: new Date(now + offer.days * DAY_MS).toISOString() }
+  const plan = { packageId: offer.id, endsAt: isoInDays(offer.days), ...moments, postLimit: offer.postLimit }
+  update({ freeUsed: true, pages: state.pages.map((p) => (freeEligible(p) ? { ...p, plan, freeUsed: true } : p)) })
   return 'ok'
+}
+
+/**
+ * A page's running plan as its badge says it: “free” on the free plan (the package `free`, as the catalog has
+ * it), “paid” on any other (bought, or given by an admin); null without a running plan.
+ */
+export function planKind(page: Page): 'paid' | 'free' | null {
+  if (!page.plan || planOver(page.plan)) return null
+  return page.plan.packageId === 'free' ? 'free' : 'paid'
 }
 
 /** A paid plan that has not ended: the only kind that can move to another page. */
 export function hasActivePaidPlan(page: Page): boolean {
   if (!page.plan) return false
   const pkg = findPackage(page.plan.packageId)
-  return Boolean(pkg && !pkg.free && daysUntil(page.plan.endsAt) >= 0)
+  return Boolean(pkg && !pkg.free && !planOver(page.plan))
 }
 
 /* ------------------------------------------------------------------ actions */
@@ -438,6 +533,26 @@ export function logout() {
     return
   }
   update({ session: null })
+}
+
+/**
+ * Deletes the account and everything it kept (Profile's “Delete account”, after asking). Live: the server deletes
+ * it and signs every device out, then this one forgets it. The demo starts over, signed out. Answers whether it
+ * was deleted (nothing changes when not).
+ */
+export async function deleteAccount(): Promise<boolean> {
+  if (live) {
+    if (!(await live.deleteAccount())) return false
+    update({ ...EMPTY, status: 'ready' })
+    return true
+  }
+  try {
+    window.localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Private mode: nothing was kept.
+  }
+  update({ ...seed(), session: null })
+  return true
 }
 
 export function selectPage(pageId: string) {
@@ -553,11 +668,6 @@ export function pageAddress(page: Pick<Page, 'handle' | 'platform'>): string {
   return page.platform === 'instagram' ? `https://www.instagram.com/${page.handle}/` : `https://www.facebook.com/${page.handle}`
 }
 
-/** The page's count of new orders (the Orders screen sets it from what it read). */
-export function setNewOrders(pageId: string, count: number) {
-  if ((state.newOrders[pageId] ?? 0) !== count) update({ newOrders: { ...state.newOrders, [pageId]: count } })
-}
-
 /** Posts that used the template stop replying, since they no longer have replies to send. */
 export function deleteTemplate(chosen: string): number {
   const id = live ? live.alias(chosen) : chosen
@@ -656,8 +766,17 @@ export function buyPackage(packageId: PackageId, pageId: string): Purchase | nul
   if (!pkg || !onSale(pkg) || !page || !canBuyWith(state, page, pkg)) return null
   const offer = offerFor(state, pageId)
   const special = specialPriceOf(offer, pkg)
-  // A new plan starts today; one bought with the special offer while a plan runs goes on the end of it.
-  const endsAt = !canBuyFor(page) && page.plan ? isoOf(addMonths(parseDate(page.plan.endsAt), pkg.months)) : isoInDays(pkg.months * 30)
+  // A new plan starts now; one bought with the special offer while a plan runs goes on the end of it (at the
+  // time of day it ends, as the server adds months).
+  const running = !canBuyFor(page) && page.plan ? page.plan : null
+  const endsAt = running ? isoOf(addMonths(parseDate(running.endsAt), pkg.months)) : isoInDays(pkg.months * 30)
+  const end = new Date(running ? planEndMoment(running) : Date.now() + pkg.months * 30 * DAY_MS)
+  if (running) {
+    const time = [end.getHours(), end.getMinutes(), end.getSeconds(), end.getMilliseconds()] as const
+    end.setTime(addMonths(end, pkg.months).getTime())
+    end.setHours(...time)
+  }
+  const moments = { startsAtIso: running?.startsAtIso ?? new Date(running ? planStartMoment(running, findPackage(running.packageId) ?? null) : Date.now()).toISOString(), endsAtIso: end.toISOString() }
   // The price paid: the special offer's, or the offer price while an offer runs.
   const now = new Date().toISOString()
   const purchase: Purchase = {
@@ -673,7 +792,7 @@ export function buyPackage(packageId: PackageId, pageId: string): Purchase | nul
     ...(special !== null ? { special: true } : {}),
   }
   update({
-    pages: state.pages.map((p) => (p.id === pageId ? { ...p, plan: { packageId, endsAt } } : p)),
+    pages: state.pages.map((p) => (p.id === pageId ? { ...p, plan: { packageId, endsAt, ...moments } } : p)),
     purchases: [purchase, ...state.purchases],
     // Used: no longer offered.
     offers: special !== null ? state.offers.filter((item) => item.id !== offer?.id) : state.offers,

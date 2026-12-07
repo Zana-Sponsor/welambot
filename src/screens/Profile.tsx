@@ -1,254 +1,208 @@
-import { useEffect, useState } from 'react'
-import { ArrowLeftRight, CirclePause } from '../components/icons'
+import { useRef, type RefObject } from 'react'
+import { LogOut, Plus, RefreshCw, Trash2, X } from '../components/icons'
+import { BrandMark } from '../components/BrandMark'
 import { usePanel, useRouterActions } from '../app/router'
 import { useSettings, type ThemePref } from '../app/settings'
-import { Modal, PanelHeader } from '../components/Overlay'
-import { Avatar, buttonClass, Card, RadioMark, ScreenHeader, Segmented, toast } from '../components/ui'
-import { PageAvatar } from '../components/PageAvatar'
-import {
-  activeCount,
-  daysUntil,
-  deactivateAll,
-  hasActivePaidPlan,
-  planInfo,
-  restoreActive,
-  selectedPage,
-  transferPlan,
-  useApp,
-  useFreezableApp,
-} from '../data/store'
-import { findPackage } from '../data/catalog'
+import { Modal, Popover } from '../components/Overlay'
+import { Avatar, Card, CheckBadge, ScreenHeader, toast } from '../components/ui'
+import { connectInstagram, startSignIn, useApp, type Page } from '../data/store'
 import { LANG_NAMES, LANGS, type Lang } from '../i18n'
 import { cx } from '../lib/cx'
-import { planLine } from '../lib/plan'
+import { useIsDesktop } from '../lib/hooks'
 import { profileText } from '../i18n/profile'
-import { ActionCard, CacheCard, DevicesCard } from './ProfileAccount'
+import { DeleteAccountSheet } from './DeleteAccount'
+import { ActionRow, Languages, Lead, ProfileSection, SunMoon } from './ProfileAccount'
 
-function CardTitle({ title, body }: { title: string; body?: string }) {
+/** A connection's state in a word: connected (the blue tick), or needing to be connected again (amber). */
+function ConnectionTag({ ok, qa = 'connection-status' }: { ok: boolean; qa?: string }) {
+  const { lang } = useSettings()
+  const w = profileText[lang].meta
   return (
-    <div className="min-w-0">
-      <h2 className="text-title-sm text-fg">{title}</h2>
-      {body && <p className="mt-1 text-label text-fg-2">{body}</p>}
-    </div>
+    <span data-qa={qa} data-state={ok ? 'connected' : 'attention'} data-tone={ok ? 'good' : 'warn'} className={cx('inline-flex h-6 shrink-0 items-center gap-1.5 rounded-mark px-2 text-caption', ok ? 'bg-tint text-accent-text' : 'bg-warn-tint text-warn')}>
+      {ok ? <CheckBadge size={14} /> : <RefreshCw size={14} className="shrink-0 text-warn" />}
+      {ok ? w.connected : w.attention}
+    </span>
   )
 }
 
-/** Account, language and theme, moving a plan, stopping every post, and signing out. */
-export function ProfileScreen() {
-  const { t, lang, theme, setLang, setTheme } = useSettings()
-  const w = profileText[lang]
-  const app = useApp()
-  const { openOverlay } = useRouterActions()
-  const page = selectedPage(app)
-  if (!page || !app.session) return null
+/** Whether a page can answer: connected, and (Instagram) allowed to manage comments. */
+const pageWorks = (page: Page) => page.connected !== false && !(page.platform === 'instagram' && page.problem === 'no_comments')
 
-  const active = activeCount(app, page.id)
-  const pkg = page.plan ? findPackage(page.plan.packageId) : undefined
-  const transferable = hasActivePaidPlan(page)
-  const transferNote = transferable ? null : pkg?.free && daysUntil(page.plan?.endsAt ?? '1970-01-01') >= 0 ? w.profile.freeNotTransferable : w.profile.noPaidPlan
-
-  return (
-    <div data-qa="profile-screen" className="max-w-[720px]">
-      <ScreenHeader title={w.profile.title} />
-      {/* Cards 16px apart; the title above keeps its own 20px (no gap added to it). */}
-      <div className="flex flex-col gap-4">
-        <Card qa="account-card" className="p-4 sm:p-5">
-          <div className="flex items-center gap-4">
-            <Avatar name={app.session.fullName} src={app.session.picture} size={56} tone={1} />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-title-sm text-fg">
-                <bdi>{app.session.fullName}</bdi>
-              </p>
-              <p className="text-label text-fg-3">{t.menu.facebookAccount}</p>
-            </div>
-          </div>
-          <div className="mt-4 flex flex-wrap gap-3 border-t border-line pt-4">
-            <button type="button" onClick={() => toast(t.toast.reconnected)} data-qa="reconnect" className={buttonClass('secondary', 'flex-1')}>
-              {w.profile.reconnect}
-            </button>
-            <button type="button" onClick={() => openOverlay('confirm', 'logout')} data-qa="logout" className={buttonClass('danger', 'flex-1')}>
-              {t.profile.logout}
-            </button>
-          </div>
-        </Card>
-
-        <Card qa="settings-card" className="flex flex-col gap-5 p-4 sm:p-5">
-          <CardTitle title={w.profile.settings} />
-          <Segmented<Lang>
-            name="language"
-            legend={t.profile.language}
-            value={lang}
-            onChange={setLang}
-            options={LANGS.map((code) => ({ value: code, label: LANG_NAMES[code], lang: code }))}
-          />
-          <Segmented<ThemePref>
-            name="theme"
-            legend={w.profile.theme}
-            value={theme}
-            onChange={setTheme}
-            options={[
-              { value: 'light', label: w.profile.themes.light },
-              { value: 'dark', label: w.profile.themes.dark },
-              { value: 'system', label: w.profile.themes.system },
-            ]}
-          />
-        </Card>
-
-        <DevicesCard />
-
-        <ActionCard
-          qa="transfer-card"
-          icon={ArrowLeftRight}
-          title={w.profile.transferTitle}
-          body={w.profile.transferBody}
-          action={
-            <button type="button" disabled={!transferable} onClick={() => openOverlay('transfer')} data-qa="transfer-open" className={buttonClass('secondary', 'sm:min-w-40')}>
-              {w.profile.transferButton}
-            </button>
-          }
-        >
-          <p className="mt-3 text-label text-fg">
-            <bdi>{page.name}</bdi> · <span className="text-fg-2">{planLine(planInfo(app, page), t)}</span>
-          </p>
-          {transferNote && <p className="mt-3 rounded-control bg-subtle px-3.5 py-2.5 text-label text-fg-2">{transferNote}</p>}
-        </ActionCard>
-
-        <ActionCard
-          qa="deactivate-card"
-          icon={CirclePause}
-          title={w.profile.deactivateTitle}
-          body={w.profile.deactivateBody(active, page.name)}
-          action={
-            <button
-              type="button"
-              disabled={active === 0}
-              onClick={() => {
-                // One click, as asked; Undo in the message covers a slip.
-                const ids = deactivateAll(page.id)
-                toast(t.toast.allDeactivated(ids.length), {
-                  label: t.common.undo,
-                  run: () => toast(t.toast.restored(restoreActive(ids))),
-                })
-              }}
-              data-qa="deactivate-all"
-              className={buttonClass('danger', 'sm:min-w-40')}
-            >
-              {w.profile.deactivateButton}
-            </button>
-          }
-        />
-
-        <CacheCard />
-      </div>
-      {/* Moving a plan lives with Profile (the only place that opens it), in the same download. */}
-      <TransferPanel />
-    </div>
-  )
-}
-
-const TRANSFER_TITLE = 'transfer-title'
-
-function TransferContent({ onDone }: { onDone: () => void }) {
+/**
+ * The account's part of Profile's card: at its top the Facebook account Welambot works through (its 48px picture,
+ * its name, and its state at the end: connected; or needing attention when a page of it cannot answer), then
+ * connecting it again, a new page, and Instagram (when offered). Connecting goes through Facebook's own sign-in
+ * (data/store.ts): nothing here touches permissions or tokens. The pages themselves are not listed here: the page
+ * list has them.
+ */
+function AccountSection() {
   const { t, lang } = useSettings()
   const w = profileText[lang]
-  const [app, freeze] = useFreezableApp()
-  const from = selectedPage(app)
-  const targets = app.pages.filter((p) => p.id !== from?.id)
-  const [choice, setChoice] = useState<string | null>(() => targets.find((p) => !hasActivePaidPlan(p))?.id ?? null)
-  if (!from) return null
-  const target = targets.find((p) => p.id === choice && !hasActivePaidPlan(p))
-  const days = from.plan ? Math.max(0, daysUntil(from.plan.endsAt)) : 0
-
-  const confirm = () => {
-    if (!target) return
-    freeze()
-    const result = transferPlan(from.id, target.id)
-    onDone()
-    if (result === 'ok') toast(t.toast.transferred(target.name))
+  const app = useApp()
+  if (!app.session) return null
+  const allWork = app.pages.every(pageWorks)
+  /** Off to Meta and back to Profile (live); the demo connects at once and says so. */
+  const connect = (instagram: boolean) => {
+    const done = instagram ? connectInstagram('/profile') : startSignIn('/profile')
+    if (done) toast(instagram ? t.toast.instagramConnected : t.toast.reconnected)
   }
-
   return (
     <>
-      <PanelHeader id={TRANSFER_TITLE} title={w.transfer.title} onClose={onDone} closeLabel={t.common.close} />
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
-        <p className="text-caption text-fg-3">{w.transfer.from}</p>
-        <p className="mb-5 text-body text-fg">
-          <bdi>{from.name}</bdi> · <span className="text-fg-2">{planLine(planInfo(app, from), t)}</span>
-        </p>
-        <h3 id="transfer-choose" className="mb-2 text-label text-fg">
-          {w.transfer.choose}
-        </h3>
-        <div role="radiogroup" aria-labelledby="transfer-choose" className="flex flex-col gap-2">
-          {targets.map((page) => {
-            const blocked = hasActivePaidPlan(page)
-            const selected = page.id === target?.id
-            return (
-              <button
-                key={page.id}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                disabled={blocked}
-                data-qa="transfer-target"
-                data-page={page.id}
-                onClick={() => setChoice(page.id)}
-                className={cx(
-                  'flex items-center gap-3 rounded-card border-2 p-3 text-start transition-colors duration-100 disabled:opacity-55',
-                  selected ? 'border-accent bg-tint' : 'border-line bg-surface enabled:hover:border-line-strong',
-                )}
-              >
-                <PageAvatar page={{ name: page.name, platform: page.platform }} size={36} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body text-fg">
-                    <bdi>{page.name}</bdi>
-                  </span>
-                  <span className="block truncate text-caption text-fg-2">{blocked ? w.transfer.hasPlan : planLine(planInfo(app, page), t)}</span>
-                </span>
-                <RadioMark selected={selected} />
-              </button>
-            )
-          })}
-        </div>
-        {target && (
-          <div className="mt-5 flex flex-col gap-2 rounded-control bg-subtle px-4 py-3 text-label">
-            <p className="text-fg">{w.transfer.summary(days, target.name)}</p>
-            <p className="text-warn">{w.transfer.warning(from.name)}</p>
+      <ProfileSection qa="account-card">
+        <div className="flex min-h-18 items-center gap-3 px-4 py-3 sm:px-5">
+          <Lead>
+            <Avatar name={app.session.fullName} src={app.session.picture} size={48} tone={1} />
+          </Lead>
+          <div className="min-w-0 flex-1">
+            <p className="break-words text-body text-fg">
+              <bdi>{app.session.fullName}</bdi>
+            </p>
+            <p className="text-caption text-fg-3">{t.menu.facebookAccount}</p>
           </div>
-        )}
-      </div>
-      <div className="flex gap-3 border-t border-line p-4 pb-[max(16px,env(safe-area-inset-bottom))]">
-        <button type="button" onClick={confirm} disabled={!target} data-qa="transfer-confirm" className={buttonClass('primary', 'flex-1')}>
-          {w.transfer.confirm}
-        </button>
-        <button type="button" onClick={onDone} className={buttonClass('secondary')}>
-          {t.common.cancel}
-        </button>
-      </div>
+          <ConnectionTag ok={allWork} qa="meta-status" />
+        </div>
+      </ProfileSection>
+      <ProfileSection qa="connect-section">
+        <div className="py-1">
+          <ActionRow control="reconnect" icon={RefreshCw} title={w.profile.reconnect} arrow onClick={() => connect(false)} />
+          <ActionRow control="profile-add-page" icon={Plus} title={t.pages.add} arrow onClick={() => connect(false)} />
+          {/* Instagram accounts come through Meta's Unified Login, when this account is offered it. */}
+          {app.instagram && (
+            <ActionRow
+              control="profile-connect-instagram"
+              mark={<BrandMark brand="instagram" size={20} fallback={<Plus size={20} className="text-icon" />} />}
+              title={t.pages.addInstagram}
+              arrow
+              onClick={() => connect(true)}
+            />
+          )}
+        </div>
+      </ProfileSection>
     </>
   )
 }
 
-/** Moves the selected page's paid plan to another page of the same account. */
-export function TransferPanel() {
-  const { open, id } = usePanel('transfer')
-  const { closeOverlay } = useRouterActions()
-  const app = useApp()
-  const from = selectedPage(app)
-  const valid = Boolean(from && hasActivePaidPlan(from))
-  const [shownFor, setShownFor] = useState('')
-  // Checked when the panel opens; after the move the source has no plan, but the panel still shows its summary while closing.
-  const allowed = valid || shownFor === id
+const SETTING_TITLE = 'setting-title'
+type Setting = 'language' | 'theme'
 
-  useEffect(() => {
-    if (open && valid) setShownFor(id)
-  }, [open, valid, id])
-  useEffect(() => {
-    if (open && !allowed) closeOverlay()
-  }, [open, allowed, closeOverlay])
+/**
+ * Choosing the language or the appearance (Profile's two setting rows open it): its name, then its three choices,
+ * the chosen one tinted with the blue tick (as the page list). A choice applies at once and closes it. A sheet on a
+ * phone; on a computer, a small panel under its row, at the row's end where its value is.
+ */
+function SettingChooser({ anchors }: { anchors: Record<Setting, RefObject<HTMLDivElement | null>> }) {
+  const { t, lang, theme, setLang, setTheme } = useSettings()
+  const w = profileText[lang]
+  const { open, param } = usePanel('setting')
+  const { closeOverlay } = useRouterActions()
+  const desktop = useIsDesktop()
+  const chosen = useRef<HTMLButtonElement>(null)
+  const which: Setting = param === 'theme' ? 'theme' : 'language'
+  const options =
+    which === 'language'
+      ? LANGS.map((code) => ({ value: code as string, label: LANG_NAMES[code], lang: code as string | undefined }))
+      : (['light', 'dark', 'system'] as const).map((value) => ({ value: value as string, label: w.profile.themes[value], lang: undefined }))
+  const current: string = which === 'language' ? lang : theme
+  const choose = (value: string) => {
+    if (value !== current) {
+      if (which === 'language') setLang(value as Lang)
+      else setTheme(value as ThemePref)
+    }
+    closeOverlay()
+  }
+  const body = (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-13 shrink-0 items-center gap-2 pe-1.5 ps-4">
+        <h2 id={SETTING_TITLE} className="min-w-0 flex-1 truncate text-body text-fg">
+          {which === 'language' ? t.profile.language : w.profile.theme}
+        </h2>
+        {!desktop && (
+          <button type="button" aria-label={t.common.close} onClick={closeOverlay} data-qa="panel-close" className="inline-flex size-control shrink-0 items-center justify-center rounded-control hover:bg-subtle">
+            <X size={20} className="text-icon" />
+          </button>
+        )}
+      </div>
+      <div role="radiogroup" aria-labelledby={SETTING_TITLE} className="flex flex-col pb-[env(safe-area-inset-bottom)]">
+        {options.map((option) => {
+          const on = option.value === current
+          return (
+            <button
+              key={option.value}
+              ref={on ? chosen : undefined}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              data-qa="setting-option"
+              data-value={option.value}
+              onClick={() => choose(option.value)}
+              className={cx('flex min-h-14 items-center gap-3 border-t border-line px-4 py-2 text-start transition-colors duration-100', on ? 'bg-tint' : 'hover:bg-subtle')}
+            >
+              <span lang={option.lang} className="min-w-0 flex-1 truncate text-label text-fg">
+                {option.label}
+              </span>
+              {/* The tick's place, in every row. */}
+              <span className="inline-flex size-4.5 shrink-0">{on && <CheckBadge qa="selected" />}</span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+  return desktop ? (
+    <Popover open={open} onClose={closeOverlay} labelledBy={SETTING_TITLE} qa="setting" anchorRef={anchors[which]} width={280} align="end" initialFocus={chosen}>
+      {body}
+    </Popover>
+  ) : (
+    <Modal open={open} onClose={closeOverlay} labelledBy={SETTING_TITLE} qa="setting" initialFocus={chosen}>
+      {body}
+    </Modal>
+  )
+}
+
+/** Account, language and theme, signing out, and deleting the account. */
+export function ProfileScreen() {
+  const { t, lang, theme } = useSettings()
+  const w = profileText[lang]
+  const app = useApp()
+  const { openOverlay } = useRouterActions()
+  const languageRow = useRef<HTMLDivElement>(null)
+  const themeRow = useRef<HTMLDivElement>(null)
+  if (!app.session) return null
 
   return (
-    <Modal open={open && allowed} onClose={closeOverlay} labelledBy={TRANSFER_TITLE} qa="transfer">
-      <TransferContent key={id} onDone={closeOverlay} />
-    </Modal>
+    <div data-qa="profile-screen" className="max-w-[720px]">
+      <ScreenHeader title={w.profile.title} />
+      {/* One card, one design: every part a row of the same three columns (ProfileAccount.tsx). */}
+      <Card qa="profile-card" className="overflow-hidden">
+        <AccountSection />
+
+        {/* The settings: each a row with its value at its end; a tap opens its three choices. */}
+        <ProfileSection qa="settings-card">
+          <div className="py-1">
+            <ActionRow
+              qa="language-row"
+              control="language-open"
+              rowRef={languageRow}
+              icon={Languages}
+              title={t.profile.language}
+              value={<span lang={lang}>{LANG_NAMES[lang]}</span>}
+              arrow
+              onClick={() => openOverlay('setting', 'language')}
+            />
+            <ActionRow qa="theme-row" control="theme-open" rowRef={themeRow} icon={SunMoon} title={w.profile.theme} value={w.profile.themes[theme]} arrow onClick={() => openOverlay('setting', 'theme')} />
+          </div>
+        </ProfileSection>
+
+        {/* Leaving: signing out (asked first), and deleting the account (its own screen, DeleteAccount.tsx), the one red row. */}
+        <ProfileSection qa="logout-section">
+          <div className="py-1">
+            <ActionRow control="logout" icon={LogOut} title={t.profile.logout} mirror onClick={() => openOverlay('confirm', 'logout')} />
+            <ActionRow control="delete-account" icon={Trash2} title={w.leave.title} tone="danger" onClick={() => openOverlay('deleteAccount')} />
+          </div>
+        </ProfileSection>
+      </Card>
+      <SettingChooser anchors={{ language: languageRow, theme: themeRow }} />
+      <DeleteAccountSheet />
+    </div>
   )
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSettings } from '../app/settings'
 import { Play, Trash2 } from '../components/icons'
 import { LoaderMark } from '../components/Loader'
-import { Mic, Pause, Square, Upload } from '../components/shopIcons'
+import { Mic, Pause, Square, Upload } from '../components/builderIcons'
 import { buttonClass, PRESS } from '../components/ui'
 import { keepTemplateVoice } from '../data/store'
 import { canRecord, prepareFile, startRecording, VoiceError, type Recorder } from '../lib/audio'
@@ -249,12 +249,12 @@ function VoiceSlot({ slot, title, hint, value, update, error }: { slot: 'ckb' | 
         <div className="flex flex-col gap-3 rounded-control bg-subtle p-3">
           <div className="flex items-center gap-3">
             <span aria-hidden="true" data-round="" className="size-2.5 shrink-0 animate-pulse rounded-full bg-danger motion-reduce:animate-none" />
-            <span dir="ltr" data-qa="voice-timer" className="shrink-0 text-body text-fg tabular-nums">
+            <span dir="ltr" data-qa="voice-timer" className="shrink-0 text-label text-fg tabular-nums">
               {clock(seconds)}
               <span className="text-fg-3"> / {clock(WAV_SECONDS_MAX)}</span>
             </span>
             <div role="img" aria-label={v.level} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-pill bg-line">
-              <div ref={meterRef} data-qa="voice-meter" className="h-full origin-left rounded-pill bg-accent transition-transform duration-75 rtl:origin-right" style={{ transform: 'scaleX(0.03)' }} />
+              <div ref={meterRef} data-qa="voice-meter" className="h-full origin-left bg-accent transition-transform duration-75 rtl:origin-right" style={{ transform: 'scaleX(0.03)' }} />
             </div>
           </div>
           <span role="status" className="sr-only">
@@ -289,12 +289,12 @@ function VoiceSlot({ slot, title, hint, value, update, error }: { slot: 'ckb' | 
               aria-label={player.playing ? v.pause : v.play}
               data-qa="voice-play"
               data-playing={player.playing ? 'true' : 'false'}
-              className={cx('inline-flex size-11 shrink-0 items-center justify-center rounded-pill bg-accent text-on-accent shadow-button-solid hover:bg-accent-hover active:bg-accent-press active:shadow-pressed disabled:opacity-60', PRESS)}
+              className={cx('inline-flex size-control shrink-0 items-center justify-center rounded-pill bg-accent text-on-accent shadow-button-solid hover:bg-accent-hover active:bg-accent-press active:shadow-pressed disabled:opacity-60', PRESS)}
             >
               {state === 'uploading' ? <LoaderMark size={22} inverse /> : player.playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
             </button>
             <div aria-hidden="true" className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-pill bg-line">
-              <div className="h-full rounded-pill bg-accent" style={{ width: `${percent}%` }} />
+              <div className="h-full bg-accent" style={{ width: `${percent}%` }} />
             </div>
             <span dir="ltr" data-qa="voice-time" className="shrink-0 text-label text-fg-2 tabular-nums">
               {clock(player.time)} / {clock(total)}

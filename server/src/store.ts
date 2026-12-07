@@ -7,8 +7,8 @@ import type {
   Media,
   Notice,
   NoticeKind,
+  FreeMark,
   Order,
-  OrderOffer,
   OrderPayment,
   OrderStatus,
   Package,
@@ -21,13 +21,12 @@ import type {
   PaymentMethod,
   Platform,
   PostSetting,
+  PushKeys,
+  PushSubscription,
   ReplyJob,
   ReplyStatRow,
   Role,
   Session,
-  ShopOrder,
-  ShopOrderStatus,
-  ShopReceipt,
   SpecialOffer,
   SpecialOfferStatus,
   Template,
@@ -87,41 +86,6 @@ export interface PageQuery {
 export type ReplyJobPatch = Partial<Pick<ReplyJob, 'status' | 'attempts' | 'replied' | 'liked' | 'messaged' | 'error' | 'fromId' | 'fromName'>>
 
 export type ReplyOfferPatch = Partial<Pick<ReplyOffer, 'status' | 'attempts' | 'error' | 'sentAt' | 'progress' | 'recipientId'>>
-
-export type ShopOrderPatch = Partial<
-  Pick<
-    ShopOrder,
-    | 'phone'
-    | 'city'
-    | 'address'
-    | 'model'
-    | 'size'
-    | 'age'
-    | 'color'
-    | 'flavor'
-    | 'weight'
-    | 'quantity'
-    | 'date'
-    | 'message'
-    | 'notes'
-    | 'status'
-    | 'pending'
-    | 'step'
-    | 'lastMessageId'
-    | 'lastBuyerAt'
-    | 'placedAt'
-  >
->
-
-export interface ShopOrderQuery {
-  limit: number
-  /** Started before (the list's next page). */
-  before?: Date
-  ownerId?: string
-  pageId?: string
-  /** One status; 'placed': every order the buyer sent (all but those still being filled). */
-  status?: ShopOrderStatus | 'placed'
-}
 
 export interface OrderPatch {
   status?: OrderStatus
@@ -184,6 +148,11 @@ export interface Store {
   countPages(filter: { status?: PageStatus; plan?: PlanState; now: Date }): Promise<number>
   /** Pages whose plan has ended and was not finished yet (see PagePlan.closedAt), oldest end first. */
   listEndedPlans(now: Date, limit: number): Promise<Page[]>
+  /**
+   * Pages whose running plan ends after `after` and by `until`, whose owner was not yet told of that end (see
+   * PagePlan.endingNoticeFor), soonest end first.
+   */
+  listEndingPlans(after: Date, until: Date, limit: number): Promise<Page[]>
 
   createOrder(order: Order): Promise<void>
   findOrder(id: string): Promise<Order | null>
@@ -211,18 +180,30 @@ export interface Store {
   openSpecialOffers(pageIds: readonly string[]): Promise<SpecialOffer[]>
   /** With `whenStatus`: only while the offer still has that status (null otherwise), so a use or a withdrawal applies once. */
   updateSpecialOffer(id: string, patch: SpecialOfferPatch, now: Date, whenStatus?: SpecialOfferStatus): Promise<SpecialOffer | null>
+  /** Of these customers, the ones sent a weekly offer at or after `since` (whatever came of it). */
+  weeklyOfferUsersSince(userIds: readonly string[], since: Date): Promise<string[]>
 
   createNotice(notice: Notice): Promise<void>
   /** Newest first. With `userId`: the notices that customer sees (to everyone, and to them). */
-  /** Newest first; `notKind`: all but that kind (a customer's list keeps new orders apart from the rest). */
-  listNotices(query: { limit: number; before?: Date; userId?: string; kind?: NoticeKind; notKind?: NoticeKind }): Promise<Notice[]>
-  /** A customer's own notices: those about one of their buyers' orders, or all of one kind. */
-  deleteNotices(query: { userId: string; orderId?: string; kind?: NoticeKind }): Promise<number>
+  listNotices(query: { limit: number; before?: Date; userId?: string; kind?: NoticeKind }): Promise<Notice[]>
+  /** A customer's own notices: all of them, or all of one kind. */
+  deleteNotices(query: { userId: string; kind?: NoticeKind }): Promise<number>
   /** Whether there was such a notice. */
   deleteNotice(id: string): Promise<boolean>
 
   getAppSettings(): Promise<AppSettings>
   saveAppSettings(settings: AppSettings): Promise<void>
+
+  // Notifications on customers' devices (see types.ts)
+  /** Adds the browser's subscription, or replaces the one with its endpoint (signed in again, or by someone else). */
+  savePushSubscription(subscription: PushSubscription): Promise<void>
+  listPushSubscriptions(userId: string): Promise<PushSubscription[]>
+  /** Whether there was one. */
+  deletePushSubscription(endpoint: string): Promise<boolean>
+  deletePushSubscriptionsOf(userId: string): Promise<number>
+  getPushKeys(): Promise<PushKeys | null>
+  /** Keeps the keys unless some are kept already; returns the ones kept (the first made, whoever made them). */
+  savePushKeys(keys: PushKeys): Promise<PushKeys>
 
   addEvent(event: LogEvent): Promise<void>
   /** Newest first. */
@@ -232,6 +213,17 @@ export interface Store {
   addAudit(entry: AuditEntry): Promise<void>
   /** Newest first. */
   listAudit(limit: number, before?: Date): Promise<AuditEntry[]>
+
+  // The free plan's marks (see types.ts): kept for good, the earliest time of each.
+  saveFreeMarks(marks: readonly FreeMark[]): Promise<void>
+  findFreeMarks(ids: readonly string[]): Promise<FreeMark[]>
+
+  // An account's data deleted (Facebook's deletion request): see facebook.ts
+  /** The account's pages and all kept about them: their links (tokens), posts' settings, replies and waiting offers. */
+  deletePagesOf(ownerId: string): Promise<number>
+  /** The account's lines in the log (what it did, its sign-ins). */
+  deleteEventsOf(userId: string): Promise<number>
+  deleteUser(id: string): Promise<boolean>
 
   // Facebook (see types.ts)
   findUserByFacebookId(facebookId: string): Promise<User | null>
@@ -281,8 +273,8 @@ export interface Store {
   /** How many pictures (the default) or voice recordings the account keeps. */
   countMediaOf(ownerId: string, kind?: 'image' | 'voice'): Promise<number>
   /**
-   * Pictures and recordings uploaded before `before` that no template uses (its message, its products, its
-   * questions) and no offer that can still send needs, at most `limit`: safe to delete.
+   * Pictures and recordings uploaded before `before` that no template uses (its message, its questions) and no
+   * offer that can still send needs, at most `limit`: safe to delete.
    */
   unusedMedia(before: Date, limit: number): Promise<string[]>
   deleteMedia(ids: readonly string[]): Promise<number>
@@ -306,45 +298,12 @@ export interface Store {
    * with a try behind them). Oldest first.
    */
   retryableReplyOffers(since: Date, limit: number): Promise<ReplyOffer[]>
-
-  // Order forms and the orders buyers place through them (see shop.ts)
-  addOrderOffer(offer: OrderOffer): Promise<void>
-  findOrderOffer(id: string): Promise<OrderOffer | null>
-  /** Takes a waiting offer for its order (pending → started), once: null if it is not waiting. */
-  startOrderOffer(id: string): Promise<OrderOffer | null>
-  /** Throws ConflictError when its code is another order's. */
-  addShopOrder(order: ShopOrder): Promise<void>
-  findShopOrder(id: string): Promise<ShopOrder | null>
-  /** The buyer's newest order still being filled on the page, if they last wrote at or after `since`. */
-  openShopOrder(pageId: string, buyerId: string, since: Date): Promise<ShopOrder | null>
-  updateShopOrder(id: string, patch: ShopOrderPatch, now: Date): Promise<void>
-  /** Newest first (by when the buyer started it), at most `limit`. */
-  listShopOrders(query: ShopOrderQuery): Promise<ShopOrder[]>
-  /** How many orders are in each status, with the same owner and page. */
-  countShopOrders(query: { ownerId?: string; pageId?: string }): Promise<Partial<Record<ShopOrderStatus, number>>>
-  /** New orders (received, not looked at yet) per page, for an owner's pages. */
-  newShopOrders(ownerId: string): Promise<Record<string, number>>
-  /** With its receipts' pictures. */
-  deleteShopOrder(id: string): Promise<boolean>
-  /** With their receipts' pictures. */
-  deleteShopOrdersOf(ownerId: string): Promise<number>
-  /**
-   * The buyer wrote to the page: their sent orders there (of the last 90 days) note when (Messenger's 24 hours
-   * open again). Returns those with messages waiting for them, oldest first.
-   */
-  touchShopBuyer(pageId: string, buyerId: string, at: Date): Promise<ShopOrder[]>
-  addShopReceipt(receipt: ShopReceipt): Promise<void>
-  /** A receipt's picture still kept (null once it went). */
-  findShopReceipt(id: string): Promise<ShopReceipt | null>
-  /** Shortens how long a receipt's picture is kept (Messenger has it). */
-  expireShopReceipt(id: string, at: Date): Promise<void>
-  deleteShopReceipt(id: string): Promise<void>
 }
 
 export class ConflictError extends Error {}
 
 /** The app as it starts: open. */
-export const OPEN_APP: AppSettings = { open: true, message: '', paused: [], instagram: false, updatedAt: new Date(0), updatedBy: null }
+export const OPEN_APP: AppSettings = { open: true, message: '', paused: [], instagram: false, weeklyOffers: true, updatedAt: new Date(0), updatedBy: null }
 
 /** Settings saved before screens could be paused have no list: none is paused. */
 export const withDefaults = (settings: Partial<AppSettings>): AppSettings => ({
@@ -354,6 +313,8 @@ export const withDefaults = (settings: Partial<AppSettings>): AppSettings => ({
   paused: Array.isArray(settings.paused) ? settings.paused.map((entry) => ({ ...entry, until: entry.until instanceof Date ? entry.until : null })) : [],
   // Settings saved before Instagram: not offered to every customer yet.
   instagram: settings.instagram === true,
+  // Settings saved before the weekly offer: it goes out (an admin turns it off).
+  weeklyOffers: settings.weeklyOffers !== false,
 })
 
 /** The reply notes that mean a private message was wanted and did not go. */
@@ -396,6 +357,8 @@ export class MemoryStore implements Store {
   private readonly events: LogEvent[] = []
   private readonly audit: AuditEntry[] = []
   private settings: AppSettings = copy(OPEN_APP)
+  private readonly pushSubscriptions = new Map<string, PushSubscription>()
+  private pushKeys: PushKeys | null = null
   /** Makes `ping` fail, to test what happens when the database is down. */
   down = false
 
@@ -567,6 +530,14 @@ export class MemoryStore implements Store {
       .map(copy)
   }
 
+  async listEndingPlans(after: Date, until: Date, limit: number): Promise<Page[]> {
+    return [...this.pages.values()]
+      .filter((page) => page.plan && page.plan.endsAt > after && page.plan.endsAt <= until && !page.plan.closedAt && page.plan.endingNoticeFor?.getTime() !== page.plan.endsAt.getTime())
+      .sort((a, b) => (a.plan as PagePlan).endsAt.getTime() - (b.plan as PagePlan).endsAt.getTime())
+      .slice(0, limit)
+      .map(copy)
+  }
+
   // ---------------------------------------------------------------- orders
   async createOrder(order: Order): Promise<void> {
     if (this.orders.has(order.id)) throw new ConflictError('id')
@@ -649,21 +620,27 @@ export class MemoryStore implements Store {
     return copy(offer)
   }
 
+  async weeklyOfferUsersSince(userIds: readonly string[], since: Date): Promise<string[]> {
+    const found = new Set<string>()
+    for (const offer of this.specialOffers.values()) {
+      if (offer.percent !== null && offer.percent > 0 && offer.createdAt >= since && userIds.includes(offer.userId)) found.add(offer.userId)
+    }
+    return [...found]
+  }
+
   // ---------------------------------------------------------------- notices
   async createNotice(notice: Notice): Promise<void> {
     this.notices.push(copy(notice))
   }
 
-  async listNotices({ limit, before, userId, kind, notKind }: { limit: number; before?: Date; userId?: string; kind?: NoticeKind; notKind?: NoticeKind }): Promise<Notice[]> {
-    const matching = this.notices.filter(
-      (notice) => (!userId || notice.audience === 'all' || notice.userId === userId) && (!kind || notice.kind === kind) && (!notKind || notice.kind !== notKind),
-    )
+  async listNotices({ limit, before, userId, kind }: { limit: number; before?: Date; userId?: string; kind?: NoticeKind }): Promise<Notice[]> {
+    const matching = this.notices.filter((notice) => (!userId || notice.audience === 'all' || notice.userId === userId) && (!kind || notice.kind === kind))
     return newest(matching, (notice) => notice.createdAt, limit, before)
   }
 
-  async deleteNotices({ userId, orderId, kind }: { userId: string; orderId?: string; kind?: NoticeKind }): Promise<number> {
+  async deleteNotices({ userId, kind }: { userId: string; kind?: NoticeKind }): Promise<number> {
     const before = this.notices.length
-    this.notices = this.notices.filter((notice) => !(notice.userId === userId && (!orderId || notice.data.orderId === orderId) && (!kind || notice.kind === kind)))
+    this.notices = this.notices.filter((notice) => !(notice.userId === userId && (!kind || notice.kind === kind)))
     return before - this.notices.length
   }
 
@@ -683,6 +660,36 @@ export class MemoryStore implements Store {
     this.settings = copy(settings)
   }
 
+  // ---------------------------------------------------------------- notifications on devices
+  async savePushSubscription(subscription: PushSubscription): Promise<void> {
+    this.pushSubscriptions.set(subscription.endpoint, copy(subscription))
+  }
+
+  async listPushSubscriptions(userId: string): Promise<PushSubscription[]> {
+    return [...this.pushSubscriptions.values()].filter((item) => item.userId === userId).map(copy)
+  }
+
+  async deletePushSubscription(endpoint: string): Promise<boolean> {
+    return this.pushSubscriptions.delete(endpoint)
+  }
+
+  async deletePushSubscriptionsOf(userId: string): Promise<number> {
+    let deleted = 0
+    for (const [endpoint, item] of this.pushSubscriptions) {
+      if (item.userId === userId && this.pushSubscriptions.delete(endpoint)) deleted += 1
+    }
+    return deleted
+  }
+
+  async getPushKeys(): Promise<PushKeys | null> {
+    return this.pushKeys ? copy(this.pushKeys) : null
+  }
+
+  async savePushKeys(keys: PushKeys): Promise<PushKeys> {
+    this.pushKeys ??= copy(keys)
+    return copy(this.pushKeys)
+  }
+
   // ---------------------------------------------------------------- logs
   async addEvent(event: LogEvent): Promise<void> {
     this.events.push(copy(event))
@@ -699,6 +706,53 @@ export class MemoryStore implements Store {
 
   async countEvents(kind: EventKind, since: Date): Promise<number> {
     return this.events.filter((event) => event.kind === kind && event.at >= since).length
+  }
+
+  async deleteEventsOf(userId: string): Promise<number> {
+    let removed = 0
+    for (let at = this.events.length - 1; at >= 0; at -= 1) {
+      if (this.events[at]?.userId !== userId) continue
+      this.events.splice(at, 1)
+      removed += 1
+    }
+    return removed
+  }
+
+  // ---------------------------------------------------------------- the free plan's marks
+  private readonly freeMarks = new Map<string, FreeMark>()
+
+  async saveFreeMarks(marks: readonly FreeMark[]): Promise<void> {
+    for (const mark of marks) {
+      const kept = this.freeMarks.get(mark.id)
+      if (!kept || mark.at < kept.at) this.freeMarks.set(mark.id, copy(mark))
+    }
+  }
+
+  async findFreeMarks(ids: readonly string[]): Promise<FreeMark[]> {
+    return [...new Set(ids)].flatMap((id) => {
+      const mark = this.freeMarks.get(id)
+      return mark ? [copy(mark)] : []
+    })
+  }
+
+  // ---------------------------------------------------------------- an account deleted
+  async deletePagesOf(ownerId: string): Promise<number> {
+    const ids = new Set([...this.pages.values()].filter((page) => page.ownerId === ownerId).map((page) => page.id))
+    for (const id of ids) {
+      this.pages.delete(id)
+      this.links.delete(id)
+    }
+    const theirs = <T extends { pageId: string }>(map: Map<string, T>) => {
+      for (const [key, item] of map) if (ids.has(item.pageId)) map.delete(key)
+    }
+    theirs(this.postSettings)
+    theirs(this.replyJobs)
+    theirs(this.offers)
+    return ids.size
+  }
+
+  async deleteUser(id: string): Promise<boolean> {
+    return this.users.delete(id)
   }
 
   // ---------------------------------------------------------------- audit
@@ -855,13 +909,12 @@ export class MemoryStore implements Store {
       if (job.pageId !== pageId || job.createdAt < since || job.error === 'own_comment') continue
       const day = erbilDay(job.createdAt)
       const key = `${day}|${job.postId}`
-      const row = rows.get(key) ?? { day, postId: job.postId, comments: 0, replied: 0, liked: 0, messaged: 0, notMessaged: 0, orders: 0, topics: {} }
+      const row: ReplyStatRow = rows.get(key) ?? { day, postId: job.postId, comments: 0, replied: 0, liked: 0, messaged: 0, notMessaged: 0, topics: {} }
       row.comments += 1
       if (job.replied) row.replied += 1
       if (job.liked) row.liked += 1
       if (job.messaged) row.messaged += 1
       if ((MESSAGE_NOT_SENT as readonly (string | null)[]).includes(job.error)) row.notMessaged += 1
-      if (job.order) row.orders += 1
       for (const topic of job.topics ?? []) row.topics[topic] = (row.topics[topic] ?? 0) + 1
       rows.set(key, row)
     }
@@ -902,14 +955,12 @@ export class MemoryStore implements Store {
     for (const template of this.templates.values()) {
       for (const id of template.images) used.add(id)
       for (const id of template.voice ? [template.voice.media, template.voice.mediaAr] : []) if (id) used.add(id)
-      for (const product of template.products ?? []) for (const id of product.images) used.add(id)
       for (const topic of template.topics ?? []) {
         for (const id of topic.images) used.add(id)
         for (const id of topic.voice ? [topic.voice.media, topic.voice.mediaAr] : []) if (id) used.add(id)
       }
     }
-    // An offer that has not sent its blocks yet (or is sending them) needs its files; the cards a second tap
-    // sends come from the template's products, which are covered above.
+    // An offer that has not sent its blocks yet (or is sending them) needs its files.
     for (const offer of this.offers.values()) {
       if (offer.status !== 'pending' && offer.status !== 'sending') continue
       for (const id of offer.images) used.add(id)
@@ -973,137 +1024,6 @@ export class MemoryStore implements Store {
       .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime())
       .slice(0, limit)
       .map(copy)
-  }
-
-  // ---------------------------------------------------------------- order forms and shop orders
-  private readonly orderOffers = new Map<string, OrderOffer>()
-  private readonly shopOrders = new Map<string, ShopOrder>()
-
-  async addOrderOffer(offer: OrderOffer): Promise<void> {
-    if (this.orderOffers.has(offer.id)) throw new ConflictError('id')
-    this.orderOffers.set(offer.id, copy(offer))
-  }
-
-  async findOrderOffer(id: string): Promise<OrderOffer | null> {
-    const offer = this.orderOffers.get(id)
-    return offer ? copy(offer) : null
-  }
-
-  async startOrderOffer(id: string): Promise<OrderOffer | null> {
-    const offer = this.orderOffers.get(id)
-    if (!offer || offer.status !== 'pending') return null
-    offer.status = 'started'
-    return copy(offer)
-  }
-
-  async addShopOrder(order: ShopOrder): Promise<void> {
-    if (this.shopOrders.has(order.id)) throw new ConflictError('id')
-    if ([...this.shopOrders.values()].some((kept) => kept.code === order.code)) throw new ConflictError('code')
-    this.shopOrders.set(order.id, copy(order))
-  }
-
-  async findShopOrder(id: string): Promise<ShopOrder | null> {
-    const order = this.shopOrders.get(id)
-    return order ? copy(order) : null
-  }
-
-  async openShopOrder(pageId: string, buyerId: string, since: Date): Promise<ShopOrder | null> {
-    const open = [...this.shopOrders.values()].filter((order) => order.pageId === pageId && order.buyerId === buyerId && order.status === 'incomplete' && order.lastBuyerAt >= since)
-    return newest(open, (order) => order.createdAt, 1)[0] ?? null
-  }
-
-  async updateShopOrder(id: string, patch: ShopOrderPatch, now: Date): Promise<void> {
-    const order = this.shopOrders.get(id)
-    if (order) Object.assign(order, copy(defined(patch)), { updatedAt: now })
-  }
-
-  async listShopOrders(query: ShopOrderQuery): Promise<ShopOrder[]> {
-    const found = [...this.shopOrders.values()].filter(
-      (order) =>
-        (!query.ownerId || order.ownerId === query.ownerId) &&
-        (!query.pageId || order.pageId === query.pageId) &&
-        (!query.status || (query.status === 'placed' ? order.status !== 'incomplete' : order.status === query.status)),
-    )
-    return newest(found, (order) => order.createdAt, query.limit, query.before)
-  }
-
-  async countShopOrders(query: { ownerId?: string; pageId?: string }): Promise<Partial<Record<ShopOrderStatus, number>>> {
-    const counts: Partial<Record<ShopOrderStatus, number>> = {}
-    for (const order of this.shopOrders.values()) {
-      if ((query.ownerId && order.ownerId !== query.ownerId) || (query.pageId && order.pageId !== query.pageId)) continue
-      counts[order.status] = (counts[order.status] ?? 0) + 1
-    }
-    return counts
-  }
-
-  async newShopOrders(ownerId: string): Promise<Record<string, number>> {
-    const counts: Record<string, number> = {}
-    for (const order of this.shopOrders.values()) if (order.ownerId === ownerId && order.status === 'received') counts[order.pageId] = (counts[order.pageId] ?? 0) + 1
-    return counts
-  }
-
-  async deleteShopOrder(id: string): Promise<boolean> {
-    for (const [key, receipt] of this.receipts) if (receipt.orderId === id) this.receipts.delete(key)
-    return this.shopOrders.delete(id)
-  }
-
-  async deleteShopOrdersOf(ownerId: string): Promise<number> {
-    let removed = 0
-    for (const [id, order] of this.shopOrders) {
-      if (order.ownerId !== ownerId) continue
-      this.shopOrders.delete(id)
-      removed += 1
-    }
-    for (const [key, receipt] of this.receipts) if (receipt.ownerId === ownerId) this.receipts.delete(key)
-    return removed
-  }
-
-  async touchShopBuyer(pageId: string, buyerId: string, at: Date): Promise<ShopOrder[]> {
-    const since = at.getTime() - 90 * 24 * 60 * 60 * 1000
-    // Sent ones only: one still being filled keeps its own time (a conversation left a day is not taken up again).
-    const theirs = [...this.shopOrders.values()].filter((order) => order.pageId === pageId && order.buyerId === buyerId && order.status !== 'incomplete' && order.createdAt.getTime() >= since)
-    for (const order of theirs) order.lastBuyerAt = new Date(at)
-    return theirs
-      .filter((order) => order.pending.length > 0)
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-      .map(copy)
-  }
-
-  // Receipts' pictures: bytes copied as Buffers (structuredClone would make plain Uint8Arrays).
-  private readonly receipts = new Map<string, ShopReceipt>()
-  private readonly receiptCopy = (receipt: ShopReceipt): ShopReceipt => ({ ...receipt, data: Buffer.from(receipt.data), createdAt: new Date(receipt.createdAt), expiresAt: new Date(receipt.expiresAt) })
-
-  async addShopReceipt(receipt: ShopReceipt): Promise<void> {
-    if (this.receipts.has(receipt.id)) throw new ConflictError('id')
-    this.receipts.set(receipt.id, this.receiptCopy(receipt))
-  }
-
-  async findShopReceipt(id: string): Promise<ShopReceipt | null> {
-    const receipt = this.receipts.get(id)
-    return receipt ? this.receiptCopy(receipt) : null
-  }
-
-  async expireShopReceipt(id: string, at: Date): Promise<void> {
-    const receipt = this.receipts.get(id)
-    if (receipt && at < receipt.expiresAt) receipt.expiresAt = new Date(at)
-  }
-
-  async deleteShopReceipt(id: string): Promise<void> {
-    this.receipts.delete(id)
-  }
-
-  /** For tests: every receipt's picture kept. */
-  receiptList(): ShopReceipt[] {
-    return [...this.receipts.values()].map(this.receiptCopy)
-  }
-
-  /** For tests: every order form offer and every shop order. */
-  orderOfferList(): OrderOffer[] {
-    return [...this.orderOffers.values()].map(copy)
-  }
-
-  shopOrderList(): ShopOrder[] {
-    return [...this.shopOrders.values()].map(copy)
   }
 
   /** For tests: every offer. */

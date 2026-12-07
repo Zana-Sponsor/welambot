@@ -9,6 +9,12 @@ export interface PagePlan {
   packageId: PackageId
   /** Last day of the plan, YYYY-MM-DD. */
   endsAt: string
+  /**
+   * The moments it started and ends (ISO), as the server keeps them: a plan ends at the time of day it began.
+   * A plan without them (made before they were kept) counts from its days, as if it ended with its last day.
+   */
+  startsAtIso?: string
+  endsAtIso?: string
   /** Posts that may answer at once, as bought (the package's limit when not given). */
   postLimit?: number
 }
@@ -65,38 +71,20 @@ export interface TemplateMedia {
 export type TemplateImage = TemplateMedia
 
 /**
- * What a private message is made of, each kind at most once, in the order the buyer gets them (the first one is the
- * only message Meta allows before the buyer answers; the rest follows their first tap or reply).
+ * What a private message is made of, each kind at most once, in the order the commenter gets them (the first one is
+ * the only message Meta allows before they answer; the rest follows their first tap or reply).
  */
-export type ReplyBlock = 'text' | 'voice' | 'images' | 'products'
-/** The answers to a question have no products. */
-export type TopicBlock = 'text' | 'voice' | 'images'
-export const REPLY_BLOCKS: readonly ReplyBlock[] = ['text', 'voice', 'images', 'products']
-export const TOPIC_BLOCKS: readonly TopicBlock[] = ['text', 'voice', 'images']
+export type ReplyBlock = 'text' | 'voice' | 'images'
+/** The answers to a question are made of the same blocks. */
+export type TopicBlock = ReplyBlock
+export const REPLY_BLOCKS: readonly ReplyBlock[] = ['text', 'voice', 'images']
+export const TOPIC_BLOCKS: readonly TopicBlock[] = REPLY_BLOCKS
 
 /** The owner's voice recording (mono 16-bit WAV, made in the browser), an optional Arabic one, and the length in seconds. */
 export interface TemplateVoice {
   media: TemplateMedia
   mediaAr: TemplateMedia | null
   seconds: number
-}
-
-/** One product of a template's products block: a card of its own, with its own «Order» button. */
-export interface TemplateProduct {
-  /** `pr_` + 8 hex, made here: it stays while the product is kept (cards and orders name it). */
-  id: string
-  name: string
-  nameAr: string
-  /** The price as the owner writes it; with the short line it fills the card's 80 characters. */
-  price: string
-  line: string
-  lineAr: string
-  /** One to five pictures; the first is the card's. */
-  images: TemplateImage[]
-  /** This product's own sizes and colours as buttons in the order form; none: the template's lists. */
-  sizes: string[]
-  colors: string[]
-  inStock: boolean
 }
 
 /** The questions a template answers by their words (paid plans). */
@@ -112,67 +100,12 @@ export interface TemplateTopic {
   words: string[]
   replies: string[]
   repliesAr: string[]
-  /** What the answer is made of, in order (text, a recording, pictures: no products). */
+  /** What the answer is made of, in order (text, a recording, pictures). */
   blocks: TopicBlock[]
   message: string
   messageAr: string
   voice: TemplateVoice | null
   images: TemplateImage[]
-}
-
-/** What a shop sells (src/data/orderForm.ts: each kind's questions; server/src/types.ts: the same list). */
-export type OrderCategory =
-  | 'clothing'
-  | 'shoes'
-  | 'kids'
-  | 'bags'
-  | 'accessories'
-  | 'jewelry'
-  | 'perfume'
-  | 'beauty'
-  | 'cleaning'
-  | 'food'
-  | 'sweets'
-  | 'meals'
-  | 'electronics'
-  | 'phones'
-  | 'home'
-  | 'furniture'
-  | 'books'
-  | 'health'
-  | 'sports'
-  | 'car'
-  | 'flowers'
-  | 'pets'
-  | 'other'
-/** A question the form may ask after the phone, the city and the address. */
-export type OrderField = 'model' | 'size' | 'age' | 'color' | 'flavor' | 'weight' | 'quantity' | 'date' | 'message' | 'notes'
-/** The questions answered by a choice: the owner's buttons, or the buyer's own words. */
-export type ChoiceField = 'model' | 'size' | 'age' | 'color' | 'flavor' | 'weight' | 'date'
-/** Each choice question's list of answers in the form. */
-export type ChoiceList = 'models' | 'sizes' | 'ages' | 'colors' | 'flavors' | 'weights' | 'dates'
-
-/**
- * The order form (Facebook pages on a paid plan): a comment with one of its words gets its button in the private
- * message, and Messenger asks the buyer's details one by one.
- */
-export interface OrderForm {
-  on: boolean
-  category: OrderCategory
-  words: string[]
-  product: string
-  price: string
-  /** Asked after the phone, the city and the address (always asked). */
-  fields: OrderField[]
-  /** The answers offered as buttons (the buyer may type another). */
-  models: string[]
-  sizes: string[]
-  ages: string[]
-  colors: string[]
-  flavors: string[]
-  weights: string[]
-  dates: string[]
-  cities: string[]
 }
 
 export interface Template {
@@ -185,7 +118,7 @@ export interface Template {
   /** Mention the commenter in the reply. */
   tag: boolean
   dm: boolean
-  /** The private message's blocks, in the order the buyer gets them; the first is the only message before the buyer answers. */
+  /** The private message's blocks, in the order the commenter gets them; the first is the only message before they answer. */
   blocks: ReplyBlock[]
   /** The text block's message, and its Arabic version. */
   dmText: string
@@ -197,12 +130,8 @@ export interface Template {
   voice: TemplateVoice | null
   /** The pictures block: at most five, one message. */
   images: TemplateImage[]
-  /** The products block: at most ten, a card each (paid plans). */
-  products: TemplateProduct[]
   /** Answers by question (paid plans). */
   topics?: TemplateTopic[]
-  /** The order form (paid plans, Facebook); null: none. */
-  order?: OrderForm | null
 }
 
 export interface Purchase {
@@ -224,27 +153,33 @@ export interface Purchase {
 }
 
 /**
- * A special offer an admin sent one page: a package at a special price until a moment, used once. It can be
- * taken while the page's plan runs: its months then go on the end of that plan.
+ * A special offer to one page, used once by one order. An admin's: a package at a special price until a moment;
+ * it can be taken while the page's plan runs (its months then go on the end of that plan). The weekly one
+ * («ئۆفەری تایبەت بۆتۆ!»): `percent` off every paid package for 48 hours, sent by Welambot itself to pages with
+ * no plan running.
  */
 export interface SpecialOffer {
   id: string
   pageId: string
-  packageId: PackageId
-  /** Iraqi dinars for the whole package. */
-  price: number
+  /** An admin's offer: its package. The weekly offer: null (every paid package). */
+  packageId: PackageId | null
+  /** An admin's offer: Iraqi dinars for the whole package. The weekly offer: null (`percent` off today's price). */
+  price: number | null
+  /** The weekly offer: how much off (10 for 10%); an admin's offer: null. */
+  percent: number | null
   /** The admin's words with it (may be empty). */
   note: string
-  /** Until then (ISO; the demo's: the end of a day, in this device's time). */
+  /** Until then (ISO; the demo's: the end of a day, in this device's time; the weekly one's: to the second). */
   endsAt: string
 }
 
 /**
- * planEnding, replies, device: worked out on this device. message: an admin's words. planActive,
- * orderCancelled, planEnded: the server's notices about a page's plan; specialOffer: a special offer an admin
- * sent the page. These are worded here in the app's language.
+ * replies, device: worked out on this device. message: an admin's words. planActive, planEnding (5 days before
+ * the end), orderCancelled, planEnded: the server's notices about a page's plan (the demo works planEnding out
+ * on this device); specialOffer: a special offer an admin sent the page; weeklyOffer: the weekly offer (10% off
+ * every package for 48 hours). These are worded here in the app's language.
  */
-export type NoticeKind = 'planEnding' | 'replies' | 'device' | 'message' | 'planActive' | 'orderCancelled' | 'planEnded' | 'specialOffer' | 'newOrder'
+export type NoticeKind = 'planEnding' | 'replies' | 'device' | 'message' | 'planActive' | 'orderCancelled' | 'planEnded' | 'specialOffer' | 'weeklyOffer'
 
 export interface Notice {
   id: string
@@ -262,15 +197,17 @@ export interface Notice {
    */
   packageId?: PackageId
   endsAt?: string
+  /** The server's own moment for that end (ISO): its time as well as its day (planActive, planEnding). */
+  endsAtIso?: string
+  /** Whole days left when the server sent it (planEnding). */
+  days?: number
   /** A special offer's price and the admin's words with it. */
   price?: number
   note?: string
+  /** The weekly offer: how much off every package (10 for 10%). */
+  percent?: number
   /** The page's name when the notice was made, for a page no longer in the list. */
   pageName?: string
-  /** A buyer's new order (newOrder): its code, what, and the buyer's first name. */
-  code?: string
-  product?: string
-  buyer?: string
 }
 
 export function isoInDays(days: number): string {
@@ -282,14 +219,25 @@ export function isoInDays(days: number): string {
   return `${date.getFullYear()}-${month}-${day}`
 }
 
+/** A moment some days from today at a time of this device's day (ISO), for the demo's plans. */
+export function momentInDays(days: number, hours = 14, minutes = 30): string {
+  const date = new Date()
+  date.setHours(hours, minutes, 0, 0)
+  date.setDate(date.getDate() + days)
+  return date.toISOString()
+}
+
+/** A demo plan's moments: it began `length` days before it ends, `left` days from today, at half past two. */
+const moments = (left: number, length: number) => ({ startsAtIso: momentInDays(left - length), endsAtIso: momentInDays(left) })
+
 export function seedPages(): Page[] {
   return [
-    { id: 'p1', name: 'دوکانی ئاراس', handle: 'aras.shop', plan: { packageId: 'basic', endsAt: isoInDays(23) }, freeUsed: true },
-    { id: 'p2', name: 'کافێی ڕووناک', handle: 'roonak.cafe', plan: { packageId: 'free', endsAt: isoInDays(3) }, freeUsed: true },
+    { id: 'p1', name: 'دوکانی ئاراس', handle: 'aras.shop', plan: { packageId: 'basic', endsAt: isoInDays(23), ...moments(23, 30) }, freeUsed: true },
+    { id: 'p2', name: 'کافێی ڕووناک', handle: 'roonak.cafe', plan: { packageId: 'free', endsAt: isoInDays(3), ...moments(3, 30) }, freeUsed: true },
     // A new page: no plan yet, and its free plan not started.
     { id: 'p3', name: 'جوانکاری لانا', handle: 'lana.beauty', plan: null, freeUsed: false },
     // An Instagram account, managed like a page.
-    { id: 'p4', name: 'ئارێز ستایل', handle: 'areez.style', platform: 'instagram', plan: { packageId: 'basic', endsAt: isoInDays(12) }, freeUsed: true },
+    { id: 'p4', name: 'ئارێز ستایل', handle: 'areez.style', platform: 'instagram', plan: { packageId: 'basic', endsAt: isoInDays(12), ...moments(12, 30) }, freeUsed: true },
   ]
 }
 
@@ -400,7 +348,6 @@ export function seedTemplates(): Template[] {
       moreButton: '',
       voice: null,
       images: [],
-      products: [],
     },
     {
       id: 't2',
@@ -414,8 +361,7 @@ export function seedTemplates(): Template[] {
       moreButton: '',
       voice: null,
       images: [],
-      products: [],
-      // The demo shop answers the price by itself, and takes orders in Messenger.
+      // The demo shop answers the price by itself.
       topics: [
         {
           id: 't_0d3e0001',
@@ -431,22 +377,6 @@ export function seedTemplates(): Template[] {
           images: [],
         },
       ],
-      order: {
-        on: true,
-        category: 'bags',
-        words: ['دەمەوێت', 'داواکردن', 'ئۆردەر', 'اريد', 'اطلب', 'order'],
-        product: 'جانتای چەرمی دەستکرد',
-        price: '35,000 دینار',
-        fields: ['color', 'quantity', 'notes'],
-        models: [],
-        sizes: [],
-        ages: [],
-        colors: ['قاوەیی', 'ڕەش'],
-        flavors: [],
-        weights: [],
-        dates: [],
-        cities: ['هەولێر', 'سلێمانی', 'دهۆک', 'کەرکووک'],
-      },
     },
   ]
 }
@@ -460,13 +390,12 @@ export function seedPurchases(): Purchase[] {
 
 /** The Instagram account's special offer: the 3 months at a special price for a week, taken while its plan runs. */
 export function seedOffers(): SpecialOffer[] {
-  return [{ id: 'so1', pageId: 'p4', packageId: 'pro3', price: 28000, note: '', endsAt: `${isoInDays(7)}T23:59:59` }]
+  return [{ id: 'so1', pageId: 'p4', packageId: 'pro3', price: 28000, percent: null, note: '', endsAt: `${isoInDays(7)}T23:59:59` }]
 }
 
 export function seedNotices(): Notice[] {
   return [
     { id: 'n1', kind: 'planEnding', pageId: 'p2', minutesAgo: 12, read: false },
-    { id: 'n5', kind: 'newOrder', pageId: 'p1', code: 'K7Q29P', product: 'جانتای چەرمی دەستکرد', buyer: 'سارا', minutesAgo: 25, read: false },
     { id: 'n2', kind: 'replies', pageId: 'p1', count: 12, minutesAgo: 47, read: false },
     { id: 'n3', kind: 'device', minutesAgo: 180, read: false },
     { id: 'n4', kind: 'planActive', pageId: 'p1', packageId: 'basic', endsAt: isoInDays(23), minutesAgo: 7 * 24 * 60, read: true },

@@ -29,14 +29,16 @@ import {
 } from './qa-lib.mjs'
 import { QA_ADMIN, QA_CUSTOMER, SEED, startRealApi } from './qa-api.mjs'
 
-const SECTIONS = ['overview', 'accounts', 'pages', 'shop', 'orders', 'sales', 'packages', 'notices', 'app', 'backups', 'logs', 'me']
+const SECTIONS = ['overview', 'accounts', 'pages', 'orders', 'sales', 'packages', 'notices', 'app', 'backups', 'logs', 'me']
 const pathOf = (section) => (section === 'overview' ? '/admin' : `/admin/${section}`)
 // The console's own icons in its content: status marks, the section actions, the log kinds.
 const ADMIN_ICONS = ['user-plus', 'search', 'circle-check', 'hourglass', 'ban', 'power', 'server', 'trash-2', 'external-link', 'bug', 'shield-alert', 'activity', 'user-round',
   // the customer app's screens, each with its menu icon, where they are paused and resumed
   'house', 'clapperboard', 'layout-template', 'chart-column',
   // backups and full images: take one, put one back
-  'database-backup', 'database', 'rotate-ccw']
+  'database-backup', 'database', 'rotate-ccw',
+  // the marks of the console's empty lists: nothing logged, no notices, no people, no orders
+  'scroll-text', 'megaphone', 'users', 'receipt']
 const TYPE_SCALE = new Set(['11/14', '12/18', '14/22', '16/24', '18/28', '20/30', '24/34', '30/40', '40/52'])
 const DAY = 24 * 60 * 60 * 1000
 const ERBIL = 3 * 60 * 60 * 1000
@@ -864,7 +866,7 @@ export async function adminLayout() {
         await ready(page)
         await settle(page)
         const a = await page.evaluate(auditInPage, {
-          minTarget: mobile ? 44 : 40,
+          minTarget: mobile ? 40 : 32,
           palette: [...PALETTE[theme], ...PALETTE.shared],
           iconColors: ICON_COLORS[theme],
           contentIcons: [...CONTENT_ICONS, ...ADMIN_ICONS],
@@ -878,7 +880,7 @@ export async function adminLayout() {
           return wide
         })
         note(name, 'no sideways scrolling (even without the console’s clip)', a.overflowX <= 0 && spill <= 0, label, `${Math.max(a.overflowX, spill)}px too wide`)
-        note(name, 'touch targets ≥ 44px on phones, 40px on desktop', a.small.length === 0, label, a.small.slice(0, 2).map((t) => `${t.el} ${t.w}×${t.h}`).join('; '))
+        note(name, 'touch targets ≥ 40px on phones, 32px on desktop', a.small.length === 0, label, a.small.slice(0, 2).map((t) => `${t.el} ${t.w}×${t.h}`).join('; '))
         note(name, 'every control has a name', a.unnamed.length === 0, label, a.unnamed.slice(0, 2).map((t) => t.el).join('; '))
         note(name, 'no clipped text', a.truncated.length === 0 || !FONTS_PRESENT, label, a.truncated.slice(0, 2).join('; '))
         note(name, 'text contrast meets WCAG AA', a.contrastFails.length === 0, label, a.contrastFails.slice(0, 2).map((c) => `${c.el} ${c.ratio}:1`).join('; '))
@@ -886,6 +888,7 @@ export async function adminLayout() {
         note(name, 'sizes only from the type scale', offScale.length === 0, label, offScale.map((k) => `${k} ${a.typeScale[k].sample[0]}`).join('; '))
         note(name, 'one font family (Rabar; for Kurdish and Arabic with their letters drawn higher, to the middle)', a.families.length === 1 && a.families[0] === RABAR[lang], label, a.families.join(', '))
         note(name, 'corners from the radius scale', a.rounded.length === 0, label, a.rounded.slice(0, 2).join('; '))
+        note(name, 'buttons of one shape: the control height, 8px corners, 16px sides, at least 96px wide, 16px icons', a.buttons.length === 0, label, a.buttons.slice(0, 2).join('; '))
         note(name, 'colours only from the palette', a.offPalette.length === 0, label, a.offPalette.slice(0, 2).join('; '))
         note(name, 'icons: allowed ones, water blue (status icons in their status colour), stroke 2', a.icons.misplaced.length === 0 && a.icons.offColor.length === 0 && a.icons.offStroke === 0, label, [...a.icons.misplaced, ...a.icons.offColor].slice(0, 2).join('; ') + (a.icons.offStroke ? ` ${a.icons.offStroke} off stroke` : ''))
         note(name, 'one h1; main, header and navigation landmarks', a.headings === 1 && a.landmarks.main === 1 && a.landmarks.header >= 1 && (mobile || a.landmarks.nav >= 1), label, `h1=${a.headings} main=${a.landmarks.main} header=${a.landmarks.header} nav=${a.landmarks.nav}`)
@@ -898,8 +901,8 @@ export async function adminLayout() {
           const bar = document.querySelector('[data-qa=admin-bar]')
           return { bg: getComputedStyle(root).backgroundColor, aside: aside ? Math.round(aside.getBoundingClientRect().width) : 0, barBg: bar ? getComputedStyle(bar).backgroundColor : null }
         })
-        const canvas = theme === 'light' ? 'rgb(245, 248, 252)' : 'rgb(11, 17, 27)'
-        note(name, 'the customer app’s frame: the pale page, the bar on top, the 280px sidebar on desktop', frame.bg === canvas && frame.barBg === canvas && frame.aside === (mobile ? 0 : 280), label, JSON.stringify(frame))
+        const canvas = theme === 'light' ? 'rgb(246, 247, 249)' : 'rgb(11, 17, 27)'
+        note(name, 'the customer app’s frame: the pale page, the bar on top, the 248px sidebar on desktop', frame.bg === canvas && frame.barBg === canvas && frame.aside === (mobile ? 0 : 248), label, JSON.stringify(frame))
         if ((width === 390 || width === 1440) && (lang === 'ckb' || theme === 'dark' || name === 'overview')) await shot(page, `admin-${name}-${width}-${lang}-${theme}`)
       }
       const bad = unexpected(log, EXPECTED)

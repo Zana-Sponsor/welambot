@@ -1,7 +1,7 @@
 import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { DayChart } from '../components/DayChart'
-import { Info, MessageCircle, MessagesSquare, Send, ThumbsUp, type IconComponent } from '../components/icons'
+import { ChartColumn, Info, MessageCircle, MessagesSquare, Send, ThumbsUp, type IconComponent } from '../components/icons'
 import { ScreenLoader } from '../components/Loader'
 import { MediaArt } from '../components/MediaArt'
 import { EmptyState, ScreenHeader, Tabs } from '../components/ui'
@@ -34,20 +34,19 @@ const askedOf = (counts: StatCounts) =>
     .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
 
 /**
- * What the comments asked about: each question of the templates, and asking to order, as a share of the
- * comments (a comment may ask more than one). Bars of one colour, their numbers written beside them.
+ * What the comments asked about: each question of the templates, as a share of the comments (a comment may ask
+ * more than one). Bars of one colour, their numbers written beside them.
  */
 function Asked({ stats, templates }: { stats: PageStats; templates: readonly Template[] }) {
   const { lang } = useSettings()
   const w = statsText[lang]
   const name = useTopicName(templates)
   const rows: [string, string, number][] = askedOf(stats.totals).map(([key, count]) => [key, name(key), count])
-  if (stats.totals.orders) rows.push(['orders', w.orders, stats.totals.orders])
   if (!rows.length) return null
   const most = Math.max(...rows.map(([, , count]) => count))
   return (
     <section aria-labelledby="stats-asked-title" data-qa="stats-asked" className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
-      <h2 id="stats-asked-title" className="text-title-sm text-fg">
+      <h2 id="stats-asked-title" className="text-body text-fg">
         {w.askedTitle}
       </h2>
       <p className="mt-0.5 text-caption text-fg-3">{w.askedHint}</p>
@@ -64,7 +63,7 @@ function Asked({ stats, templates }: { stats: PageStats; templates: readonly Tem
               </span>
             </div>
             <div aria-hidden="true" className="mt-1.5 h-2 overflow-hidden rounded-pill bg-subtle">
-              <div className="h-full rounded-pill bg-accent" style={{ width: `${Math.max(2, (count / most) * 100)}%` }} />
+              <div className="h-full bg-accent" style={{ width: `${Math.max(2, (count / most) * 100)}%` }} />
             </div>
           </li>
         ))}
@@ -82,7 +81,7 @@ function Figure({ icon: Icon, label, value, foot, tone, qa }: { icon: IconCompon
         </span>
         <span className="min-w-0 break-words">{label}</span>
       </dt>
-      <dd data-qa="figure-value" className="mt-3 text-display-sm text-fg tabular-nums">
+      <dd data-qa="figure-value" className="mt-3 text-title text-fg tabular-nums">
         {value}
       </dd>
       <dd data-tone={tone} className={cx('mt-0.5 text-caption', tone === 'warn' ? 'text-warn' : 'text-fg-3')}>
@@ -100,7 +99,7 @@ function TopPosts({ stats, posts, templates }: { stats: PageStats; posts: readon
   if (stats.posts.length === 0) return null
   return (
     <section aria-labelledby="top-posts-title" className="rounded-card border border-line bg-surface shadow-card">
-      <h2 id="top-posts-title" className="flex min-h-14 items-center border-b border-line px-4 text-title-sm text-fg sm:px-5">
+      <h2 id="top-posts-title" className="flex min-h-13 items-center border-b border-line px-4 text-body text-fg sm:px-5">
         {w.topPosts}
       </h2>
       <ol data-qa="stats-posts" className="divide-y divide-line">
@@ -127,7 +126,7 @@ function TopPosts({ stats, posts, templates }: { stats: PageStats; posts: readon
                 )}
               </div>
               <p className="shrink-0 text-end">
-                <span className="block text-body text-fg tabular-nums">{formatNumber(row.replied)}</span>
+                <span className="block text-label text-fg tabular-nums">{formatNumber(row.replied)}</span>
                 <span className="block text-caption text-fg-3">{w.replied}</span>
               </p>
             </li>
@@ -159,7 +158,7 @@ function StatsBody({ stats }: { stats: PageStats }) {
         />
       </dl>
       {totals.notMessaged > 0 && (
-        <p data-qa="stats-message-note" className="flex items-start gap-2.5 rounded-card border border-line bg-surface px-4 py-3 text-label text-fg-2">
+        <p data-qa="stats-message-note" className="flex items-start gap-2.5 rounded-card border border-line bg-surface px-4 py-3 text-label text-fg-2 shadow-card">
           <Info size={18} className="mt-0.5 shrink-0 text-icon" />
           <span>{w.messageNote}</span>
         </p>
@@ -170,7 +169,7 @@ function StatsBody({ stats }: { stats: PageStats }) {
           title={w.chartTitle}
           format={formatNumber}
           heading={
-            <h2 id="stats-chart-title" className="text-title-sm text-fg">
+            <h2 id="stats-chart-title" className="text-body text-fg">
               {w.chartTitle}
             </h2>
           }
@@ -195,17 +194,17 @@ export function StatsScreen({ period }: { period: StatsPeriod }) {
   if (!page) return null
 
   let body
-  if (!stats && status === 'loading') body = <ScreenLoader label={t.common.loading} className="mt-5 rounded-card border border-line bg-surface py-16" />
+  if (!stats && status === 'loading') body = <ScreenLoader label={t.common.loading} className="mt-5 rounded-card border border-line bg-surface py-16 shadow-card" />
   else if (!stats) {
     body = (
       <div className="mt-5">
-        <EmptyState art="statsFailed" title={w.failed} body={w.failedBody} action={{ label: w.retry, onClick: retry, qa: 'stats-retry' }} />
+        <EmptyState icon={ChartColumn} title={w.failed} body={w.failedBody} action={{ label: w.retry, onClick: retry, qa: 'stats-retry' }} />
       </div>
     )
   } else if (stats.totals.comments === 0) {
     body = (
       <div data-qa="stats-empty" className="mt-5">
-        <EmptyState art="stats" title={w.emptyTitle} body={w.emptyBody} action={{ label: w.emptyAction, to: '/posts' }} />
+        <EmptyState icon={ChartColumn} title={w.emptyTitle} body={w.emptyBody} action={{ label: w.emptyAction, to: '/posts' }} />
       </div>
     )
   } else body = <StatsBody stats={stats} />

@@ -6,7 +6,7 @@ import { cn } from '../../lib/utils'
 
 /*
  * shadcn/ui's Button, drawn as Welambot's. Everything that can be pressed gives way a little under the finger
- * (a 3% press), so taps feel answered at once.
+ * (a 2% press), so taps feel answered at once.
  */
 
 /**
@@ -14,7 +14,7 @@ import { cn } from '../../lib/utils'
  * people who ask for less motion.
  */
 export const PRESS =
-  'transition-[transform,background-color,color,border-color,box-shadow,opacity] duration-150 ease-soft active:scale-[0.97] active:duration-75 motion-reduce:active:scale-100'
+  'transition-[transform,background-color,color,border-color,box-shadow,opacity] duration-150 ease-soft active:scale-[0.98] active:duration-75 motion-reduce:active:scale-100'
 
 /**
  * The press for large tappable cards (a package, a page in a list): the colour answers, nothing moves, so a
@@ -23,14 +23,20 @@ export const PRESS =
 export const CARD_PRESS = 'transition-[background-color,border-color,box-shadow] duration-150 ease-soft active:duration-75'
 
 /*
- * Shadows are soft and crisp (index.css --shadow-button*): a 1px contact shadow under outlined buttons; solid
- * ones a hairline of light and a soft shadow of their own colour; an inset when pressed. A button that cannot
- * be used now is drawn quiet, in the subtle fill with grey words (not faded, so it stays readable as itself); one
- * that is busy keeps its colours, shows the loading orbit, and takes no second tap.
+ * Every button in the app has one shape: as tall as the device's controls (index.css --wb-control: 40px under a
+ * finger, 36px under a mouse, the height of a text field beside it), 8px corners, 16px of room either side of its
+ * words and never narrower than 96px, so a short label ("New template") is not a stubby block. An icon in it is
+ * 16px, 8px from the words. Only the colour says what kind it is: primary solid blue, secondary white in a
+ * frame, danger the same with red words (mark it data-tone="bad" so its icon is red too), ghost words alone,
+ * destructive solid red (the confirm of a destructive dialog). Shadows are a 1px contact shadow (index.css
+ * --shadow-button*), with a hairline of light on solid ones and an inset when pressed. A button that cannot be
+ * used now is drawn quiet, in the subtle fill with grey words (not faded, so it stays readable as itself); one
+ * that is busy keeps its colours, shows the loading ring, and takes no second tap. `icon` is a square button
+ * holding only an icon.
  */
 export const buttonVariants = cva(
   [
-    'inline-flex h-11 shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-control px-4 text-label',
+    'inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-control text-label [&_svg]:size-4 [&_svg]:shrink-0',
     PRESS,
     'disabled:pointer-events-none disabled:shadow-none aria-busy:pointer-events-none aria-busy:cursor-progress',
   ],
@@ -41,29 +47,34 @@ export const buttonVariants = cva(
         secondary: 'wb-quiet border border-line-strong bg-surface text-fg shadow-button hover:bg-subtle active:bg-tint active:shadow-pressed',
         ghost: 'wb-ghost text-accent-text hover:bg-tint active:bg-tint',
         danger: 'wb-quiet border border-line-strong bg-surface text-danger shadow-button hover:bg-danger-tint active:bg-danger-tint active:shadow-pressed',
-        /* The confirm button of a destructive dialog. */
         destructive: 'wb-solid bg-danger text-bg shadow-button-danger hover:opacity-90 active:opacity-90 active:shadow-pressed',
       },
+      size: {
+        md: 'h-control min-w-24 px-4',
+        icon: 'size-control',
+      },
     },
-    defaultVariants: { variant: 'primary' },
+    defaultVariants: { variant: 'primary', size: 'md' },
   },
 )
 
 export type ButtonVariant = NonNullable<VariantProps<typeof buttonVariants>['variant']>
+export type ButtonSize = NonNullable<VariantProps<typeof buttonVariants>['size']>
 
 /**
  * Class names for anything that looks like a button, links included (shadcn's buttonVariants; disabled looks:
- * index.css, .wb-solid). `extra` is added after them, as it always was.
+ * index.css, .wb-solid). `extra` is added after them, as it always was: where the button sits and how wide it is
+ * (a margin, w-full, flex-1, a wider minimum), never its height, padding, corners or colours.
  */
-export function buttonClass(variant: ButtonVariant = 'primary', extra?: string): string {
-  return cx(buttonVariants({ variant }), extra)
+export function buttonClass(variant: ButtonVariant = 'primary', extra?: string, size: ButtonSize = 'md'): string {
+  return cx(buttonVariants({ variant, size }), extra)
 }
 
 /**
  * A button (shadcn/ui). `asChild` draws its one child (a link) as the button instead; `className` is merged,
  * the last word winning (cn). A plain button does not send a form unless it says type="submit".
  */
-export function Button({ className, variant, asChild = false, type, ...props }: ComponentProps<'button'> & VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
+export function Button({ className, variant, size, asChild = false, type, ...props }: ComponentProps<'button'> & VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
   const Comp = asChild ? Slot.Root : 'button'
-  return <Comp data-slot="button" type={asChild ? undefined : (type ?? 'button')} className={cn(buttonVariants({ variant }), className)} {...props} />
+  return <Comp data-slot="button" type={asChild ? undefined : (type ?? 'button')} className={cn(buttonVariants({ variant, size }), className)} {...props} />
 }

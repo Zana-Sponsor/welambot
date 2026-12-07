@@ -15,13 +15,13 @@ import {
   Power,
   Receipt,
   ScrollText,
-  ShoppingBag,
   Tag,
   Users,
   X,
   type IconComponent,
 } from '../components/icons'
 import { Logo } from '../components/Logo'
+import { ScreenFrame } from '../components/ScreenFrame'
 import { Avatar, buttonClass, Field, IconButton, inputClass } from '../components/ui'
 import { ApiError, currentUser, signIn, signOut, type SignedInUser } from '../data/api'
 import { cx } from '../lib/cx'
@@ -39,7 +39,6 @@ import { OverviewSection } from './admin/Overview'
 import { PackagesSection } from './admin/Packages'
 import { PagesSection } from './admin/Pages'
 import { SalesSection } from './admin/Sales'
-import { ShopSection } from './admin/Shop'
 import { useAdminCore } from './admin/core-text'
 import { useAdminText, type AdminText } from './admin/text'
 
@@ -116,10 +115,10 @@ function Gate({ access, user, onSignedIn, onSignOut }: { access: Access; user: S
         <div className="w-full max-w-[440px] rounded-panel border border-line bg-surface p-6 shadow-card sm:p-8">
           <div className="flex flex-col items-center text-center">
             <Logo variant="mark" height={48} decorative />
-            <h1 id="screen-title" tabIndex={-1} className="mt-5 text-display-sm text-fg outline-none">
+            <h1 id="screen-title" tabIndex={-1} className="mt-5 text-title text-fg outline-none">
               {t.admin.title}
             </h1>
-            {access !== 'denied' && <p className="mt-2 text-body text-fg-2">{core.intro}</p>}
+            {access !== 'denied' && <p className="mt-2 text-label text-fg-2">{core.intro}</p>}
           </div>
           {access === 'checking' && <ScreenLoader label={t.common.loading} className="py-10" />}
           {access === 'signed-out' && <SignInForm onSignedIn={onSignedIn} />}
@@ -168,7 +167,7 @@ function SignInForm({ onSignedIn }: { onSignedIn: (user: SignedInUser) => void }
   return (
     <form onSubmit={submit} data-qa="admin-sign-in" aria-label={core.signInTitle} className="mt-6 flex flex-col gap-4">
       <Field label={core.email}>
-        {({ id }) => <input id={id} type="email" dir="ltr" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} className={cx(inputClass(), 'h-12')} />}
+        {({ id }) => <input id={id} type="email" dir="ltr" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} className={cx(inputClass(), 'h-control')} />}
       </Field>
       <Field label={core.password} error={error ?? undefined}>
         {({ id, describedBy, invalid }) => (
@@ -182,11 +181,11 @@ function SignInForm({ onSignedIn }: { onSignedIn: (user: SignedInUser) => void }
             onChange={(e) => setPassword(e.target.value)}
             aria-describedby={describedBy}
             aria-invalid={invalid || undefined}
-            className={cx(inputClass(invalid), 'h-12')}
+            className={cx(inputClass(invalid), 'h-control')}
           />
         )}
       </Field>
-      <button type="submit" aria-busy={busy} data-qa="admin-sign-in-button" className={buttonClass('primary', 'mt-2 h-12 w-full text-body')}>
+      <button type="submit" aria-busy={busy} data-qa="admin-sign-in-button" className={buttonClass('primary', 'mt-2 w-full')}>
         {busy && <LoaderMark size={22} inverse />}
         {busy ? core.signingIn : core.signIn}
       </button>
@@ -207,7 +206,6 @@ const NAV: readonly { group: keyof AdminText['groups'] | null; items: readonly N
     items: [
       { section: 'accounts', icon: Users },
       { section: 'pages', icon: PanelsTopLeft },
-      { section: 'shop', icon: ShoppingBag },
     ],
   },
   {
@@ -246,15 +244,15 @@ function Console({ section, user, onSignOut, onSignedOut }: { section: AdminSect
   return (
     <ConsoleContext.Provider value={value}>
       {/* Clipped sideways: nothing (a long name, say) can widen a phone's page and push the menu button off it. */}
-      <div data-qa="admin" data-section={section} className="min-h-dvh overflow-x-clip bg-canvas lg:ps-[280px]">
+      <div data-qa="admin" data-section={section} className="min-h-dvh overflow-x-clip bg-canvas lg:ps-[248px]">
         {desktop && (
-          <aside className="fixed inset-y-0 start-0 z-30 w-[280px] overflow-y-auto overscroll-contain border-e border-line bg-surface">{nav()}</aside>
+          <aside className="fixed inset-y-0 start-0 z-30 w-[248px] overflow-y-auto overscroll-contain border-e border-line bg-surface">{nav()}</aside>
         )}
         <ConsoleBar desktop={desktop} user={user} menuOpen={menuOpen} onMenu={() => setMenuOpen(true)} />
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1200px] px-4 pb-20 pt-2 outline-none lg:px-8">
-          <div key={section} className="animate-screen-in">
+          <ScreenFrame key={section}>
             <SectionContent section={section} />
-          </div>
+          </ScreenFrame>
         </main>
         {!desktop && (
           <Drawer open={menuOpen} onClose={() => setMenuOpen(false)} labelledBy={menuTitle} qa="admin-drawer">
@@ -276,13 +274,13 @@ function ConsoleBar({ desktop, user, menuOpen, onMenu }: { desktop: boolean; use
       data-qa="admin-bar"
       className={cx('sticky top-0 z-20 bg-canvas pt-[env(safe-area-inset-top)] transition-[border-color] duration-150', scrolled ? 'border-b border-line' : 'border-b border-transparent')}
     >
-      <div className="mx-auto flex h-14 w-full max-w-[1200px] items-center justify-between px-1.5 lg:h-16 lg:px-5">
+      <div className="mx-auto flex h-13 w-full max-w-[1200px] items-center justify-between px-1.5 lg:px-6">
         {desktop ? (
           <span />
         ) : (
           <IconButton label={a.common.menu} icon={Menu} onClick={onMenu} aria-haspopup="dialog" aria-expanded={menuOpen} data-qa="admin-menu" />
         )}
-        <Link to={adminPath('me')} aria-label={a.sections.me} data-qa="admin-me" className="inline-flex size-11 items-center justify-center rounded-pill hover:bg-subtle">
+        <Link to={adminPath('me')} aria-label={a.sections.me} data-qa="admin-me" className="inline-flex size-control items-center justify-center rounded-control hover:bg-subtle">
           <Avatar name={user.name ?? user.email} size={34} tone={1} />
         </Link>
       </div>
@@ -298,8 +296,6 @@ function SectionContent({ section }: { section: AdminSection }): ReactNode {
       return <AccountsSection />
     case 'pages':
       return <PagesSection />
-    case 'shop':
-      return <ShopSection />
     case 'orders':
       return <OrdersSection />
     case 'sales':
@@ -323,23 +319,23 @@ function ConsoleNav({ section, user, onSignOut, onClose, titleId }: { section: A
   const a = useAdminText()
   return (
     <div className="flex min-h-full flex-col">
-      <div className="flex h-16 shrink-0 items-center justify-between gap-2 pe-1.5 ps-5">
-        <Link to="/admin" aria-label={`Welambot, ${a.sections.overview}`} className="flex h-11 items-center">
+      <div className="flex h-14 shrink-0 items-center justify-between gap-2 pe-2 ps-4">
+        <Link to="/admin" aria-label={`Welambot, ${a.sections.overview}`} className="flex h-control items-center">
           <Logo height={26} decorative />
         </Link>
         <h2 id={titleId} className="sr-only">
           {a.console}
         </h2>
         {onClose && (
-          <button type="button" aria-label={a.common.close} onClick={onClose} data-qa="admin-menu-close" className="inline-flex size-11 items-center justify-center rounded-control hover:bg-subtle">
-            <X size={22} className="text-icon" />
+          <button type="button" aria-label={a.common.close} onClick={onClose} data-qa="admin-menu-close" className="inline-flex size-control items-center justify-center rounded-control hover:bg-subtle">
+            <X size={20} className="text-icon" />
           </button>
         )}
       </div>
       <nav aria-label={a.common.menu} data-qa="admin-nav" className="flex-1 px-3 pb-4">
         {NAV.map(({ group, items }) => (
           <div key={group ?? 'top'} className="mt-4 first:mt-1">
-            {group && <p className="px-3 pb-1.5 text-caption text-fg-3">{a.groups[group]}</p>}
+            {group && <p className="px-2.5 pb-1 text-caption text-fg-3">{a.groups[group]}</p>}
             <ul className="flex flex-col gap-0.5">
               {items.map((item) => {
                 const Icon = item.icon
@@ -352,11 +348,11 @@ function ConsoleNav({ section, user, onSignOut, onClose, titleId }: { section: A
                       data-qa="admin-nav-item"
                       data-section={item.section}
                       className={cx(
-                        'flex h-12 items-center gap-3 rounded-control px-3 text-body transition-colors duration-100',
+                        'relative flex h-row items-center gap-2.5 rounded-control px-2.5 text-label transition-colors duration-100',
                         active ? 'bg-tint text-accent-text' : 'text-fg hover:bg-subtle',
                       )}
                     >
-                      <Icon size={20} className={cx('shrink-0', active ? 'text-accent dark:text-accent-text' : 'text-icon')} />
+                      <Icon size={18} className={cx('shrink-0', active ? 'text-accent dark:text-accent-text' : 'text-icon')} />
                       {a.sections[item.section]}
                     </Link>
                   </li>
@@ -381,7 +377,7 @@ function ConsoleNav({ section, user, onSignOut, onClose, titleId }: { section: A
         </div>
         <div className="mt-3 flex items-center gap-2">
           <LanguageSelect className="min-w-0 flex-1 [&>select]:w-full" />
-          <button type="button" onClick={onSignOut} data-qa="admin-sign-out" className={buttonClass('secondary', 'px-3')}>
+          <button type="button" onClick={onSignOut} data-qa="admin-sign-out" className={buttonClass('secondary')}>
             <LogOut size={18} className="text-icon rtl:-scale-x-100" />
             {a.common.signOut}
           </button>

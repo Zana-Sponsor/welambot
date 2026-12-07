@@ -62,6 +62,24 @@ export interface PlansMessages {
     /** A purchase's summary: it was bought with a special offer. */
     label: string
   }
+  /** The weekly offer («ئۆفەری تایبەت بۆتۆ!»): its card over the packages, and its lines in the order summary. */
+  weekly: {
+    title: string
+    /** Under the title: how much off every package. */
+    body: (percent: number) => string
+    /** Over the countdown. */
+    endsIn: string
+    hours: string
+    minutes: string
+    seconds: string
+    /** The time left as a screen reader says it (each minute). */
+    left: (hours: number, minutes: number) => string
+    /** Under the countdown: its day and time. */
+    until: (when: string) => string
+    /** The order summary: the usual price, then what is taken off it. */
+    listPrice: string
+    discount: (percent: number) => string
+  }
   receipt: {
     title: string
     number: string
@@ -88,8 +106,8 @@ const ckb: PlansMessages = {
     perMonth: (price) => `${price} بۆ هەر مانگێک`,
   },
   history: {
-    empty: 'هێشتا هیچ کڕینێکت نەکردووە',
-    emptyBody: 'هەموو کڕینەکانی ئەم پەیجە لێرە تۆمار دەکرێن.',
+    empty: 'هێشتا هیچ کڕینێک نییە',
+    emptyBody: 'کڕینەکانی ئەم پەیجە لێرە دەردەکەون.',
     emptyAction: 'بینینی پاکێجەکان',
     count: 'کڕینەکان',
     total: 'کۆی پارەدراو',
@@ -118,6 +136,18 @@ const ckb: PlansMessages = {
     note: 'دوای پارەدان، مانگەکان دەخرێنە سەر کۆتایی پلانە چالاکەکەت.',
     label: 'ئۆفەر',
   },
+  weekly: {
+    title: 'ئۆفەری تایبەت بۆتۆ!',
+    body: (percent) => `داشکاندنی ${percent}% لە هەموو پاکێجەکان`,
+    endsIn: 'کۆتایی دێت لە',
+    hours: 'کاتژمێر',
+    minutes: 'خولەک',
+    seconds: 'چرکە',
+    left: (hours, minutes) => `ئۆفەرەکە ${hours} کاتژمێر و ${minutes} خولەکی ماوە`,
+    until: (when) => `تا ${when}`,
+    listPrice: 'نرخی پاکێج',
+    discount: (percent) => `داشکاندن ${percent}%`,
+  },
   receipt: {
     title: 'پوختەی کڕین',
     number: 'ژمارەی داواکاری',
@@ -126,7 +156,7 @@ const ckb: PlansMessages = {
     method: 'شێوازی پارەدان',
     methods: { cash: 'نەختینە', transfer: 'گواستنەوەی بانکی', fib: 'FIB', fastpay: 'FastPay', zaincash: 'ZainCash', card: 'کارتی بانکی', gift: 'دیاری' },
     notFound: 'ئەم کڕینە نەدۆزرایەوە.',
-    notFoundBody: 'لەوانەیە هی پەیجێکی تر بێت؛ کڕینەکانی ئەم پەیجە لە مێژووی کڕیندان.',
+    notFoundBody: 'لەوانەیە هی پەیجێکی تر بێت.',
     support: 'پشتگیری',
   },
 }
@@ -144,8 +174,8 @@ const ar: PlansMessages = {
     perMonth: (price) => `${price} لكل شهر`,
   },
   history: {
-    empty: 'لم تقم بأي عملية شراء بعد',
-    emptyBody: 'تُسجَّل هنا جميع مشتريات هذه الصفحة.',
+    empty: 'لا توجد مشتريات بعد',
+    emptyBody: 'تظهر مشتريات هذه الصفحة هنا.',
     emptyAction: 'عرض الباقات',
     count: 'المشتريات',
     total: 'إجمالي المدفوع',
@@ -174,6 +204,18 @@ const ar: PlansMessages = {
     note: 'بعد الدفع، تُضاف الأشهر إلى نهاية خطتك الحالية.',
     label: 'العرض',
   },
+  weekly: {
+    title: 'عرض خاص لك!',
+    body: (percent) => `خصم ${percent}% على كل الباقات`,
+    endsIn: 'ينتهي خلال',
+    hours: 'ساعة',
+    minutes: 'دقيقة',
+    seconds: 'ثانية',
+    left: (hours, minutes) => `يتبقى على العرض ${hours} ساعة و${minutes} دقيقة`,
+    until: (when) => `حتى ${when}`,
+    listPrice: 'سعر الباقة',
+    discount: (percent) => `خصم ${percent}%`,
+  },
   receipt: {
     title: 'ملخص الشراء',
     number: 'رقم الطلب',
@@ -182,7 +224,7 @@ const ar: PlansMessages = {
     method: 'طريقة الدفع',
     methods: { cash: 'نقدًا', transfer: 'تحويل بنكي', fib: 'FIB', fastpay: 'FastPay', zaincash: 'ZainCash', card: 'بطاقة مصرفية', gift: 'هدية' },
     notFound: 'لم يُعثر على هذا الشراء.',
-    notFoundBody: 'ربما يخصّ صفحة أخرى؛ مشتريات هذه الصفحة في سجل المشتريات.',
+    notFoundBody: 'ربما يخصّ صفحة أخرى.',
     support: 'الدعم',
   },
 }
@@ -200,8 +242,8 @@ const en: PlansMessages = {
     perMonth: (price) => `${price} per month`,
   },
   history: {
-    empty: 'You have not made any purchases yet',
-    emptyBody: 'Every purchase for this page is recorded here.',
+    empty: 'No purchases yet',
+    emptyBody: 'This page’s purchases show up here.',
     emptyAction: 'See packages',
     count: 'Purchases',
     total: 'Total paid',
@@ -230,6 +272,18 @@ const en: PlansMessages = {
     note: 'Once paid, the months go on the end of your current plan.',
     label: 'Offer',
   },
+  weekly: {
+    title: 'A special offer for you!',
+    body: (percent) => `${percent}% off every package`,
+    endsIn: 'Ends in',
+    hours: 'Hours',
+    minutes: 'Minutes',
+    seconds: 'Seconds',
+    left: (hours, minutes) => `${hours} hours and ${minutes} minutes left on the offer`,
+    until: (when) => `Until ${when}`,
+    listPrice: 'Package price',
+    discount: (percent) => `${percent}% off`,
+  },
   receipt: {
     title: 'Purchase summary',
     number: 'Order number',
@@ -238,7 +292,7 @@ const en: PlansMessages = {
     method: 'Payment method',
     methods: { cash: 'Cash', transfer: 'Bank transfer', fib: 'FIB', fastpay: 'FastPay', zaincash: 'ZainCash', card: 'Bank card', gift: 'Gift' },
     notFound: 'This purchase was not found.',
-    notFoundBody: 'It may belong to another page; this page’s purchases are in the purchase history.',
+    notFoundBody: 'It may belong to another page.',
     support: 'Support',
   },
 }

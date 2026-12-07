@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { Send, Trash2 } from '../../components/icons'
-import { Field, inputClass, Segmented, toast } from '../../components/ui'
+import { Megaphone, Send, Trash2 } from '../../components/icons'
+import { Field, inputClass, Segmented, TextArea, toast } from '../../components/ui'
 import { cx } from '../../lib/cx'
 import { admin, type AdminUser, type Notice } from './api'
 import { AccountPicker, BusyButton, Confirm, FormError, ListState, LoadMore, Panel, personName, SectionHeader, useDates, usePaged, useProblem } from './kit'
@@ -33,7 +33,7 @@ export function NoticesSection() {
         />
         <Panel title={a.notices.history} qa="admin-notices">
           <div className="p-4 sm:p-5">
-            <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.notices.empty} emptyBody={a.notices.emptyBody} onRetry={list.reload} art="notices">
+            <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.notices.empty} emptyBody={a.notices.emptyBody} onRetry={list.reload} icon={Megaphone}>
               <ul className="flex flex-col divide-y divide-line">
                 {list.items.map((notice) => (
                   <NoticeRow key={notice.id} notice={notice} who={notice.audience === 'all' ? a.notices.toAll : a.notices.toOne(personName(list.people, notice.userId, a))} by={personName(list.people, notice.createdBy, a)} onDeleted={() => list.setItems((items) => items.filter((item) => item.id !== notice.id))} />
@@ -56,7 +56,7 @@ function NoticeRow({ notice, who, by, onDeleted }: { notice: Notice; who: string
   return (
     <li data-qa="notice-row" className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
       <div className="min-w-0 flex-1">
-        <p className="text-body text-fg">
+        <p className="text-label text-fg">
           <bdi>{notice.title}</bdi>
         </p>
         <p className="mt-0.5 whitespace-pre-line break-words text-label text-fg-2">
@@ -66,7 +66,7 @@ function NoticeRow({ notice, who, by, onDeleted }: { notice: Notice; who: string
           <bdi>{who}</bdi> · {dates.dateTime(notice.createdAt)} · <bdi>{a.common.by(by)}</bdi>
         </p>
       </div>
-      <button type="button" aria-label={`${a.notices.delete}: ${notice.title}`} onClick={() => setAsk(true)} data-qa="notice-delete" data-tone="bad" className="-me-2 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-danger hover:bg-danger-tint">
+      <button type="button" aria-label={`${a.notices.delete}: ${notice.title}`} onClick={() => setAsk(true)} data-qa="notice-delete" data-tone="bad" className="-me-2 inline-flex size-control shrink-0 items-center justify-center rounded-control text-danger hover:bg-danger-tint">
         <Trash2 size={18} />
       </button>
       <Confirm
@@ -138,11 +138,11 @@ function Compose({ onSent }: { onSent: (notice: Notice, to: AdminUser | null) =>
         />
         {audience === 'user' && <AccountPicker label={a.notices.customer} value={to} onChange={setTo} role="user" qa="notice-customer" />}
         <Field label={a.notices.title}>
-          {({ id }) => <input id={id} required maxLength={TITLE_MAX} value={title} onChange={(e) => setTitle(e.target.value)} data-qa="notice-title" className={cx(inputClass(), 'h-12')} />}
+          {({ id }) => <input id={id} required maxLength={TITLE_MAX} value={title} onChange={(e) => setTitle(e.target.value)} data-qa="notice-title" className={cx(inputClass(), 'h-control')} />}
         </Field>
         <Field label={a.notices.body} hint={`\u2066${body.length} / ${BODY_MAX}\u2069`}>
           {({ id, describedBy }) => (
-            <textarea id={id} required rows={5} maxLength={BODY_MAX} value={body} aria-describedby={describedBy} onChange={(e) => setBody(e.target.value)} data-qa="notice-body" className={cx(inputClass(), 'min-h-32 py-3')} />
+            <TextArea id={id} required maxLength={BODY_MAX} value={body} aria-describedby={describedBy} onChange={(e) => setBody(e.target.value)} data-qa="notice-body" />
           )}
         </Field>
         <FormError text={error} />

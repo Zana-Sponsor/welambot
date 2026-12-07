@@ -32,13 +32,12 @@ export interface StatsMessages {
   failed: string
   failedBody: string
   retry: string
-  /** What the comments asked (the templates' questions), and how many asked to order. */
+  /** What the comments asked (the templates' questions). */
   askedTitle: string
   askedHint: string
   topics: Record<'price' | 'address' | 'delivery' | 'phone' | 'hours' | 'size' | 'custom', string>
   /** A question taken out of its template since. */
   removedTopic: string
-  orders: string
   share: (percent: string) => string
 }
 
@@ -61,17 +60,16 @@ const ckb: StatsMessages = {
   replies: (count) => `${count} وەڵام`,
   post: 'پۆست',
   emptyTitle: 'هێشتا هیچ ئامارێک نییە',
-  emptyBody: 'ئامارەکان دوای چالاککردنی وەڵامدانەوەی ئۆتۆماتیکی پیشان دەدرێن.',
+  emptyBody: 'دوای چالاککردنی وەڵامدانەوە دەردەکەون.',
   emptyAction: 'بینینی پۆستەکان',
-  messageNote: 'فەیسبووک نامەی تایبەت تەنها بۆ پرۆفایلی کەسی دەنێرێت، یەک جار بۆ هەر کۆمێنتێک و لە ماوەی 7 ڕۆژدا.',
-  failed: 'ئامارەکان بار نەبوون؛ تکایە دووبارە هەوڵ بدەرەوە.',
-  failedBody: 'ئەگەر دووبارە بووەوە، پەیوەندی ئینتەرنێتەکەت بپشکنە.',
+  messageNote: 'نامەی تایبەت تەنها بۆ پرۆفایلی کەسی دەچێت، یەک جار بۆ هەر کۆمێنتێک.',
+  failed: 'ئامارەکان بار نەبوون',
+  failedBody: 'پەیوەندی ئینتەرنێتەکەت بپشکنە.',
   retry: 'دووبارە هەوڵبدەوە',
   askedTitle: 'کۆمێنتەکان لەسەر چی بوون',
   askedHint: 'بەپێی پرسیارەکانی قاڵبەکانت',
   topics: { price: 'نرخ', address: 'ناونیشان', delivery: 'گەیاندن', phone: 'ژمارەی پەیوەندی', hours: 'کاتی کار', size: 'قەبارە و ڕەنگ', custom: 'پرسیاری تایبەت' },
   removedTopic: 'پرسیارێکی سڕاوە',
-  orders: 'داواکردن',
   share: (percent) => `${percent}%`,
 }
 
@@ -94,17 +92,16 @@ const ar: StatsMessages = {
   replies: (count) => `الردود: ${count}`,
   post: 'منشور',
   emptyTitle: 'لا توجد إحصاءات بعد',
-  emptyBody: 'تظهر الإحصاءات بعد تفعيل الرد التلقائي.',
+  emptyBody: 'تظهر بعد تفعيل الرد التلقائي.',
   emptyAction: 'عرض المنشورات',
-  messageNote: 'يرسل فيسبوك الرسالة الخاصة إلى الحسابات الشخصية فقط، مرة واحدة لكل تعليق وخلال 7 أيام.',
-  failed: 'تعذّر تحميل الإحصاءات؛ يرجى المحاولة مرة أخرى.',
-  failedBody: 'إذا تكرّر ذلك، فتحقّق من اتصالك بالإنترنت.',
+  messageNote: 'تُرسل الرسالة الخاصة للحسابات الشخصية فقط، مرة لكل تعليق.',
+  failed: 'تعذّر تحميل الإحصاءات',
+  failedBody: 'تحقّق من اتصالك بالإنترنت.',
   retry: 'إعادة المحاولة',
   askedTitle: 'عمّ سألت التعليقات',
   askedHint: 'حسب أسئلة قوالبك',
   topics: { price: 'السعر', address: 'العنوان', delivery: 'التوصيل', phone: 'رقم التواصل', hours: 'أوقات الدوام', size: 'القياس واللون', custom: 'سؤال خاص' },
   removedTopic: 'سؤال محذوف',
-  orders: 'طلب الشراء',
   share: (percent) => `${percent}%`,
 }
 
@@ -127,17 +124,16 @@ const en: StatsMessages = {
   replies: (count) => `${count} replies`,
   post: 'Post',
   emptyTitle: 'No statistics yet',
-  emptyBody: 'Statistics appear once automatic replies are turned on.',
+  emptyBody: 'They appear once replies are turned on.',
   emptyAction: 'View posts',
-  messageNote: 'Facebook sends private messages only to personal profiles, once per comment and within 7 days.',
-  failed: 'The statistics could not be loaded; please try again.',
-  failedBody: 'If this keeps happening, check your internet connection.',
+  messageNote: 'Private messages go only to personal profiles, once per comment.',
+  failed: 'The statistics could not load',
+  failedBody: 'Check your internet connection.',
   retry: 'Try again',
   askedTitle: 'What comments asked about',
   askedHint: 'By your templates’ questions',
   topics: { price: 'Price', address: 'Address', delivery: 'Delivery', phone: 'Contact number', hours: 'Opening hours', size: 'Size and colour', custom: 'Your own question' },
   removedTopic: 'A removed question',
-  orders: 'Ordering',
   share: (percent) => `${percent}%`,
 }
 

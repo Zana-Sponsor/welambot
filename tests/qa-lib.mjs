@@ -327,6 +327,8 @@ export async function openPage({
   api,
   /** The browser as a phone says it is (an Android phone, say); none: the headless browser's own. */
   userAgent,
+  /** The template editor: 'full' (the preview open) or 'plain' (a first visit: the preview closed). */
+  editor = 'full',
 } = {}) {
   const mobile = width < 1024
   const context = await ctx.browser.newContext({
@@ -340,12 +342,15 @@ export async function openPage({
     ...(userAgent ? { userAgent } : {}),
   })
   await context.addInitScript(
-    ({ lang, theme }) => {
+    ({ lang, theme, editor }) => {
       if (sessionStorage.getItem('qa-seeded')) return
       localStorage.setItem('welambot.settings', JSON.stringify({ lang, theme, sidebarCollapsed: false }))
+      // The template editor as a device that looks at the preview left it: the preview open. `editor: 'plain'`:
+      // as a first visit finds it, the preview closed.
+      if (editor !== 'plain') localStorage.setItem('welambot.editor', JSON.stringify({ preview: true }))
       sessionStorage.setItem('qa-seeded', '1')
     },
-    { lang, theme },
+    { lang, theme, editor },
   )
   if (init) await context.addInitScript(init)
   const db = api ? await api.attach(context) : await standInDatabase(context, dbOptions)
@@ -459,7 +464,7 @@ export async function frames(page, action, ms = 900) {
 // ---------------------------------------------------------------- design tokens the audit allows
 // Every colour on screen must be one of these (from src/styles/index.css), in light or dark.
 export const PALETTE = {
-  light: ['#ffffff', '#f5f8fc', '#edf4ff', '#e3e8ef', '#cdd5df', '#101828', '#475467', '#5d677a', '#0866ff', '#005aee', '#004ddc', '#0041cb', '#0757d9', '#3a8dff', '#b42318', '#fef3f2', '#b54708', '#fffaeb', '#8a94a6', '#d92d20', 'rgba(8,12,20,0.6)'],
+  light: ['#ffffff', '#f6f7f9', '#edf4ff', '#e4e7ec', '#d0d5dd', '#101828', '#475467', '#5d677a', '#0866ff', '#005aee', '#004ddc', '#0041cb', '#0757d9', '#3a8dff', '#b42318', '#fef3f2', '#b54708', '#fffaeb', '#8a94a6', '#d92d20', 'rgba(8,12,20,0.6)'],
   dark: ['#0b111b', '#0f1724', '#131d2c', '#10284d', '#223044', '#34445c', '#e6ebf2', '#b4bdca', '#9aa4b3', '#0866ff', '#005aee', '#004ddc', '#0041cb', '#7db1ff', '#6aa6ff', '#ffffff', '#ff7a6e', '#33191a', '#f5b94f', '#2a2112', '#7b879a', '#d92d20', 'rgba(0,0,0,0.72)'],
   // Overlays drawn on top of artwork (reel play button, remove-image button).
   shared: ['rgba(16,24,40,0.6)', 'rgba(16,24,40,0.7)', '#ffffff'],
@@ -476,7 +481,7 @@ export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 
   // a scheduled post's clock, the sign-in mark (until the official Facebook file is added), FAQ chevrons
   'clock', 'log-in', 'chevron-down',
   // one icon per landing feature, so each reads at a glance
-  'shuffle', 'flag', 'arrow-left-right', 'languages',
+  'shuffle', 'flag', 'arrow-left-right',
   // each package's badge (solid: gift, star, crown, gem), and the posts-at-once line of its features
   'gift', 'star', 'crown', 'gem', 'file-text',
   // statistics: one icon per figure, and the note on private messages; a paused screen's mark; the order
@@ -486,13 +491,20 @@ export const CONTENT_ICONS = ['check', 'x', 'plus', 'image-plus', 'arrow-left', 
   'chart-column', 'layout-template', 'clapperboard', 'search', 'receipt',
   // a plan's last days (the hourglass in the plan card's note)
   'hourglass',
-  // Profile: the kind of each signed-in device, signing one out, clearing the cache, stopping every post
-  'smartphone', 'tablet', 'monitor', 'log-out', 'brush-cleaning', 'circle-pause',
-  // the template editor's paid parts (questions, the order form, the plans' lock); Orders (its empty states, a
-  // buyer's city, the Excel download)
-  'message-circle-question', 'clipboard-list', 'lock', 'shopping-bag', 'map-pin', 'download',
-  // the message composer: recording and playing a voice, moving a part, uploading a file, copying a product
-  'mic', 'pause', 'square', 'arrow-up', 'arrow-down', 'upload', 'trash-2', 'copy']
+  // Profile's rows (signing out, the language, the theme)
+  'log-out', 'languages', 'sun-moon',
+  // the plans' lock (in the message builder); an offer's sign (the weekly offer's card, an admin's offer's card, the
+  // order summary's band)
+  'lock', 'tag',
+  // the message composer: recording and playing a voice, moving a part, uploading a file, taking a part out
+  'mic', 'pause', 'square', 'arrow-up', 'arrow-down', 'upload', 'trash-2',
+  // a template card's two actions: edit (and delete, the composer's trash-2)
+  'pencil',
+  // the free plan offered on Home: its button's sparkle
+  'sparkles',
+  // a post card and the reply preview, as the platforms lay a post out: Instagram's heart, the way to the post
+  // itself; the marks of empty places (a page to choose, activity, a failure)
+  'heart', 'heart-active', 'external-link', 'flag', 'activity', 'triangle-alert']
 
 // ---------------------------------------------------------------- in-page audit
 export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
@@ -638,8 +650,10 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
     })
     .map(describe)
 
-  // Soft corners from one scale (index.css --radius-*): 6, 12, 16 or 24 px, or a pill. Anything else is off-scale.
-  const RADII = [6, 12, 16, 24]
+  // Corners from one scale (index.css --radius-*): 6 px (tags and small marks), 8 px (buttons, fields, rows),
+  // 10 px (cards), 12 px (sheets, dialogs, menus), 16 px (a chat bubble in the reply preview) or a pill.
+  // Anything else is off-scale.
+  const RADII = [6, 8, 10, 12, 16]
   const rounded = []
   // Every colour from the palette (artwork and videos excepted).
   const offPalette = new Map()
@@ -677,14 +691,36 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
   const offColorIcons = icons
     .filter((s) => {
       const c = parse(style(s).color)
-      // A status icon (in a pill or a mark that says good, waiting or bad) takes its status colour from the palette.
-      if (s.closest('[data-tone]')) return !inPalette(c)
+      // A status icon (in a pill or a mark that says good, waiting or bad) takes its status colour from the palette;
+      // so do the reply preview's, drawn as the platforms draw theirs (grey, a liked heart red).
+      if (s.closest('[data-tone], [data-qa=reply-preview]')) return !inPalette(c)
       return !iconTokens.some((t) => Math.abs(t.r - c.r) <= 3 && Math.abs(t.g - c.g) <= 3 && Math.abs(t.b - c.b) <= 3)
     })
     .map((s) => `${s.dataset.icon} ${style(s).color}`)
-  // Outline icons are drawn with a 2px stroke; the only solid ones are the package badges.
-  const solidBadge = (s) => s.dataset.style === 'solid' && Boolean(s.closest('[data-qa=package-icon]'))
+  // Outline icons are drawn with a 2px stroke; the only solid ones are the package badges and the pages' Paid/Free
+  // badges (the same glyphs: the crown, the gift).
+  const solidBadge = (s) => s.dataset.style === 'solid' && Boolean(s.closest('[data-qa=package-icon], [data-qa=plan-badge]'))
   const offStroke = icons.filter((s) => s.getAttribute('stroke-width') !== '2' && !solidBadge(s) && !(s.dataset.icon === 'check' && s.closest('[data-qa=check], [data-qa=selected]'))).length
+
+  // Buttons have one shape everywhere (components/ui/button.tsx): as tall as the device's controls, 8px corners,
+  // 16px either side of the words and at least 96px wide (a square when it holds an icon alone), its icons 16px.
+  const control = parseFloat(style(document.documentElement).getPropertyValue('--wb-control'))
+  const offButtons = []
+  for (const el of document.querySelectorAll('.wb-solid, .wb-quiet, .wb-ghost')) {
+    if (el.closest('[inert]') || invisible(el) || hiddenForAll(el) || srOnly(el)) continue
+    const s = style(el)
+    const r = rectOf(el)
+    const square = Math.abs(r.width - r.height) < 0.5
+    const iconSizes = [...el.querySelectorAll('svg')].filter((svg) => !invisible(svg)).map((svg) => Math.round(svg.getBoundingClientRect().width))
+    const wrong = [
+      Math.abs(r.height - control) > 0.5 && `height ${Math.round(r.height)}`,
+      s.borderTopLeftRadius !== '8px' && `corners ${s.borderTopLeftRadius}`,
+      !square && (s.paddingInlineStart !== '16px' || s.paddingInlineEnd !== '16px') && `sides ${s.paddingInlineStart}/${s.paddingInlineEnd}`,
+      !square && r.width < 95.5 && `width ${Math.round(r.width)}`,
+      iconSizes.some((size) => size !== 16) && `icons ${iconSizes.join('/')}`,
+    ].filter(Boolean)
+    if (wrong.length) offButtons.push(`${describe(el)} ${wrong.join(', ')}`)
+  }
 
   const box = (sel) => {
     const el = document.querySelector(sel)
@@ -707,6 +743,7 @@ export function auditInPage({ minTarget, palette, iconColors, contentIcons }) {
     unnamed,
     truncated,
     rounded,
+    buttons: offButtons,
     offPalette: [...offPalette.entries()].map(([k, v]) => `${k} on ${v}`),
     icons: { total: icons.length, names: [...new Set(icons.map((s) => s.dataset.icon))], misplaced: misplacedIcons, offColor: offColorIcons, offStroke },
     // Pictures (a post's, a page's) sit in a [data-qa=picture] box with the Welambot mark: those are content.

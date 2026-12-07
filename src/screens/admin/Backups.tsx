@@ -141,7 +141,7 @@ export function BackupsSection() {
       {!info && load.error && (
         <Panel qa="admin-load-failed">
           <div className="flex flex-wrap items-center justify-between gap-3 p-5">
-            <p role="alert" className="text-body text-danger">{load.error}</p>
+            <p role="alert" className="text-label text-danger">{load.error}</p>
             <button type="button" onClick={load.reload} className={buttonClass('secondary')}>
               {a.common.retry}
             </button>
@@ -150,14 +150,14 @@ export function BackupsSection() {
       )}
       {info && !info.available && (
         <Panel qa="backups-unavailable">
-          <p className="p-5 text-body text-fg-2">{b.unavailable}</p>
+          <p className="p-5 text-label text-fg-2">{b.unavailable}</p>
         </Panel>
       )}
       {info?.available && !state && (
         <Panel qa="backups-preparing">
           <div className="flex items-center gap-3 p-5">
             <LoaderMark size={24} />
-            <p className="text-body text-fg-2">{b.preparing}</p>
+            <p className="text-label text-fg-2">{b.preparing}</p>
           </div>
         </Panel>
       )}
@@ -189,7 +189,7 @@ export function BackupsSection() {
                     </span>
                     {/* An image's name has no spaces: it breaks anywhere rather than widen the row. */}
                     <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                      <p className="text-body text-fg">{item.at ? dates.dateTime(item.at) : item.name}</p>
+                      <p className="text-label text-fg">{item.at ? dates.dateTime(item.at) : item.name}</p>
                       <p className="mt-0.5 text-caption text-fg-3">
                         {b.imageKinds[item.kind]} · <bdi dir="ltr">{item.name}</bdi>
                       </p>
@@ -221,7 +221,7 @@ export function BackupsSection() {
                     <Database size={20} className="text-icon" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-body text-fg">{dates.dateTime(item.at)}</p>
+                    <p className="text-label text-fg">{dates.dateTime(item.at)}</p>
                     <p className="mt-0.5 text-caption text-fg-3">
                       {b.backupKinds[item.kind] ?? item.kind} · <bdi dir="ltr">{size(item.bytes)}</bdi>
                     </p>
@@ -232,7 +232,7 @@ export function BackupsSection() {
             </ul>
             {backups.length > SHOWN && !allBackups && (
               <div className="border-t border-line px-4 py-3 sm:px-5">
-                <button type="button" onClick={() => setAllBackups(true)} data-qa="backups-show-all" className={buttonClass('ghost', 'px-2')}>
+                <button type="button" onClick={() => setAllBackups(true)} data-qa="backups-show-all" className={buttonClass('ghost')}>
                   {b.showAll(backups.length)}
                 </button>
               </div>
@@ -276,12 +276,12 @@ export function BackupsSection() {
 }
 
 /**
- * A row's restore button: its word and icon; on narrow phones the icon alone (44px, named for screen readers
- * with the date it goes back to), so the date beside it keeps one line.
+ * A row's restore button: its word and icon; on narrow phones the icon alone (a square as tall as the other
+ * buttons, named for screen readers with the date it goes back to), so the date beside it keeps one line.
  */
 function RestoreButton({ label, detail, disabled, qa, onClick }: { label: string; detail: string; disabled: boolean; qa: string; onClick: () => void }) {
   return (
-    <button type="button" disabled={disabled} onClick={onClick} aria-label={`${label}: ${detail}`} title={label} data-qa={qa} className={buttonClass('secondary', 'w-11 px-0 min-[440px]:w-auto min-[440px]:px-3')}>
+    <button type="button" disabled={disabled} onClick={onClick} aria-label={`${label}: ${detail}`} title={label} data-qa={qa} className={buttonClass('secondary', 'min-[440px]:w-auto min-[440px]:min-w-24 min-[440px]:px-4', 'icon')}>
       <RotateCcw size={18} className="text-icon" />
       <span className="hidden min-[440px]:inline" aria-hidden="true">
         {label}
@@ -307,7 +307,7 @@ function StatusPanel({ info, offline }: { info: Backups; offline: boolean }) {
           <div className="flex items-center gap-3" data-qa="backups-running" data-action={running?.action ?? waiting?.action}>
             <LoaderMark size={24} />
             <div className="min-w-0 [overflow-wrap:anywhere]">
-              <p className="text-body text-fg">{running ? (b.running[running.action as keyof typeof b.running] ?? b.waiting) : b.waiting}</p>
+              <p className="text-label text-fg">{running ? (b.running[running.action as keyof typeof b.running] ?? b.waiting) : b.waiting}</p>
               {running?.startedAt && (
                 <p className="text-caption text-fg-3">
                   <When iso={running.startedAt} /> · {a.common.by(personName(info.people, running.by, a))}
@@ -429,7 +429,7 @@ function RestoreDialog({
             </p>
           </div>
         </div>
-        <p className="text-body text-fg-2">{image ? b.restoreImageBody(when) : b.restoreDataBody(when)}</p>
+        <p className="text-label text-fg-2">{image ? b.restoreImageBody(when) : b.restoreDataBody(when)}</p>
         <Field label={b.typeYes} hint={b.typeYesHint}>
           {({ id, describedBy }) => (
             <input
@@ -442,7 +442,7 @@ function RestoreDialog({
               spellCheck={false}
               aria-describedby={describedBy}
               data-qa="backups-restore-word"
-              className={cx(inputClass(), 'h-12 max-w-[240px] font-medium tracking-wider')}
+              className={cx(inputClass(), 'h-control max-w-[240px] font-medium tracking-wider')}
             />
           )}
         </Field>
@@ -514,13 +514,13 @@ function ServerReturning({ image, onFailed }: { image: ImageItem; onFailed: (las
       <Panel qa="backups-returning" className="w-full max-w-[560px]">
         <div className="flex flex-col items-center gap-4 p-6 text-center sm:p-8" data-phase={phase}>
           <LoaderMark size={48} />
-          <h1 id="screen-title" tabIndex={-1} className="text-title text-fg outline-none">
+          <h1 id="screen-title" tabIndex={-1} className="text-title-sm text-fg outline-none">
             {b.returnTitle}
           </h1>
           <p className="text-label text-fg">
             {image.at ? dates.dateTime(image.at) : ''} · <bdi dir="ltr">{image.name}</bdi>
           </p>
-          <p className="text-body text-fg-2">{b.returnText}</p>
+          <p className="text-label text-fg-2">{b.returnText}</p>
           <p role="status" className="text-label text-accent-text" data-qa="backups-returning-phase">
             {phase === 'asked' ? b.returnAsked : phase === 'down' ? b.returnDown : b.returnUp}
           </p>

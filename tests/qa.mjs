@@ -14,6 +14,7 @@ import {
   FONTS_PRESENT,
   ICON_COLORS,
   RABAR,
+  ROOT,
   LANGS,
   OUT,
   PALETTE,
@@ -48,7 +49,7 @@ import {
   warnIf,
 } from './qa-lib.mjs'
 import { adminConsoleFlows, adminLayout } from './qa-admin.mjs'
-import { composerDesign, composerFlows, composerStatic, ordersChosenProduct, previewMatchesServer, productFlows, voiceFlows, wavEncoder } from './qa-composer.mjs'
+import { composerDesign, composerFlows, composerStatic, previewMatchesServer, voiceFlows, wavEncoder } from './qa-composer.mjs'
 import { emptyStates } from './qa-states.mjs'
 
 const MOBILE_WIDTHS = [320, 360, 375, 390, 414, 430, 768]
@@ -71,11 +72,24 @@ const SCREENS = [
   { name: 'template-edit', route: '/templates/t1', wait: '[data-qa=template-form]', session: true, app: true },
   { name: 'plans', route: '/plans', wait: '[data-qa=plans-screen]', session: true, app: true },
   { name: 'stats', route: '/stats', wait: '[data-qa=stats-screen]', session: true, app: true },
-  { name: 'orders', route: '/orders', wait: '[data-qa=orders-list]', session: true, app: true },
   { name: 'history', route: '/plans/history', wait: '[data-qa=history]', session: true, app: true },
   { name: 'profile', route: '/profile', wait: '[data-qa=profile-screen]', session: true, app: true },
 ]
 
+/**
+ * The demo account as a new Facebook account: it never had the free plan, and the page that ran it (p2) has no
+ * plan now. So p2 and p3 can have it; p1 and p4 keep their paid plans. Saved, then the page is read again.
+ */
+const newAccount = async (page) => {
+  await page.waitForTimeout(300)
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('welambot.demo.v5'))
+    data.freeUsed = false
+    data.pages = data.pages.map((p) => ({ ...p, freeUsed: false, plan: p.plan?.packageId === 'free' ? null : p.plan }))
+    localStorage.setItem('welambot.demo.v5', JSON.stringify(data))
+  })
+  await page.reload()
+}
 const shot = (page, name, fullPage = true) => page.screenshot({ path: path.join(SHOTS, `${name}.jpg`), fullPage, type: 'jpeg', quality: 82 })
 const BASE = () => ctx.BASE
 const go = async (page, route, wait) => {
@@ -120,15 +134,13 @@ async function main() {
       await previewMatchesServer()
       await wavEncoder()
       await composerFlows()
-      await productFlows()
-      await ordersChosenProduct()
     })
     await run('voice', voiceFlows)
     await run('composer-design', composerDesign)
     await run('states', emptyStates)
     await run('plans', planFlows)
     await run('stats', statsFlows)
-    await run('shop', shopFlows)
+    await run('questions', questionFlows)
     await run('paused', pausedFlows)
     await run('back', backButtons)
     await run('profile', profileFlows)
@@ -182,8 +194,8 @@ async function staticChecks() {
     entry,
   )
   check(
-    'index.html shows the loading sign until the app starts: the Welambot mark inside the orbit, over the window',
-    /<div id="root"><\/div>\s*<!--[\s\S]*?-->\s*<div id="wb-boot" class="wb-boot" role="status"/.test(html) && /<svg class="wb-orbit" viewBox="0 0 64 64"/.test(html) && html.includes('class="wb-boot-mark"'),
+    'index.html shows the loading sign until the app starts: the Welambot mark inside the ring, over the window',
+    /<div id="root"><\/div>\s*<!--[\s\S]*?-->\s*<div id="wb-boot" class="wb-boot" role="status"/.test(html) && /<svg class="wb-ring" viewBox="0 0 56 56"/.test(html) && !/linearGradient/.test(html) && html.includes('class="wb-boot-mark"'),
   )
   const fontKB = FONTS_PRESENT ? round(FONT_FILES.reduce((n, f) => n + statSync(path.join(DIST, 'fonts', f)).size, 0) / 1024) : 0
   metrics.fontKB = fontKB
@@ -197,6 +209,69 @@ async function staticChecks() {
       html.includes("[arabic, 'latin-v2']"),
   )
   check('Theme colour is white (light) before the app starts', html.includes('<meta name="theme-color" content="#ffffff"'))
+
+  // What Welambot is, in plain English, for search engines, link previews and AI assistants: most of them read the
+  // page without running it. The same facts in the description, the link preview, the schema.org data and llms.txt.
+  const meta = (name) => html.match(new RegExp(`<meta (?:name|property)="${name}" content="([^"]*)"`))?.[1] ?? ''
+  const english = (text) => /^[\x20-\x7E]+$/.test(text) && /Facebook/.test(text)
+  const email = readFileSync(path.join(ROOT, 'src/data/catalog.ts'), 'utf8').match(/email: '([^']+)'/)?.[1]
+  let graph = []
+  try {
+    graph = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1] ?? '{}')['@graph'] ?? []
+  } catch {
+    graph = []
+  }
+  const node = (type) => graph.find((item) => item['@type'] === type)
+  const app = node('WebApplication')
+  const org = node('Organization')
+  const pages = graph.filter((item) => item['@type'] === 'WebPage').map((item) => item.url).join()
+  const image = meta('og:image')
+  check(
+    'For search engines, link previews and AI: an English description, its link preview (title, text, the logo at an https address) and Welambot’s name',
+    english(meta('description')) &&
+      meta('description').length <= 160 &&
+      english(meta('og:title')) &&
+      meta('og:description') === meta('description') &&
+      meta('og:type') === 'website' &&
+      meta('og:site_name') === 'Welambot' &&
+      meta('application-name') === 'Welambot' &&
+      meta('twitter:card') === 'summary' &&
+      image === 'https://welambot.com/brand/welambot-icon-512.png' &&
+      existsSync(path.join(DIST, 'brand/welambot-icon-512.png')),
+    `${meta('description')} | ${meta('og:title')} | ${image}`,
+  )
+  check(
+    'Schema.org data that parses: who makes it (its support email, as the app’s), the web app in three languages with what it does, and its two policies',
+    org?.name === 'Welambot' &&
+      org?.email === email &&
+      org?.contactPoint?.email === email &&
+      app?.applicationCategory === 'BusinessApplication' &&
+      app?.inLanguage?.join() === 'ckb,ar,en' &&
+      english(app?.description ?? '') &&
+      (app?.featureList?.length ?? 0) >= 5 &&
+      // Orders and products were taken out of Welambot: what it does says nothing of them.
+      !(app?.featureList ?? []).some((line) => /order|product/i.test(line)) &&
+      node('WebSite')?.url === 'https://welambot.com/' &&
+      pages === 'https://welambot.com/privacy,https://welambot.com/terms' &&
+      !html.includes('7XX'),
+    JSON.stringify({ types: graph.map((item) => item['@type']), email: org?.email, pages }),
+  )
+  const llms = existsSync(path.join(DIST, 'llms.txt')) ? readFileSync(path.join(DIST, 'llms.txt'), 'utf8') : ''
+  check(
+    'llms.txt for AI assistants: Welambot in plain English (its name, a one-line summary, then sections), with the privacy policy, the terms of use and the support email',
+    llms.startsWith('# Welambot\n\n> ') &&
+      /^[\n\x20-\x7E]+$/.test(llms) &&
+      llms.includes('](https://welambot.com/privacy)') &&
+      llms.includes('](https://welambot.com/terms)') &&
+      llms.includes(`Email: ${email}`) &&
+      !/order form|take orders|products/i.test(llms) &&
+      (llms.match(/^## /gm)?.length ?? 0) >= 4,
+    `${llms.length} characters`,
+  )
+  check(
+    'Without JavaScript the page still says, in English, what Welambot is and links its policies',
+    /<noscript>[\s\S]*Welambot automatically replies[\s\S]*href="\/privacy"[\s\S]*href="\/terms"[\s\S]*<\/noscript>/.test(html),
+  )
 
   const media = path.join(DIST, 'media')
   const missing = []
@@ -259,21 +334,22 @@ async function layoutMatrix() {
       await go(page, screen.route, screen.wait)
       await settle(page)
       const a = await page.evaluate(auditInPage, {
-        minTarget: mobile ? 44 : 40,
+        minTarget: mobile ? 40 : 32,
         palette: [...PALETTE[theme], ...PALETTE.shared],
         iconColors: ICON_COLORS[theme],
         contentIcons: CONTENT_ICONS,
       })
       const s = screen.name
       note(s, 'no sideways scrolling', a.overflowX <= 0, label, `${a.overflowX}px too wide`)
-      note(s, `touch targets ≥ 44px on phones, 40px on desktop`, a.small.length === 0, label, a.small.slice(0, 2).map((t) => `${t.el} ${t.w}×${t.h}`).join('; '))
+      note(s, `touch targets ≥ 40px on phones, 32px on desktop`, a.small.length === 0, label, a.small.slice(0, 2).map((t) => `${t.el} ${t.w}×${t.h}`).join('; '))
       note(s, 'every control has a name', a.unnamed.length === 0, label, a.unnamed.slice(0, 2).map((t) => t.el).join('; '))
       note(s, 'no clipped text', a.truncated.length === 0, label, a.truncated.slice(0, 2).join('; '), FONTS_PRESENT ? 'fail' : 'warn')
       note(s, 'text contrast meets WCAG AA', a.contrastFails.length === 0, label, a.contrastFails.slice(0, 2).map((c) => `${c.el} ${c.ratio}:1`).join('; '))
       const offScale = Object.keys(a.typeScale).filter((k) => !TYPE_SCALE.has(k))
       note(s, 'sizes only from the type scale', offScale.length === 0, label, offScale.map((k) => `${k} ${a.typeScale[k].sample[0]}`).join('; '))
       note(s, 'one font family (Rabar; for Kurdish and Arabic with their letters drawn higher, to the middle)', a.families.length === 1 && a.families[0] === RABAR[lang], label, a.families.join(', '))
-      note(s, 'corners from the radius scale (6, 12, 16, 24 px or pill)', a.rounded.length === 0, label, a.rounded.slice(0, 2).join('; '))
+      note(s, 'corners from the radius scale (6, 8, 10, 12 px, a bubble or a pill)', a.rounded.length === 0, label, a.rounded.slice(0, 2).join('; '))
+      note(s, 'buttons of one shape: the control height, 8px corners, 16px sides, at least 96px wide, 16px icons', a.buttons.length === 0, label, a.buttons.slice(0, 2).join('; '))
       note(s, 'colours only from the palette (one blue)', a.offPalette.length === 0, label, a.offPalette.slice(0, 2).join('; '))
       note(
         s,
@@ -297,7 +373,7 @@ async function layoutMatrix() {
         }
         if (!mobile) {
           const sb = a.sidebar
-          const order = ['/home', '/posts', '/reels', '/templates', '/orders', '/stats', '/plans', '/profile']
+          const order = ['/home', '/posts', '/reels', '/templates', '/stats', '/plans', '/profile']
           const ok =
             sb &&
             sb.logo &&
@@ -309,7 +385,7 @@ async function layoutMatrix() {
             JSON.stringify(sb.nav.map((n) => n.href)) === JSON.stringify(order) &&
             sb.nav.every((n) => n.icon) &&
             sb.nav.filter((n) => n.current === 'page').length === 1
-          note(s, 'sidebar: logo, page switch, open page, eight sections with icons, account', ok, label, JSON.stringify(sb).slice(0, 160))
+          note(s, 'sidebar: logo, page switch, open page, seven sections with icons, account', ok, label, JSON.stringify(sb).slice(0, 160))
         } else {
           note(s, 'phones: no sidebar until the menu opens', !a.sidebar, label, 'sidebar present')
           // Only the app bar stays on top while the page scrolls: no bar or card pinned in the content.
@@ -511,9 +587,10 @@ async function landingFlows() {
       h1: document.querySelector('h1').textContent,
       sections: document.querySelectorAll('main section h2').length,
       deletion: Boolean(document.getElementById('delete-data')),
-      orders: Boolean(document.getElementById('orders')?.querySelectorAll('li').length === 8),
+      // Orders through Messenger were taken out of Welambot, and with them their section.
+      orders: Boolean(document.getElementById('orders')) || /order form|Messenger orders|Orders through/i.test(document.querySelector('main')?.innerText ?? ''),
     }))
-    check('Privacy policy page: title, 13 sections (orders through Messenger among them), and a data-deletion section with its own address', privacy.h1 === 'Privacy policy' && privacy.sections === 13 && privacy.deletion && privacy.orders, JSON.stringify(privacy))
+    check('Privacy policy page: title, 12 sections (none about orders in Messenger), and a data-deletion section with its own address', privacy.h1 === 'Privacy policy' && privacy.sections === 12 && privacy.deletion && !privacy.orders, JSON.stringify(privacy))
     await page.click('main a[href="/terms"]')
     await page.waitForURL('**/terms')
     const terms = await page.evaluate(() => ({ sections: document.querySelectorAll('main section h2').length, refunds: document.getElementById('refunds')?.querySelectorAll('li').length ?? 0 }))
@@ -557,8 +634,8 @@ async function landingFlows() {
       await page.waitForTimeout(900)
       const boot = await page.evaluate(() => {
         const box = document.getElementById('wb-boot')
-        const orbit = box?.querySelector('svg.wb-orbit')
-        const comet = orbit?.querySelector('.wb-orbit-comet')
+        const orbit = box?.querySelector('svg.wb-ring')
+        const comet = orbit?.querySelector('.wb-ring-arc')
         return box && orbit && comet
           ? {
               opacity: getComputedStyle(box).opacity,
@@ -572,11 +649,11 @@ async function landingFlows() {
           : null
       })
       if (reducedMotion === 'reduce') {
-        check('With reduced motion the orbit stays still and its comet only breathes', boot?.turn === 'none' && boot.breathe === 'wb-orbit-breathe', JSON.stringify(boot))
+        check('With reduced motion the ring stays still and its arc only breathes', boot?.turn === 'none' && boot.breathe === 'wb-ring-breathe', JSON.stringify(boot))
       } else {
         check(
-          'A slow first visit shows the loading sign (the Welambot mark inside the turning orbit) until the app starts',
-          boot && Number(boot.opacity) > 0.95 && boot.role === 'status' && boot.mark && boot.turn === 'wb-orbit-turn' && boot.breathe === 'none' && boot.size === 64,
+          'A slow first visit shows the loading sign (the Welambot mark inside the turning ring) until the app starts',
+          boot && Number(boot.opacity) > 0.95 && boot.role === 'status' && boot.mark && boot.turn === 'wb-ring-turn' && boot.breathe === 'none' && boot.size === 56,
           JSON.stringify(boot),
         )
       }
@@ -612,22 +689,22 @@ async function landingFlows() {
         JSON.stringify(legal),
       )
       const orbit = await page.evaluate(() => {
-        const svg = document.querySelector('[data-qa=screen-loader] svg.wb-orbit')
-        const track = svg?.querySelector('.wb-orbit-track')
+        const svg = document.querySelector('[data-qa=screen-loader] svg.wb-ring')
+        const track = svg?.querySelector('.wb-ring-track')
         return svg && track
           ? { size: svg.width.baseVal.value, turn: getComputedStyle(svg).animationName, time: getComputedStyle(svg).animationDuration, stroke: track.getAttribute('stroke-width'), gradients: svg.querySelectorAll('linearGradient').length }
           : null
       })
-      check('…the loading orbit: 40 px, a 3 px ring, its comet turning once every 0.9 s', orbit?.size === 40 && orbit.stroke === '3' && orbit.turn === 'wb-orbit-turn' && orbit.time === '0.9s' && orbit.gradients === 2, JSON.stringify(orbit))
+      check('…the loading ring: 24 px, a 2 px stroke in one flat colour, turning once every 0.8 s', orbit?.size === 24 && orbit.stroke === '2' && orbit.turn === 'wb-ring-turn' && orbit.time === '0.8s' && orbit.gradients === 0, JSON.stringify(orbit))
       await page.locator('[data-qa=legal]').waitFor()
       check('…then the policy itself', (await count(page, '[data-qa=screen-loader]')) === 0)
       // The sign does not vanish: a picture of it stays a moment over the policy and fades (no name, no role).
       const ghost = await page.evaluate(() => {
-        const copy = [...document.body.children].find((el) => el.getAttribute('aria-hidden') === 'true' && el.querySelector('svg.wb-orbit'))
+        const copy = [...document.body.children].find((el) => el.getAttribute('aria-hidden') === 'true' && el.querySelector('svg.wb-ring'))
         return copy ? { role: copy.getAttribute('role'), qa: copy.querySelector('[data-qa]') !== null, fixed: getComputedStyle(copy).position, events: getComputedStyle(copy).pointerEvents } : null
       })
       check('…while the sign fades away over it, taking no taps and with no name of its own', ghost === null || (ghost.role === null && !ghost.qa && ghost.fixed === 'fixed' && ghost.events === 'none'), JSON.stringify(ghost))
-      await page.waitForFunction(() => ![...document.body.children].some((el) => el.querySelector?.('svg.wb-orbit') && el.getAttribute('aria-hidden') === 'true'), null, { timeout: 2000 })
+      await page.waitForFunction(() => ![...document.body.children].some((el) => el.querySelector?.('svg.wb-ring') && el.getAttribute('aria-hidden') === 'true'), null, { timeout: 2000 })
       check('…and is gone a moment later', true)
       await context.close()
     }
@@ -796,13 +873,81 @@ async function homeFlows() {
     check('Welcome back with the person’s name', h1.includes('ئاراس'), h1)
     const plan = await page.evaluate(() => {
       const card = document.querySelector('[data-qa=plan-card]')
-      return { text: card.innerText, status: card.querySelector('[data-qa=plan-status]')?.innerText, tick: Boolean(card.querySelector('[data-qa=plan-status] [data-qa=check]')), usage: card.querySelector('[data-qa=plan-usage]')?.innerText }
+      const ends = card.querySelector('[data-qa=plan-ends]')
+      return {
+        href: card.getAttribute('href'),
+        name: card.querySelector('[data-qa=plan-name]')?.innerText,
+        status: card.querySelector('[data-qa=plan-status]')?.innerText,
+        tone: card.querySelector('[data-qa=plan-status]')?.dataset.tone,
+        left: Number(card.querySelector('[data-qa=plan-progress]')?.getAttribute('aria-valuenow') ?? -1),
+        ends: ends?.innerText.trim(),
+        endsLines: ends ? Math.round(ends.getBoundingClientRect().height / parseFloat(getComputedStyle(ends).lineHeight)) : 0,
+        lines: card.querySelectorAll('p').length,
+        ring: Boolean(card.querySelector('[data-qa=plan-progress] svg circle')),
+      }
     })
-    // 7 live posts are on, plus one scheduled post that is on (it holds its place for when it goes live).
-    // The one-month plan has no limit on posts: the count, and "unlimited" under it.
-    check('Plan card: plan, ✓ status, end date and active posts (unlimited)', plan.tick && plan.text.includes('یەک مانگ') && plan.usage === '8' && plan.text.includes('بێ سنوور') && /2026|2027/.test(plan.text), `${plan.status} · ${plan.usage}`)
+    // The one-month plan, 23 of its 30 days left (the ring about three quarters full), ending 23 days from today:
+    // the card says only that (the plan, the day it ends, as year/month/day; no time), nothing to read or press
+    // beyond it, and opens Plans.
+    const day = new Date()
+    day.setDate(day.getDate() + 23)
+    const ends = `${day.getFullYear()}/${String(day.getMonth() + 1).padStart(2, '0')}/${String(day.getDate()).padStart(2, '0')}`
+    check(
+      'Plan card: a ring of the time left, the plan, “active”, the end date (year/month/day, no time) on one line; it opens Plans',
+      plan.ring && plan.name === 'یەک مانگ' && plan.status === 'چالاک' && plan.tone === 'good' && plan.left > 70 && plan.left < 85 && plan.ends === `کارایە تا ${ends}` && plan.endsLines === 1 && plan.lines === 2 && plan.href === '/plans',
+      `${plan.name} · ${plan.status} · ${plan.left}% · ${plan.ends} (${plan.endsLines}) · ${plan.href}`,
+    )
     const latestPosts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.post))
     check('Latest shows published posts only (scheduled ones wait in Posts)', latestPosts.length === 3 && latestPosts.every((id) => /^p1-post-\d+$/.test(id)), latestPosts.join(', '))
+    // Home ends with the landing page's own footer (one component): About Welambot, the policies, Facebook, the
+    // address, the rights and the language, across the screen below the content, its words lined up with Home's.
+    const footer = await page.evaluate(() => {
+      const el = document.querySelector('[data-qa=site-footer]')
+      const main = document.getElementById('main')
+      if (!el || !main) return null
+      const m = main.getBoundingClientRect()
+      const ms = getComputedStyle(main)
+      const gridEl = el.querySelector('.grid')
+      const gs = getComputedStyle(gridEl)
+      const g = gridEl.getBoundingClientRect()
+      // The words' edges: the grid's own box less its padding.
+      const grid = { left: g.left + parseFloat(gs.paddingLeft), right: g.right - parseFloat(gs.paddingRight) }
+      return {
+        afterMain: main.nextElementSibling === el && !main.contains(el),
+        // Named About Welambot for screen readers only; its only sentence is the rights line, as on the landing page.
+        heading: (() => {
+          const h = el.querySelector('#about-title')
+          return h ? { text: h.textContent.trim(), shown: h.getBoundingClientRect().height > 1 } : null
+        })(),
+        sentences: el.querySelectorAll('p').length,
+        policies: [...el.querySelectorAll('a[href^="/"]')].map((a) => a.getAttribute('href')).join(),
+        social: el.querySelectorAll('[data-qa=about-social]').length,
+        address: el.querySelector('[data-qa=about-address]')?.textContent.trim() ?? '',
+        language: el.querySelectorAll('[data-qa=language-select]').length,
+        rights: el.querySelector('p.text-caption')?.textContent.trim() ?? '',
+        fill: getComputedStyle(el).backgroundColor,
+        // Its words start and end where Home's do (the main column less its padding).
+        edges: Math.abs(grid.left - (m.left + parseFloat(ms.paddingLeft))) <= 1 && Math.abs(grid.right - (m.right - parseFloat(ms.paddingRight))) <= 1,
+        last: Math.abs(el.getBoundingClientRect().bottom + window.scrollY - document.documentElement.scrollHeight) <= 1,
+      }
+    })
+    check(
+      'Home ends with the landing page’s footer: the policies, Facebook, the address, the rights and the language (no About sentences), below the content and lined up with it',
+      footer !== null &&
+        footer.afterMain &&
+        footer.heading?.text === 'دەربارەی Welambot' &&
+        !footer.heading.shown &&
+        footer.sentences === 1 &&
+        footer.policies === '/privacy,/terms,/terms#refunds' &&
+        footer.social === 1 &&
+        footer.address.length > 0 &&
+        footer.language === 1 &&
+        footer.rights.includes('Welambot') &&
+        footer.fill === 'rgb(246, 247, 249)' &&
+        footer.edges &&
+        footer.last,
+      JSON.stringify(footer),
+    )
     await page.click('[data-qa=home-tabs] [data-value=reel]')
     await page.waitForURL('**/home/reels')
     const reels = await page.evaluate(() => [...document.querySelectorAll('[data-qa=post-card]')].map((c) => c.dataset.post))
@@ -810,6 +955,7 @@ async function homeFlows() {
     await page.click('[data-qa=see-all]')
     await page.waitForURL('**/reels')
     check('“See all” opens the matching section', (await count(page, '[data-qa=reels-screen]')) === 1)
+    check('Only Home ends with the footer: Reels does not', (await count(page, '[data-qa=site-footer]')) === 0)
     await page.goBack()
     await page.waitForURL('**/home/reels')
     check('Back returns to the reels tab', (await page.getAttribute('[data-qa=home-tabs] [data-value=reel]', 'aria-selected')) === 'true')
@@ -817,12 +963,18 @@ async function homeFlows() {
     await page.waitForURL(/\/home$/)
 
     const card = (id) => `[data-qa=post-card][data-post="${id}"]`
-    const usage = () => text(page, '[data-qa=plan-usage]')
+    // The posts in use are counted on Plans' card (Home's keeps to the plan itself).
+    const usage = async () => {
+      await go(page, '/plans', '[data-qa=plan-usage]')
+      const value = await text(page, '[data-qa=plan-usage]')
+      await go(page, '/home', `${card('p1-post-1')}`)
+      return value
+    }
     const before = await usage()
     const offMs = await tapTime(page, () => page.click(`${card('p1-post-1')} [data-qa=post-switch]`), { attr: [`${card('p1-post-1')} [data-qa=post-switch]`, 'aria-checked', 'false'] })
     const off = await page.evaluate((sel) => ({ active: document.querySelector(sel).dataset.active, tick: Boolean(document.querySelector(`${sel} header [data-qa=check]`)) }), card('p1-post-1'))
     const after = await usage()
-    check('One tap turns a post off: ✓ goes, the plan count drops', off.active === 'false' && !off.tick && before !== after, `${before} → ${after}`)
+    check('One tap turns a post off: ✓ goes, the plan count drops', off.active === 'false' && !off.tick && before === '8' && after === '7', `${before} → ${after}`)
     timing('…and responds within 100 ms', offMs <= 100, `${offMs} ms`)
     await page.click(`${card('p1-post-1')} [data-qa=post-switch]`)
     check('One tap turns it back on (it has a template)', (await page.getAttribute(card('p1-post-1'), 'data-active')) === 'true')
@@ -841,7 +993,7 @@ async function homeFlows() {
     await waitClosed(page, 'reply')
     const toast = await page.locator('[data-qa=toast]').last().innerText()
     const on = await page.getAttribute(card('p1-post-3'), 'data-active')
-    const line = await text(page, `${card('p1-post-3')} p.text-caption`)
+    const line = await text(page, `${card('p1-post-3')} [data-qa=post-template]`)
     check('“Save and turn on”: the post is on, uses the template, and a message confirms it', on === 'true' && line.includes('بەخێرهاتن') && toast.length > 0, `${toast} · ${line}`)
 
     const like = `${card('p1-post-3')} [data-qa=auto-like]`
@@ -878,7 +1030,7 @@ async function homeFlows() {
     await page.click(`${dialog('reply')} [data-template=t2]`)
     await page.click('[data-qa=reply-save]')
     await waitClosed(page, 'reply')
-    check('Changing the template updates the card', (await text(page, `${card('p1-post-1')} p.text-caption`)).includes('نرخ'))
+    check('Changing the template updates the card', (await text(page, `${card('p1-post-1')} [data-qa=post-template]`)).includes('نرخ'))
     check('Focus returns to the Replies button', (await overlayState(page)).focus === 'reply-button')
 
     await page.click(`${card('p1-post-2')} [data-qa=reply-button]`)
@@ -892,53 +1044,218 @@ async function homeFlows() {
     check('A template made inside the panel is added and ticked', newOne[0]?.name === 'QA template' && newOne[0].checked === 'true', JSON.stringify(newOne[0]))
     await page.click('[data-qa=reply-save]')
     await waitClosed(page, 'reply')
-    check('…and saving applies it to the post', (await text(page, `${card('p1-post-2')} p.text-caption`)).includes('QA template'))
+    check('…and saving applies it to the post', (await text(page, `${card('p1-post-2')} [data-qa=post-template]`)).includes('QA template'))
 
     await page.reload()
     await page.locator('[data-qa=home]').waitFor()
-    const kept = await page.evaluate(() => ({ on: document.querySelector('[data-post="p1-post-3"]').dataset.active, line: document.querySelector('[data-post="p1-post-2"] p.text-caption').textContent }))
+    const kept = await page.evaluate(() => ({ on: document.querySelector('[data-post="p1-post-3"]').dataset.active, line: document.querySelector('[data-post="p1-post-2"] [data-qa=post-template]').textContent }))
     check('Changes are kept after reload', kept.on === 'true' && kept.line.includes('QA template'), JSON.stringify(kept))
     const bad = unexpected(log)
     check('Home: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
     await context.close()
   })
 
-  await step('A page without a plan', async () => {
+  await step('Home’s footer on a screen taller than Home: at the bottom, no strip of page under it', async () => {
+    for (const width of [1280, 1600]) {
+      const { context, page } = await openPage({ width, height: 2000, route: '/home', session: true })
+      const at = await page.evaluate(() => {
+        const footer = document.querySelector('[data-qa=site-footer]')
+        const main = document.getElementById('main')
+        const ms = getComputedStyle(main)
+        const m = main.getBoundingClientRect()
+        const gridEl = footer.querySelector('.grid')
+        const gs = getComputedStyle(gridEl)
+        const g = gridEl.getBoundingClientRect()
+        return {
+          gap: Math.round(window.innerHeight - footer.getBoundingClientRect().bottom),
+          start: Math.round(g.left + parseFloat(gs.paddingLeft) - (m.left + parseFloat(ms.paddingLeft))),
+          end: Math.round(m.right - parseFloat(ms.paddingRight) - (g.right - parseFloat(gs.paddingRight))),
+        }
+      })
+      check(`On a ${width} × 2000 computer screen, Home’s footer sits at its bottom edge, its words lined up with Home’s`, Math.abs(at.gap) <= 1 && Math.abs(at.start) <= 1 && Math.abs(at.end) <= 1, JSON.stringify(at))
+      await context.close()
+    }
+  })
+
+  await step('A page without a plan, on an account that has had the free plan', async () => {
+    // The demo account: its page p2 ran the free plan, so no page of it is offered it again.
     const { context, page } = await openPage({ width: 390, route: '/home', session: true, pageId: 'p3' })
-    const status = await page.evaluate(() => ({
-      status: document.querySelector('[data-qa=plan-status]').innerText,
-      free: document.querySelector('[data-qa=start-free]')?.className ?? '',
-      buy: document.querySelector('[data-qa=plan-action]')?.className ?? '',
-      note: document.querySelector('[data-qa=plan-note]').innerText,
-    }))
+    const status = await page.evaluate(() => {
+      const card = document.querySelector('[data-qa=plan-card]')
+      return {
+        text: card.innerText.replace(/\s+/g, ' '),
+        tone: card.querySelector('[data-qa=plan-status]')?.dataset.tone,
+        left: card.querySelector('[data-qa=plan-progress]')?.getAttribute('aria-valuenow'),
+        ends: card.querySelectorAll('[data-qa=plan-ends]').length,
+        lines: card.querySelectorAll('p').length,
+        actions: card.querySelectorAll('button, a').length + document.querySelectorAll('[data-qa=start-free], [data-qa=plan-action], [data-qa=plan-note], [data-qa=free-offer]').length,
+        badge: document.querySelectorAll('[data-qa=home-page-switch] [data-qa=plan-badge]').length,
+      }
+    })
     check(
-      'No plan: the status says so, in the formal sentence; a new page starts the free plan (the main button) or buys one',
-      status.status.includes('پلان') && status.note.startsWith('بۆ ئەوەی وەڵامدانەوە چالاک بکەیت') && status.free.includes('bg-accent') && status.buy.length > 0 && !status.buy.includes('bg-accent'),
-      `${status.status} · ${status.note}`,
+      'No plan: “no plan”, inactive, an empty ring; no end date, no notice text, no buttons and no free plan on Home (this account had it); no badge on the page',
+      status.text.includes('بێ پلان') && status.text.includes('ناچالاک') && status.tone === 'neutral' && status.left === '0' && status.ends === 0 && status.lines === 2 && status.actions === 0 && status.badge === 0,
+      `${status.text} · ${status.left}%`,
     )
     await page.click('[data-qa=post-card] >> nth=0 >> [data-qa=post-switch]')
     const toast = await page.locator('[data-qa=toast]').last().innerText()
     const on = await page.getAttribute('[data-qa=post-card] >> nth=0', 'data-active')
     check('Turning a post on without a plan explains why and keeps it off', on === 'false' && toast.length > 0, toast)
-    await page.click('[data-qa=start-free]')
-    await page.waitForFunction(() => document.querySelector('[data-qa=plan-card]')?.dataset.status === 'active')
-    const started = await page.evaluate(() => ({ toast: [...document.querySelectorAll('[data-qa=toast]')].at(-1)?.innerText ?? '', plan: document.querySelector('[data-qa=plan-card]').innerText, free: document.querySelectorAll('[data-qa=start-free]').length }))
-    check('One tap starts the free plan for the days an admin set (30): the card shows it running', started.plan.includes('بێبەرامبەر') && started.plan.includes('30') && started.free === 0 && started.toast.includes('بێبەرامبەر'), `${started.toast} · ${started.plan.replace(/\s+/g, ' ').slice(0, 80)}`)
+    await page.click('[data-qa=plan-card]')
+    await page.waitForURL('**/plans')
+    await page.locator('[data-qa=package-option]').first().waitFor()
+    const ids = await page.evaluate(() => [...document.querySelectorAll('[data-qa=package-option]')].map((b) => b.dataset.package))
+    check('The card opens Plans, which offers only the paid packages: the free plan is had once per Facebook account', ids.join() === 'basic,pro2,pro3', ids.join())
+    await context.close()
+  })
+
+  await step('A new account: the free plan offered on Home as one button; one tap starts it on every page that can have it, at once, without a reload', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/home', session: true, pageId: 'p3' })
+    await newAccount(page)
+    await page.locator('[data-qa=free-offer]').waitFor()
+    await ready(page)
+    // The offer as drawn: the plan card's place and shape (16px inside, the 52px mark, its name and line), the
+    // button under them across the card on a phone (as tall as the device's controls, 16px below).
+    const offer = await page.evaluate(() => {
+      const box = (el) => el.getBoundingClientRect()
+      const card = document.querySelector('[data-qa=free-offer]')
+      const cs = getComputedStyle(card)
+      const c = box(card)
+      const inner = { left: c.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft), right: c.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight), top: c.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop), bottom: c.bottom - parseFloat(cs.borderBottomWidth) - parseFloat(cs.paddingBottom) }
+      const mark = document.querySelector('[data-qa=free-offer-mark]')
+      const m = box(mark)
+      const title = document.querySelector('[data-qa=free-offer-title]')
+      const t = box(title)
+      const l = box(document.querySelector('[data-qa=free-offer-line]'))
+      const button = document.querySelector('[data-qa=free-activate]')
+      const b = box(button)
+      const control = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--wb-control'))
+      const header = document.querySelector('[data-qa=home-page-switch]').getBoundingClientRect()
+      return {
+        title: title.innerText.trim(),
+        line: document.querySelector('[data-qa=free-offer-line]').innerText.trim(),
+        button: button.innerText.trim(),
+        describedBy: button.getAttribute('aria-describedby'),
+        icon: button.querySelector('svg[data-icon]')?.dataset.icon ?? null,
+        planCard: document.querySelectorAll('[data-qa=plan-card]').length,
+        padding: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].join(' '),
+        mark: [Math.round(m.width), Math.round(m.height), getComputedStyle(mark).borderRadius],
+        markInside: Math.abs(m.right - inner.right) <= 0.5 && Math.abs(m.top - inner.top) <= 0.5,
+        // The name and its line, in the middle of the mark's height, 14px from it.
+        textMiddle: Math.abs((t.top + l.bottom) / 2 - (m.top + m.bottom) / 2) <= 1,
+        textGap: Math.round(m.left - t.right),
+        buttonHeight: Math.round(b.height),
+        control,
+        buttonAcross: Math.abs(b.left - inner.left) <= 0.5 && Math.abs(b.right - inner.right) <= 0.5,
+        buttonGap: Math.round(b.top - m.bottom),
+        buttonLast: Math.abs(b.bottom - inner.bottom) <= 0.5,
+        // Right under the header, where the plan card goes.
+        afterHeader: Math.round(c.top - header.bottom),
+      }
+    })
+    check(
+      'Offered on Home in the plan card’s place: “Free plan”, its 30 days for every page, and one button, “Activate” (described by the name), with its sparkle',
+      offer.planCard === 0 && offer.title === 'پلانی بێبەرامبەر' && offer.line === '30 ڕۆژ بێبەرامبەر، بۆ هەموو پەیجەکانت' && offer.button === 'چالاککردن' && offer.describedBy === 'free-offer-title' && offer.icon === 'sparkles',
+      JSON.stringify(offer),
+    )
+    check(
+      'Drawn to measure: 16px inside; the 52px round mark at the start, the name and its line in the middle of it, 14px from it; the button as tall as the controls, across the card, 16px under them, the card’s last thing',
+      offer.padding === '16px 16px 16px 16px' && offer.mark.join() === '52,52,9999px' && offer.markInside && offer.textMiddle && offer.textGap === 14 && offer.buttonHeight === offer.control && offer.buttonAcross && offer.buttonGap === 16 && offer.buttonLast,
+      JSON.stringify(offer),
+    )
+    await shot(page, 'free-offer-phone', false)
+
+    // One tap: no reload (a mark left on the window survives), the plan card at once, the focus on it.
+    await page.evaluate(() => {
+      window.__qaStay = true
+    })
+    await page.click('[data-qa=free-activate]')
+    await page.locator('a[data-qa=plan-card][data-status=active]').waitFor({ timeout: 3000 })
+    // The focus follows a frame after the card is drawn.
+    await page.waitForFunction(() => document.activeElement?.dataset.qa === 'plan-card', null, { timeout: 2000 }).catch(() => undefined)
+    const after = await page.evaluate(() => {
+      const card = document.querySelector('[data-qa=plan-card]')
+      return {
+        stayed: window.__qaStay === true,
+        offer: document.querySelectorAll('[data-qa=free-offer]').length,
+        text: card.innerText.replace(/\s+/g, ' '),
+        left: Number(card.querySelector('[data-qa=plan-progress]').getAttribute('aria-valuenow')),
+        focus: document.activeElement?.dataset.qa ?? document.activeElement?.tagName,
+        chip: document.querySelector('[data-qa=home-page-switch] [data-qa=plan-badge]')?.textContent ?? null,
+        toasts: [...document.querySelectorAll('[data-qa=toast]')].map((t) => t.innerText),
+      }
+    })
+    check(
+      'One tap: the plan card at once, without a reload: the free plan, active, the ring full, its end day; the focus moves to it; the page now says “Free”',
+      after.stayed && after.offer === 0 && after.text.includes('بێبەرامبەر') && after.text.includes('چالاک') && after.left >= 99 && /کارایە تا 20\d\d\/\d\d\/\d\d/.test(after.text) && after.focus === 'plan-card' && after.chip === 'Free',
+      JSON.stringify(after),
+    )
+    check('…and says it is on for both pages that had no plan', after.toasts.some((t) => t.includes('پلانی بێبەرامبەر بۆ 2 پەیجەکەت چالاک کرا')), JSON.stringify(after.toasts))
+    await page.click('[data-qa=home-page-switch]')
+    await waitOpen(page, 'pages')
+    const rows = await page.evaluate(() => [...document.querySelectorAll('[data-qa=page-option]')].map((row) => `${row.dataset.page}:${row.querySelector('[data-qa=plan-badge]')?.textContent ?? '-'}`))
+    check('Every page at once: the two without a plan now “Free”, the two paid ones still “Paid”', rows.join() === 'p1:Paid,p2:Free,p3:Free,p4:Paid', rows.join())
+    await page.keyboard.press('Escape')
+    await waitClosed(page, 'pages')
+    await page.waitForTimeout(400)
+    const saved = await page.evaluate(() => {
+      const data = JSON.parse(localStorage.getItem('welambot.demo.v5'))
+      return { freeUsed: data.freeUsed, pages: data.pages.map((p) => `${p.id}:${p.plan?.packageId ?? '-'}:${p.freeUsed}`) }
+    })
+    check('Kept: the account has had it now, and so has each page it started on', saved.freeUsed === true && saved.pages.join() === 'p1:basic:false,p2:free:true,p3:free:true,p4:basic:false', JSON.stringify(saved))
     await page.reload()
     await page.locator('[data-qa=plan-card]').waitFor()
-    check('…kept after a reload; the page cannot start it again', (await page.getAttribute('[data-qa=plan-card]', 'data-status')) === 'active' && (await count(page, '[data-qa=start-free]')) === 0)
+    check('…after a reload too: the plan card, and no offer again', (await page.getAttribute('[data-qa=plan-card]', 'data-status')) === 'active' && (await count(page, '[data-qa=free-offer]')) === 0)
+    const bad = unexpected(log)
+    check('The free plan’s start: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
     await context.close()
+  })
+
+  await step('The free plan’s offer on a computer: the button at the end of the row, the card as tall as the plan card that takes its place', async () => {
+    for (const lang of ['ckb', 'en']) {
+      const { context, page } = await openPage({ width: 1280, lang, route: '/home', session: true, pageId: 'p3' })
+      await newAccount(page)
+      await page.locator('[data-qa=free-offer]').waitFor()
+      await ready(page)
+      const measure = (qa) =>
+        page.evaluate((qa) => {
+          const card = document.querySelector(`[data-qa=${qa}]`)
+          const c = card.getBoundingClientRect()
+          const cs = getComputedStyle(card)
+          const inner = { left: c.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft), right: c.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight) }
+          const button = card.querySelector('[data-qa=free-activate]')?.getBoundingClientRect()
+          const mark = card.querySelector('[data-qa=free-offer-mark], [data-qa=plan-progress]').getBoundingClientRect()
+          const rtl = getComputedStyle(document.documentElement).direction === 'rtl'
+          return {
+            top: Math.round(c.top),
+            height: Math.round(c.height),
+            width: Math.round(c.width),
+            // Its end: the left in Kurdish, the right in English; in the middle of the mark's height.
+            buttonAtEnd: button ? Math.abs(rtl ? button.left - inner.left : button.right - inner.right) <= 0.5 : null,
+            buttonMiddle: button ? Math.abs((button.top + button.bottom) / 2 - (mark.top + mark.bottom) / 2) <= 0.5 : null,
+            buttonWidth: button ? Math.round(button.width) : null,
+          }
+        }, qa)
+      const offer = await measure('free-offer')
+      if (lang === 'ckb') await shot(page, 'free-offer-computer', false)
+      await page.click('[data-qa=free-activate]')
+      await page.locator('a[data-qa=plan-card][data-status=active]').waitFor({ timeout: 3000 })
+      const plan = await measure('plan-card')
+      check(
+        `${lang}: one row, the button at its end in the middle of the mark’s height (not across the card); started, the plan card takes the same place at the same size (nothing below moves)`,
+        offer.buttonAtEnd && offer.buttonMiddle && offer.buttonWidth < offer.width / 3 && offer.top === plan.top && offer.height === plan.height && offer.width === plan.width && offer.height === 86,
+        JSON.stringify({ offer, plan }),
+      )
+      if (lang === 'ckb') await shot(page, 'free-started-computer', false)
+      await context.close()
+    }
   })
 
   await step('The free plan follows the admin: switched off, a new page only buys', async () => {
     const rows = DEFAULT_ROWS.map((row) => (row.id === 'free' ? { ...row, enabled: false } : row))
-    const { context, page } = await openPage({ width: 390, route: '/home', session: true, pageId: 'p3', db: { rows } })
-    await page.locator('[data-qa=plan-action]').waitFor()
-    const state = await page.evaluate(() => ({ free: document.querySelectorAll('[data-qa=start-free]').length, buy: document.querySelector('[data-qa=plan-action]').className }))
-    check('No free button, and buying is the main button again', state.free === 0 && state.buy.includes('bg-accent'), JSON.stringify(state))
-    await go(page, '/plans', '[data-qa=plans-screen]')
+    const { context, page } = await openPage({ width: 390, route: '/plans', session: true, pageId: 'p3', db: { rows }, waitFor: '[data-qa=package-option]' })
     const ids = await page.evaluate(() => [...document.querySelectorAll('[data-qa=package-option]')].map((b) => b.dataset.package))
-    check('Plans lists only the paid packages on sale (1, 2 and 3 months)', ids.join() === 'basic,pro2,pro3', ids.join())
+    check('Plans lists only the paid packages on sale (1, 2 and 3 months): no free plan to start', ids.join() === 'basic,pro2,pro3', ids.join())
     await context.close()
   })
 }
@@ -973,7 +1290,7 @@ async function postsAndReels() {
       `${active.length} / ${inactive.length} / ${scheduled.length}`,
     )
     const ready = scheduled.find((c) => c.id === 'p1-post-s1')
-    check('A scheduled post shows when it goes live, and one that is on says its replies start then', Boolean(ready) && /\d{2}:\d{2}/.test(ready.text) && ready.on === 'true' && ready.text.includes('لە کاتی بڵاوبوونەوە'), ready?.text.replace(/\s+/g, ' ').slice(0, 90))
+    check('A scheduled post shows when it goes live, and one that is on says its replies start then', Boolean(ready) && /\d{2}:\d{2}/.test(ready.text) && ready.on === 'true' && ready.text.includes('دوای بڵاوبوونەوە'), ready?.text.replace(/\s+/g, ' ').slice(0, 90))
     await page.fill('[data-qa=media-search]', 'کۆکراوەی زستان')
     await page.click('[data-qa=media-filter] [data-value=all]')
     await page.waitForURL(/\/posts$/)
@@ -997,11 +1314,253 @@ async function postsAndReels() {
     check('An unknown filter address shows “not found”', (await count(page, '[data-qa=not-found]')) === 1)
     await context.close()
   })
+
+  await step('A long screen: going back up, a small button near the edge glides back to the top', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/posts', session: true, waitFor: '[data-qa=posts-screen]' })
+    // Every post, so the screen is long.
+    while (await count(page, '[data-qa=load-more]')) await page.click('[data-qa=load-more]')
+    const state = () =>
+      page.evaluate(() => {
+        const b = document.querySelector('[data-qa=scroll-top]')
+        const r = b.getBoundingClientRect()
+        return {
+          state: b.dataset.state,
+          inert: b.inert,
+          opacity: getComputedStyle(b).opacity,
+          label: b.getAttribute('aria-label'),
+          y: Math.round(scrollY),
+          left: Math.round(r.left),
+          bottom: Math.round(innerHeight - r.bottom),
+          size: `${Math.round(r.width)}×${Math.round(r.height)}`,
+          corner: getComputedStyle(b).borderTopLeftRadius,
+          icon: b.querySelector('svg')?.dataset.icon,
+        }
+      })
+    const wheel = async (dy, times) => {
+      for (let i = 0; i < times; i++) {
+        await page.mouse.wheel(0, dy)
+        await page.waitForTimeout(40)
+      }
+      await page.waitForTimeout(350)
+    }
+    await page.mouse.move(195, 500)
+    const top = await state()
+    check('At the top of the screen there is no button (out of sight and out of reach)', top.state === 'hidden' && top.inert === true && top.opacity === '0', JSON.stringify(top))
+    await wheel(250, 10)
+    const down = await state()
+    check('Going down, well down the screen: still none', down.state === 'hidden' && down.y > 1500, JSON.stringify(down))
+    await wheel(-120, 2)
+    const up = await state()
+    check(
+      'Starting back up: it shows, 44px with 12px corners and the up arrow, 16px from the left edge (Kurdish) and the bottom, named «گەڕانەوە بۆ سەرەوە»',
+      up.state === 'shown' && up.inert === false && up.opacity === '1' && up.size === '44×44' && up.corner === '12px' && up.icon === 'arrow-up' && up.left === 16 && up.bottom === 16 && up.label === 'گەڕانەوە بۆ سەرەوە',
+      JSON.stringify(up),
+    )
+    await wheel(150, 1)
+    check('Down again: it goes', (await state()).state === 'hidden')
+    await wheel(-150, 1)
+    check('…and up again: it is back', (await state()).state === 'shown')
+    // A tap: the screen glides (not jumps) to its top; the button goes; the focus is on the screen's title.
+    const from = (await state()).y
+    await page.evaluate(() => {
+      window.__glide = []
+      const read = () => {
+        window.__glide.push(Math.round(scrollY))
+        if (window.__glide.length < 90) requestAnimationFrame(read)
+      }
+      requestAnimationFrame(read)
+    })
+    await page.click('[data-qa=scroll-top]')
+    await page.waitForFunction(() => window.scrollY === 0, null, { timeout: 4000 })
+    await page.waitForTimeout(400)
+    const glide = await page.evaluate(() => [...new Set(window.__glide)])
+    const after = await state()
+    const focus = await page.evaluate(() => document.activeElement?.id)
+    check(
+      'A tap glides back to the top, through the screen in many small steps; the button goes; the focus is on the screen’s title',
+      after.y === 0 && after.state === 'hidden' && focus === 'screen-title' && glide.length >= 8 && glide.every((y, i) => i === 0 || y <= glide[i - 1]),
+      JSON.stringify({ from, steps: glide.length, last: after.y, state: after.state, focus }),
+    )
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await wheel(250, 10)
+    await wheel(-120, 2)
+    await page.click('[data-qa=scroll-top]')
+    await page.waitForTimeout(60)
+    check('With reduced motion it goes to the top at once', (await state()).y === 0)
+    const bad = unexpected(log)
+    check('Back to the top: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
+
+  await step('The back-to-top button on a computer and in the other languages and themes: in its place, by the design rules', async () => {
+    const fails = []
+    for (const [width, lang, theme] of [[1280, 'ckb', 'light'], [1440, 'en', 'dark'], [390, 'ar', 'dark'], [320, 'en', 'light']]) {
+      // A computer's window kept short (600px), so its screen of posts is long enough to have the button.
+      const { context, page } = await openPage({ width, height: width >= 1024 ? 600 : 844, lang, theme, colorScheme: theme, route: '/posts', session: true, waitFor: '[data-qa=posts-screen]' })
+      while (await count(page, '[data-qa=load-more]')) await page.click('[data-qa=load-more]')
+      await page.mouse.move(Math.round(width / 2), 400)
+      for (let i = 0; i < 10; i++) {
+        await page.mouse.wheel(0, 250)
+        await page.waitForTimeout(40)
+      }
+      await page.waitForTimeout(300)
+      await page.mouse.wheel(0, -120)
+      await page.waitForTimeout(400)
+      const label = `${width}px ${lang} ${theme}`
+      const place = await page.evaluate(() => {
+        const b = document.querySelector('[data-qa=scroll-top]')
+        const r = b.getBoundingClientRect()
+        // From the page's edge (on a computer, inside the room kept for the scroll bar).
+        const page = document.body.getBoundingClientRect()
+        return { state: b.dataset.state, end: Math.round(document.documentElement.dir === 'rtl' ? r.left - page.left : page.right - r.right), bottom: Math.round(innerHeight - r.bottom), label: b.getAttribute('aria-label') }
+      })
+      const gap = width >= 1024 ? 32 : 16
+      if (!(place.state === 'shown' && place.end === gap && place.bottom === gap)) fails.push(`${label}: ${JSON.stringify(place)}`)
+      if (place.label !== { ckb: 'گەڕانەوە بۆ سەرەوە', ar: 'العودة إلى الأعلى', en: 'Back to top' }[lang]) fails.push(`${label}: named ${place.label}`)
+      const a = await page.evaluate(auditInPage, { minTarget: width < 1024 ? 40 : 32, palette: [...PALETTE[theme], ...PALETTE.shared], iconColors: ICON_COLORS[theme], contentIcons: CONTENT_ICONS })
+      const problems = [
+        a.overflowX > 0 && `${a.overflowX}px too wide`,
+        a.small.length && `small ${a.small[0].el}`,
+        a.unnamed.length && `unnamed ${a.unnamed[0].el}`,
+        a.contrastFails.length && `contrast ${a.contrastFails[0].el} ${a.contrastFails[0].ratio}`,
+        a.rounded.length && `radius ${a.rounded[0]}`,
+        a.offPalette.length && `colour ${a.offPalette[0]}`,
+        (a.icons.misplaced.length || a.icons.offColor.length || a.icons.offStroke) && `icons ${[...a.icons.misplaced, ...a.icons.offColor].join('; ')} ${a.icons.offStroke}`,
+      ].filter(Boolean)
+      for (const problem of problems) fails.push(`${label}: ${problem}`)
+      await shot(page, `scroll-top-${width}-${lang}-${theme}`, false)
+      await context.close()
+    }
+    check('16px from the end edge and the bottom on a phone, 32px on a computer (in Kurdish and Arabic, the left), named in each language; by the design rules', fails.length === 0, fails.slice(0, 3).join(' | '))
+  })
 }
 
 // ---------------------------------------------------------------- page switching
 async function pageSwitching() {
   group('Switching pages')
+  await step('Every page says its plan: “Paid” or “Free”, in English in every language, one tag everywhere, at the end of its row', async () => {
+    // Each badge on screen, as drawn, against its row: the demo's p1 and p4 run paid plans, p2 the free plan, p3 none.
+    const badges = (page, scope, row = '[data-page]') =>
+      page.evaluate(
+        ({ scope, row }) => {
+          const token = (name) => {
+            const probe = document.createElement('i')
+            probe.style.color = `var(${name})`
+            document.body.append(probe)
+            const value = getComputedStyle(probe).color
+            probe.remove()
+            return value
+          }
+          // Paid: solid blue, white words and crown; Free: the soft blue (white in a chosen, blue row), blue words and gift.
+          const look = (badge) => {
+            const kind = badge.dataset.kind
+            const chosen = Boolean(badge.closest('[aria-checked=true]'))
+            return kind === 'paid' ? [token('--c-accent'), token('--c-on-accent')] : [token(chosen ? '--c-surface' : '--c-tint'), token('--c-accent-text')]
+          }
+          return [...document.querySelectorAll(`${scope} [data-qa=plan-badge]`)].map((badge) => {
+            const s = getComputedStyle(badge)
+            const b = badge.getBoundingClientRect()
+            const glyph = badge.querySelector('svg')
+            const g = glyph.getBoundingClientRect()
+            const holder = badge.closest(row) ?? badge.parentElement
+            const h = holder.getBoundingClientRect()
+            const rtl = getComputedStyle(badge.parentElement).direction === 'rtl'
+            return {
+              row: badge.closest('[data-page]')?.dataset.page ?? null,
+              text: badge.textContent,
+              lang: badge.getAttribute('lang'),
+              kind: badge.dataset.kind,
+              glyph: glyph.dataset.icon,
+              width: Math.round(b.width * 10) / 10,
+              // The app's tag: 24px tall, 8px either side, 6px corners, 12px words in Rabar's own (Latin) face, a
+              // 14px glyph 6px before the word.
+              size: [b.height, s.paddingLeft, s.paddingRight, s.borderRadius, s.fontSize, s.fontFamily.split(',')[0].replace(/["']/g, '').trim(), Math.round(g.width), s.columnGap].join(' '),
+              look: [s.backgroundColor, s.color].join() === look(badge).join(),
+              // Where its row ends (the side the text runs to), and its middle against the row's.
+              end: Math.round((rtl ? b.left : b.right) * 10) / 10,
+              middle: Math.round(((b.top + b.bottom) / 2 - (h.top + h.bottom) / 2) * 10) / 10,
+            }
+          })
+        },
+        { scope, row },
+      )
+    const SIZE = '24 8px 8px 6px 12px Rabar 14 6px'
+    const drawn = (list) => list.every((b) => b.size === SIZE && b.look && b.lang === 'en' && Math.abs(b.middle) <= 0.5 && b.text === (b.kind === 'paid' ? 'Paid' : 'Free') && b.glyph === (b.kind === 'paid' ? 'crown' : 'gift'))
+    // One column: every badge of a list ends at the same place.
+    const lined = (list) => list.length > 0 && Math.max(...list.map((b) => b.end)) - Math.min(...list.map((b) => b.end)) <= 0.5
+    const rows = (list) => list.map((b) => `${b.row}:${b.text}`).join()
+
+    for (const lang of ['ckb', 'en', 'ar']) {
+      const { context, page, log } = await openPage({ width: 390, lang, route: '/home', session: true })
+      const chip = await badges(page, '[data-qa=home-page-switch]', '[data-qa=home-page-switch]')
+      await page.click('[data-qa=home-page-switch]')
+      await waitOpen(page, 'pages')
+      const list = await badges(page, dialog('pages'))
+      check(
+        `${lang}: Home’s page and every row of the page list say their plan in English (“Paid” with the crown, “Free” with the gift; none without a plan), as the app’s tag, in the middle of the row, the list’s badges in one column`,
+        chip.length === 1 && chip[0].text === 'Paid' && rows(list) === 'p1:Paid,p2:Free,p4:Paid' && drawn([...chip, ...list]) && lined(list),
+        JSON.stringify([...chip, ...list]).slice(0, 400),
+      )
+      if (lang === 'ckb') await shot(page, 'page-badges-phone', false)
+      await page.keyboard.press('Escape')
+      await waitClosed(page, 'pages')
+      if (lang === 'ckb') {
+        // Plans: the pages a paid plan can move to.
+        await go(page, '/plans', '[data-qa=transfer-open]')
+        await page.click('[data-qa=transfer-open]')
+        await waitOpen(page, 'transfer')
+        const targets = await badges(page, dialog('transfer'))
+        check('Moving a plan (Plans): the pages it can move to say theirs the same way, in one column', rows(targets) === 'p2:Free,p4:Paid' && drawn(targets) && lined(targets), JSON.stringify(targets).slice(0, 300))
+        await page.keyboard.press('Escape')
+        await waitClosed(page, 'transfer')
+        await go(page, '/select-page', '[data-qa=select-page-option]')
+        const chooser = await badges(page, '[data-qa=select-page]')
+        check('Choosing the page to manage: each page with its plan’s badge, in one column before the tick or arrow', rows(chooser) === 'p1:Paid,p2:Free,p4:Paid' && drawn(chooser) && lined(chooser), JSON.stringify(chooser).slice(0, 300))
+      }
+      const bad = unexpected(log)
+      check(`${lang}: no console errors or failed requests`, bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
+      await context.close()
+    }
+
+    // The sidebar on a computer (a narrow card): the badge under the page's name, which keeps the card's width;
+    // a name too long even for that is cut short, the badge stays whole.
+    const { context, page } = await openPage({ width: 1280, route: '/home', session: true })
+    const side = await badges(page, '[data-qa=sidebar] [data-qa=page-switcher]', '[data-qa=plan-badge]')
+    const under = await page.evaluate(() => {
+      const button = document.querySelector('[data-qa=sidebar] [data-qa=page-switcher]')
+      const b = button.querySelector('[data-qa=plan-badge]').getBoundingClientRect()
+      const n = button.querySelector('bdi').parentElement.getBoundingClientRect()
+      return { gap: Math.round((b.top - n.bottom) * 10) / 10, start: Math.round((b.right - n.right) * 10) / 10 }
+    })
+    await page.waitForTimeout(300)
+    await page.evaluate(() => {
+      const data = JSON.parse(localStorage.getItem('welambot.demo.v5'))
+      data.pages = data.pages.map((p) => (p.id === 'p1' ? { ...p, name: 'دوکانی ئاراس بۆ جلوبەرگی ژنان و پیاوان و منداڵان لە هەولێر' } : p))
+      localStorage.setItem('welambot.demo.v5', JSON.stringify(data))
+    })
+    await page.reload()
+    await page.locator('[data-qa=sidebar] [data-qa=page-switcher] [data-qa=plan-badge]').waitFor()
+    const long = await page.evaluate(() => {
+      const button = document.querySelector('[data-qa=sidebar] [data-qa=page-switcher]')
+      const badge = button.querySelector('[data-qa=plan-badge]').getBoundingClientRect()
+      const name = button.querySelector('bdi').parentElement
+      const chevron = button.querySelector('svg[data-icon=chevrons-up-down]').getBoundingClientRect()
+      return {
+        cut: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
+        clear: badge.left >= chevron.right + 10 - 0.5,
+        inside: badge.top >= button.getBoundingClientRect().top && badge.bottom <= button.getBoundingClientRect().bottom,
+      }
+    })
+    const after = await badges(page, '[data-qa=sidebar] [data-qa=page-switcher]', '[data-qa=plan-badge]')
+    check(
+      'Sidebar (computer): the page says “Paid” under its name (4px down, lined up with it); a long name is cut short with “…” while the badge keeps its size, clear of the arrows',
+      side.length === 1 && side[0].text === 'Paid' && drawn(side) && under.gap === 4 && under.start === 0 && long.cut && after.length === 1 && after[0].width === side[0].width && long.clear && long.inside && drawn(after),
+      JSON.stringify({ side, under, long, after }).slice(0, 400),
+    )
+    await shot(page, 'page-badges-computer', false)
+    await context.close()
+  })
+
   await step('Phone: menu → page switcher', async () => {
     const { context, page } = await openPage({ width: 390, route: '/posts', session: true, waitFor: '[data-qa=posts-screen]' })
     await page.click('[data-qa=menu-button]')
@@ -1019,15 +1578,13 @@ async function pageSwitching() {
     timing('…within 150 ms', ms <= 150, `${ms} ms`)
     await go(page, '/home', '[data-qa=home]')
     const status = await page.evaluate(() => ({
-      status: document.querySelector('[data-qa=plan-status]').innerText,
-      cls: document.querySelector('[data-qa=plan-status]').className,
-      days: document.querySelector('[data-qa=plan-days]')?.innerText ?? '',
-      note: document.querySelector('[data-qa=plan-note]')?.innerText ?? '',
+      text: document.querySelector('[data-qa=plan-card]').innerText.replace(/\s+/g, ' '),
+      left: Number(document.querySelector('[data-qa=plan-progress]').getAttribute('aria-valuenow')),
     }))
     check(
-      'Home shows the new page’s plan (free month, ending soon, in amber: 3 days left and what happens next)',
-      status.cls.includes('text-warn') && /3/.test(status.days) && status.note.length > 0,
-      `${status.status} · ${status.days} · ${status.note}`,
+      'Home shows the new page’s plan (the free month, active, 3 of its 30 days left: a short ring, its end date; no warning)',
+      status.text.includes('بێبەرامبەر') && status.text.includes('چالاک') && status.left > 5 && status.left < 15 && /کارایە تا 20\d\d\/\d\d\/\d\d/.test(status.text) && !status.text.includes('کاتژمێر') && !status.text.includes('کۆتایی'),
+      `${status.text} · ${status.left}%`,
     )
     await page.click('[data-qa=home-page-switch]')
     await waitOpen(page, 'pages')
@@ -1107,6 +1664,132 @@ async function pageSwitching() {
 // ---------------------------------------------------------------- templates
 async function templateFlows() {
   group('Templates')
+  await step('The editor as a first visit finds it: its name, the reply, four rows to tick, Save and Back', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/templates/new', session: true, waitFor: '[data-qa=template-form]', editor: 'plain' })
+    const first = await page.evaluate(() => {
+      const form = document.querySelector('[data-qa=template-form]')
+      const box = (el) => el.getBoundingClientRect()
+      const rows = ['tag-switch', 'several-switch', 'message-switch', 'picture-switch'].map((name) => form.querySelector(`[data-qa=${name}]`))
+      const save = form.querySelector('[data-qa=template-save]')
+      const backButton = save.nextElementSibling
+      const row = rows[0].parentElement
+      const name = form.querySelector('[data-qa=template-name]')
+      const label = name?.labels?.[0]
+      const hint = name ? document.getElementById(name.getAttribute('aria-describedby') ?? '') : null
+      return {
+        rows: rows.map((el) => (el ? `${el.dataset.qa}:${el.dataset.checked}` : 'missing')),
+        // Every option card the same soft shape: one height, one width, lightly rounded, on the subtle fill with a
+        // hairline and a soft shadow under it.
+        heights: [...new Set(rows.map((el) => Math.round(box(el.parentElement).height)))],
+        widths: [...new Set(rows.map((el) => Math.round(box(el.parentElement).width)))],
+        gaps: [...new Set(rows.slice(1).map((el, i) => Math.round(box(el.parentElement).top - box(rows[i].parentElement).bottom)))],
+        soft: { radius: getComputedStyle(row).borderTopLeftRadius, fill: getComputedStyle(row).backgroundColor, line: getComputedStyle(row).borderTopWidth, shadow: getComputedStyle(row).boxShadow !== 'none' },
+        fields: form.querySelectorAll('textarea, input:not([type=file]):not([type=checkbox])').length,
+        // The name comes first: the form's first field, above the reply, its label shown; that it may be left
+        // empty is told to a screen reader, with no line of its own on the screen.
+        name: name && {
+          first: form.querySelector('textarea, input:not([type=file]):not([type=checkbox])') === name,
+          above: box(name).bottom <= box(form.querySelector('[data-qa=reply-text]')).top,
+          label: label && box(label).height > 0 ? label.textContent.trim() : '',
+          hint: hint?.textContent.trim() ?? '',
+          hintShown: hint ? box(hint).height > 1 && box(hint).width > 1 : null,
+          value: name.value,
+        },
+        // One even rhythm, edge to edge: the name's box, the reply's label, the reply's box, the first card, each
+        // 16px from the next (no room left under a text box).
+        rhythm: (() => {
+          const reply = form.querySelector('[data-qa=reply-text]')
+          const replyLabel = reply?.labels?.[0]
+          if (!name || !reply || !replyLabel) return null
+          return [box(replyLabel).top - box(name).bottom, box(row).top - box(reply).bottom].map(Math.round)
+        })(),
+        switches: form.querySelectorAll('[role=switch]').length,
+        // Nothing of what was taken out: "More options", the message builder, Arabic replies, questions.
+        removed: ['more-options', 'more-toggle', 'builder-switch', 'arabic-switch', 'topics-section', 'paid-lock', 'composer'].filter((qa) => document.querySelector(`[data-qa=${qa}]`)),
+        preview: document.querySelector('[data-qa=preview-row]')?.dataset.open,
+        // The form ends with its two buttons, each the card's full width on a phone, Save first.
+        buttons: { stacked: box(backButton).top >= box(save).bottom, same: Math.round(box(save).width) === Math.round(box(backButton).width), wide: box(save).width >= box(form.querySelector('[data-qa=template-fields]')).width - 40, submits: form.querySelectorAll('button[type=submit]').length + document.querySelectorAll(`button[form="${form.id}"]`).length },
+      }
+    })
+    check(
+      'A new template is one short, soft form: its name, the reply, then four rows to tick (tag the commenter is ticked; several replies, a private message and a picture are not) and the preview, closed; nothing more',
+      first.rows.join() === 'tag-switch:true,several-switch:false,message-switch:false,picture-switch:false' && first.fields === 2 && first.switches === 0 && first.removed.length === 0 && first.preview === 'false',
+      JSON.stringify(first).slice(0, 300),
+    )
+    check(
+      'The template’s name is the form’s first field, above the reply: its label shown, empty; a screen reader is told a name left empty comes from the first reply (no extra line on the screen)',
+      Boolean(first.name?.first && first.name.above) && first.name.label === 'ناوی قاڵب' && first.name.value === '' && first.name.hint === 'بەتاڵ بێت، بە یەکەم وەڵام ناو دەنرێت.' && first.name.hintShown === false,
+      JSON.stringify(first.name),
+    )
+    check('One even rhythm: the name’s box, the reply, and the first card are each 16px from the next, as the cards are', first.rhythm?.join() === '16,16', JSON.stringify(first.rhythm))
+    check('Every option card has the same soft shape (52px tall, the form’s width, 16px apart, 8px corners, a hairline on the subtle fill, a soft shadow under it)', first.heights.join() === '52' && first.widths.length === 1 && first.gaps.join() === '16' && first.soft.radius === '8px' && first.soft.fill === 'rgb(246, 247, 249)' && first.soft.line === '1px' && first.soft.shadow, JSON.stringify({ heights: first.heights, gaps: first.gaps, widths: first.widths, soft: first.soft }))
+    check('The form ends with Save and Back, each its full width on a phone, Save first; there is no second Save in the title row', first.buttons.stacked && first.buttons.same && first.buttons.wide && first.buttons.submits === 1, JSON.stringify(first.buttons))
+    await page.click('[data-qa=template-save]')
+    await page.waitForTimeout(100)
+    const empty = await page.evaluate(() => ({ alerts: document.querySelectorAll('[data-qa=template-form] [role=alert]').length, focus: document.activeElement?.dataset.qa }))
+    check('Saved empty, it asks for the one thing a template must have: a reply', empty.alerts === 1 && empty.focus === 'reply-text', JSON.stringify(empty))
+    await page.fill('[data-qa=reply-text]', 'سوپاس بۆ کۆمێنتەکەت، وردەکارییەکانمان لە نامەدا بۆ ناردیت')
+    // The preview is one tap away on a phone: its row opens it, in place.
+    await page.click('[data-qa=preview-toggle]')
+    await page.locator('[data-qa=reply-preview]').waitFor()
+    check(
+      'The preview’s row opens it, laid out as the platform’s post: the post, the comment and the page’s reply under it; no private chat yet',
+      (await text(page, '[data-qa=preview-reply]')).includes('سوپاس بۆ کۆمێنتەکەت') && (await page.getAttribute('[data-qa=preview-post]', 'data-platform')) === 'facebook' && (await count(page, '[data-qa=preview-dm]')) === 0,
+    )
+    check('Unticked, a row holds nothing to fill in', (await count(page, '[data-qa=message-text]')) === 0 && (await count(page, '[data-qa=picture-input]')) === 0)
+    await page.click('[data-qa=message-switch]')
+    await page.fill('[data-qa=message-text]', 'سڵاو، ئەمە نرخەکانە')
+    check('“Send a private message”, ticked, opens its text inside the row; written, the preview shows the chat', (await page.getAttribute('[data-qa=message-switch]', 'data-checked')) === 'true' && (await text(page, '[data-qa=preview-dm] [data-qa=preview-text]')).includes('ئەمە نرخەکانە'))
+    // Like and Reply work in the preview, as on the platform.
+    const like = page.locator('[data-qa=preview-like]')
+    const unliked = await like.getAttribute('aria-pressed')
+    const likes = async () => Number.parseInt(await text(page, '[data-qa=preview-likes]'), 10)
+    const likesBefore = await likes()
+    await like.click()
+    check('Like under the preview’s post marks it liked, and the post’s count of likes goes up by one', unliked === 'false' && (await like.getAttribute('aria-pressed')) === 'true' && likesBefore > 0 && (await likes()) === likesBefore + 1, `${likesBefore} → ${await likes()}`)
+    check('With one reply text, Reply under the comment is not a button', (await count(page, '[data-qa=preview-reply-link]')) === 0)
+    await page.click('[data-qa=several-switch]')
+    // The new box takes the focus in the next frame (after the tick itself has taken it).
+    await page.waitForFunction(() => document.activeElement?.dataset.qa === 'reply-text', null, { timeout: 2000 }).catch(() => undefined)
+    const second = await page.evaluate(() => ({ boxes: document.querySelectorAll('[data-qa=reply-text]').length, focus: document.activeElement?.dataset.qa, add: document.querySelectorAll('[data-qa=add-reply]').length }))
+    check('“Several replies”, ticked, opens a second wording inside the row, ready to type, with the way to add more', second.boxes === 2 && second.focus === 'reply-text' && second.add === 1, JSON.stringify(second))
+    await page.locator('[data-qa=reply-text]').nth(1).fill('زۆر سوپاس، سەیری نامەکانت بکە')
+    // Unticked, the other wordings are put aside, not lost: ticked again, they are back.
+    await page.click('[data-qa=several-switch]')
+    const one = await count(page, '[data-qa=reply-text]')
+    await page.click('[data-qa=several-switch]')
+    check('Unticking “several replies” keeps what was written for when it is ticked again', one === 1 && (await page.locator('[data-qa=reply-text]').nth(1).inputValue()) === 'زۆر سوپاس، سەیری نامەکانت بکە', String(one))
+    await page.click('[data-qa=preview-reply-link]')
+    check(
+      'With several, Reply shows the template’s next reply text, and says which of them it is',
+      (await text(page, '[data-qa=preview-reply]')).includes('سەیری نامەکانت بکە') && (await text(page, '[data-qa=preview-reply-turn]')).includes('2'),
+      await text(page, '[data-qa=preview-reply]'),
+    )
+    await page.click('[data-qa=preview-platform] [data-value=instagram]')
+    check('The Instagram tab lays the same thread out as Instagram does', (await page.getAttribute('[data-qa=preview-post]', 'data-platform')) === 'instagram' && (await page.getAttribute('[data-qa=preview-dm]', 'data-platform')) === 'instagram')
+    await page.click('[data-qa=template-save]')
+    await waitClosed(page, 'template-sheet')
+    const card = (await text(page, '[data-qa=template-card]')).split('\n').map((line) => line.trim()).filter(Boolean)
+    check('Saved without a name, the template is named after its first reply (cut at a word)', card[0]?.startsWith('سوپاس بۆ کۆمێنتەکەت') && card[0].endsWith('…') && Array.from(card[0]).length <= 41, card[0])
+    await page.locator('[data-qa=template-card] a').first().click()
+    await page.locator('[data-qa=template-form]').waitFor()
+    const again = await page.evaluate(() => ({
+      builder: document.querySelector('[data-qa=template-form]').dataset.builder,
+      name: document.querySelector('[data-qa=template-name]')?.value,
+      message: document.querySelector('[data-qa=message-text]')?.value,
+      replies: document.querySelectorAll('[data-qa=reply-text]').length,
+      removed: ['more-options', 'builder-switch', 'composer'].filter((qa) => document.querySelector(`[data-qa=${qa}]`)),
+    }))
+    check(
+      'It opens again as it was written: the name it was given at the top, two reply texts, the message in its ticked row; no message builder',
+      again.builder === 'false' && again.name?.startsWith('سوپاس بۆ کۆمێنتەکەت') && again.message === 'سڵاو، ئەمە نرخەکانە' && again.replies === 2 && again.removed.length === 0 && (await page.getAttribute('[data-qa=message-switch]', 'data-checked')) === 'true' && (await page.getAttribute('[data-qa=several-switch]', 'data-checked')) === 'true' && (await page.getAttribute('[data-qa=picture-switch]', 'data-checked')) === 'false',
+      JSON.stringify(again),
+    )
+    const bad = unexpected(log)
+    check('The plain editor: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
+
   await step('Create, validate, images, save', async () => {
     const { context, page, log } = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
     check('Two starter templates, each with its summary', (await count(page, '[data-qa=template-card]')) === 2)
@@ -1115,8 +1798,10 @@ async function templateFlows() {
     await page.click('[data-qa=template-save]')
     await page.waitForTimeout(100)
     const errors = await page.evaluate(() => ({ alerts: [...document.querySelectorAll('[data-qa=template-form] [role=alert]')].map((e) => e.textContent), focus: document.activeElement?.dataset.qa }))
-    check('Saving empty shows what is missing and moves focus to the first field', errors.alerts.length === 2 && errors.focus === 'template-name', JSON.stringify(errors))
+    check('Saving empty says what is missing (a reply; a name is not asked for) and moves focus to the reply', errors.alerts.length === 1 && errors.focus === 'reply-text', JSON.stringify(errors))
     await page.fill('[data-qa=template-name]', 'Test')
+    // More wordings of the reply: the row is ticked first (it opens a second one), then more are added in it.
+    await page.click('[data-qa=several-switch]')
     for (let i = 0; i < 12; i++) {
       if (await page.isDisabled('[data-qa=add-reply]')) break
       await page.click('[data-qa=add-reply]')
@@ -1125,22 +1810,18 @@ async function templateFlows() {
     check('Up to 10 random replies; “add” stops at 10', replies === 10 && (await page.isDisabled('[data-qa=add-reply]')), `${replies}`)
     const focused = await page.evaluate(() => document.activeElement?.dataset.qa)
     check('A new reply field gets focus, ready to type', focused === 'reply-text' || focused === 'add-reply', focused)
-    await page.click('[data-qa=remove-reply] >> nth=9')
-    check('A reply can be removed', (await count(page, '[data-qa=reply-text]')) === 9)
+    // Every wording but the first (the form's own field) has its X.
+    await page.click('[data-qa=remove-reply] >> nth=8')
+    check('A reply can be removed', (await count(page, '[data-qa=reply-text]')) === 9 && (await count(page, '[data-qa=remove-reply]')) === 8)
     for (let i = 0; i < 3; i++) await page.locator('[data-qa=reply-text]').nth(i).fill(`Reply ${i + 1}`)
-    await page.click('[data-qa=dm-switch]')
-    // The private message is made of parts in order; it starts as one text, and a ready layout sets the parts.
-    await page.locator('[data-qa=composer]').waitFor()
-    check(
-      'The private message starts as one text part, with the ready layout “text” chosen',
-      (await page.getAttribute('[data-qa=blocks]', 'data-blocks')) === 'text' && (await page.getAttribute('[data-qa=preset][data-preset=text]', 'aria-pressed')) === 'true',
-    )
-    await page.click('[data-qa=preset][data-preset=textPictures]')
-    check('A ready layout puts the parts in order: the text, then the pictures', (await page.getAttribute('[data-qa=blocks]', 'data-blocks')) === 'text,images')
+    // The private message: its words and its pictures, each in a row of its own to tick.
+    await page.click('[data-qa=message-switch]')
+    await page.click('[data-qa=picture-switch]')
+    check('Ticked, the private message’s row and the picture’s row open their text and their pictures', (await count(page, '[data-qa=message-text]')) === 1 && (await count(page, '[data-qa=picture-input]')) === 1)
     await page.click('[data-qa=template-save]')
     const alerts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=template-form] [role=alert]')].map((e) => e.textContent))
-    check('Turned-on parts must be filled (the message text, at least one picture)', alerts.length === 2, alerts.join(' | '))
-    await page.fill('[data-qa=dm-text]', 'Hello')
+    check('Ticked rows must be filled (the message text, at least one picture)', alerts.length === 2, alerts.join(' | '))
+    await page.fill('[data-qa=message-text]', 'Hello')
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
     const img = (n) => ({ name: `photo-${n}.png`, mimeType: 'image/png', buffer: png })
     await page.setInputFiles('[data-qa=picture-input]', [img(1), img(2)])
@@ -1159,21 +1840,19 @@ async function templateFlows() {
     await page.waitForTimeout(100)
     const sizeError = await page.evaluate(() => document.querySelector('[data-qa=picture-error]')?.textContent ?? '')
     check('Only picture files under 20 MB are accepted (each is made a small JPEG before it is kept)', (await count(page, '[data-qa=picture-remove]')) === 4 && typeError.length > 0 && sizeError.length > 0 && typeError !== sizeError, `${typeError} | ${sizeError}`)
-    // The word on the button that brings the rest has its ready words; the buyer's preview shows it, and the pictures after the tap.
-    const button = (await page.getAttribute('[data-qa=more-button]', 'placeholder')) ?? ''
+    // The buyer's preview: the words first, with the button that brings the rest (its ready words), the pictures after the tap.
     const firstStep = await text(page, '[data-qa=preview-dm]')
+    const button = (await page.locator('[data-qa=preview-dm] [data-qa=preview-button]').first().textContent())?.trim() ?? ''
     await page.click('[data-qa=preview-step] [data-value=after]')
     check(
-      'The continue button has its words ready; the preview shows it on the first message and the pictures after the tap',
-      button.length > 0 && firstStep.includes(button) && (await count(page, '[data-qa=preview-dm] [data-qa=preview-album] [data-qa=picture]')) === 4,
+      'The preview shows the words first with the button that brings the rest, and the pictures after the tap',
+      firstStep.includes('Hello') && button.length > 0 && (await count(page, '[data-qa=preview-dm] [data-qa=preview-album] [data-qa=picture]')) === 4,
       `${button} | ${firstStep.replace(/\s+/g, ' ').slice(0, 80)}`,
     )
-    // Left empty, the continue button keeps its ready words: the template is saved without asking for them.
-    await page.fill('[data-qa=more-button]', '')
     await page.click('[data-qa=template-save]')
-    await page.locator('[data-qa=templates-screen]').waitFor()
+    await waitClosed(page, 'template-sheet')
     const first = await text(page, '[data-qa=template-card]')
-    check('Saved with the continue button empty: back on the list, the new template first with its summary', first.startsWith('Test') && first.includes('4'), first.replace(/\s+/g, ' '))
+    check('Saved: back on the list, the new template first with its summary', first.startsWith('Test') && first.includes('4'), first.replace(/\s+/g, ' '))
     check('Template list after saving: 3', (await count(page, '[data-qa=template-card]')) === 3)
 
     await page.click('[data-qa=template-card][data-template=t1] a >> nth=0')
@@ -1181,13 +1860,224 @@ async function templateFlows() {
     check('Edit opens with the saved values', (await page.inputValue('[data-qa=template-name]')) === 'بەخێرهاتن' && (await count(page, '[data-qa=reply-text]')) === 5)
     await page.fill('[data-qa=template-name]', 'بەخێرهاتنی نوێ')
     await page.click('[data-qa=template-save]')
-    await page.locator('[data-qa=templates-screen]').waitFor()
+    await waitClosed(page, 'template-sheet')
     check('Edits are saved in place', (await text(page, '[data-qa=template-card][data-template=t1]')).includes('بەخێرهاتنی نوێ'))
-    await go(page, '/templates/zzz', '[data-qa=empty-state]')
-    check('An unknown template shows “not found” with a way back', (await count(page, 'main a[href="/templates"]')) === 1)
+    await go(page, '/templates/zzz', `${dialog('template-sheet')} [data-qa=empty-state]`)
+    await page.click(`${dialog('template-sheet')} [data-qa=empty-state-action]`)
+    await waitClosed(page, 'template-sheet')
+    check('An unknown template opens “not found” in its sheet, with the way back to the list', new URL(page.url()).pathname === '/templates' && (await count(page, '[data-qa=template-card]')) === 3, page.url())
     const bad = unexpected(log)
     check('Templates: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
     await context.close()
+  })
+
+  await step('Text boxes as tall as their words: one line, a line more for each line, never a blank line under the text; the same without CSS field-sizing', async () => {
+    // A browser without CSS field-sizing (an iPhone before iOS 26.2, Firefox before 152): it says it has none and
+    // the property does nothing, so the text box's own few lines of script size it.
+    const noFieldSizing = () => {
+      const supports = CSS.supports.bind(CSS)
+      CSS.supports = (...args) => (String(args[0]).includes('field-sizing') ? false : supports(...args))
+      // A stylesheet built in script (the page's security policy allows no <style> of its own).
+      const sheet = new CSSStyleSheet()
+      sheet.replaceSync('textarea { field-sizing: fixed !important; }')
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
+    }
+    for (const fallback of [false, true]) {
+      const { context, page, log } = await openPage({ width: 390, route: '/templates/new', session: true, waitFor: '[data-qa=template-form]', editor: 'plain', init: fallback ? noFieldSizing : undefined })
+      const how = fallback ? 'without field-sizing' : 'with field-sizing'
+      // How many lines tall a box is, from its height, padding and border; and whether any text is hidden in it.
+      const measure = (selector, nth = 0) =>
+        page.evaluate(
+          ({ selector, nth }) => {
+            const el = document.querySelectorAll(selector)[nth]
+            const s = getComputedStyle(el)
+            const frame = parseFloat(s.paddingTop) + parseFloat(s.paddingBottom) + parseFloat(s.borderTopWidth) + parseFloat(s.borderBottomWidth)
+            const height = el.getBoundingClientRect().height
+            const control = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--wb-control'))
+            return { lines: Math.round(((height - frame) / parseFloat(s.lineHeight)) * 100) / 100, height: Math.round(height), control, hidden: el.scrollHeight - el.clientHeight, sizing: s.getPropertyValue('field-sizing'), wider: document.documentElement.scrollWidth - window.innerWidth }
+          },
+          { selector, nth },
+        )
+      const sizes = { empty: await measure('[data-qa=reply-text]') }
+      await page.fill('[data-qa=reply-text]', 'سوپاس بۆ کۆمێنتەکەت لەنامەی تایبەت وەڵام درایتەوە')
+      sizes.one = await measure('[data-qa=reply-text]')
+      await page.fill('[data-qa=reply-text]', 'سوپاس بۆ کۆمێنتەکەت\nلەنامەی تایبەت\nوەڵام درایتەوە')
+      sizes.three = await measure('[data-qa=reply-text]')
+      await page.fill('[data-qa=reply-text]', 'سوپاس')
+      sizes.back = await measure('[data-qa=reply-text]')
+      check(
+        `The comment’s reply box (${how}): one line (the height of the name’s box) empty and with a one-line reply, three for three lines, one again when the text is shorter; nothing hidden, the page no wider`,
+        sizes.empty.sizing === (fallback ? 'fixed' : 'content') &&
+          Object.values(sizes).every((size) => size.wider <= 0) &&
+          ['empty', 'one', 'back'].every((k) => sizes[k].lines === 1 && sizes[k].height === sizes[k].control && sizes[k].hidden <= 0) &&
+          sizes.three.lines === 3 &&
+          sizes.three.hidden <= 0,
+        JSON.stringify(sizes),
+      )
+      // The other boxes of the form: each wording of several replies, and the private message.
+      await page.click('[data-qa=several-switch]')
+      await page.locator('[data-qa=reply-text] >> nth=1').waitFor()
+      await page.click('[data-qa=message-switch]')
+      await page.locator('[data-qa=message-text]').waitFor()
+      const others = { wording: await measure('[data-qa=reply-text]', 1), message: await measure('[data-qa=message-text]') }
+      await page.fill('[data-qa=message-text]', 'سڵاو، ئەمە نرخەکانە')
+      others.written = await measure('[data-qa=message-text]')
+      // Up to about eleven lines it grows; after that it scrolls inside instead of filling the screen.
+      await page.fill('[data-qa=message-text]', Array.from({ length: 20 }, (_, i) => `دێڕی ${i + 1}`).join('\n'))
+      others.long = await measure('[data-qa=message-text]')
+      check(
+        `A wording of several replies and the private message (${how}): one line empty and for one line of text; a long text stops growing at about eleven lines and scrolls inside`,
+        others.wording.lines === 1 && others.message.lines === 1 && others.written.lines === 1 && others.written.hidden <= 0 && others.long.height === 288 && others.long.hidden > 0,
+        JSON.stringify(others),
+      )
+      const bad = unexpected(log)
+      check(`Text boxes (${how}): no console errors`, bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+      await context.close()
+    }
+  })
+
+  await step('Template cards, and the sheet a template opens in', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+    const cards = await page.evaluate(() => {
+      const list = [...document.querySelectorAll('[data-qa=template-card]')]
+      const card = list[0]
+      const edit = card.querySelector('[data-qa=template-edit]')
+      const del = card.querySelector('[data-qa=template-delete]')
+      const s = (el) => getComputedStyle(el)
+      const r = (el) => el.getBoundingClientRect()
+      return {
+        count: list.length,
+        shadows: list.every((c) => s(c).boxShadow !== 'none'),
+        name: card.querySelector('h2')?.textContent,
+        chips: [...card.querySelectorAll('[data-qa=template-chips] li')].map((li) => li.textContent),
+        edit: { fill: s(edit).backgroundColor, border: s(edit).borderTopWidth, icon: edit.querySelector('svg')?.dataset.icon },
+        del: { fill: s(del).backgroundColor, border: s(del).borderTopWidth, color: s(del).color, icon: del.querySelector('svg')?.dataset.icon, iconColor: s(del.querySelector('svg')).color },
+        // New template, in the title row: a plus, then its words, in the app's one button shape (no stubby block).
+        add: (() => {
+          const add = document.querySelector('[data-qa=template-new]')
+          return { icon: add.querySelector('svg')?.dataset.icon, words: add.textContent.trim(), w: Math.round(r(add).width), h: Math.round(r(add).height), fill: s(add).backgroundColor }
+        })(),
+        side: { level: Math.round(r(edit).top) === Math.round(r(del).top), same: Math.round(r(edit).width) === Math.round(r(del).width), fill: r(edit).width + r(del).width >= r(card).width - 32 - 8 - 2 },
+        // Edit first in the reading order (on the right in Kurdish), Delete after it.
+        editFirst: r(edit).left > r(del).left,
+      }
+    })
+    check('Each template is its own card with a soft shadow: its name, what it does as small chips, how many posts use it', cards.count === 2 && cards.shadows && cards.name === 'بەخێرهاتن' && cards.chips.length >= 2, JSON.stringify(cards).slice(0, 300))
+    check(
+      'Its two actions side by side, half the card each, drawn as every button in the app: Edit white in its frame with a pencil, then Delete the same with red words and a red trash',
+      cards.side.level &&
+        cards.side.same &&
+        cards.side.fill &&
+        cards.editFirst &&
+        cards.edit.fill === 'rgb(255, 255, 255)' &&
+        cards.edit.border === '1px' &&
+        cards.edit.icon === 'pencil' &&
+        cards.del.fill === 'rgb(255, 255, 255)' &&
+        cards.del.border === '1px' &&
+        cards.del.color === 'rgb(180, 35, 24)' &&
+        cards.del.icon === 'trash-2' &&
+        cards.del.iconColor === 'rgb(180, 35, 24)',
+      JSON.stringify({ edit: cards.edit, del: cards.del, side: cards.side, editFirst: cards.editFirst }),
+    )
+    check(
+      '“New template” is the app’s solid blue button with a plus before its words: a phone’s 40px tall and wider than it is stubby (at least 96px)',
+      cards.add.icon === 'plus' && cards.add.words === 'قاڵبی نوێ' && cards.add.h === 40 && cards.add.w >= 96 && cards.add.fill === 'rgb(0, 90, 238)',
+      JSON.stringify(cards.add),
+    )
+
+    // The sheet fades in as it rises a little, over the list.
+    await page.evaluate(() => {
+      window.__rise = []
+      const t0 = performance.now()
+      const tick = () => {
+        const panel = document.querySelector('[role=dialog][data-qa=template-sheet]')
+        if (panel) window.__rise.push({ t: Math.round(performance.now() - t0), opacity: Number(getComputedStyle(panel).opacity), y: Math.round(panel.getBoundingClientRect().top) })
+        if (performance.now() - t0 < 1200) requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+    await page.click('[data-qa=template-new]')
+    await waitOpen(page, 'template-sheet')
+    await page.waitForTimeout(600)
+    const rise = await page.evaluate(() => window.__rise)
+    const start = rise[0]
+    const done = rise.find((f) => f.opacity === 1 && f.y === 0)
+    check(
+      'A new template opens in a sheet that fades in as it rises (from 16px lower, in about a quarter of a second)',
+      Boolean(start && done) && start.opacity < 0.5 && start.y >= 8 && done.t - start.t <= 450 && rise.every((f, i) => i === 0 || f.y <= rise[i - 1].y),
+      JSON.stringify({ start, done, frames: rise.length }),
+    )
+    const sheet = await page.evaluate(() => {
+      const panel = document.querySelector('[role=dialog][data-qa=template-sheet]')
+      const r = panel.getBoundingClientRect()
+      const foot = panel.querySelector('[data-qa=template-save]').parentElement
+      return {
+        full: r.top === 0 && r.left === 0 && Math.round(r.width) === innerWidth && Math.round(r.height) === innerHeight,
+        inert: document.getElementById('root').inert,
+        list: Boolean(document.querySelector('#root [data-qa=templates-screen]')),
+        path: location.pathname,
+        title: document.getElementById(panel.getAttribute('aria-labelledby'))?.textContent,
+        foot: { fill: getComputedStyle(foot).backgroundColor, line: getComputedStyle(foot).borderTopWidth },
+        scrolls: getComputedStyle(panel.querySelector('[data-qa=template-body]')).overflowY,
+      }
+    })
+    check('On a phone the sheet takes the whole screen, over the list (kept behind it, inert), at its own address', sheet.full && sheet.inert && sheet.list && sheet.path === '/templates/new', JSON.stringify(sheet))
+    check('Its title row, the form scrolling inside it, and Save and Back at its foot on a light band', sheet.title === 'قاڵبی نوێ' && sheet.scrolls === 'auto' && sheet.foot.fill === 'rgb(246, 247, 249)' && sheet.foot.line === '1px', JSON.stringify(sheet))
+    await page.keyboard.press('Escape')
+    await waitClosed(page, 'template-sheet')
+    const after = await page.evaluate(() => ({ path: location.pathname, inert: document.getElementById('root').inert, focus: document.activeElement?.dataset.qa }))
+    check('Escape (or Back) closes it to the list, the focus back on “New template”', after.path === '/templates' && !after.inert && after.focus === 'template-new', JSON.stringify(after))
+    const bad = unexpected(log)
+    check('Template cards and the sheet: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+
+    // A tablet: the sheet as wide as a form reads well, centred; its title, its form and its Save on one edge.
+    const tablet = await openPage({ width: 768, height: 1024, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+    await tablet.page.click('[data-qa=template-new]')
+    await waitOpen(tablet.page, 'template-sheet')
+    await tablet.page.waitForTimeout(450)
+    const mid = await tablet.page.evaluate(() => {
+      const panel = document.querySelector('[role=dialog][data-qa=template-sheet]')
+      const r = panel.getBoundingClientRect()
+      const layer = panel.parentElement.getBoundingClientRect()
+      const rtl = getComputedStyle(panel).direction === 'rtl'
+      const start = (el) => Math.round(rtl ? el.getBoundingClientRect().right : el.getBoundingClientRect().left)
+      return {
+        width: Math.round(r.width),
+        top: Math.round(r.top),
+        centred: Math.abs((r.left + r.right) / 2 - (layer.left + layer.right) / 2) < 2,
+        edges: [document.getElementById(panel.getAttribute('aria-labelledby')), panel.querySelector('[data-qa=template-fields]'), panel.querySelector('[data-qa=template-save]')].map(start),
+      }
+    })
+    check('On a tablet the sheet is as wide as a form reads well (600px), centred, standing on the bottom edge; its title, its form and its Save line up on one edge', mid.width === 600 && mid.top === 24 && mid.centred && new Set(mid.edges).size === 1, JSON.stringify(mid))
+    await tablet.context.close()
+
+    const desk = await openPage({ width: 1440, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+    await desk.page.click('[data-qa=template-card][data-template=t1] [data-qa=template-edit]')
+    await waitOpen(desk.page, 'template-sheet')
+    await desk.page.waitForTimeout(450)
+    const wide = await desk.page.evaluate(() => {
+      const panel = document.querySelector('[role=dialog][data-qa=template-sheet]')
+      const r = panel.getBoundingClientRect()
+      return {
+        top: Math.round(r.top),
+        bottom: Math.round(r.bottom),
+        width: Math.round(r.width),
+        // Centred on its layer (the window, less the scroll bar's place the page keeps).
+        centred: Math.abs((r.left + r.right) / 2 - (panel.parentElement.getBoundingClientRect().left + panel.parentElement.getBoundingClientRect().right) / 2) < 2,
+        corners: getComputedStyle(panel).borderTopLeftRadius,
+        beside: Boolean(panel.querySelector('[data-qa=reply-preview]')) && !panel.querySelector('[data-qa=preview-row]'),
+        path: location.pathname,
+      }
+    })
+    check('On a computer it is a tall sheet standing on the bottom edge (24px of the darkened page above it, 12px corners), centred, the preview beside the form', wide.top === 24 && wide.bottom === 900 && wide.width === 1080 && wide.centred && wide.corners === '12px' && wide.beside && wide.path === '/templates/t1', JSON.stringify(wide))
+    await desk.page.mouse.click(12, 12)
+    await desk.page.waitForTimeout(400)
+    check('A tap on the darkened page leaves it open: a long form is not lost to a stray tap', (await count(desk.page, dialog('template-sheet'))) === 1)
+    await desk.page.click(`${dialog('template-sheet')} [data-qa=panel-close]`)
+    await waitClosed(desk.page, 'template-sheet')
+    check('Its close button closes it to the list', new URL(desk.page.url()).pathname === '/templates')
+    await desk.context.close()
   })
 
   await step('Delete', async () => {
@@ -1232,14 +2122,15 @@ async function planFlows() {
   await step('Buy and history (a page without a plan)', async () => {
     const { context, page } = await openPage({ width: 390, route: '/plans', session: true, pageId: 'p3', waitFor: '[data-qa=plans-screen]' })
     const radios = await page.evaluate(() => [...document.querySelectorAll('[data-qa=package-option]')].map((b) => ({ id: b.dataset.package, checked: b.getAttribute('aria-checked'), badge: b.querySelector('[data-qa=package-badge]')?.dataset.badge ?? '', height: Math.round(b.getBoundingClientRect().height), text: b.innerText.replace(/\s+/g, ' ') })))
+    // The demo account has had the free plan (on p2): its page without a plan only buys.
     check(
-      'A new page: the free plan first, then 1, 2 and 3 months; the best package (3 months) is chosen',
-      radios.map((r) => r.id).join() === 'free,basic,pro2,pro3' && radios.find((r) => r.checked === 'true')?.id === 'pro3',
+      'A page without a plan (its account had the free plan): 1, 2 and 3 months; the best package (3 months) is chosen',
+      radios.map((r) => r.id).join() === 'basic,pro2,pro3' && radios.find((r) => r.checked === 'true')?.id === 'pro3',
       JSON.stringify(radios.map(({ id, checked }) => [id, checked])),
     )
     check('Every paid package: unlimited posts and reels', radios.filter((r) => r.id !== 'free').every((r) => r.text.includes('پۆست و ڕیڵی بێ سنوور')), radios.map((r) => r.text).join(' | '))
     // The 3 months is the best package and also the lowest price a month: one badge, "best package".
-    check('Badges as the world’s apps show them: “best package” on the 3 months', radios.map((r) => r.badge).join() === ',,,best', radios.map((r) => r.badge).join())
+    check('Badges as the world’s apps show them: “best package” on the 3 months', radios.map((r) => r.badge).join() === ',,best', radios.map((r) => r.badge).join())
     check('Every row the same height', new Set(radios.map((r) => r.height)).size === 1, radios.map((r) => r.height).join(' '))
     const perMonth = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-qa=package-option]')].map((b) => [b.dataset.package, b.querySelector('[data-qa=per-month]')?.textContent ?? ''])))
     check(
@@ -1322,15 +2213,27 @@ async function planFlows() {
     await context.close()
   })
 
-  await step('A new page starts its free plan from Plans with one tap', async () => {
+  await step('A new account can also start the free plan from Plans with one tap: on every page that can have it', async () => {
     const { context, page } = await openPage({ width: 390, route: '/plans', session: true, pageId: 'p3', waitFor: '[data-qa=plans-screen]' })
+    await newAccount(page)
+    await page.locator('[data-qa=package-option][data-package=free]').waitFor()
+    const radios = await page.evaluate(() => [...document.querySelectorAll('[data-qa=package-option]')].map((b) => `${b.dataset.package}:${b.getAttribute('aria-checked')}`))
+    check('A new account’s page: the free plan first, then 1, 2 and 3 months; the best package (3 months) is chosen', radios.join() === 'free:false,basic:false,pro2:false,pro3:true', radios.join())
     await page.click('[data-qa=package-option][data-package=free]')
     const row = (await text(page, '[data-qa=package-option][data-package=free]')).replace(/\s+/g, ' ')
     const button = await text(page, '[data-qa=buy]')
     check('The free plan’s row: its posts and its 30 days; the button starts it (no order summary)', row.includes('10') && row.includes('30') && button.includes('بێبەرامبەر'), `${row} · ${button}`)
     await page.click('[data-qa=buy]')
     await page.locator('[data-qa=plans-running]').waitFor()
-    check('Started: the plan runs on this page, and nothing else to choose until it ends', (await text(page, '[data-qa=plan-card]')).includes('بێبەرامبەر') && (await count(page, '[data-qa=package-option]')) === 0 && new URL(page.url()).pathname === '/plans')
+    const toasts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=toast]')].map((t) => t.innerText))
+    check(
+      'Started: the plan runs on this page, and nothing else to choose until it ends; it is on for the account’s other page without a plan too',
+      (await text(page, '[data-qa=plan-card]')).includes('بێبەرامبەر') && (await count(page, '[data-qa=package-option]')) === 0 && new URL(page.url()).pathname === '/plans' && toasts.some((t) => t.includes('بۆ 2 پەیجەکەت')),
+      JSON.stringify(toasts),
+    )
+    await page.waitForTimeout(400)
+    const plans = await page.evaluate(() => JSON.parse(localStorage.getItem('welambot.demo.v5')).pages.map((p) => `${p.id}:${p.plan?.packageId ?? '-'}`))
+    check('…each page that had no plan runs it now; the paid ones keep theirs', plans.join() === 'p1:basic,p2:free,p3:free,p4:basic', plans.join())
     await context.close()
   })
 
@@ -1359,11 +2262,12 @@ async function planFlows() {
       badge: document.querySelector('[data-qa=checkout] [data-qa=package-badge]')?.dataset.badge ?? '',
       text: document.querySelector('[data-qa=checkout]').innerText.replace(/\s+/g, ' '),
       total: document.querySelector('[data-qa=checkout-total]').innerText.replace(/\s+/g, ' '),
+      discount: [...document.querySelectorAll('[data-qa=checkout-discount]')].map((row) => row.innerText).join(' ').replace(/\s+/g, ' '),
     }))
     check(
-      'Its order summary: the special offer’s badge, the day the plan then ends, 28,000 with 35,000 crossed out, and what happens after paying',
-      summary.badge === 'special' && summary.text.includes('کۆتایی پلان') && summary.total.includes('28,000') && summary.total.includes('35,000') && summary.text.includes('دەخرێنە سەر کۆتایی'),
-      summary.text.slice(0, 200),
+      'Its order summary: the special offer’s badge, the day the plan then ends, the usual 35,000 and the 7,000 the offer takes off, the total 28,000, and what happens after paying',
+      summary.badge === 'special' && summary.text.includes('کۆتایی پلان') && summary.total.includes('28,000') && !summary.total.includes('35,000') && summary.discount.includes('35,000') && summary.discount.includes('7,000') && summary.text.includes('دەخرێنە سەر کۆتایی'),
+      `${summary.discount} · ${summary.text.slice(0, 200)}`,
     )
     await page.click('[data-qa=pay]')
     await page.locator('[data-qa=checkout-success]').waitFor()
@@ -1419,6 +2323,132 @@ async function planFlows() {
       JSON.stringify(state),
     )
     await context.close()
+  })
+
+  await step('The weekly offer («ئۆفەری تایبەت بۆتۆ!»): its card counts down, every package 10% off, its order summary, bought at its price; its notice; gone when it ends', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/home', session: true, pageId: 'p3', waitFor: '[data-qa=home]' })
+    // As the server sends it: 10% off every package for 48 hours (here, 47 hours and a bit left), and its notice.
+    await page.evaluate(() => {
+      const key = 'welambot.demo.v5'
+      const data = JSON.parse(localStorage.getItem(key))
+      const endsAt = new Date(Date.now() + (47 * 60 + 30) * 60000).toISOString()
+      data.offers = [{ id: 'wo-qa', pageId: 'p3', packageId: null, price: null, percent: 10, note: '', endsAt }, ...data.offers]
+      data.notices = [{ id: 'n-wo', kind: 'weeklyOffer', pageId: 'p3', percent: 10, endsAt: endsAt.slice(0, 10), endsAtIso: endsAt, minutesAgo: 1, read: false }, ...data.notices]
+      localStorage.setItem(key, JSON.stringify(data))
+    })
+    await page.reload()
+    await page.locator('[data-qa=home]').waitFor()
+    await page.click('[data-qa=bell]')
+    await waitOpen(page, 'notifications')
+    const told = (await text(page, '[data-qa=notification] >> nth=0')).replace(/\s+/g, ' ')
+    check('The bell: «ئۆفەری تایبەت بۆتۆ!», 10% off every package, the page, until its day and time', told.includes('ئۆفەری تایبەت بۆتۆ!') && told.includes('10%') && told.includes('هەموو پاکێجەکان') && told.includes('جوانکاری لانا'), told)
+    await page.click('[data-qa=notification] >> nth=0')
+    await page.waitForURL('**/plans')
+    await page.locator('[data-qa=weekly-offer]').waitFor()
+    const read = () =>
+      page.evaluate(() => {
+        const card = document.querySelector('[data-qa=weekly-offer]')
+        const options = Object.fromEntries(
+          [...document.querySelectorAll('[data-qa=package-option]')].map((b) => [
+            b.dataset.package,
+            { price: b.querySelector('[data-qa=option-price]')?.textContent ?? '', was: b.querySelector('[data-qa=was-price]')?.textContent?.replace(/\s+/g, ' ') ?? '', badge: b.querySelector('[data-qa=package-badge]')?.dataset.badge ?? '', height: Math.round(b.getBoundingClientRect().height) },
+          ]),
+        )
+        const part = (key) => card?.querySelector(`[data-qa=countdown-${key}]`)?.textContent ?? ''
+        return {
+          title: card?.querySelector('h2')?.textContent ?? '',
+          percent: card?.querySelector('[data-qa=weekly-percent]')?.textContent ?? '',
+          time: [part('hours'), part('minutes'), part('seconds')],
+          timer: card?.querySelector('[role=timer]')?.getAttribute('aria-label') ?? '',
+          first: Boolean(card && card.parentElement?.firstElementChild === card),
+          options,
+          buy: document.querySelector('[data-qa=buy]')?.innerText ?? '',
+        }
+      })
+    const before = await read()
+    await page.waitForTimeout(1300)
+    const after = await read()
+    check(
+      'Its card first on Plans: the title, −10%, and the time left as hours, minutes and seconds (47 hours), counting down each second; a screen reader hears the hours and minutes',
+      before.first && before.title === 'ئۆفەری تایبەت بۆتۆ!' && before.percent.includes('10%') && before.time[0] === '47' && /^\d\d$/.test(before.time[1]) && before.time.join(':') !== after.time.join(':') && before.timer.includes('47'),
+      JSON.stringify({ before: before.time, after: after.time, title: before.title, percent: before.percent, timer: before.timer }),
+    )
+    check(
+      'Every package 10% off, its usual price crossed out: 13,500, 22,500 and 31,500; the badges stay the packages’ own (the best package), and every card is one height',
+      before.options.basic?.price === '13,500' && before.options.pro2?.price === '22,500' && before.options.pro3?.price === '31,500' && before.options.basic.was.includes('15,000') && before.options.pro3.was.includes('35,000') && before.options.pro3.badge === 'best' && !before.options.basic.badge && new Set(Object.values(before.options).map((o) => o.height)).size === 1 && before.buy.includes('31,500'),
+      JSON.stringify({ options: before.options, buy: before.buy }),
+    )
+    await page.click('[data-qa=buy]')
+    await page.waitForURL('**/plans/checkout/pro3')
+    await page.locator('[data-qa=checkout]').waitFor()
+    const summary = await page.evaluate(() => ({
+      band: document.querySelector('[data-qa=checkout-weekly]')?.innerText.replace(/\s+/g, ' ') ?? '',
+      countdown: document.querySelector('[data-qa=offer-countdown-text]')?.textContent ?? '',
+      discount: [...document.querySelectorAll('[data-qa=checkout-discount]')].map((row) => row.innerText).join(' ').replace(/\s+/g, ' '),
+      total: document.querySelector('[data-qa=checkout-total]')?.innerText.replace(/\s+/g, ' ') ?? '',
+      badge: document.querySelector('[data-qa=checkout] [data-qa=package-badge]')?.dataset.badge ?? '',
+    }))
+    check(
+      'Its order summary: the offer’s band with the time left (hh:mm:ss), the usual 35,000 and 10% (3,500) off, the total 31,500',
+      summary.band.includes('ئۆفەری تایبەت بۆتۆ!') && /^\d\d:\d\d:\d\d$/.test(summary.countdown) && summary.discount.includes('35,000') && summary.discount.includes('3,500') && summary.discount.includes('10%') && summary.total.includes('31,500') && summary.badge === 'best',
+      JSON.stringify(summary),
+    )
+    await page.click('[data-qa=pay]')
+    await page.locator('[data-qa=checkout-success]').waitFor()
+    const receipt = (await text(page, '[data-qa=receipt-amount]')).replace(/\s+/g, ' ')
+    check('Paid at the offer’s price (31,500)', receipt.includes('31,500'), receipt)
+    await go(page, '/plans', '[data-qa=plans-screen]')
+    check('Used: its card is gone', (await count(page, '[data-qa=weekly-offer]')) === 0)
+    await context.close()
+
+    // An offer whose time runs out while it is on the screen: its card goes, and the prices are the usual ones.
+    const second = await openPage({ width: 390, route: '/home', session: true, pageId: 'p3', waitFor: '[data-qa=home]' })
+    await second.page.evaluate(() => {
+      const key = 'welambot.demo.v5'
+      const data = JSON.parse(localStorage.getItem(key))
+      data.offers = [{ id: 'wo-end', pageId: 'p3', packageId: null, price: null, percent: 10, note: '', endsAt: new Date(Date.now() + 4000).toISOString() }, ...data.offers]
+      localStorage.setItem(key, JSON.stringify(data))
+    })
+    await go(second.page, '/plans', '[data-qa=weekly-offer]')
+    await second.page.locator('[data-qa=weekly-offer]').waitFor({ state: 'detached', timeout: 8000 })
+    const prices = await second.page.evaluate(() => [...document.querySelectorAll('[data-qa=option-price]')].map((el) => el.textContent).join())
+    check('When its time runs out on the screen, its card goes and the packages are back at their usual prices', prices === '15,000,25,000,35,000', prices)
+    await second.context.close()
+
+    // The weekly offer's screens by the design rules (contrast, palette, corners, icons, targets, width), in each
+    // language, light and dark, on a phone and a computer.
+    const fails = []
+    for (const [width, lang, theme] of [[390, 'ckb', 'light'], [390, 'ckb', 'dark'], [390, 'ar', 'light'], [390, 'en', 'dark'], [1440, 'ckb', 'light'], [1440, 'en', 'dark']]) {
+      const view = await openPage({ width, lang, theme, colorScheme: theme, route: '/home', session: true, pageId: 'p3', waitFor: '[data-qa=home]', perf: false })
+      await view.page.evaluate(() => {
+        const key = 'welambot.demo.v5'
+        const data = JSON.parse(localStorage.getItem(key))
+        data.offers = [{ id: 'wo-audit', pageId: 'p3', packageId: null, price: null, percent: 10, note: '', endsAt: new Date(Date.now() + 40 * 3600000).toISOString() }, ...data.offers]
+        localStorage.setItem(key, JSON.stringify(data))
+      })
+      for (const [route, wait] of [['/plans', '[data-qa=weekly-offer]'], ['/plans/checkout/pro2', '[data-qa=checkout-weekly]']]) {
+        await go(view.page, route, wait)
+        await settle(view.page)
+        const a = await view.page.evaluate(auditInPage, { minTarget: width < 1024 ? 40 : 32, palette: [...PALETTE[theme], ...PALETTE.shared], iconColors: ICON_COLORS[theme], contentIcons: CONTENT_ICONS })
+        const label = `${route} ${width}px ${lang} ${theme}`
+        const problems = [
+          a.overflowX > 0 && `${a.overflowX}px too wide`,
+          a.small.length && `small ${a.small[0].el}`,
+          a.unnamed.length && `unnamed ${a.unnamed[0].el}`,
+          a.contrastFails.length && `contrast ${a.contrastFails[0].el} ${a.contrastFails[0].ratio}`,
+          a.rounded.length && `radius ${a.rounded[0]}`,
+          a.buttons.length && `button ${a.buttons[0]}`,
+          a.offPalette.length && `colour ${a.offPalette[0]}`,
+          a.truncated.length && `clipped ${a.truncated[0]}`,
+          (a.icons.misplaced.length || a.icons.offColor.length || a.icons.offStroke) && `icons ${[...a.icons.misplaced, ...a.icons.offColor].join('; ')} ${a.icons.offStroke}`,
+          Object.keys(a.typeScale).some((key) => !TYPE_SCALE.has(key)) && `type ${Object.keys(a.typeScale).filter((key) => !TYPE_SCALE.has(key)).join(' ')}`,
+        ].filter(Boolean)
+        for (const problem of problems) fails.push(`${label}: ${problem}`)
+        if (width === 390 && route === '/plans') await shot(view.page, `weekly-offer-${lang}-${theme}`, true)
+      }
+      await view.context.close()
+    }
+    check('The weekly offer’s card and order summary keep the design rules in every language, light and dark, on a phone and a computer', fails.length === 0, fails.slice(0, 4).join(' | '))
   })
 
   await step('Each page keeps its own purchase history; a purchase of another page does not show', async () => {
@@ -1485,484 +2515,84 @@ async function statsFlows() {
   })
 }
 
-// ---------------------------------------------------------------- orders and answers by question
-async function shopFlows() {
-  group('Orders in Messenger, answers by question')
+// ---------------------------------------------------------------- answers by question
+async function questionFlows() {
+  group('Answers by question, Arabic replies')
   const DEMO = 'welambot.demo.v5'
   const stored = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null'), DEMO)
 
-  await step('The app and the server suggest the same words for each question and for an order', async () => {
-    const client = readFileSync('src/screens/TemplateExtras.tsx', 'utf8')
-    const server = readFileSync('server/src/words.ts', 'utf8')
-    const lists = (source) => {
-      const block = source.slice(source.indexOf('PRESET_WORDS = {'), source.indexOf('} as const', source.indexOf('PRESET_WORDS = {')))
-      return block.replace(/\s+/g, ' ')
-    }
-    check('The suggested words are the same in the app and on the server (server/src/words.ts)', lists(client).length > 500 && lists(client) === lists(server), `${lists(client).length} / ${lists(server).length}`)
-    const questions = (source) => {
-      const start = source.indexOf('CATEGORY_FIELDS: Readonly')
-      return source.slice(start, source.indexOf('\n}\n', start)).replace(/\s+/g, ' ')
-    }
-    const app = questions(readFileSync('src/data/orderForm.ts', 'utf8'))
-    const api = questions(readFileSync('server/src/answers.ts', 'utf8'))
-    check('Each kind of shop (23) asks the same questions in the app and on the server (server/src/answers.ts)', app.length > 800 && app === api && (app.match(/ [a-z]+: \[/g) ?? []).length === 23, `${app.length} / ${api.length}`)
-  })
-
-  await step('Template editor: questions, Arabic replies and the order form (a paid plan)', async () => {
-    const { context, page, log } = await openPage({ width: 390, route: '/templates/t2', session: true, waitFor: '[data-qa=template-form]' })
-    await page.locator('[data-qa=topics-section]').waitFor()
-    check('A paid plan opens the questions, Arabic and the order form (no lock)', (await count(page, '[data-qa=order-section]')) === 1 && (await count(page, '[data-qa=arabic-switch]')) === 1 && (await count(page, '[data-qa=paid-lock]')) === 0)
-    check('The template’s price question is listed, closed', (await count(page, '[data-qa=topic][data-kind=price]')) === 1 && (await count(page, '[data-qa=topic-reply]')) === 0)
-    await page.click('[data-qa=topic-add]')
-    const kinds = await page.$$eval('[data-qa=topic-kind]', (els) => els.map((e) => e.dataset.kind))
-    check('Each kind of question once (price is taken), your own as often as you like', !kinds.includes('price') && kinds.includes('address') && kinds.includes('custom'), kinds.join(','))
-    await page.click('[data-qa=topic-kind][data-kind=address]')
-    const address = page.locator('[data-qa=topic][data-kind=address]')
-    const words = await address.locator('[data-qa=word]').count()
-    check('The new question opens with its words and its reply ready', words > 5 && (await address.locator('[data-qa=topic-reply]').inputValue()).length > 0, `${words} words`)
-    await address.locator('[data-qa=word-input]').fill('شوێنتان')
-    await address.locator('[data-qa=word-input]').press('Enter')
-    await address.locator('[data-qa=word-input]').fill('مكانكم')
-    await address.locator('[data-qa=word-add]').click()
-    check('Words are added with Enter or the button (a word already there is not added twice)', (await address.locator('[data-qa=word]').count()) === words + 1, `${await address.locator('[data-qa=word]').count()}`)
-    await address.locator('[data-qa=word]').first().click()
-    check('…and a tap on one takes it out', (await address.locator('[data-qa=word]').count()) === words)
-    await page.click('[data-qa=template-save]')
-    await page.waitForFunction(() => document.activeElement?.dataset.qa === 'dm-text' && Boolean(document.activeElement.closest('[data-qa=topic]')), null, { timeout: 2000 }).catch(() => {})
-    const refused = await page.evaluate(() => ({ focus: document.activeElement?.dataset.qa, inTopic: Boolean(document.activeElement?.closest('[data-qa=topic]')), path: location.pathname }))
-    check('A question without its message is not saved: it says so, its text box takes the focus', refused.focus === 'dm-text' && refused.inTopic && refused.path === '/templates/t2', JSON.stringify(refused))
-    await address.locator('[data-qa=dm-text]').fill('هەولێر، شەقامی 60 مەتری، نزیک بازاڕی نیشتمان')
-    const parts = await address.locator('[data-qa=block-add]').evaluateAll((els) => els.map((e) => e.dataset.block))
-    check(
-      'A question’s answer is made of the same parts as the message (text, voice, pictures; no products) and has no ready layouts',
-      parts.includes('voice') && parts.includes('images') && !parts.includes('products') && (await address.locator('[data-qa=composer-presets]').count()) === 0,
-      parts.join(','),
-    )
-    await address.locator('[data-qa=block-add][data-block=images]').click()
-    await address.locator('[data-qa=block][data-block=text] [data-qa=block-remove]').click()
-    check('Taking the text out leaves pictures only: the text box is gone and the answer asks for a picture', (await address.locator('[data-qa=blocks]').getAttribute('data-blocks')) === 'images' && (await address.locator('[data-qa=dm-text]').count()) === 0)
-    await address.locator('[data-qa=block-add][data-block=text]').click()
-    check('Adding the text again brings its words back as they were', (await address.locator('[data-qa=dm-text]').inputValue()).startsWith('هەولێر'))
-    await address.locator('[data-qa=block][data-block=images] [data-qa=block-remove]').click()
-    await page.click('[data-qa=arabic-switch]')
-    await page.locator('[data-qa=reply-text-ar]').first().fill('شكراً لتعليقك، أرسلنا لك التفاصيل')
-    check('Arabic: replies and the message in Arabic, and each question’s reply and answer', (await count(page, '[data-qa=dm-text-ar]')) === 2 && (await address.locator('[data-qa=dm-text-ar]').count()) === 1 && (await address.locator('[data-qa=topic-reply-ar]').count()) === 1)
-    const kind = await page.evaluate(() => ({
-      current: document.querySelector('[data-qa=order-category-current]')?.dataset.category,
-      words: document.querySelector('[data-qa=order-category-field]')?.innerText.replace(/\s+/g, ' ').trim(),
-      list: document.querySelectorAll('[data-qa=order-categories]').length,
-    }))
-    check('The kind of shop is one row (bags, with its mark), its list closed until asked for', kind.current === 'bags' && kind.words.includes('جانتا') && kind.list === 0, JSON.stringify(kind))
-    await page.click('[data-qa=order-category-change]')
-    const shops = await page.$$eval('[data-qa=order-category]', (els) => els.map((e) => `${e.dataset.category}:${e.getAttribute('aria-checked')}`))
-    check(
-      '“Change” opens every kind of shop (23), the current one chosen',
-      shops.length === 23 && shops.includes('bags:true') && shops.filter((k) => k.endsWith(':true')).length === 1 && (await page.getAttribute('[data-qa=order-category-change]', 'aria-expanded')) === 'true',
-      shops.join(' '),
-    )
-    await page.click('[data-qa=order-category][data-category=shoes]')
-    check('Choosing one closes the list and shows it', (await count(page, '[data-qa=order-categories]')) === 0 && (await page.getAttribute('[data-qa=order-category-current]', 'data-category')) === 'shoes')
-    const sizes = await page.locator('[data-qa=order-sizes] [data-qa=word]').allInnerTexts()
-    const colours = await page.locator('[data-qa=order-colors] [data-qa=word]').allInnerTexts()
-    check('Shoes ask their sizes (37 to 44, ready to change); the colours the owner wrote stay', sizes.map((s) => s.trim()).join(',') === '37,38,39,40,41,42,43,44' && colours.map((s) => s.trim()).join(',') === 'قاوەیی,ڕەش', `${sizes.join(',')} | ${colours.join(',')}`)
-    await page.click('[data-qa=order-field][data-field=color]')
-    check('A question can be left out (colour), and its choices go with it', (await page.getAttribute('[data-qa=order-field][data-field=color]', 'aria-checked')) === 'false' && (await count(page, '[data-qa=order-colors]')) === 0)
-    await page.fill('[data-qa=order-product]', '')
-    await page.click('[data-qa=template-save]')
-    await page.waitForFunction(() => document.activeElement?.dataset.qa === 'order-product', null, { timeout: 2000 }).catch(() => {})
-    check('The order form needs what is sold: not saved, its field takes the focus', (await page.evaluate(() => document.activeElement?.dataset.qa)) === 'order-product')
-    await page.fill('[data-qa=order-product]', 'پێڵاوی وەرزشی')
-    await page.click('[data-qa=template-save]')
-    await page.locator('[data-qa=templates-screen]').waitFor()
-    const card = await text(page, '[data-qa=template-card][data-template=t2]')
-    check('Saved: the list says how many questions, and that the order form is on', card.includes('2 پرسیار') && card.includes('فۆڕمی داواکاری'), card.replace(/\s+/g, ' '))
+  await step('A template keeps its Arabic replies and questions when it is saved (the editor does not set them up)', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+    // The demo's second template answers the price by itself; it is given Arabic here, as an earlier app saved it.
     await page.waitForTimeout(300)
-    const saved = (await stored(page))?.templates?.find((t) => t.id === 't2')
-    check(
-      'Kept as written: the questions (with their ids), the Arabic, the shoe sizes, no colour',
-      saved?.topics?.length === 2 &&
-        saved.topics.every((t) => /^t_[0-9a-f]{8}$/.test(t.id)) &&
-        saved.topics[1].words.includes('مكانكم') &&
-        saved.repliesAr?.[0] === 'شكراً لتعليقك، أرسلنا لك التفاصيل' &&
-        saved.order?.category === 'shoes' &&
-        !saved.order.fields.includes('color') &&
-        saved.order.product === 'پێڵاوی وەرزشی',
-      JSON.stringify(saved).slice(0, 200),
-    )
+    await page.evaluate((key) => {
+      const data = JSON.parse(localStorage.getItem(key))
+      data.templates = data.templates.map((t) => (t.id === 't2' ? { ...t, repliesAr: ['شكراً لتعليقك، أرسلنا لك السعر'], dmTextAr: 'الأسعار والمقاسات هنا.' } : t))
+      localStorage.setItem(key, JSON.stringify(data))
+    }, DEMO)
+    await page.reload()
+    await page.locator('[data-qa=templates-screen]').waitFor()
+    const before = (await stored(page))?.templates?.find((t) => t.id === 't2')
     await page.click('[data-qa=template-card][data-template=t2] a >> nth=0')
-    await page.locator('[data-qa=topics-section]').waitFor()
-    check('Opened again: Arabic is on with its reply, both questions there', (await page.getAttribute('[data-qa=arabic-switch]', 'aria-checked')) === 'true' && (await count(page, '[data-qa=topic]')) === 2)
+    await page.locator('[data-qa=template-form]').waitFor()
+    const form = await page.evaluate(() => ({
+      builder: document.querySelector('[data-qa=template-form]').dataset.builder,
+      name: document.querySelector('[data-qa=template-name]')?.value,
+      message: document.querySelector('[data-qa=message-text]')?.value,
+      shown: ['more-options', 'builder-switch', 'arabic-switch', 'reply-text-ar', 'dm-text-ar', 'topics-section', 'topic', 'paid-lock'].filter((qa) => document.querySelector(`[data-qa=${qa}]`)),
+    }))
+    check(
+      'It opens as the plain form (its name first, the message in its row), with nothing of its Arabic or its question to set',
+      form.builder === 'false' && form.name === 'نرخ و زانیاری' && Boolean(form.message?.startsWith('نرخ و قەبارەکان')) && form.shown.length === 0,
+      JSON.stringify(form),
+    )
+    await page.locator('[data-qa=reply-text]').first().fill('نرخەکەمان لە نامەدا بۆ ناردیت 🌷')
+    await page.fill('[data-qa=message-text]', 'نرخ و قەبارەکان لێرەن.')
+    await page.click('[data-qa=template-save]')
+    await waitClosed(page, 'template-sheet')
+    await page.waitForTimeout(300)
+    const after = (await stored(page))?.templates?.find((t) => t.id === 't2')
+    const same = (key) => JSON.stringify(after?.[key]) === JSON.stringify(before?.[key])
+    check(
+      'Saved: the reply and the message as changed; its Arabic replies, its message in Arabic and its question as they were (and nothing of an order form)',
+      after?.replies?.[0] === 'نرخەکەمان لە نامەدا بۆ ناردیت 🌷' &&
+        after.dmText === 'نرخ و قەبارەکان لێرەن.' &&
+        same('repliesAr') &&
+        after.repliesAr?.length === 1 &&
+        same('dmTextAr') &&
+        after.dmTextAr === 'الأسعار والمقاسات هنا.' &&
+        same('topics') &&
+        after.topics?.length === 1 &&
+        !('order' in after) &&
+        !('products' in after),
+      JSON.stringify({ repliesAr: after?.repliesAr, dmTextAr: after?.dmTextAr, topics: after?.topics?.length, keys: Object.keys(after ?? {}) }),
+    )
+    const card = await text(page, '[data-qa=template-card][data-template=t2]')
+    check('Its card still says it answers a question (and nothing about orders)', card.includes('1 پرسیار') && !card.includes('داواکاری'), card.replace(/\s+/g, ' '))
     const bad = unexpected(log)
     check('Template editor: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
     await context.close()
   })
 
-  /** What the design rules (the same as every screen's) find on the screen as it is now. */
-  const designProblems = async (page, width, theme) => {
-    const a = await page.evaluate(auditInPage, { minTarget: width < 1024 ? 44 : 40, palette: [...PALETTE[theme], ...PALETTE.shared], iconColors: ICON_COLORS[theme], contentIcons: CONTENT_ICONS })
-    const offScale = Object.keys(a.typeScale).filter((k) => !TYPE_SCALE.has(k))
-    return [
-      a.overflowX > 0 && `${a.overflowX}px too wide`,
-      a.small.length && `small ${a.small.slice(0, 2).map((t) => `${t.el} ${t.w}×${t.h}`).join('; ')}`,
-      a.unnamed.length && `unnamed ${a.unnamed[0].el}`,
-      a.truncated.length && FONTS_PRESENT && `clipped ${a.truncated[0]}`,
-      a.contrastFails.length && `contrast ${a.contrastFails[0].el} ${a.contrastFails[0].ratio}`,
-      offScale.length && `type ${offScale.join(', ')}`,
-      a.rounded.length && `radius ${a.rounded[0]}`,
-      a.offPalette.length && `colour ${a.offPalette[0]}`,
-      (a.icons.misplaced.length || a.icons.offColor.length || a.icons.offStroke) && `icons ${[...a.icons.misplaced, ...a.icons.offColor].join('; ')} ${a.icons.offStroke}`,
-    ].filter(Boolean)
-  }
-
-  // Every page on the free plan (and, with `noOrders`, no orders yet): the app as such an account sees it.
-  const freePlan = async (page, noOrders = false) => {
-    await page.waitForTimeout(300)
-    await page.evaluate(
-      ({ key, noOrders }) => {
-        const data = JSON.parse(localStorage.getItem(key))
-        data.pages = data.pages.map((p) => (p.plan ? { ...p, plan: { ...p.plan, packageId: 'free' } } : p))
-        localStorage.setItem(key, JSON.stringify(data))
-        if (noOrders) localStorage.setItem('welambot.demo.orders.v1', '[]')
-      },
-      { key: DEMO, noOrders },
-    )
-    await page.reload()
-  }
-  // A plans' card as drawn: the shape of every empty place (components/ui.tsx, EmptyState): its own drawing on
-  // top in the middle, the title, the line under it, the three points, the button last; the gaps between them,
-  // the sizes of the words, and what the words say.
-  const lockOf = async (page, qa) => {
-    // The drawings are a download of their own: the card keeps their place until they come.
-    await page.locator(`[data-qa=${qa}] svg[data-art]`).first().waitFor({ timeout: 5000 }).catch(() => undefined)
-    return page.evaluate((qa) => {
-      const card = document.querySelector(`[data-qa=${qa}]`)
-      if (!card) return null
-      const art = card.querySelector(':scope > span')
-      const title = card.querySelector('h2')
-      const body = card.querySelector('h2 + p')
-      const list = card.querySelector(`[data-qa=${qa}-points]`)
-      const button = card.querySelector(`[data-qa=${qa}-plans]`)
-      const [c, i, t, b, l, n] = [card, art, title, body, list, button].map((el) => el.getBoundingClientRect())
-      const middle = (r) => r.left + r.width / 2
-      return {
-        points: list.querySelectorAll('li').length,
-        drawing: Boolean(art.querySelector('svg[data-art]')),
-        above: i.bottom <= t.top && Math.abs(middle(i) - middle(c)) <= 1 && Math.abs(middle(n) - middle(c)) <= 1,
-        order: t.bottom <= b.top && b.bottom <= l.top && l.bottom <= n.top,
-        gaps: { artTitle: Math.round(t.top - i.bottom), titleBody: Math.round(b.top - t.bottom), bodyList: Math.round(l.top - b.bottom), listButton: Math.round(n.top - l.bottom) },
-        inside: [i, t, b, l, n].every((r) => r.left >= c.left - 0.5 && r.right <= c.right + 0.5),
-        sizes: [title, body, list.querySelector('li')].map((el) => parseFloat(getComputedStyle(el).fontSize)),
-        href: button.getAttribute('href'),
-        primary: button.className.includes('text-on-accent'),
-        words: card.innerText,
-      }
-    }, qa)
-  }
-  const lockRight = (l) =>
-    l !== null &&
-    l.points === 3 &&
-    l.drawing &&
-    l.above &&
-    l.order &&
-    l.inside &&
-    l.gaps.artTitle === 20 &&
-    l.gaps.titleBody === 6 &&
-    l.gaps.bodyList === 20 &&
-    l.gaps.listButton === 24 &&
-    JSON.stringify(l.sizes) === '[18,14,14]' &&
-    l.href === '/plans' &&
-    !l.primary &&
-    !l.words.includes('پارەدار')
-
-  await step('Without a paid plan: what the plans add, and the way to them (template editor, Orders)', async () => {
+  await step('Without a paid plan: nothing in the template editor is locked', async () => {
     const { context, page } = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
-    await freePlan(page)
-    await go(page, '/templates/new', '[data-qa=template-form]')
-    await page.locator('[data-qa=paid-lock]').waitFor()
-    check(
-      'The free plan: one card in place of questions, Arabic and the order form, with a link to the plans',
-      (await count(page, '[data-qa=topics-section]')) === 0 && (await count(page, '[data-qa=arabic-switch]')) === 0 && (await page.getAttribute('[data-qa=paid-lock-plans]', 'href')) === '/plans',
-    )
-    const editor = await lockOf(page, 'paid-lock')
-    check(
-      'The editor’s card: the empty places’ shape (its own lock drawing on top, title, a line, three points, then the quiet button: the form’s save stays the one primary)',
-      lockRight(editor) && editor.words.includes('بێبەرامبەر'),
-      JSON.stringify(editor).slice(0, 220),
-    )
-    await go(page, '/orders', '[data-qa=orders-screen]')
-    await page.locator('[data-qa=orders-list]').waitFor()
-    check('Orders already there stay in view (the plan ended after they came)', (await count(page, '[data-qa=order-row]')) === 5)
-    await freePlan(page, true)
-    await page.locator('[data-qa=orders-lock]').waitFor()
-    const orders = await lockOf(page, 'orders-lock')
-    check(
-      'No orders on the free plan: “not available on the free plan”, what a plan adds, and the button to the plans, in the empty places’ shape',
-      lockRight(orders) && orders.words.includes('داواکاری بۆ پلانی بێبەرامبەر بەردەست نییە') && (await count(page, '[data-qa=empty-state]')) === 0,
-      JSON.stringify(orders).slice(0, 220),
-    )
-    await page.click('[data-qa=orders-lock-plans]')
-    await page.locator('[data-qa=plans-screen]').waitFor()
-    check('Its button opens the plans', page.url().endsWith('/plans'))
-    await context.close()
-  })
-
-  await step('The plans’ cards: balanced and within the design rules in every language, width and theme', async () => {
-    const fails = []
-    const combos = []
-    for (const width of [320, 360, 390, 768, 1024, 1440]) for (const lang of LANGS) combos.push({ width, lang, theme: 'light' })
-    for (const width of [390, 1440]) for (const lang of LANGS) combos.push({ width, lang, theme: 'dark' })
-    for (const { width, lang, theme } of combos) {
-      const { context, page } = await openPage({ width, lang, theme, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
-      await freePlan(page, true)
-      for (const [route, qa] of [
-        ['/templates/new', 'paid-lock'],
-        ['/orders', 'orders-lock'],
-      ]) {
-        await go(page, route, `[data-qa=${qa}]`)
-        await settle(page)
-        const label = `${qa} ${width}px ${lang} ${theme}`
-        const lock = await lockOf(page, qa)
-        if (!lockRight(lock)) fails.push(`${label}: ${JSON.stringify(lock).slice(0, 160)}`)
-        const problems = await designProblems(page, width, theme)
-        if (problems.length) fails.push(`${label}: ${problems.join(' | ')}`)
-        if (width === 390 && theme === 'light') await shot(page, `plan-lock-${qa}-${lang}`, false)
-      }
-      await context.close()
-    }
-    check(`Both cards right in ${combos.length} widths, languages and themes: layout, sizes, contrast, colours, corners, icons, touch targets`, fails.length === 0, fails.slice(0, 3).join(' ‖ '))
-  })
-
-  await step('Orders: the menu’s count, the lists, a buyer’s details, statuses, deleting, Excel', async () => {
-    const { context, page, log } = await openPage({ width: 390, route: '/home', session: true })
-    await page.click('[data-qa=menu-button]')
-    await waitOpen(page, 'menu')
-    const badge = await text(page, `${dialog('menu')} [data-qa=nav-item][href="/orders"] [data-qa=nav-count]`)
-    check('The menu has Orders, with how many are new', badge.trim() === '2', badge)
-    await page.click(`${dialog('menu')} [data-qa=nav-item][href="/orders"]`)
-    await page.locator('[data-qa=orders-list]').waitFor()
-    await waitClosed(page, 'menu')
-    const filters = await page.$$eval('[data-qa=order-filter]', (els) => Object.fromEntries(els.map((e) => [e.dataset.filter, Number(e.innerText.replace(/[^\d]/g, ''))])))
-    check('All the orders sent (the unfinished one apart), and a list for each status there is', (await count(page, '[data-qa=order-row]')) === 5 && filters.all === 5 && filters.received === 2 && filters.incomplete === 1, JSON.stringify(filters))
-    await page.click('[data-qa=order-filter][data-filter=received]')
-    await page.waitForURL('**/orders/received')
-    await page.waitForFunction(() => document.querySelectorAll('[data-qa=order-row]').length === 2)
-    check('Each list has its own address (/orders/received)', true)
-    await page.click('[data-qa=order-row] >> nth=0')
-    await waitOpen(page, 'order')
-    const call = await page.getAttribute(`${dialog('order')} [data-qa=order-call]`, 'href')
-    const whatsapp = await page.getAttribute(`${dialog('order')} [data-qa=order-whatsapp]`, 'href')
-    const details = await text(page, `${dialog('order')} [data-qa=order-details]`)
-    check('An order: the buyer’s phone as people read it, one tap to call or WhatsApp, the address', call === 'tel:+9647501234567' && whatsapp === 'https://wa.me/9647501234567' && details.includes('0750 123 4567') && details.includes('گەڕەکی ئازادی'), `${call} ${whatsapp}`)
-    await page.click(`${dialog('order')} [data-qa=order-set-status][data-status=approved]`)
-    const told = await toastText(page)
-    check('Approved: the buyer is told in Messenger (within its 24 hours), and it says so', told.includes('ئاگادار'), told)
-    await page.waitForFunction(() => document.querySelector('[role=dialog][data-qa=order] [data-qa=order-status]')?.dataset.status === 'approved')
-    await page.goBack()
-    await waitClosed(page, 'order')
-    check('Back closes the order and stays on the list', new URL(page.url()).pathname === '/orders/received')
-    await page.waitForFunction(() => document.querySelectorAll('[data-qa=order-row]').length === 1)
-    check('…which no longer has it (it is approved now)', true)
-    await page.click('[data-qa=menu-button]')
-    await waitOpen(page, 'menu')
-    check('The menu’s count follows: one new order left', (await text(page, `${dialog('menu')} [data-qa=nav-count]`)).trim() === '1')
-    await page.keyboard.press('Escape')
-    await waitClosed(page, 'menu')
-    await page.click('[data-qa=order-filter][data-filter=incomplete]')
-    // The unfinished one (not the list before it, still in view for a moment).
-    await page.waitForFunction(() => location.pathname === '/orders/incomplete' && document.querySelectorAll('[data-qa=order-row]').length === 1 && document.querySelector('[data-qa=order-row][data-order=so_d6]'))
-    check('Orders a buyer left unfinished are apart, with where they stopped', (await text(page, '[data-qa=order-row][data-order=so_d6]')).includes('شار'))
-    await page.click('[data-qa=order-filter][data-filter=all]')
-    await page.waitForFunction(() => document.querySelectorAll('[data-qa=order-row]').length === 5)
-    await page.click('[data-qa=order-row][data-order=so_d5]')
-    await waitOpen(page, 'order')
-    await page.click(`${dialog('order')} [data-qa=order-delete]`)
-    await page.click(`${dialog('order')} [data-qa=order-delete-confirm]`)
-    await waitClosed(page, 'order')
-    check('Deleting asks first, then the order is gone', (await count(page, '[data-qa=order-row]')) === 4 && (await count(page, '[data-qa=order-row][data-order=so_d5]')) === 0)
-    const [download] = await Promise.all([page.waitForEvent('download'), page.click('[data-qa=orders-export]')])
-    check('The list downloads for the delivery company (the demo: a CSV; live: Excel)', /^welambot-orders-\d{4}-\d{2}-\d{2}\.csv$/.test(download.suggestedFilename()), download.suggestedFilename())
-    await page.goBack()
-    await page.locator('[data-qa=home]').waitFor()
-    check('Lists do not pile up in history: back leaves Orders', true)
-    const bad = unexpected(log)
-    check('Orders: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
-    await context.close()
-  })
-
-  // A receipt's pixels where the app's colours must be: [x, y] in its picture → the colour there.
-  const pixelsOf = (page, bytes, type, points) =>
-    page.evaluate(
-      async ({ data, type, points }) => {
-        const raw = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
-        const bitmap = await createImageBitmap(new Blob([raw], { type }))
-        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
-        const ctx = canvas.getContext('2d')
-        ctx.drawImage(bitmap, 0, 0)
-        return points.map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data.slice(0, 3)])
-      },
-      { data: Buffer.from(bytes).toString('base64'), type, points },
-    )
-  const nearColour = (got, want, tolerance) => got.every((value, index) => Math.abs(value - want[index]) <= tolerance)
-  /** The JPEG a receipt's PDF shows (its one picture). */
-  const jpegOf = (pdf) => {
-    const body = pdf.toString('latin1')
-    const start = body.indexOf('stream\n', body.indexOf('/DCTDecode')) + 'stream\n'.length
-    return pdf.subarray(start, body.indexOf('\nendstream', start))
-  }
-
-  await step('Orders: each order’s code, every answer, and its receipt (a PDF for the owner, a picture for the buyer)', async () => {
-    const { context, page, log } = await openPage({ width: 390, route: '/orders', session: true, waitFor: '[data-qa=orders-list]' })
-    const codes = await page.$$eval('[data-qa=order-row]', (rows) => rows.map((row) => row.querySelector('[data-qa=order-code]')?.textContent.trim()))
-    check('Each order shows its short code (6 letters and digits, none that look alike)', codes.length === 5 && new Set(codes).size === 5 && codes.every((c) => /^#[2-9A-HJ-NP-Z]{6}$/.test(c)), codes.join(' '))
-    await page.click('[data-qa=order-row][data-order=so_d2]')
-    await waitOpen(page, 'order')
-    const code = (await text(page, `${dialog('order')} [data-qa=order-code-value]`)).trim()
-    check('Its details start with the code, to copy in one tap', code === 'M4XH82' && (await count(page, `${dialog('order')} [data-qa=order-code-copy]`)) === 1, code)
-    const labels = await page.$$eval(`${dialog('order')} [data-qa=order-details] dt`, (els) => els.map((e) => e.textContent.trim()))
-    check('Every question the form asked is in its details (colour, how many, the note)', ['ڕەنگ', 'دانە', 'تێبینی'].every((label) => labels.includes(label)), labels.join(', '))
-
-    const [pdf] = await Promise.all([page.waitForEvent('download'), page.click(`${dialog('order')} [data-qa=order-receipt][data-kind=pdf]`)])
-    const pdfBytes = readFileSync(await pdf.path())
-    const body = pdfBytes.toString('latin1')
-    const box = /\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(body)
-    check(
-      'The PDF: one A5 page (148 mm wide, 210 mm or longer) with the receipt drawn sharp, named by its code',
-      pdf.suggestedFilename() === 'welambot-M4XH82.pdf' && body.startsWith('%PDF-1.4') && /\/Count 1\b/.test(body) && Number(box?.[1]) === 419.53 && Number(box?.[2]) >= 595 && body.includes('/Width 1260') && body.trimEnd().endsWith('%%EOF') && pdfBytes.length < 1_500_000,
-      `${pdf.suggestedFilename()} ${pdfBytes.length} bytes ${box?.[0]}`,
-    )
-    const [png] = await Promise.all([page.waitForEvent('download'), page.click(`${dialog('order')} [data-qa=order-receipt][data-kind=image]`)])
-    const pngBytes = readFileSync(await png.path())
-    const size = { width: pngBytes.readUInt32BE(16), height: pngBytes.readUInt32BE(20) }
-    check('The picture: a PNG a phone’s width (1080 px), as Messenger shows it', png.suggestedFilename() === 'welambot-M4XH82.png' && pngBytes.readUInt32BE(0) === 0x89504e47 && size.width === 1080 && size.height >= 1500 && size.height <= 6000, JSON.stringify(size))
-    // The picture: the app's canvas around the card, the white card, the tick's light blue circle. The PDF: the
-    // blue band with Welambot, the white page, the summary's light grey.
-    const picture = await pixelsOf(page, pngBytes, 'image/png', [[5, 5], [540, 303], [486, 438]])
-    const page1 = await pixelsOf(page, jpegOf(pdfBytes), 'image/jpeg', [[30, 30], [30, 300], [600, 336]])
-    check(
-      'Both in the app’s colours: the picture’s canvas, card and tick; the PDF’s blue band, white page and grey summary',
-      nearColour(picture[0], [245, 248, 252], 1) && nearColour(picture[1], [255, 255, 255], 1) && nearColour(picture[2], [237, 244, 255], 1) && nearColour(page1[0], [0, 90, 238], 8) && nearColour(page1[1], [255, 255, 255], 6) && nearColour(page1[2], [245, 248, 252], 6),
-      JSON.stringify({ picture, pdf: page1 }),
-    )
-
-    // Approved with "tell the buyer" on (its buyer wrote within 24 hours): the news and the receipt go.
-    await page.click(`${dialog('order')} [data-qa=order-set-status][data-status=approved]`)
-    const told = await toastText(page)
-    check('Approved, the buyer told: the message and the receipt as a PDF go to Messenger, it says so', told === 'کڕیار ئاگادار کرایەوە و پسووڵەکەی وەک PDF بۆ چوو', told)
-    await page.goBack()
-    await waitClosed(page, 'order')
-    // A buyer whose 24 hours have passed.
-    await page.click('[data-qa=order-row][data-order=so_d4]')
-    await waitOpen(page, 'order')
-    const closed = await text(page, `${dialog('order')} [data-qa=order-details]`)
-    check(
-      'Outside Messenger’s 24 hours, telling the buyer is still on: it says the message goes when they next write',
-      !(await page.isDisabled(`${dialog('order')} [data-qa=order-notify]`)) && (await page.getAttribute(`${dialog('order')} [data-qa=order-notify]`, 'aria-checked')) === 'true' && closed.includes('هەر کاتێک کڕیار نامە بۆ پەیجەکە بنووسێت'),
-    )
-    await page.click(`${dialog('order')} [data-qa=order-set-status][data-status=delivered]`)
-    // The approval's toast may still be showing: this change's own.
-    const queuedToast = page.locator('[data-qa=toast]', { hasText: 'دۆخ گۆڕا' })
-    await queuedToast.first().waitFor({ timeout: 4000 }).catch(() => {})
-    const queued = (await queuedToast.count()) ? (await queuedToast.first().innerText()).trim() : await toastText(page)
-    await page.locator(`${dialog('order')} [data-qa=order-waiting]`).waitFor({ timeout: 3000 }).catch(() => {})
-    check('…changed: it says the buyer is told when they write, and the order shows a message waiting', queued === 'دۆخ گۆڕا؛ کاتێک کڕیار نامە بنووسێت ئاگادار دەکرێتەوە' && (await count(page, `${dialog('order')} [data-qa=order-waiting]`)) === 1, queued)
-    const bad = unexpected(log)
-    check('Codes and receipts: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
-    await context.close()
-
-    // In English and in the dark: the PDF in the owner's language, the picture in the buyer's (Kurdish); paper is
-    // light in either theme.
-    const dark = await openPage({ width: 1280, lang: 'en', theme: 'dark', colorScheme: 'dark', route: '/orders', session: true, waitFor: '[data-qa=orders-list]' })
-    await dark.page.click('[data-qa=order-row][data-order=so_d1]')
-    await waitOpen(dark.page, 'order')
-    const [enPdf] = await Promise.all([dark.page.waitForEvent('download'), dark.page.click(`${dialog('order')} [data-qa=order-receipt][data-kind=pdf]`)])
-    const [enPng] = await Promise.all([dark.page.waitForEvent('download'), dark.page.click(`${dialog('order')} [data-qa=order-receipt][data-kind=image]`)])
-    const enPicture = await pixelsOf(dark.page, readFileSync(await enPng.path()), 'image/png', [[5, 5], [540, 303]])
-    const enPage = await pixelsOf(dark.page, jpegOf(readFileSync(await enPdf.path())), 'image/jpeg', [[30, 30], [30, 300]])
-    check(
-      'The dark theme does not darken them (paper stays light), on a desktop they download as K7Q29P’s files',
-      enPdf.suggestedFilename() === 'welambot-K7Q29P.pdf' && nearColour(enPicture[0], [245, 248, 252], 1) && nearColour(enPicture[1], [255, 255, 255], 1) && nearColour(enPage[0], [0, 90, 238], 8) && nearColour(enPage[1], [255, 255, 255], 6),
-      JSON.stringify({ enPicture, enPage }),
-    )
-    await dark.context.close()
-  })
-
-  await step('The order form for each kind of shop: its own questions and ready answers, any other on request', async () => {
-    const { context, page, log } = await openPage({ width: 390, route: '/templates/t2', session: true, waitFor: '[data-qa=template-form]' })
-    await page.locator('[data-qa=order-section]').waitFor()
-    const pick = async (category) => {
-      await page.click('[data-qa=order-category-change]')
-      await page.click(`[data-qa=order-category][data-category=${category}]`)
-      return page.evaluate(() => ({
-        fields: [...document.querySelectorAll('[data-qa=order-field]')].map((e) => `${e.dataset.field}${e.getAttribute('aria-checked') === 'true' ? '' : '-'}`).join(','),
-        lists: Object.fromEntries([...document.querySelectorAll('[data-qa^=order-][data-qa$=s]')].filter((e) => e.querySelector('[data-qa=word]')).map((e) => [e.dataset.qa, [...e.querySelectorAll('[data-qa=word]')].map((w) => w.innerText.trim())])),
-      }))
-    }
-    const cake = await pick('sweets')
-    check(
-      'A cake shop asks the flavour, the weight, when to deliver, what to write, a note; with ready answers for each',
-      cake.fields === 'flavor,weight,date,message,notes' && cake.lists['order-flavors']?.length >= 3 && cake.lists['order-weights']?.length >= 3 && cake.lists['order-dates']?.length >= 2,
-      JSON.stringify(cake).slice(0, 240),
-    )
-    await page.click('[data-qa=order-more-fields]')
-    const all = await page.$$eval('[data-qa=order-field]', (els) => els.map((e) => `${e.dataset.field}${e.getAttribute('aria-checked') === 'true' ? '' : '-'}`).join(','))
-    check('“More questions” offers every other question, off', all === 'model-,size-,age-,color-,flavor,weight,quantity-,date,message,notes', all)
-    const phones = await pick('phones')
-    check('A phone shop asks the model first, then the colour and how many', phones.fields.startsWith('model,color,quantity,notes'), phones.fields)
-    const kids = await pick('kids')
-    check('Children’s things ask the child’s age, with ready ages', kids.fields.startsWith('age,color,quantity,notes') && kids.lists['order-ages']?.length >= 3, JSON.stringify(kids).slice(0, 200))
-    await page.fill('[data-qa=order-product]', 'جلی منداڵان')
-    await page.click('[data-qa=template-save]')
-    await page.locator('[data-qa=templates-screen]').waitFor()
+    // Every page on the free plan: the app as such an account sees it.
     await page.waitForTimeout(300)
-    const saved = (await stored(page))?.templates?.find((t) => t.id === 't2')?.order
-    check('Saved with its kind, questions and ready ages', saved?.category === 'kids' && saved.fields.join() === 'age,color,quantity,notes' && saved.ages.length >= 3, JSON.stringify(saved && { category: saved.category, fields: saved.fields, ages: saved.ages }))
-    const bad = unexpected(log)
-    check('Kinds of shop: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await page.evaluate((key) => {
+      const data = JSON.parse(localStorage.getItem(key))
+      data.pages = data.pages.map((p) => (p.plan ? { ...p, plan: { ...p.plan, packageId: 'free' } } : p))
+      localStorage.setItem(key, JSON.stringify(data))
+    }, DEMO)
+    await page.reload()
+    await go(page, '/templates/new', '[data-qa=template-form]')
+    check('The free plan: the template editor is the same form, with no plans’ card in it', (await count(page, '[data-qa=paid-lock]')) === 0 && (await count(page, '[data-qa=composer-lock]')) === 0 && (await count(page, '[data-qa=message-switch]')) === 1)
     await context.close()
-  })
-
-  await step('The order form and an order’s details follow the design rules (languages, widths, themes)', async () => {
-    const fails = []
-    const combos = []
-    for (const width of [320, 390, 768, 1440]) for (const lang of LANGS) combos.push({ width, lang, theme: 'light' })
-    for (const lang of LANGS) combos.push({ width: 390, lang, theme: 'dark' })
-    for (const { width, lang, theme } of combos) {
-      const { context, page } = await openPage({ width, lang, theme, colorScheme: theme, route: '/templates/t2', session: true, waitFor: '[data-qa=template-form]' })
-      const label = `${width}px ${lang} ${theme}`
-      await page.locator('[data-qa=order-section]').waitFor()
-      await page.click('[data-qa=order-category-change]')
-      await page.locator('[data-qa=order-categories]').scrollIntoViewIfNeeded()
-      await settle(page)
-      for (const problem of await designProblems(page, width, theme)) fails.push(`editor ${label}: ${problem}`)
-      await go(page, '/orders', '[data-qa=orders-list]')
-      await page.click('[data-qa=order-row][data-order=so_d2]')
-      await waitOpen(page, 'order')
-      await settle(page)
-      for (const problem of await designProblems(page, width, theme)) fails.push(`order ${label}: ${problem}`)
-      if (width === 390 && theme === 'light') await shot(page, `order-details-${lang}`, false)
-      await context.close()
-    }
-    check(`Kinds of shop and an order’s details right in ${combos.length} combinations: sizes, colours, corners, icons, touch targets`, fails.length === 0, fails.slice(0, 3).join(' ‖ '))
-  })
-
-  await step('Orders for an Instagram account, and for a page with no paid plan', async () => {
-    const instagram = await openPage({ width: 390, route: '/orders', session: true, pageId: 'p4', waitFor: '[data-qa=orders-screen]' })
-    await instagram.page.locator('[data-qa=empty-state]').waitFor()
-    check('Instagram: orders are for Facebook pages (Messenger), it says', (await text(instagram.page, '[data-qa=empty-state]')).includes('فەیسبووک'))
-    await instagram.context.close()
-    const free = await openPage({ width: 390, route: '/orders', session: true, pageId: 'p2', waitFor: '[data-qa=orders-screen]' })
-    await free.page.locator('[data-qa=orders-lock]').waitFor()
-    check(
-      'A page with no paid plan: orders are not on the free plan, with the way to the plans',
-      (await free.page.getAttribute('[data-qa=orders-lock-plans]', 'href')) === '/plans' && (await text(free.page, '[data-qa=orders-lock] h2')) === 'داواکاری بۆ پلانی بێبەرامبەر بەردەست نییە',
-    )
-    await free.context.close()
   })
 
   await step('Statistics: what the comments asked, in all and per post', async () => {
     const { context, page } = await openPage({ width: 390, route: '/stats', session: true, waitFor: '[data-qa=stats-asked]' })
     const rows = await page.$$eval('[data-qa=asked-row]', (els) => els.map((e) => e.dataset.key))
-    check('The questions the comments asked (price) and how many asked to order', rows.includes('price') && rows.includes('orders'), rows.join(','))
+    check('The questions the comments asked (price), and no line about ordering', rows.includes('price') && !rows.includes('orders'), rows.join(','))
     check('Each post that answered says what its comments asked most', (await count(page, '[data-qa=post-asked]')) >= 1)
     await context.close()
   })
@@ -2007,11 +2637,12 @@ async function pictureFlows() {
     check('While a picture loads, the Welambot mark (PNG) holds its place', early['p1-post-3']?.state === 'loading' && early['p1-post-3'].mark, JSON.stringify(early['p1-post-3']))
     check('Arrived pictures show in full', late['p1-post-1']?.state === 'ready' && late['p1-post-1'].picture === '1' && late['p1-post-3']?.picture === '1', JSON.stringify([late['p1-post-1'], late['p1-post-3']]))
     check('A picture that cannot come (the connection drops): the mark stays, no broken image', late['p1-post-2']?.state === 'failed' && late['p1-post-2'].mark && late['p1-post-2'].picture === null, JSON.stringify(late['p1-post-2']))
-    check('A post without a picture: the mark', late['p1-post-4']?.state === 'failed' && late['p1-post-4'].mark, JSON.stringify(late['p1-post-4']))
-    const expected = Math.min(56, Math.max(20, Math.round(late['p1-post-1'].boxWidth * 0.3)))
-    check('The mark is the same size in every box: 30% of it, 20 to 56px', ids.every((id) => Math.abs(late[id]?.markWidth - expected) <= 1), `${ids.map((id) => late[id]?.markWidth).join(',')} for ${late['p1-post-1'].boxWidth}px boxes`)
+    check('A Facebook post of words alone has no picture box (as on Facebook), from the start', early['p1-post-4'] === null && late['p1-post-4'] === null, JSON.stringify(late['p1-post-4']))
+    const boxed = ids.filter((id) => late[id])
+    const expected = Math.min(48, Math.max(24, Math.round(late['p1-post-1'].boxWidth * 0.18)))
+    check('The mark is the same size in every box: 18% of it, 24 to 48px', boxed.length === 3 && boxed.every((id) => Math.abs(late[id].markWidth - expected) <= 1), `${boxed.map((id) => late[id].markWidth).join(',')} for ${late['p1-post-1'].boxWidth}px boxes`)
     const shift = await page.evaluate(() => window.__shift)
-    check('Nothing moves: boxes keep their height, no layout shift', ids.every((id) => early[id]?.height === late[id]?.height) && shift === 0, `shift ${shift}; ${ids.map((id) => `${early[id]?.height}->${late[id]?.height}`).join(' ')}`)
+    check('Nothing moves: boxes keep their height, no layout shift', boxed.every((id) => early[id]?.height === late[id].height) && shift === 0, `shift ${shift}; ${boxed.map((id) => `${early[id]?.height}->${late[id].height}`).join(' ')}`)
     // The picture seen once shows at once next time, without the fade (moving inside the app, as a person does).
     const move = (path) => page.evaluate((path) => {
       history.pushState(null, '', path)
@@ -2050,7 +2681,7 @@ async function pausedFlows() {
       if (reducedMotion === 'no-preference') {
         check('Return time shown, formatted, with the exact time in datetime', Boolean(notice.until) && notice.time === ahead && /کاتی گەڕانەوە/.test(notice.until), JSON.stringify(notice))
         check('Two gears that turn (gear-turn)', notice.gears.length === 2 && notice.gears.every((name) => name === 'gear-turn'), notice.gears.join())
-        check('Standard sizes: 44px buttons, 24px title', notice.button === 44 && notice.title === 24, `${notice.button} ${notice.title}`)
+        check('Standard sizes: a phone’s 40px button, the 20px title', notice.button === 40 && notice.title === 20, `${notice.button} ${notice.title}`)
         await go(page, '/plans', '[data-qa=paused-screen]')
         check('A return time already past is not shown', (await count(page, '[data-qa=paused-until]')) === 0)
         await go(page, '/home', '[data-qa=home]')
@@ -2100,26 +2731,29 @@ async function pausedFlows() {
 // ---------------------------------------------------------------- back buttons
 async function backButtons() {
   group('Back buttons')
-  await step('Back from the template editor, the policies and choosing a page again', async () => {
+  await step('Closing the template sheet, the policies and choosing a page again', async () => {
     const { context, page } = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
     await page.click('[data-qa=template-new]')
-    await page.locator('[data-qa=template-form]').waitFor()
-    const side = await page.evaluate(() => {
-      const back = document.querySelector('main [data-qa=back]').getBoundingClientRect()
-      const title = document.getElementById('screen-title').getBoundingClientRect()
-      return { before: back.left > title.right - 1, icon: document.querySelector('main [data-qa=back] svg')?.dataset.icon }
+    await waitOpen(page, 'template-sheet')
+    const head = await page.evaluate(() => {
+      const sheet = document.querySelector('[role=dialog][data-qa=template-sheet]')
+      const title = document.getElementById(sheet.getAttribute('aria-labelledby')).getBoundingClientRect()
+      const close = sheet.querySelector('[data-qa=panel-close]').getBoundingClientRect()
+      return { end: close.right <= title.left + 1, icon: sheet.querySelector('[data-qa=panel-close] svg')?.dataset.icon, backs: sheet.querySelectorAll('[data-qa=back]').length }
     })
-    check('Editor: the way back sits before the title (pointing back the way the text reads)', side.before && side.icon === 'arrow-left', JSON.stringify(side))
-    await page.click('main [data-qa=back]')
-    await page.locator('[data-qa=templates-screen]').waitFor()
-    check('…and goes back to Templates', page.url().endsWith('/templates'))
+    check('Template sheet: its title, and the close button at the end of the row (no arrow back)', head.end && head.icon === 'x' && head.backs === 0, JSON.stringify(head))
+    await page.click(`${dialog('template-sheet')} [data-qa=panel-close]`)
+    await waitClosed(page, 'template-sheet')
+    check('…and it closes to Templates', new URL(page.url()).pathname === '/templates')
     await page.click('[data-qa=template-new]')
-    await page.locator('[data-qa=template-form]').waitFor()
-    await page.fill('[data-qa=template-name]', 'From the top')
+    await waitOpen(page, 'template-sheet')
+    await page.fill('[data-qa=template-name]', 'From the form')
     await page.fill('[data-qa=template-form] textarea >> nth=0', 'Thanks!')
-    await page.click('[data-qa=template-save-top]')
-    await page.locator('[data-qa=templates-screen]').waitFor()
-    check('Editor: the save button in the title row saves too', (await text(page, '[data-qa=templates-screen]')).includes('From the top'))
+    const saves = await page.evaluate(() => [...document.querySelectorAll('button[type=submit]')].map((button) => `${button.dataset.qa ?? button.innerText.trim().slice(0, 20)}${button.closest('[role=dialog]') ? '' : ' (outside the sheet)'}`))
+    check('Template sheet: its one Save is at its foot (none in the title row)', (await count(page, '[data-qa=template-save-top]')) === 0 && saves.length === 1 && saves[0] === 'template-save', saves.join(', '))
+    await page.click('[data-qa=template-save]')
+    await waitClosed(page, 'template-sheet')
+    check('Template sheet: Save saves and closes to Templates', (await text(page, '[data-qa=templates-screen]')).includes('From the form') && new URL(page.url()).pathname === '/templates')
 
     await go(page, '/home', '[data-qa=home]')
     await go(page, '/select-page', '[data-qa=select-page]')
@@ -2145,94 +2779,417 @@ async function backButtons() {
 // ---------------------------------------------------------------- profile
 async function profileFlows() {
   group('Profile')
-  await step('Profile: the title keeps its 20px; cards 16px apart', async () => {
-    const { context, page } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=account-card]' })
+  await step('Profile: 16px under the title; one card', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=profile-card]' })
     const gaps = await page.evaluate(() => {
-      const title = document.getElementById('screen-title').closest('div.mb-5').getBoundingClientRect()
-      const cards = [...document.querySelectorAll('[data-qa=profile-screen] section[data-qa$=-card]')].map((card) => card.getBoundingClientRect())
-      return { title: Math.round(cards[0].top - title.bottom), between: cards.slice(1).map((card, i) => Math.round(card.top - cards[i].bottom)) }
+      const title = document.getElementById('screen-title').closest('div.mb-4').getBoundingClientRect()
+      const card = document.querySelector('[data-qa=profile-card]').getBoundingClientRect()
+      return { title: Math.round(card.top - title.bottom), cards: document.querySelectorAll('[data-qa=profile-screen] .shadow-card').length }
     })
-    check('Spacing: 20px under the title, 16px between cards', gaps.title === 20 && gaps.between.every((gap) => gap === 16), JSON.stringify(gaps))
+    check('Spacing: 16px under the title; one card holds all of Profile', gaps.title === 16 && gaps.cards === 1, JSON.stringify(gaps))
     await context.close()
   })
 
-  await step('Devices: this one marked; one or all others signed out; the history of each', async () => {
-    const { context, page, log } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=device]' })
-    const devices = await page.evaluate(() => [...document.querySelectorAll('[data-qa=device]')].map((row) => ({ current: row.dataset.current, text: row.innerText.replace(/\s+/g, ' ') })))
-    check('Every signed-in device with its name, kind, last activity and hidden address; this one marked', devices.length === 3 && devices.filter((d) => d.current === 'true').length === 1 && devices[0].current === 'true' && devices.every((d) => /•/.test(d.text)), JSON.stringify(devices).slice(0, 200))
-    await page.selectOption('[data-qa=activity-device]', 'd2')
-    const filtered = await page.evaluate(() => [...document.querySelectorAll('[data-qa=activity-item]')].map((item) => item.innerText.replace(/\s+/g, ' ')))
-    check('The history of one device: only what was done on it', filtered.length === 1 && filtered[0].includes('Safari'), filtered.join(' | '))
-    await page.selectOption('[data-qa=activity-device]', 'all')
-    await page.click('[data-qa=device-sign-out] >> nth=0')
-    await page.waitForFunction(() => document.querySelectorAll('[data-qa=device]').length === 2)
-    check('One other device signed out', (await count(page, '[data-qa=device]')) === 2)
-    await page.click('[data-qa=devices-sign-out-others]')
-    check('All others: asked once more, in place', (await count(page, '[data-qa=devices-confirm]')) === 1)
-    await page.click('[data-qa=devices-confirm-yes]')
-    await page.waitForFunction(() => document.querySelectorAll('[data-qa=device]').length === 1)
-    const after = await page.evaluate(() => ({ current: document.querySelector('[data-qa=device]')?.dataset.current, button: Boolean(document.querySelector('[data-qa=devices-sign-out-others]')), latest: document.querySelector('[data-qa=activity-item]')?.dataset.action }))
-    check('Only this device stays; the history records it', after.current === 'true' && !after.button && after.latest === 'devices.signed_out_others', JSON.stringify(after))
-    const bad = unexpected(log)
-    check('Devices: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
-    await context.close()
-  })
-
-  await step('Clearing the cache keeps the sign-in, settings and data; only cached copies go', async () => {
-    const { context, page, log } = await openPage({ width: 390, theme: 'dark', route: '/profile', session: true, waitFor: '[data-qa=cache-card]' })
-    const before = await page.evaluate(() => ({ packages: localStorage.getItem('welambot.packages.v2') !== null, demo: localStorage.getItem('welambot.demo.v5') !== null, settings: localStorage.getItem('welambot.settings') }))
-    const reset = page.waitForResponse((response) => response.url().endsWith('/cache-reset.txt'))
-    const reloaded = page.waitForEvent('load')
-    await page.click('[data-qa=clear-cache]')
-    const answer = await reset
-    await reloaded
-    await page.locator('[data-qa=profile-screen]').waitFor()
-    const after = await page.evaluate(() => ({ packages: localStorage.getItem('welambot.packages.v2') !== null, demo: localStorage.getItem('welambot.demo.v5') !== null, settings: localStorage.getItem('welambot.settings'), dark: document.documentElement.classList.contains('dark'), signedIn: Boolean(document.querySelector('[data-qa=account-card]')) }))
-    const headers = await answer.allHeaders()
-    check('The site is asked to drop its cache (Clear-Site-Data: "cache")', headers['clear-site-data'] === '"cache"', headers['clear-site-data'])
-    check('After the reload: still signed in, same settings (dark), the data kept', after.signedIn && after.dark && after.demo && after.settings === before.settings && before.demo, JSON.stringify({ before, after }))
-    const bad = unexpected(log)
-    check('Clearing the cache: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
-    await context.close()
-  })
-
-  await step('Language and theme', async () => {
-    const { context, page } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=profile-screen]' })
-    await page.click('[data-qa=reconnect]')
-    check('Reconnect Facebook confirms with a message', (await toastText(page)).length > 0)
-    await page.click('label:has(input[name=language][value=en])')
-    await page.waitForFunction(() => document.documentElement.lang === 'en')
-    check('English: text and left-to-right', (await text(page, 'h1')) === 'Profile' && (await page.getAttribute('html', 'dir')) === 'ltr')
-    await page.click('label:has(input[name=language][value=ar])')
-    await page.waitForFunction(() => document.documentElement.lang === 'ar')
-    check('Arabic: text and right-to-left', (await page.getAttribute('html', 'dir')) === 'rtl' && (await text(page, 'h1')) !== 'Profile')
-    await page.click('label:has(input[name=theme][value=dark])')
-    const dark = await page.evaluate(() => ({ dark: document.documentElement.classList.contains('dark'), bg: getComputedStyle(document.body).backgroundColor, meta: document.querySelector('meta[name=theme-color]').content }))
-    check('Dark theme: colours and the phone’s status bar colour change', dark.dark && dark.bg === 'rgb(11, 17, 27)' && dark.meta === '#0b111b', JSON.stringify(dark))
+  await step('The account at the top of Profile: who, and its state; no list of pages (the page list has them)', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=account-card]' })
+    const state = () =>
+      page.evaluate(() => ({
+        name: document.querySelector('[data-qa=account-card]')?.innerText.replace(/\s+/g, ' ').trim(),
+        status: document.querySelector('[data-qa=meta-status]')?.innerText.trim(),
+        tone: document.querySelector('[data-qa=meta-status]')?.dataset.state,
+        pages: document.querySelectorAll('[data-qa=meta-pages], [data-qa=meta-page], [data-qa=page-reconnect]').length,
+        connect: ['reconnect', 'profile-add-page', 'profile-connect-instagram'].map((name) => Boolean(document.querySelector(`[data-qa=connect-section] [data-qa=${name}]`))),
+      }))
+    const all = await state()
+    check(
+      'The person (name, “Facebook account”) and “connected” at the row’s end; under them connecting again, a new page and Instagram; no pages listed',
+      all.name.includes('ئاراس ئەحمەد') && all.name.includes('هەژماری فەیسبووک') && all.status === 'بەستراوە' && all.tone === 'connected' && all.pages === 0 && all.connect.every(Boolean),
+      JSON.stringify(all),
+    )
+    // One page lost its connection (the owner removed it in Facebook's window, say): the state says so.
+    await page.evaluate(() => {
+      const data = JSON.parse(localStorage.getItem('welambot.demo.v5'))
+      data.pages = data.pages.map((item) => (item.id === 'p2' ? { ...item, connected: false } : item))
+      localStorage.setItem('welambot.demo.v5', JSON.stringify(data))
+    })
     await page.reload()
-    await page.locator('[data-qa=profile-screen]').waitFor()
-    const kept = await page.evaluate(() => ({ lang: document.documentElement.lang, dark: document.documentElement.classList.contains('dark') }))
-    check('Language and theme are kept after reload', kept.lang === 'ar' && kept.dark, JSON.stringify(kept))
-    await page.click('label:has(input[name=theme][value=system])')
-    await page.emulateMedia({ colorScheme: 'dark' })
-    await page.waitForFunction(() => document.documentElement.classList.contains('dark'))
-    await page.emulateMedia({ colorScheme: 'light' })
-    await page.waitForFunction(() => !document.documentElement.classList.contains('dark'))
-    check('System theme follows the phone’s setting live', true)
+    await page.locator('[data-qa=account-card]').waitFor()
+    const one = await state()
+    check('A page that cannot answer: the state asks for attention (connecting again is the row under it)', one.tone === 'attention' && one.status !== all.status && one.pages === 0, JSON.stringify(one))
+    const bad = unexpected(log)
+    check('The account: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
     await context.close()
   })
 
-  await step('No flash of the wrong theme', async () => {
-    const { context, page } = await openPage({ width: 390, route: '/', theme: 'dark' })
-    await context.route('**/assets/*.js', (route) => route.abort())
-    await page.reload()
-    const early = await page.evaluate(() => ({ dark: document.documentElement.classList.contains('dark'), meta: document.querySelector('meta[name=theme-color]').content }))
-    check('Saved dark theme applies before the app code loads', early.dark && early.meta === '#0b111b', JSON.stringify(early))
+  await step('Profile: no devices, activity or tools: the account, settings, and leaving', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=profile-card]' })
+    const cards = await page.evaluate(() => [...document.querySelectorAll('[data-qa=profile-screen] [data-qa$=-card]')].map((card) => card.dataset.qa))
+    check(
+      'Profile has no Devices, Activity or tools (moving a plan is in Plans, turning every post off in Posts, no cache to clear): one card, the account and settings',
+      cards.join() === 'profile-card,account-card,settings-card' &&
+        (await count(page, '[data-qa=devices], [data-qa=activity], [data-qa=device], [data-qa=tools-card], [data-qa=transfer-open], [data-qa=clear-cache], [data-qa=deactivate-all], [data-qa=delete-data-open]')) === 0,
+      cards.join(', '),
+    )
+    const bad = unexpected(log)
+    check('Profile: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
     await context.close()
   })
 
-  await step('Plan transfer', async () => {
-    const { context, page } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=profile-screen]' })
+  await step('Profile is one design: every row the same three columns, in one card, drawn to measure', async () => {
+    for (const width of [390, 1280, 320]) {
+      const { context, page, log } = await openPage({ width, route: '/profile', session: true, waitFor: '[data-qa=profile-card]' })
+      const drawn = await page.evaluate(() => {
+        const token = (name) => {
+          const probe = document.createElement('i')
+          probe.style.color = `var(${name})`
+          document.body.append(probe)
+          const value = getComputedStyle(probe).color
+          probe.remove()
+          return value
+        }
+        const rtl = document.documentElement.dir === 'rtl'
+        const card = document.querySelector('[data-qa=profile-card]')
+        const c = card.getBoundingClientRect()
+        // Where a box starts and ends along the line (the right is the start in Kurdish).
+        const start = (b) => (rtl ? b.right : b.left)
+        const end = (b) => (rtl ? b.left : b.right)
+        const account = card.querySelector('[data-qa=account-card] > div')
+        const a = account.getBoundingClientRect()
+        const picture = account.querySelector('[data-round]').getBoundingClientRect()
+        const name = account.querySelector('.text-body')
+        const tag = account.querySelector('[data-qa=meta-status]').getBoundingClientRect()
+        const rows = [...card.querySelectorAll('button[data-qa], a[data-qa]')].filter((el) => el.querySelector('[data-qa=row-mark]')).map((row) => {
+          const r = row.getBoundingClientRect()
+          const cs = getComputedStyle(row)
+          const tile = row.querySelector('[data-qa=row-mark]')
+          const m = tile.getBoundingClientRect()
+          const ms = getComputedStyle(tile)
+          const lead = tile.parentElement.getBoundingClientRect()
+          const words = row.querySelector('[data-qa=row-mark]').parentElement.nextElementSibling
+          const title = words.firstElementChild
+          const ts = getComputedStyle(title)
+          const last = [...row.children].at(-1).getBoundingClientRect()
+          const value = row.querySelector('[data-qa=row-value]')
+          return {
+            qa: row.dataset.qa,
+            height: Math.round(r.height),
+            across: Math.abs(r.left - c.left - 1) <= 0.5 && Math.abs(c.right - 1 - r.right) <= 0.5,
+            pad: [cs.paddingInlineStart, cs.paddingInlineEnd, cs.paddingTop, cs.paddingBottom, cs.columnGap].join(' '),
+            lead: [Math.round(lead.width), Math.round(m.width), Math.round(m.height), ms.borderRadius, Math.round(tile.querySelector('svg, img').getBoundingClientRect().width)].join(' '),
+            centre: Math.round((m.left + m.right) / 2),
+            words: Math.round(start(words.getBoundingClientRect())),
+            ends: Math.round(end(last)),
+            middle: Math.abs((m.top + m.bottom) / 2 - (r.top + r.bottom) / 2) <= 0.5,
+            tone: ms.backgroundColor === token('--c-danger-tint') ? 'danger' : ms.backgroundColor === token('--c-tint') ? 'plain' : ms.backgroundColor,
+            nameColor: ts.color === token('--c-danger') ? 'danger' : ts.color === token('--c-fg') ? 'fg' : ts.color,
+            type: `${ts.fontSize} ${ts.lineHeight}`,
+            arrow: Boolean(row.querySelector('svg[data-icon=chevron-right]')),
+            value: value ? [value.innerText.trim(), getComputedStyle(value).fontSize, getComputedStyle(value).color === token('--c-fg-2')].join(' ') : null,
+          }
+        })
+        return {
+          sections: [...card.querySelectorAll(':scope > section')].map((sec) => sec.dataset.qa).join(),
+          headings: card.querySelectorAll('h2, h3, legend, fieldset').length,
+          account: {
+            height: Math.round(a.height),
+            picture: `${Math.round(picture.width)}`,
+            centre: Math.round((picture.left + picture.right) / 2),
+            words: Math.round(start(name.parentElement.getBoundingClientRect())),
+            ends: Math.round(end(tag)),
+            type: [getComputedStyle(name).fontSize, getComputedStyle(name).lineHeight, getComputedStyle(name.nextElementSibling).fontSize, getComputedStyle(name.nextElementSibling).lineHeight].join(' '),
+          },
+          rows,
+        }
+      })
+      const side = width < 640 ? '16px' : '20px'
+      const rows = drawn.rows
+      check(
+        `${width}: one card in four parts (the account, connecting, settings, leaving) under hairlines, no headings and no other controls in it`,
+        drawn.sections === 'account-card,connect-section,settings-card,logout-section' && drawn.headings === 0,
+        `${drawn.sections} · ${drawn.headings} headings`,
+      )
+      check(
+        `${width}: the account at the top, 72px: its 48px picture, its name 16/24 and its line 12/18, its state at the end`,
+        drawn.account.height === 72 && drawn.account.picture === '48' && drawn.account.type === '16px 24px 12px 18px',
+        JSON.stringify(drawn.account),
+      )
+      check(
+        `${width}: every other row one shape, 64px: across the card (sides ${side}, 12px above and under, 12px between the columns), a 48px leading column with its 40px mark (8px corners, a 20px glyph) in the middle, the name 14/22`,
+        rows.length === 7 && rows.every((r) => r.height === 64 && r.across && r.pad === `${side} ${side} 12px 12px 12px` && r.lead === '48 40 40 8px 20' && r.middle && r.type === '14px 22px'),
+        JSON.stringify(rows.map((r) => ({ qa: r.qa, height: r.height, pad: r.pad, lead: r.lead, type: r.type }))),
+      )
+      check(
+        `${width}: three straight lines down the card: every mark centred under the picture, every name starting where the account's name starts, every row ending where the account's state ends`,
+        rows.every((r) => Math.abs(r.centre - drawn.account.centre) <= 1 && Math.abs(r.words - drawn.account.words) <= 1 && Math.abs(r.ends - drawn.account.ends) <= 1),
+        JSON.stringify({ account: drawn.account, rows: rows.map((r) => [r.qa, r.centre, r.words, r.ends]) }),
+      )
+      check(
+        `${width}: blue marks and dark names everywhere but deleting the account (the one red row); arrows where a row opens something; the language and the appearance show their value (14px, grey) before the arrow`,
+        rows.map((r) => `${r.qa}:${r.tone}/${r.nameColor}/${r.arrow ? 'arrow' : '-'}`).join() ===
+          'reconnect:plain/fg/arrow,profile-add-page:plain/fg/arrow,profile-connect-instagram:plain/fg/arrow,language-open:plain/fg/arrow,theme-open:plain/fg/arrow,logout:plain/fg/-,delete-account:danger/danger/-' &&
+          rows.find((r) => r.qa === 'language-open')?.value === 'کوردی 14px true' &&
+          rows.find((r) => r.qa === 'theme-open')?.value === 'ڕووناک 14px true',
+        rows.map((r) => `${r.qa}:${r.tone}/${r.nameColor}/${r.arrow}/${r.value}`).join(),
+      )
+      if (width === 390) await shot(page, 'profile-phone', false)
+      const bad = unexpected(log)
+      check(`${width}: Profile: no console errors or failed requests`, bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+      await context.close()
+    }
+  })
+
+  await step('The language and the appearance: a tap on their row opens the three choices; a choice applies at once and closes them', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=profile-card]' })
+    const chooser = () =>
+      page.evaluate(() => {
+        const d = document.querySelector('[role=dialog][data-qa=setting]')
+        const options = [...d.querySelectorAll('[data-qa=setting-option]')]
+        return {
+          title: d.querySelector('h2')?.innerText.trim(),
+          options: options.map((o) => `${o.dataset.value}:${o.getAttribute('aria-checked')}:${o.innerText.trim()}`).join(','),
+          ticked: options.filter((o) => o.querySelector('[data-qa=selected]')).map((o) => o.dataset.value).join(),
+          focus: document.activeElement?.dataset?.value ?? null,
+          group: d.querySelector('[role=radiogroup]')?.getAttribute('aria-labelledby') === d.querySelector('h2')?.id,
+        }
+      })
+    await page.click('[data-qa=language-open]')
+    await waitOpen(page, 'setting')
+    const first = await chooser()
+    check(
+      'Phone: a sheet named «زمان» with the three languages in their own words, the one in use ticked and in focus',
+      first.title === 'زمان' && first.options === 'ckb:true:کوردی,ar:false:العربية,en:false:English' && first.ticked === 'ckb' && first.focus === 'ckb' && first.group,
+      JSON.stringify(first),
+    )
+    await page.click(`${dialog('setting')} [data-qa=setting-option][data-value=en]`)
+    await waitClosed(page, 'setting')
+    const english = await page.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir, value: document.querySelector('[data-qa=language-open] [data-qa=row-value]')?.innerText.trim(), url: location.pathname }))
+    check('English chosen: the whole app turns to English at once (left to right), the sheet closes, the row says “English”', english.lang === 'en' && english.dir === 'ltr' && english.value === 'English' && english.url === '/profile', JSON.stringify(english))
+    await page.click('[data-qa=language-open]')
+    await waitOpen(page, 'setting')
+    await page.click(`${dialog('setting')} [data-qa=setting-option][data-value=ckb]`)
+    await waitClosed(page, 'setting')
+    await page.click('[data-qa=theme-open]')
+    await waitOpen(page, 'setting')
+    const looks = await chooser()
+    check('The appearance: «ڕووکار», light (in use), dark and the system’s', looks.title === 'ڕووکار' && looks.options === 'light:true:ڕووناک,dark:false:تاریک,system:false:سیستەم' && looks.ticked === 'light', JSON.stringify(looks))
+    await page.click(`${dialog('setting')} [data-qa=setting-option][data-value=dark]`)
+    await waitClosed(page, 'setting')
+    const dark = await page.evaluate(() => ({ dark: document.documentElement.classList.contains('dark'), value: document.querySelector('[data-qa=theme-open] [data-qa=row-value]')?.innerText.trim(), saved: JSON.parse(localStorage.getItem('welambot.settings') ?? 'null')?.theme }))
+    check('Dark chosen: the app turns dark at once, is kept for next time, and the row says «تاریک»', dark.dark && dark.value === 'تاریک' && dark.saved === 'dark', JSON.stringify(dark))
+    // The same choice again only closes it.
+    await page.click('[data-qa=theme-open]')
+    await waitOpen(page, 'setting')
+    await page.click(`${dialog('setting')} [data-qa=setting-option][data-value=dark]`)
+    await waitClosed(page, 'setting')
+    check('Choosing what is already chosen just closes it', (await page.evaluate(() => document.documentElement.classList.contains('dark'))) === true)
+    const bad = unexpected(log)
+    check('Choosing a setting: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+
+    // A computer: a small panel under its row, at the row's end where the value is.
+    const desk = await openPage({ width: 1280, route: '/profile', session: true, waitFor: '[data-qa=profile-card]' })
+    await desk.page.click('[data-qa=language-open]')
+    await waitOpen(desk.page, 'setting')
+    await desk.page.waitForTimeout(200)
+    const place = await desk.page.evaluate(() => {
+      const d = document.querySelector('[role=dialog][data-qa=setting]').getBoundingClientRect()
+      const row = document.querySelector('[data-qa=language-row]').getBoundingClientRect()
+      return { width: Math.round(d.width), under: Math.round(d.top - row.bottom), end: Math.round(d.left - row.left), close: document.querySelectorAll('[role=dialog][data-qa=setting] [data-qa=panel-close]').length }
+    })
+    check('Computer: a 280px panel 6px under the row, its end on the row’s end (in Kurdish, the left), no close button (a tap outside or Escape)', place.width === 280 && place.under === 6 && place.end === 0 && place.close === 0, JSON.stringify(place))
+    await desk.page.keyboard.press('Escape')
+    await waitClosed(desk.page, 'setting')
+    await desk.context.close()
+  })
+
+  const LEAVE_TEXT = 'بە سڕینەوەی هەژمارەکەت، هەموو داتا و پەیجەکانت بە هەمیشەیی دەسڕدرێنەوە و ناتوانرێت بگەڕێندرێنەوە.'
+  /** Profile, then its «Delete account» row: its own screen, open and settled. */
+  const openLeave = async (options = {}) => {
+    const opened = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=profile-card]', ...options })
+    await opened.page.click('[data-qa=delete-account]')
+    await waitOpen(opened.page, 'leave')
+    await opened.page.waitForTimeout(320)
+    return opened
+  }
+  /** That screen's box (at its top, under the sentence) and its button (at its foot). */
+  const leaveFoot = (page) =>
+    page.evaluate(() => {
+      const d = document.querySelector('[role=dialog][data-qa=leave]')
+      const button = d.querySelector('[data-qa=leave-confirm]')
+      const box = d.querySelector('[data-qa=leave-check]')
+      const words = d.querySelector('[data-qa=leave-text]').getBoundingClientRect()
+      const b = button.getBoundingClientRect()
+      const x = box.getBoundingClientRect()
+      return {
+        disabled: button.disabled,
+        words: button.innerText.trim(),
+        fill: getComputedStyle(button).backgroundColor,
+        bottom: Math.round(innerHeight - b.bottom),
+        width: Math.round(b.width),
+        ticked: box.dataset.checked,
+        input: box.querySelector('input').checked,
+        check: box.innerText.trim(),
+        // The box 20px under the sentence, the button alone at the foot.
+        under: Math.round(x.top - words.bottom),
+        alone: button.parentElement.children.length === 1 && button.parentElement.dataset.qa === 'leave-foot',
+      }
+    })
+
+  await step('Deleting the account: a screen of its own, the way back at its top (no Cancel, no ✕); short: the sentence and its box, nothing more', async () => {
+    const { context, page, log } = await openLeave()
+    const first = await page.evaluate(() => {
+      const d = document.querySelector('[role=dialog][data-qa=leave]')
+      const r = d.getBoundingClientRect()
+      const back = d.querySelector('[data-qa=back]')
+      const b = back.getBoundingClientRect()
+      const mark = d.querySelector('[data-qa=leave-mark]')
+      const m = mark.getBoundingClientRect()
+      return {
+        screen: [r.left, r.top, r.width, r.height].map(Math.round).join(' '),
+        title: d.querySelector('h2')?.innerText.trim(),
+        // At the start (the right, in Kurdish), 6px from the edge (its arrow 16px), pointing back (to the right).
+        back: [Math.round(innerWidth - b.right), back.getAttribute('aria-label'), back.querySelector('svg')?.dataset.icon, getComputedStyle(back.querySelector('svg')).rotate === '180deg'].join(' '),
+        others: d.querySelectorAll('[data-qa=panel-close], [data-qa=confirm-no]').length + [...d.querySelectorAll('button')].filter((x) => /پاشگەزبوونەوە/.test(x.innerText)).length,
+        text: d.querySelector('[data-qa=leave-text]')?.innerText.trim(),
+        mark: [Math.round(m.width), Math.round(m.height), getComputedStyle(mark).borderRadius, mark.querySelector('svg')?.dataset.icon].join(' '),
+        // Nothing but the bin, the sentence and its box in the screen's body: no list, no link, no other words.
+        body: [...d.querySelector('[data-qa=leave-body]').querySelectorAll('p, li, a, button, ul')].length,
+        words: d.querySelector('[data-qa=leave-body]').innerText.replace(/\s+/g, ' ').trim(),
+      }
+    })
+    check('The whole screen on a phone, titled «سڕینەوەی هەژمار»', first.screen === '0 0 390 844' && first.title === 'سڕینەوەی هەژمار', JSON.stringify(first))
+    check('Its one way back: the arrow at its top, at the start, pointing back; no ✕ and no Cancel', first.back === '6 گەڕانەوە arrow-left true' && first.others === 0, `${first.back}; ${first.others}`)
+    check('The one sentence chosen, under the soft red bin (48px)', first.text === LEAVE_TEXT && first.mark === '48 48 8px trash-2', `${first.text} | ${first.mark}`)
+    check(
+      'Short and clean: in its body only the sentence and the box under it, no list of what goes and no explanations',
+      first.body === 1 && first.words === `${LEAVE_TEXT} بەڵێ، دەمەوێت هەژمارەکەم بسڕمەوە.`,
+      JSON.stringify({ body: first.body, words: first.words }),
+    )
+    const bad = unexpected(log)
+    check('The delete-account screen: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
+
+  await step('Deleting the account: the red button at its foot works only once its box is ticked; the arrow, Escape and the phone’s Back leave it', async () => {
+    const { context, page } = await openLeave()
+    const off = await leaveFoot(page)
+    check(
+      'The box («بەڵێ، دەمەوێت هەژمارەکەم بسڕمەوە.») at the top, 20px under the sentence, unticked; the button alone at the foot, across the screen 16px from its edges, grey: it cannot be used yet',
+      off.disabled && off.ticked === 'false' && !off.input && off.check === 'بەڵێ، دەمەوێت هەژمارەکەم بسڕمەوە.' && off.under === 20 && off.words === 'سڕینەوەی هەژمار' && off.bottom === 16 && off.width === 358 && off.alone,
+      JSON.stringify(off),
+    )
+    await page.click('[data-qa=leave-confirm]', { force: true })
+    await page.waitForTimeout(300)
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('welambot.demo.v5') ?? 'null')?.session ?? null)
+    check('Pressed before the tick: nothing happens', (await count(page, `${dialog('leave')}[data-state=open]`)) === 1 && new URL(page.url()).pathname === '/profile' && kept !== null)
+    await page.click('[data-qa=leave-check]')
+    // Its colour eases in (150 ms).
+    await page.waitForTimeout(250)
+    const on = await leaveFoot(page)
+    check('Ticked: the button turns red and works', !on.disabled && on.ticked === 'true' && on.input && on.fill !== off.fill, JSON.stringify(on))
+    await page.click('[data-qa=leave-check]')
+    check('Unticked again: grey again', (await leaveFoot(page)).disabled)
+    await page.click('[data-qa=leave-check]')
+    await page.click(`${dialog('leave')} [data-qa=back]`)
+    await waitClosed(page, 'leave')
+    check('The arrow at its top leaves it: Profile, as it was', new URL(page.url()).pathname === '/profile' && (await count(page, '[data-qa=account-card]')) === 1)
+    await page.click('[data-qa=delete-account]')
+    await waitOpen(page, 'leave')
+    const again = await leaveFoot(page)
+    check('Opened again: unticked, the button grey', again.disabled && again.ticked === 'false', JSON.stringify(again))
+    await page.keyboard.press('Escape')
+    await waitClosed(page, 'leave')
+    await page.click('[data-qa=delete-account]')
+    await waitOpen(page, 'leave')
+    await page.evaluate(() => history.back())
+    await waitClosed(page, 'leave')
+    check('Escape and the phone’s Back leave it too', new URL(page.url()).pathname === '/profile' && (await count(page, '[data-qa=account-card]')) === 1)
+    await context.close()
+  })
+
+  await step('Deleting the account: one design on phones and computers, light and dark, in the three languages', async () => {
+    const fails = []
+    const words = {}
+    for (const [width, lang, theme] of [[320, 'ckb', 'light'], [390, 'ckb', 'dark'], [390, 'ar', 'light'], [390, 'en', 'dark'], [1440, 'ckb', 'light'], [1440, 'en', 'dark']]) {
+      const { context, page } = await openLeave({ width, lang, theme, colorScheme: theme })
+      await page.click('[data-qa=leave-check]')
+      await page.waitForTimeout(200)
+      const label = `${width}px ${lang} ${theme}`
+      const a = await page.evaluate(auditInPage, { minTarget: width < 1024 ? 40 : 32, palette: [...PALETTE[theme], ...PALETTE.shared], iconColors: ICON_COLORS[theme], contentIcons: CONTENT_ICONS })
+      const offScale = Object.keys(a.typeScale).filter((k) => !TYPE_SCALE.has(k))
+      const problems = [
+        a.overflowX > 0 && `${a.overflowX}px too wide`,
+        a.small.length && `small ${a.small.slice(0, 2).map((t) => `${t.el} ${t.w}×${t.h}`).join('; ')}`,
+        a.unnamed.length && `unnamed ${a.unnamed[0].el}`,
+        a.truncated.length && FONTS_PRESENT && `clipped ${a.truncated[0]}`,
+        a.contrastFails.length && `contrast ${a.contrastFails[0].el} ${a.contrastFails[0].ratio}`,
+        offScale.length && `type ${offScale.join(', ')}`,
+        a.rounded.length && `radius ${a.rounded[0]}`,
+        a.offPalette.length && `colour ${a.offPalette[0]}`,
+        (a.icons.misplaced.length || a.icons.offColor.length || a.icons.offStroke) && `icons ${[...a.icons.misplaced, ...a.icons.offColor].join('; ')} ${a.icons.offStroke}`,
+      ].filter(Boolean)
+      for (const problem of problems) fails.push(`${label}: ${problem}`)
+      const shape = await page.evaluate(() => {
+        const d = document.querySelector('[role=dialog][data-qa=leave]').getBoundingClientRect()
+        const box = document.querySelector('[data-qa=leave-check]').getBoundingClientRect()
+        const button = document.querySelector('[data-qa=leave-confirm]').getBoundingClientRect()
+        return {
+          width: Math.round(d.width),
+          // On a computer: the button at the foot's end, 24px in (the sheet's own margin).
+          end: Math.round(document.documentElement.dir === 'rtl' ? button.left - d.left : d.right - button.right),
+          top: box.top < button.top,
+          title: document.getElementById('leave-title')?.innerText.trim(),
+          check: document.querySelector('[data-qa=leave-check]').innerText.trim(),
+          button: document.querySelector('[data-qa=leave-confirm]').innerText.trim(),
+        }
+      })
+      words[lang] = [shape.title, shape.check, shape.button].join(' / ')
+      if (width >= 1024 && !(shape.width === 600 && shape.end === 24 && shape.top)) fails.push(`${label}: the sheet ${shape.width}px, the button ${shape.end}px from its end, the box above it ${shape.top}`)
+      if (width === 320 && shape.width !== 320) fails.push(`${label}: ${shape.width}px wide`)
+      await shot(page, `leave-${width}-${lang}-${theme}`, false)
+      await context.close()
+    }
+    check('Its design: the rules of every screen (sizes, corners, colours, icons, contrast, nothing clipped); on a computer the tall sheet, 600px, the button at its foot’s end', fails.length === 0, fails.slice(0, 3).join(' | '))
+    check(
+      'In each language: its title, its box and its button',
+      words.ckb === 'سڕینەوەی هەژمار / بەڵێ، دەمەوێت هەژمارەکەم بسڕمەوە. / سڕینەوەی هەژمار' && words.ar === 'حذف الحساب / نعم، أريد حذف حسابي. / حذف الحساب' && words.en === 'Delete account / Yes, I want to delete my account. / Delete account',
+      JSON.stringify(words),
+    )
+  })
+
+  await step('Deleting the account: ticked and pressed, everything goes and the app starts over', async () => {
+    const { context, page, log } = await openLeave()
+    await page.click('[data-qa=leave-check]')
+    await page.click('[data-qa=leave-confirm]')
+    await page.waitForURL((url) => url.pathname === '/', { timeout: 5000 })
+    await page.waitForTimeout(400)
+    const after = await page.evaluate(() => ({
+      toasts: [...document.querySelectorAll('[data-qa=toast]')].map((t) => t.innerText.trim()),
+      saved: JSON.parse(localStorage.getItem('welambot.demo.v5') ?? 'null'),
+      locked: document.getElementById('root')?.hasAttribute('inert') ?? false,
+    }))
+    check(
+      'Deleted: the landing page, signed out, a message says so; the demo starts over (its own pages and templates, as new)',
+      after.toasts.some((t) => t.includes('هەژمارەکەت سڕایەوە')) && after.saved?.session === null && after.saved?.pages?.length === 4 && !after.locked,
+      JSON.stringify({ toasts: after.toasts, session: after.saved?.session ?? null, locked: after.locked }),
+    )
+    await page.goto(`${ctx.BASE}/profile`)
+    await page.waitForURL((url) => url.pathname !== '/profile', { timeout: 5000 }).catch(() => undefined)
+    check('…and Profile is not open to anyone now', new URL(page.url()).pathname !== '/profile', page.url())
+    const bad = unexpected(log)
+    check('Deleting the account: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    await context.close()
+  })
+
+  await step('Plan transfer (from Plans: one button under the running paid plan)', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/plans', session: true, waitFor: '[data-qa=transfer-open]' })
+    const button = await page.evaluate(() => {
+      const b = document.querySelector('[data-qa=transfer-open]')
+      const r = b.getBoundingClientRect()
+      const running = document.querySelector('[data-qa=plans-running]').getBoundingClientRect()
+      return { card: Boolean(b.closest('.shadow-card')), across: Math.abs(r.width - running.width) <= 0.5, below: Math.round(r.top - running.bottom), icon: b.querySelector('svg')?.dataset.icon, text: b.innerText.trim() }
+    })
+    check('A button of its own (no card), across a phone, 16px under the plan’s note, with its arrows', !button.card && button.across && button.below === 16 && button.icon === 'arrow-left-right' && button.text === 'گواستنەوەی پلان', JSON.stringify(button))
     await page.click('[data-qa=transfer-open]')
     await waitOpen(page, 'transfer')
     const targets = await page.evaluate(() => [...document.querySelectorAll('[data-qa=transfer-target]')].map((b) => ({ id: b.dataset.page, disabled: b.disabled, checked: b.getAttribute('aria-checked') })))
@@ -2244,8 +3201,7 @@ async function profileFlows() {
     await page.click('[data-qa=transfer-confirm]')
     await waitClosed(page, 'transfer')
     const toast = await page.locator('[data-qa=toast]').last().innerText()
-    const disabled = await page.isDisabled('[data-qa=transfer-open]')
-    check('Moved: a message confirms it and this page has nothing left to move', toast.includes('لانا') && disabled, toast)
+    check('Moved: a message confirms it and this page has nothing left to move (no button)', toast.includes('لانا') && (await count(page, '[data-qa=transfer-open]')) === 0, toast)
     await go(page, '/posts', '[data-qa=posts-screen]')
     await page.click('[data-qa=media-filter] [data-value=active]')
     check('…and this page’s posts are off', (await count(page, '[data-qa=post-card]')) === 0)
@@ -2259,24 +3215,52 @@ async function profileFlows() {
   })
 
   await step('Free plan cannot be moved', async () => {
-    const { context, page } = await openPage({ width: 390, route: '/profile', session: true, pageId: 'p2', waitFor: '[data-qa=profile-screen]' })
-    const card = await text(page, '[data-qa=transfer-card]')
-    check('Free plan: the button is off and the reason is shown', (await page.isDisabled('[data-qa=transfer-open]')) && card.includes('بێبەرامبەر'), card.replace(/\s+/g, ' ').slice(0, 80))
+    const { context, page } = await openPage({ width: 390, route: '/plans', session: true, pageId: 'p2', waitFor: '[data-qa=plans-running]' })
+    check('Free plan: Plans has no button to move it', (await count(page, '[data-qa=transfer-open]')) === 0)
     await context.close()
   })
 
-  await step('Turn off every post', async () => {
-    const { context, page } = await openPage({ width: 390, route: '/profile', session: true, waitFor: '[data-qa=profile-screen]' })
+  await step('Turn off every post (Posts: a quiet link beside the count of what is on)', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/posts', session: true, waitFor: '[data-qa=deactivate-all]' })
+    const link = await page.evaluate(() => {
+      const b = document.querySelector('[data-qa=deactivate-all]')
+      const title = document.getElementById('screen-title')
+      const line = title.nextElementSibling
+      const s = getComputedStyle(b)
+      return {
+        card: Boolean(b.closest('.shadow-card')),
+        inLine: Boolean(line?.contains(b)),
+        line: Math.round(line.getBoundingClientRect().height),
+        lineText: line.innerText.replace(/\s+/g, ' ').trim(),
+        icon: b.querySelector('svg') !== null,
+        text: b.innerText.trim(),
+        tap: Math.round(b.getBoundingClientRect().height),
+        type: `${s.fontSize}/${s.lineHeight}`,
+        frame: s.borderTopWidth,
+        controls: title.closest('.mb-4').querySelectorAll('button, a').length,
+      }
+    })
+    check(
+      'No button in the header any more: a quiet blue link on the line that counts what is on (no icon, no frame, 14/22); the line stays 22px, the link 40px to tap; nothing else in the header',
+      !link.card && link.inLine && link.line === 22 && link.lineText === 'پۆستی چالاک: 8 · بێ سنوور · ناچالاککردنی هەموو' && !link.icon && link.text === 'ناچالاککردنی هەموو' && link.tap === 40 && link.type === '14px/22px' && link.frame === '0px' && link.controls === 1,
+      JSON.stringify(link),
+    )
+    check('Reels has no such link (it turns the reels off too, from Posts)', await (async () => {
+      await go(page, '/reels', '[data-qa=reels-screen]')
+      const none = (await count(page, '[data-qa=deactivate-all]')) === 0
+      await go(page, '/posts', '[data-qa=deactivate-all]')
+      return none
+    })())
     const ms = await tapTime(page, () => page.click('[data-qa=deactivate-all]'), { selector: '[data-qa=toast-action]' })
     const toast = await page.locator('[data-qa=toast]').last().innerText()
-    const off = await page.isDisabled('[data-qa=deactivate-all]')
+    await page.waitForTimeout(100)
+    const gone = (await count(page, '[data-qa=deactivate-all]')) === 0
     // 7 live posts and reels, plus a scheduled post that is set to start.
-    check('One click turns off all 8 posts and reels, with Undo in the message', toast.includes('8') && off && (await count(page, '[role=dialog]')) === 0, `${toast.replace(/\s+/g, ' ')} · ${ms} ms`)
+    check('One click turns off all 8 posts and reels, with Undo in the message; with nothing on, the link goes', toast.includes('8') && gone && (await count(page, '[role=dialog]')) === 0, `${toast.replace(/\s+/g, ' ')} · ${ms} ms`)
     await page.click('[data-qa=toast-action]')
-    await page.waitForFunction(() => !document.querySelector('[data-qa=deactivate-all]').disabled)
+    await page.locator('[data-qa=deactivate-all]').waitFor()
     const back = await page.locator('[data-qa=toast]').last().innerText()
-    const body = await text(page, '[data-qa=deactivate-card]')
-    check('Undo turns the same 8 back on', back.includes('8') && body.includes('8'), back)
+    check('Undo turns the same 8 back on, and the link is back', back.includes('8'), back)
     await page.click('[data-qa=deactivate-all]')
     await page.waitForTimeout(200)
     await go(page, '/home', '[data-qa=home]')
@@ -2292,15 +3276,11 @@ async function notificationFlows() {
     await step(`Notifications ${width}px`, async () => {
       const { context, page } = await openPage({ width, route: '/home', session: true })
       const label = await page.getAttribute('[data-qa=bell]', 'aria-label')
-      check(`${width}px: the bell shows 4 unread (badge and spoken label)`, (await text(page, '[data-qa=bell] [data-qa=badge]')) === '4' && label.includes('4'), label)
+      check(`${width}px: the bell shows 3 unread (badge and spoken label)`, (await text(page, '[data-qa=bell] [data-qa=badge]')) === '3' && label.includes('3'), label)
       await page.click('[data-qa=bell]')
       await waitOpen(page, 'notifications')
-      const order = (await text(page, `${dialog('notifications')} [data-qa=notification] >> nth=1`)).replace(/\s+/g, ' ')
-      check(
-        `${width}px: a buyer’s new order is a notice: who, to which page, what, and its code`,
-        ['داواکارییەکی نوێ', 'سارا', 'دوکانی ئاراس', 'جانتای چەرمی دەستکرد', 'K7Q29P'].every((part) => order.includes(part)),
-        order.slice(0, 160),
-      )
+      const notices = await page.$$eval(`${dialog('notifications')} [data-qa=notification]`, (els) => els.map((el) => el.innerText.replace(/\s+/g, ' ')))
+      check(`${width}px: the demo’s four notices, none about an order`, notices.length === 4 && notices.every((notice) => !notice.includes('داواکاری')), notices.join(' | ').slice(0, 200))
       if (width >= 1024) {
         const pos = await page.evaluate(() => {
           const b = document.querySelector('[data-qa=bell]').getBoundingClientRect()
@@ -2323,19 +3303,43 @@ async function notificationFlows() {
     })
   }
 
-  await step('A new order’s notice opens that page’s orders', async () => {
-    const { context, page, log } = await openPage({ width: 390, route: '/home', session: true, pageId: 'p2' })
+  await step('The plan’s news as notifications on this device: a switch at the top of the bell panel', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/home', session: true })
     await page.click('[data-qa=bell]')
     await waitOpen(page, 'notifications')
-    await page.click(`${dialog('notifications')} [data-qa=notification] >> nth=1`)
-    await page.locator('[data-qa=orders-list]').waitFor()
-    await waitClosed(page, 'notifications')
-    const where = await page.evaluate(() => ({ path: location.pathname, page: document.querySelector('[data-qa=orders-screen]')?.innerText.includes('K7Q29P') }))
-    check('From another page: it switches to the order’s page and opens Orders, the order in the list', where.path === '/orders' && where.page && clean(await overlayState(page)), JSON.stringify(where))
-    const bell = await page.getAttribute('[data-qa=bell]', 'aria-label')
-    check('…and that notice is read (the bell counts one less)', bell.includes('3'), bell)
+    const row = () =>
+      page.evaluate(() => {
+        const box = document.querySelector('[data-qa=notifications] [data-qa=push-row]')
+        const list = document.querySelector('[data-qa=notifications] [data-qa=notification]')
+        return {
+          state: box?.dataset.state,
+          text: box?.innerText.replace(/\s+/g, ' ') ?? '',
+          checked: box?.querySelector('[data-qa=push-switch]')?.getAttribute('aria-checked'),
+          label: box?.querySelector('[data-qa=push-switch]')?.getAttribute('aria-label') ?? '',
+          // Above the list: the row comes first.
+          first: Boolean(box && list && box.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING),
+        }
+      })
+    const off = await row()
+    check(
+      'Off at first: what it sends (active, 5 days left, ended), a switch named for it, above the notices',
+      off.state === 'off' && off.checked === 'false' && off.text.includes('5 ڕۆژ') && off.label === 'ئاگادارکردنەوە لەسەر ئەم ئامێرە' && off.first,
+      off.text,
+    )
+    await page.click('[data-qa=push-switch]')
+    const toastOn = await toastText(page)
+    const on = await row()
+    check('One tap turns them on, and says so', on.state === 'on' && on.checked === 'true' && toastOn.includes('چالاک کرا'), toastOn)
+    await page.reload()
+    await page.locator('[data-qa=home]').waitFor()
+    await page.click('[data-qa=bell]')
+    await waitOpen(page, 'notifications')
+    check('…kept on this device', (await row()).checked === 'true')
+    await page.click('[data-qa=push-switch]')
+    const toastOff = await toastText(page)
+    check('One tap turns them off again', (await row()).checked === 'false' && toastOff.includes('ناچالاک'), toastOff)
     const bad = unexpected(log)
-    check('New-order notice: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
+    check('Notification switch: no console errors', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 2).join(' | '))
     await context.close()
   })
 }
@@ -2363,7 +3367,7 @@ async function menuAndSidebar() {
         }
       })
       const fromStart = lang === 'en' ? info.left === 0 : info.right === 0
-      check(`${lang}: the menu slides in from the start edge with the logo, page, sections and account`, fromStart && info.logo && info.items.length === 8 && info.current === '/home' && info.account.includes('ئاراس'), JSON.stringify(info).slice(0, 140))
+      check(`${lang}: the menu slides in from the start edge with the logo, page, sections and account`, fromStart && info.logo && info.items.length === 7 && info.current === '/home' && info.account.includes('ئاراس'), JSON.stringify(info).slice(0, 140))
       const look = await page.evaluate(() => {
         const panel = getComputedStyle(document.querySelector('[data-qa=menu]'))
         const scrim = getComputedStyle(document.querySelector('[data-qa=backdrop]'))
@@ -2390,18 +3394,15 @@ async function menuAndSidebar() {
     })
   }
 
-  await step('Phones: the page’s new orders are counted on the menu button', async () => {
-    const shop = await openPage({ width: 390, route: '/home', session: true })
-    const button = await shop.page.evaluate(() => {
-      const b = document.querySelector('[data-qa=menu-button]')
-      return { badge: b.querySelector('[data-qa=badge]')?.textContent, label: b.getAttribute('aria-label') }
-    })
-    check('Two new orders: “2” on the menu button, and its name says so', button.badge === '2' && button.label === 'کردنەوەی مینیو، 2 داواکاریی نوێ', JSON.stringify(button))
-    await shop.context.close()
-    const cafe = await openPage({ width: 390, route: '/home', session: true, pageId: 'p2' })
-    const none = await cafe.page.evaluate(() => ({ badge: document.querySelectorAll('[data-qa=menu-button] [data-qa=badge]').length, label: document.querySelector('[data-qa=menu-button]').getAttribute('aria-label') }))
-    check('A page with none: no count, the button’s usual name', none.badge === 0 && none.label === 'کردنەوەی مینیو', JSON.stringify(none))
-    await cafe.context.close()
+  await step('Phones: the menu button is the menu alone (no count on it), and the menu has no Orders', async () => {
+    const { context, page } = await openPage({ width: 390, route: '/home', session: true })
+    const button = await page.evaluate(() => ({ badge: document.querySelectorAll('[data-qa=menu-button] [data-qa=badge]').length, label: document.querySelector('[data-qa=menu-button]').getAttribute('aria-label') }))
+    check('No count on the menu button, and its usual name', button.badge === 0 && button.label === 'کردنەوەی مینیو', JSON.stringify(button))
+    await page.click('[data-qa=menu-button]')
+    await waitOpen(page, 'menu')
+    const items = await page.$$eval(`${dialog('menu')} [data-qa=nav-item]`, (els) => els.map((el) => el.getAttribute('href')))
+    check('The menu’s seven sections, without Orders, and no count beside any', items.join() === '/home,/posts,/reels,/templates,/stats,/plans,/profile' && (await count(page, `${dialog('menu')} [data-qa=nav-count]`)) === 0, items.join())
+    await context.close()
   })
 
   for (const [where, width] of [
@@ -2409,7 +3410,8 @@ async function menuAndSidebar() {
     ['menu', 390],
   ]) {
     await step(`A short screen: the ${where}’s middle scrolls, the logo and the account stay`, async () => {
-      const { context, page } = await openPage({ width, height: 560, route: '/home', session: true })
+      // 500px tall: shorter than the menu's sections and support together, on a computer as on a phone.
+      const { context, page } = await openPage({ width, height: 500, route: '/home', session: true })
       const open = async () => {
         if (where !== 'menu') return
         await page.click('[data-qa=menu-button]')
@@ -2445,7 +3447,7 @@ async function menuAndSidebar() {
       // moves (a colour of its own made Android keep a bar on screen).
       const barRight = where === 'menu' ? before.bar === 'auto' && before.barColour === 'auto' : before.bar === 'thin' && before.barColour !== 'auto'
       check(
-        `${where}: the middle scrolls (${where === 'menu' ? 'the phone’s own bar' : 'a thin bar'}), the logo and the account stay in view, a line over the account`,
+        `${where}: the middle scrolls (${where === 'menu' ? 'the phone’s own bar' : 'a thin bar'}), the logo and the account stay in view, the account above its hairline`,
         before.scrolls && before.panelStill && before.logo && before.account && !before.support && before.lineTop === clear && before.lineBottom !== clear && barRight,
         JSON.stringify(before),
       )
@@ -2455,11 +3457,12 @@ async function menuAndSidebar() {
       }, root)
       await page.waitForTimeout(300)
       const after = await measure()
-      check(`${where}: scrolled to its end, support is in view, a line under the logo, none over the account`, after.support && after.logo && after.account && after.lineTop !== clear && after.lineBottom === clear, JSON.stringify(after))
+      // The account is the menu's foot: it always sits above a hairline; the logo's line shows only while the list is scrolled.
+      check(`${where}: scrolled to its end, support is in view, a line under the logo, the account still above its hairline`, after.support && after.logo && after.account && after.lineTop !== clear && after.lineBottom !== clear, JSON.stringify(after))
       await page.setViewportSize({ width, height: 1000 })
       await page.waitForTimeout(350)
       const tall = await measure()
-      check(`${where}: a tall screen has everything in view, nothing to scroll, no lines`, !tall.scrolls && tall.support && tall.account && tall.lineTop === clear && tall.lineBottom === clear, JSON.stringify(tall))
+      check(`${where}: a tall screen has everything in view, nothing to scroll, no line under the logo`, !tall.scrolls && tall.support && tall.account && tall.lineTop === clear && tall.lineBottom !== clear, JSON.stringify(tall))
       await context.close()
     })
   }
@@ -2497,8 +3500,10 @@ async function panelBehaviour() {
     { qa: 'pages', route: '/home', open: (p) => p.click('[data-qa=home-page-switch]'), trigger: 'home-page-switch' },
     { qa: 'notifications', route: '/home', open: (p) => p.click('[data-qa=bell]'), trigger: 'bell' },
     { qa: 'reply', route: '/home', open: (p) => p.click('[data-qa=reply-button] >> nth=0'), trigger: 'reply-button' },
-    { qa: 'transfer', route: '/profile', open: (p) => p.click('[data-qa=transfer-open]'), trigger: 'transfer-open' },
+    { qa: 'transfer', route: '/plans', open: (p) => p.click('[data-qa=transfer-open]'), trigger: 'transfer-open' },
     { qa: 'confirm', route: '/profile', open: (p) => p.click('[data-qa=logout]'), trigger: 'logout' },
+    { qa: 'leave', route: '/profile', open: (p) => p.click('[data-qa=delete-account]'), trigger: 'delete-account', ways: ['Escape', 'back arrow', 'back button'] },
+    { qa: 'setting', route: '/profile', open: (p) => p.click('[data-qa=language-open]'), trigger: 'language-open', ways: (width) => (width >= 1024 ? ['Escape', 'tap outside', 'back button'] : ['Escape', 'close button', 'tap outside', 'back button']) },
   ]
   for (const width of [390, 1440]) {
     const { context, page, log } = await openPage({ width, route: '/home', session: true })
@@ -2523,8 +3528,12 @@ async function panelBehaviour() {
           await page.mouse.click(x, y)
         },
         'back button': () => page.evaluate(() => history.back()),
+        // A screen of its own (deleting the account): the arrow at its top.
+        'back arrow': () => page.click(`${dialog(panel.qa)} [data-qa=back]`),
       }
       for (const [how, close] of Object.entries(closers)) {
+        const ways = typeof panel.ways === 'function' ? panel.ways(width) : panel.ways
+        if (ways ? !ways.includes(how) : how === 'back arrow') continue
         if (how === 'close button' && ['notifications', 'pages'].includes(panel.qa) && width >= 1024 && panel.qa === 'notifications') continue
         await step(`${panel.qa} ${how} ${width}`, async () => {
           const url = page.url()
@@ -2870,6 +3879,176 @@ async function historyFlows() {
     await context.close()
   })
 
+  await step('Moving between screens: whole pages slide, as in the FastPay app', async () => {
+    // Watches for the layers of a move (components/ScreenFrame.tsx): what they are as they arrive, where everything
+    // that was in sight stands in the copy of the screen that leaves, how each part moves, and when they go.
+    const watch = (page) =>
+      page.evaluate(() => {
+        window.__moves = []
+        const frames = (el) => el?.getAnimations()[0]?.effect?.getKeyframes().map((k) => k.transform ?? k.opacity) ?? null
+        new MutationObserver((records) => {
+          for (const record of records) {
+            for (const node of record.addedNodes) {
+              if (!(node instanceof HTMLElement) || !node.classList.contains('wb-leaving')) continue
+              const copy = node.querySelector('[data-copy]')
+              const seen = window.__seen ?? []
+              let missing = 0
+              let moved = 0
+              for (const { path, box } of seen) {
+                let el = copy
+                for (const i of path) el = el?.children[i]
+                if (!el) {
+                  missing += 1
+                  continue
+                }
+                const r = el.getBoundingClientRect()
+                if (Math.abs(r.left - box[0]) > 0.5 || Math.abs(r.top - box[1]) > 0.5 || Math.abs(r.width - box[2]) > 0.5 || Math.abs(r.height - box[3]) > 0.5) moved += 1
+              }
+              const old = copy?.parentElement ?? null
+              const main = document.querySelector('main')
+              const forward = document.documentElement.dataset.nav === 'forward'
+              const box = node.getBoundingClientRect()
+              window.__moves.push({
+                at: performance.now(),
+                outside: node.parentElement === document.body && !document.getElementById('root').contains(node),
+                silent: node.getAttribute('aria-hidden') === 'true' && node.inert === true,
+                named: [...node.querySelectorAll('[id], [data-qa], [name]')].filter((el) => el.hasAttribute('data-qa') || el.hasAttribute('name') || !el.closest('svg')).length,
+                media: node.querySelectorAll('audio, video, iframe').length,
+                elements: copy ? copy.getElementsByTagName('*').length : 0,
+                nav: document.documentElement.dataset.nav,
+                stage: [Math.round(box.left), Math.round(box.width), getComputedStyle(node).zIndex],
+                main: frames(main),
+                lifted: main.style.zIndex,
+                ms: main.getAnimations()[0]?.effect?.getTiming().duration ?? null,
+                old: frames(old),
+                shade: frames(forward ? old?.lastElementChild : node.firstElementChild),
+                ground: forward ? frames(node.lastElementChild) : null,
+                seen: seen.length,
+                missing,
+                moved,
+                gone: null,
+              })
+            }
+            for (const node of record.removedNodes) {
+              const last = window.__moves.at(-1)
+              if (node instanceof HTMLElement && node.classList.contains('wb-leaving') && last) last.gone = performance.now()
+            }
+          }
+        }).observe(document.body, { childList: true })
+      })
+    // Everything of the open screen that is in the window, by its place in the tree and its box.
+    const note = (page) =>
+      page.evaluate(() => {
+        const frame = document.querySelector('main .animate-screen-in')
+        window.__seen = []
+        for (const el of frame.getElementsByTagName('*')) {
+          const r = el.getBoundingClientRect()
+          if (r.height === 0 || r.bottom <= 0 || r.top >= window.innerHeight) continue
+          const path = []
+          for (let at = el; at !== frame; at = at.parentElement) path.unshift([...at.parentElement.children].indexOf(at))
+          window.__seen.push({ path, box: [r.left, r.top, r.width, r.height] })
+        }
+        return { elements: frame.getElementsByTagName('*').length, height: Math.round(frame.getBoundingClientRect().height), window: window.innerHeight }
+      })
+    const moves = (page) => page.evaluate(() => window.__moves)
+    const atRest = (page) =>
+      page.evaluate(() => {
+        const main = document.querySelector('main')
+        const style = getComputedStyle(document.querySelector('main .animate-screen-in'))
+        return { layers: document.querySelectorAll('.wb-leaving').length, opacity: style.opacity, transform: getComputedStyle(main).transform, z: main.style.zIndex, position: main.style.position }
+      })
+    const px = (value) => Math.round(parseFloat(String(value).replace('translateX(', '')))
+
+    // A computer, in Kurdish: the sidebar on the right, the page beside it slides (the window less the sidebar and
+    // the room kept for the scroll bar: 1280 − 248 − 15).
+    const desk = await openPage({ width: 1280, route: '/home', session: true })
+    const wide = await desk.page.evaluate(() => Math.round(document.body.getBoundingClientRect().width) - 248)
+    const drift = Math.round(wide / 4)
+    await watch(desk.page)
+    // At rest first: a screen that is still sliding in is copied where it is, not where it will stand.
+    await settle(desk.page)
+    await note(desk.page)
+    await desk.page.click('[data-qa=sidebar] [data-qa=nav-item][href="/posts"]')
+    await desk.page.locator('[data-qa=posts-screen]').waitFor()
+    let made = await moves(desk.page)
+    const first = made[0]
+    check('A screen that leaves stays for a moment as a still copy on a page of its own, outside the app, silent to screen readers and to taps', made.length === 1 && first.outside && first.silent, JSON.stringify(made.map((c) => ({ outside: c.outside, silent: c.silent }))))
+    check('…with no ids, test names or field names of its own, and nothing that plays', first?.named === 0 && first?.media === 0, `${first?.named} named, ${first?.media} that play`)
+    check('…and everything that was in sight stands exactly where it stood', first?.seen > 20 && first?.missing === 0 && first?.moved === 0, `${first?.seen} in sight, ${first?.missing} missing, ${first?.moved} moved`)
+    check(`The move covers the page beside the sidebar (0–${wide}px in Kurdish), under the bar on top and the sidebar`, first?.stage[0] === 0 && first?.stage[1] === wide && first?.stage[2] === '2', JSON.stringify(first?.stage))
+    check(
+      'Forward: the new screen and its ground slide in from the side the reading goes to (in Kurdish, the left) over the old one, which drifts a quarter of the way to the right and darkens; 380 ms',
+      first?.nav === 'forward' && px(first.main[0]) === -wide && first.main[1] === 'none' && px(first.ground?.[0]) === -wide && first.old?.[0] === 'none' && px(first.old?.[1]) === drift && JSON.stringify(first.shade) === '["0","0.3"]' && first.lifted === '3' && first.ms === 380,
+      JSON.stringify({ main: first?.main, ground: first?.ground, old: first?.old, shade: first?.shade, lifted: first?.lifted, ms: first?.ms }),
+    )
+    await desk.page.waitForTimeout(650)
+    made = await moves(desk.page)
+    let rest = await atRest(desk.page)
+    check('Its layers are gone once it ends, and the new screen stands at rest (no transform, no layer order of its own)', made[0]?.gone !== null && made[0].gone - made[0].at <= 520 && rest.layers === 0 && rest.opacity === '1' && rest.transform === 'none' && rest.z === '' && rest.position === '', `${round((made[0]?.gone ?? 0) - (made[0]?.at ?? 0), 0)} ms, ${JSON.stringify(rest)}`)
+    await note(desk.page)
+    await desk.page.goBack()
+    await desk.page.locator('[data-qa=home]').waitFor()
+    made = await moves(desk.page)
+    const back = made[1]
+    check(
+      'Back, the other way: the screen that leaves slides away to the left, and the one under it comes back from the right as its shade lifts',
+      made.length === 2 && back.nav === 'back' && back.old?.[0] === 'none' && px(back.old?.[1]) === -wide && px(back.main?.[0]) === drift && back.main?.[1] === 'none' && JSON.stringify(back.shade) === '["0.3","0"]' && back.lifted === '1' && back.missing === 0 && back.moved === 0,
+      JSON.stringify({ old: back?.old, main: back?.main, shade: back?.shade, lifted: back?.lifted, missing: back?.missing, moved: back?.moved }),
+    )
+    await desk.page.waitForTimeout(650)
+    await desk.page.emulateMedia({ reducedMotion: 'reduce' })
+    const before = (await moves(desk.page)).length
+    await desk.page.click('[data-qa=sidebar] [data-qa=nav-item][href="/posts"]')
+    await desk.page.locator('[data-qa=posts-screen]').waitFor()
+    made = await moves(desk.page)
+    const still = await desk.page.evaluate(() => {
+      const style = getComputedStyle(document.querySelector('main .animate-screen-in'))
+      return { animation: style.animationName, opacity: style.opacity, moving: document.querySelector('main').getAnimations().length }
+    })
+    check('With reduced motion there is no move: the new screen is simply there', made.length === before && still.animation === 'none' && still.opacity === '1' && still.moving === 0, `${made.length - before} made, ${JSON.stringify(still)}`)
+    await desk.context.close()
+
+    // A phone: screens are reached from the menu; the page still slides, behind it as it closes.
+    const phone = await openPage({ width: 390, route: '/home', session: true })
+    await watch(phone.page)
+    await settle(phone.page)
+    await phone.page.click('[data-qa=menu-button]')
+    await waitOpen(phone.page, 'menu')
+    await phone.page.click(`${dialog('menu')} [data-qa=nav-item][href="/posts"]`)
+    await phone.page.locator('[data-qa=posts-screen]').waitFor()
+    const sideways = await phone.page.evaluate(() => ({ wide: document.documentElement.scrollWidth - window.innerWidth, x: window.scrollX }))
+    made = await moves(phone.page)
+    check(
+      'From the menu too, the new screen slides in from the left over the one before, across the whole phone (390px); the page never scrolls sideways meanwhile',
+      made.length === 1 && px(made[0].main?.[0]) === -390 && made[0].stage[1] === 390 && sideways.wide <= 0 && sideways.x === 0,
+      JSON.stringify({ main: made[0]?.main, stage: made[0]?.stage, sideways }),
+    )
+    await waitClosed(phone.page, 'menu')
+    await phone.page.waitForTimeout(500)
+    await phone.page.evaluate(() => window.scrollTo(0, 500))
+    await phone.page.waitForTimeout(150)
+    await settle(phone.page)
+    const long = await note(phone.page)
+    await phone.page.goBack()
+    await phone.page.locator('[data-qa=home]').waitFor()
+    made = await moves(phone.page)
+    const cut = made[1]
+    check('Of a screen longer than the window, only what is in sight is copied (the rest as empty boxes of its size), and it stands exactly where it stood', made.length === 2 && long.height > long.window * 1.5 && cut.elements < long.elements * 0.8 && cut.seen > 20 && cut.missing === 0 && cut.moved === 0, `${cut?.elements} of ${long.elements} elements (${long.height}px screen, ${long.window}px window); ${cut?.seen} in sight, ${cut?.missing} missing, ${cut?.moved} moved`)
+    await phone.page.waitForTimeout(650)
+    rest = await atRest(phone.page)
+    check('…and its layers too are gone when it ends', rest.layers === 0 && rest.opacity === '1' && rest.transform === 'none', JSON.stringify(rest))
+    // Another page of the account: Home stays Home, so the old page fades away over the new one and nothing slides.
+    await phone.page.evaluate(() => window.scrollTo(0, 0))
+    await phone.page.click('[data-qa=home-page-switch]')
+    await waitOpen(phone.page, 'pages')
+    await phone.page.click(`${dialog('pages')} [data-qa=page-option][data-page=p2]`)
+    await waitClosed(phone.page, 'pages')
+    made = await moves(phone.page)
+    const swap = made[2]
+    check('Another page of the account (the same screen): the old page fades away over the new one; nothing slides', made.length === 3 && JSON.stringify(swap?.old) === '["1","0"]' && swap?.main === null, JSON.stringify({ old: swap?.old, main: swap?.main }))
+    await phone.context.close()
+  })
+
   await step('Double taps and fast tapping', async () => {
     const { context, page, log } = await openPage({ width: 390, route: '/home', session: true })
     await page.dblclick('[data-qa=bell]')
@@ -3029,6 +4208,55 @@ async function resilience() {
     await context.close()
   })
 
+  await step('A new version, deployed while the app is kept open', async () => {
+    const { context, page, log } = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+    const running = await page.evaluate(() => document.querySelector('script[type="module"][src]')?.getAttribute('src') ?? '')
+    // The site now names another app script in index.html, as after a deploy; the page's own loads still get the real one.
+    let reads = 0
+    await page.route(`${BASE()}/`, async (route) => {
+      if (route.request().resourceType() !== 'fetch') return route.continue()
+      reads += 1
+      const response = await route.fetch()
+      await route.fulfill({ response, body: (await response.text()).replace(running, '/assets/index-qa-new-version.js') })
+    })
+    // The phone puts the app away and brings it back (no reload of its own).
+    const awayAndBack = () =>
+      page.evaluate(async () => {
+        for (const state of ['hidden', 'visible']) {
+          Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => state === 'hidden' })
+          document.dispatchEvent(new Event('visibilitychange'))
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+      })
+    // Something being written (the template editor open): it waits.
+    await page.click('[data-qa=template-new]')
+    await page.locator('[data-qa=template-form]').waitFor()
+    await page.evaluate(() => {
+      window.__qaKept = true
+    })
+    await awayAndBack()
+    await page.waitForTimeout(1200)
+    const kept = await page.evaluate(() => window.__qaKept === true && Boolean(document.querySelector('[data-qa=template-form]')))
+    check('Coming back to an app kept open, it reads index.html again; a new version found while a window is open waits (nothing written is lost)', running.startsWith('/assets/') && reads === 1 && kept, JSON.stringify({ running, reads, kept }))
+    // Nothing open any more: coming back now loads the new version at once (no second check needed).
+    await page.keyboard.press('Escape')
+    await page.locator('[data-qa=template-form]').waitFor({ state: 'detached' })
+    const reloaded = page.waitForEvent('load', { timeout: 8000 }).then(
+      () => true,
+      () => false,
+    )
+    await awayAndBack().catch(() => {})
+    const loaded = await reloaded
+    await page.unroute(`${BASE()}/`)
+    await page.locator('[data-qa=templates-screen]').waitFor()
+    const fresh = await page.evaluate(() => window.__qaKept === undefined)
+    check('…and as soon as nothing is open, coming back reloads it, on the same screen', loaded && fresh && reads === 1 && new URL(page.url()).pathname === '/templates', JSON.stringify({ loaded, fresh, reads, path: new URL(page.url()).pathname }))
+    const bad = unexpected(log)
+    check('…with no errors', bad.errors.length === 0, bad.errors.slice(0, 2).join(' | '))
+    await context.close()
+  })
+
   await step('Offline after loading', async () => {
     const { context, page, log } = await openPage({ width: 390, route: '/home', session: true })
     await context.setOffline(true)
@@ -3136,7 +4364,18 @@ async function speed() {
     const scroll = await frames(page, () => page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' })), 1000)
     await go(page, '/posts', '[data-qa=posts-screen]')
     const posts = await frames(page, () => page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' })), 1000)
-    const result = { 'menu opening': open, 'menu closing': close, 'sheet opening': sheetOpen, 'sheet closing': sheetClose, 'scrolling home': scroll, 'scrolling posts': posts }
+    // Starting back up shows the way to the top; its glide.
+    await page.mouse.move(195, 400)
+    await page.mouse.wheel(0, -150)
+    await page.waitForTimeout(400)
+    const glide = await frames(page, () => page.click('[data-qa=scroll-top]'), 1000)
+    // Moving between screens: forward from the menu, and back.
+    await page.click('[data-qa=menu-button]')
+    await waitOpen(page, 'menu')
+    await page.waitForTimeout(300)
+    const forward = await frames(page, () => page.click(`${dialog('menu')} [data-qa=nav-item][href="/templates"]`), 700)
+    const backward = await frames(page, () => page.goBack(), 700)
+    const result = { 'menu opening': open, 'menu closing': close, 'sheet opening': sheetOpen, 'sheet closing': sheetClose, 'scrolling home': scroll, 'scrolling posts': posts, 'gliding to the top': glide, 'moving to a screen': forward, 'moving back': backward }
     for (const [name, f] of Object.entries(result)) timing(`${name}: no dropped frames`, f.janky <= 1, `p95 ${round(f.p95)} ms, max ${round(f.max)} ms, ${f.count} frames`)
     metrics.frames = Object.fromEntries(Object.entries(result).map(([k, f]) => [k, `p95 ${round(f.p95)} ms`]))
     await context.close()

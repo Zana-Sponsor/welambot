@@ -1,11 +1,13 @@
-import type { OrderForm, ReplyBlock, Template, TemplateImage, TemplateMedia, TemplateProduct, TemplateTopic, TemplateVoice, TopicBlock } from './demo'
+import type { ReplyBlock, Template, TemplateImage, TemplateMedia, TemplateTopic, TemplateVoice, TopicBlock } from './demo'
 import { REPLY_BLOCKS, TOPIC_BLOCKS } from './demo'
 
 /*
  * A template in any of its shapes: as the server sends it, or as an older demo saved it in the browser. Before
  * blocks a private message was its text, pictures behind a button, or both (`dmSend`, `imageButton`; a question's
  * `send`); now it is a list of blocks. This reads either, so nothing saved is lost and no migration is needed
- * (the server does the same when it reads a template: server/src/answers.ts).
+ * (the server does the same when it reads a template: server/src/answers.ts). Products and order forms were taken
+ * out of Welambot: what a template saved before still holds of them (a products block among its blocks, its
+ * products, its order form) is left out, and a private message left with no block is off, as on the server.
  */
 
 interface RawMedia {
@@ -17,26 +19,22 @@ interface RawVoice {
   mediaAr?: RawMedia | null
   seconds?: unknown
 }
-interface RawProduct extends Partial<Omit<TemplateProduct, 'images' | 'sizes' | 'colors'>> {
-  images?: unknown
-  sizes?: string[] | null
-  colors?: string[] | null
-}
 interface RawTopic extends Partial<Omit<TemplateTopic, 'images' | 'voice'>> {
   send?: unknown
   images?: unknown
   voice?: RawVoice | null
 }
-export interface RawTemplate extends Partial<Omit<Template, 'images' | 'voice' | 'products' | 'topics'>> {
+export interface RawTemplate extends Partial<Omit<Template, 'images' | 'voice' | 'topics' | 'blocks'>> {
   id: string
   name: string
   replies: string[]
   tag: boolean
   dm: boolean
   dmText: string
+  /** The blocks as saved: one saved before products were taken out may name them too. */
+  blocks?: unknown
   images?: unknown
   voice?: RawVoice | null
-  products?: RawProduct[] | null
   topics?: RawTopic[] | null
   /** Before blocks: what the private message carried (text, pictures or both), and the pictures' button. */
   dmSend?: unknown
@@ -79,22 +77,6 @@ function blocksIn<T extends ReplyBlock>(list: unknown, allowed: readonly T[]): T
 
 const wordsOf = (list: unknown): string[] => (Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : [])
 
-function productOf(raw: RawProduct): TemplateProduct | null {
-  if (typeof raw.id !== 'string') return null
-  return {
-    id: raw.id,
-    name: raw.name ?? '',
-    nameAr: raw.nameAr ?? '',
-    price: raw.price ?? '',
-    line: raw.line ?? '',
-    lineAr: raw.lineAr ?? '',
-    images: picturesOf(raw.images),
-    sizes: wordsOf(raw.sizes),
-    colors: wordsOf(raw.colors),
-    inStock: raw.inStock !== false,
-  }
-}
-
 function topicOf(raw: RawTopic): TemplateTopic {
   const images = picturesOf(raw.images)
   return {
@@ -112,20 +94,21 @@ function topicOf(raw: RawTopic): TemplateTopic {
   }
 }
 
-/** Any version of a template as the app's: blocks, a headline, the button's words, a recording and products. */
+/** Any version of a template as the app's: blocks, a headline, the button's words and a recording. */
 export function normalizeTemplate(raw: RawTemplate): Template {
   const images = picturesOf(raw.images)
   // An older demo had a switch for its pictures; a server's older template has them whenever it has any.
   const send: Send = isSend(raw.dmSend) ? raw.dmSend : (raw.sendImages ?? true) && images.length ? 'both' : 'text'
-  const order: OrderForm | null = raw.order ?? null
+  const blocks = blocksIn(raw.blocks, REPLY_BLOCKS) ?? blocksOfSend(send)
   return {
     id: raw.id,
     name: raw.name,
     replies: raw.replies,
     repliesAr: raw.repliesAr ?? [],
     tag: raw.tag,
-    dm: raw.dm,
-    blocks: blocksIn(raw.blocks, REPLY_BLOCKS) ?? blocksOfSend(send),
+    // A message that was only products has no block left: off.
+    dm: raw.dm && blocks.length > 0,
+    blocks,
     dmText: raw.dmText,
     dmTextAr: raw.dmTextAr ?? '',
     headline: typeof raw.headline === 'string' ? raw.headline : '',
@@ -133,8 +116,6 @@ export function normalizeTemplate(raw: RawTemplate): Template {
     moreButton: typeof raw.moreButton === 'string' ? raw.moreButton : typeof raw.imageButton === 'string' ? raw.imageButton : '',
     voice: voiceOf(raw.voice),
     images,
-    products: (raw.products ?? []).flatMap((product) => productOf(product) ?? []),
     topics: (raw.topics ?? []).map(topicOf),
-    order,
   }
 }

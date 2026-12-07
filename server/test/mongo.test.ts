@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { describe, test } from 'node:test'
 import { silentLogger } from '../src/log.ts'
-import { ConflictError, MemoryStore } from '../src/store.ts'
-import type { Order, ReplyJob, ReplyStatRow, ShopOrder } from '../src/types.ts'
+import { MemoryStore } from '../src/store.ts'
+import type { LogEvent, Order, Page, PagePlan, ReplyJob, ReplyStatRow, User } from '../src/types.ts'
 
 /*
  * The MongoDB store against a real MongoDB (CI starts one: MONGO_TEST_URL), for what the in-memory store
@@ -41,8 +41,8 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
     const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
     try {
       const jobs = [
-        // 22:30 UTC on the 27th is 01:30 on the 28th in Erbil: counted on the 28th. It asked two questions and to order.
-        job('a', '2026-11-27T22:30:00Z', { liked: true, messaged: true, topics: ['price', 'c:t_00000001'], order: true, lang: 'ar' }),
+        // 22:30 UTC on the 27th is 01:30 on the 28th in Erbil: counted on the 28th. It asked two questions.
+        job('a', '2026-11-27T22:30:00Z', { liked: true, messaged: true, topics: ['price', 'c:t_00000001'], lang: 'ar' }),
         job('b', '2026-11-28T09:00:00Z', { error: 'dm_blocked', topics: ['price'] }),
         job('c', '2026-11-28T09:30:00Z', { postId: '1001_5002', error: 'dm_page', liked: true }),
         // 20:59 UTC on the 27th is 23:59 on the 27th in Erbil.
@@ -61,9 +61,9 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       const fromMemory = sorted(await memory.replyStats('pg_stats', since))
       assert.deepEqual(fromMongo, fromMemory)
       assert.deepEqual(fromMongo, [
-        { day: '2026-11-27', postId: '1001_5001', comments: 1, replied: 0, liked: 0, messaged: 0, notMessaged: 0, orders: 0, topics: {} },
-        { day: '2026-11-28', postId: '1001_5001', comments: 2, replied: 2, liked: 1, messaged: 1, notMessaged: 1, orders: 1, topics: { price: 2, 'c:t_00000001': 1 } },
-        { day: '2026-11-28', postId: '1001_5002', comments: 1, replied: 1, liked: 1, messaged: 0, notMessaged: 1, orders: 0, topics: {} },
+        { day: '2026-11-27', postId: '1001_5001', comments: 1, replied: 0, liked: 0, messaged: 0, notMessaged: 0, topics: {} },
+        { day: '2026-11-28', postId: '1001_5001', comments: 2, replied: 2, liked: 1, messaged: 1, notMessaged: 1, topics: { price: 2, 'c:t_00000001': 1 } },
+        { day: '2026-11-28', postId: '1001_5002', comments: 1, replied: 1, liked: 1, messaged: 0, notMessaged: 1, topics: {} },
       ])
       // A job added twice is refused the second time (one answer per comment).
       assert.equal(await store.addReplyJob(jobs[0] as ReplyJob), false)
@@ -186,6 +186,7 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
         userId: 'usr_1',
         packageId: 'pro3' as const,
         price: 25000,
+        percent: null,
         note: '',
         endsAt: new Date('2026-12-05T20:59:59Z'),
         status,
@@ -206,6 +207,14 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       assert.equal((await store.findSpecialOffer('spo_new'))?.orderId, 'ord_1')
       assert.deepEqual((await store.openSpecialOffers(['pag_a'])).map((item) => item.id), ['spo_old'])
       assert.equal((await store.findSpecialOffer('spo_new'))?.endsAt.toISOString(), '2026-12-05T20:59:59.000Z')
+      // An admin's offer read back has no percent; the weekly offer keeps its own.
+      assert.equal((await store.findSpecialOffer('spo_old'))?.percent, null)
+      await store.createSpecialOffer({ ...offer('spo_week', 'pag_c', 10), userId: 'usr_2', packageId: null, price: null, percent: 10, createdBy: 'system' })
+      assert.equal((await store.findSpecialOffer('spo_week'))?.percent, 10)
+      // Who had the weekly offer since a moment: only the weekly offer counts, whatever came of it.
+      assert.deepEqual(await store.weeklyOfferUsersSince(['usr_1', 'usr_2'], at), ['usr_2'])
+      assert.deepEqual(await store.weeklyOfferUsersSince(['usr_2'], new Date(at.getTime() + 11 * 60_000)), [])
+      assert.deepEqual(await store.weeklyOfferUsersSince([], at), [])
     } finally {
       await store.dropDatabaseForTests()
       await store.close()
@@ -240,10 +249,9 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       assert.equal((await store.findOwnMedia('usr_2', [a])).length, 0, 'someone else’s')
       assert.deepEqual([await store.countMediaOf('usr_1'), await store.countMediaOf('usr_1', 'image'), await store.countMediaOf('usr_1', 'voice')], [5, 5, 4], 'pictures and recordings are counted apart')
 
-      // A template uses a, a product's picture e, a recording v1 (and v4 in a question), and d in a question; an offer
-      // waiting for its tap uses b and v2; nothing uses c or v3.
+      // A template uses a, a recording v1 (and v4 in a question), and d in a question; an offer waiting for its tap
+      // uses b and v2; nothing uses c, e or v3.
       const sizes = { id: 't_00000001', kind: 'size' as const, name: '', words: ['سایز'], replies: ['Sent'], repliesAr: [], blocks: ['images' as const, 'voice' as const], message: '', messageAr: '', voice: { media: v4, mediaAr: null, seconds: 3 }, images: [d] }
-      const product = { id: 'pr_0a0a0a0a', name: 'Coat', nameAr: '', price: '45,000', line: '', lineAr: '', images: [e], sizes: null, colors: null, inStock: true }
       await store.saveTemplate({
         id: 'tpl_pics',
         ownerId: 'usr_1',
@@ -254,19 +262,17 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
         dm: true,
         dmText: 'Price',
         dmTextAr: '',
-        blocks: ['text', 'voice', 'images', 'products'],
+        blocks: ['text', 'voice', 'images'],
         headline: '',
         moreButton: 'Photos',
         voice: { media: v1, mediaAr: null, seconds: 3 },
         images: [a],
-        products: [product],
         topics: [sizes],
-        order: null,
         createdAt: at,
         updatedAt: at,
       })
       const saved = await store.findTemplate('tpl_pics')
-      assert.deepEqual([saved?.blocks, saved?.voice?.media, saved?.products[0]?.images, saved?.topics[0]?.voice?.media, saved?.moreButton], [['text', 'voice', 'images', 'products'], v1, [e], v4, 'Photos'])
+      assert.deepEqual([saved?.blocks, saved?.voice?.media, saved?.topics[0]?.voice?.media, saved?.moreButton], [['text', 'voice', 'images'], v1, v4, 'Photos'])
       const offerId = `io_${'a'.repeat(24)}`
       const waiting = new Date('2026-11-08T10:00:00Z')
       await store.addReplyOffer({
@@ -276,10 +282,9 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
         recipientId: 'psid_1',
         commentId: 'c_1',
         postId: '1001_5001',
-        buyerName: 'Sara',
         lang: 'ckb',
         templateId: 'tpl_pics',
-        rest: { blocks: ['voice', 'images'], text: 'Price', voice: v2, images: [b], products: [], order: false },
+        rest: { blocks: ['voice', 'images'], text: 'Price', voice: v2, images: [b] },
         images: [],
         status: 'pending',
         attempts: 0,
@@ -291,7 +296,7 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
         sentAt: null,
         expiresAt: waiting,
       })
-      assert.deepEqual((await store.unusedMedia(later, 10)).sort(), [c, v3].sort())
+      assert.deepEqual((await store.unusedMedia(later, 10)).sort(), [c, e, v3].sort())
       assert.deepEqual(await store.unusedMedia(at, 10), [], 'only files older than the time given')
 
       // The person's first written reply finds the offer waiting for them: theirs, with blocks to send, in time.
@@ -310,11 +315,11 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       await store.updateReplyOffer(offerId, { status: 'pending', attempts: 1, progress: 1 }, later)
       const again = await store.claimReplyOffer(offerId, later)
       assert.deepEqual([again?.progress, again?.restSentAt?.toISOString()], [1, at.toISOString()])
-      assert.deepEqual((await store.unusedMedia(new Date('2026-11-03T10:00:00Z'), 10)).sort(), [c, v3].sort(), 'still needed while it is being sent')
+      assert.deepEqual((await store.unusedMedia(new Date('2026-11-03T10:00:00Z'), 10)).sort(), [c, e, v3].sort(), 'still needed while it is being sent')
       await store.updateReplyOffer(offerId, { status: 'sent', sentAt: later }, later)
       assert.equal((await store.findReplyOffer(offerId))?.status, 'sent')
       assert.deepEqual(await store.retryableReplyOffers(at, 10), [])
-      assert.deepEqual((await store.unusedMedia(new Date('2026-11-03T10:00:00Z'), 10)).sort(), [b, c, v2, v3].sort(), 'once sent, the offer no longer needs its files')
+      assert.deepEqual((await store.unusedMedia(new Date('2026-11-03T10:00:00Z'), 10)).sort(), [b, c, e, v2, v3].sort(), 'once sent, the offer no longer needs its files')
       assert.equal(await store.deleteMedia([c]), 1)
       assert.equal(await store.deleteMediaOf('usr_1'), 8)
       assert.deepEqual([await store.countMediaOf('usr_1', 'image'), await store.countMediaOf('usr_1', 'voice')], [0, 0])
@@ -354,16 +359,14 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
         updatedAt: at,
       } as never)
       await db.collection('image_offers').insertOne({ _id: `io_${'c'.repeat(24)}`, pageId: 'pg_on', recipientId: 'psid_1', commentId: 'c_old', images: [picture], status: 'pending', attempts: 0, error: null, createdAt: at, updatedAt: at, sentAt: null } as never)
-      await db.collection('shop_orders').insertOne({ _id: 'so_old', code: 'OLDOLD', ownerId: 'usr_1', pageId: 'pg_on', postId: '1_2', templateId: 'tpl_old', buyerId: 'psid_1', buyerName: 'Sara', lang: 'ckb', category: 'clothing', product: 'Coat', price: '', status: 'received', pending: [], steps: ['phone', 'confirm'], step: null, lastBuyerAt: at, placedAt: at, createdAt: at, updatedAt: at } as never)
-      await db.collection('shop_receipts').insertOne({ _id: 'old.png', orderId: 'so_old', ownerId: 'usr_1', data: Buffer.from([1, 2, 3]), size: 3, createdAt: at, expiresAt: new Date('2027-01-01T00:00:00Z') } as never)
       await db.collection('page_links').insertOne({ _id: 'pg_on', token: null, connectedBy: 'fbu_1', tasks: ['MODERATE'], subscribed: true, problem: null, updatedAt: at } as never)
       await db.collection('page_links').insertOne({ _id: 'pg_off', token: null, connectedBy: 'fbu_1', tasks: [], subscribed: false, problem: 'not_subscribed', updatedAt: at } as never)
       await db.collection('reply_jobs').insertOne({ _id: 'c_old', pageId: 'pg_on', postId: '1_2', fromId: 'psid_1', status: 'pending', attempts: 0, replied: false, liked: false, messaged: false, error: null, createdAt: now, updatedAt: now } as never)
       // Read before the update: the same answers.
       const template = await store.findTemplate('tpl_old')
-      assert.deepEqual([template?.images, template?.blocks, template?.moreButton, template?.headline, template?.voice, template?.products], [[], ['text'], '', '', null, []])
-      // Nor questions, Arabic or an order form: none, and its message is its text.
-      assert.deepEqual([template?.repliesAr, template?.dmTextAr, template?.topics, template?.order], [[], '', [], null])
+      assert.deepEqual([template?.images, template?.blocks, template?.moreButton, template?.headline, template?.voice], [[], ['text'], '', '', null])
+      // Nor questions or Arabic: none, and its message is its text.
+      assert.deepEqual([template?.repliesAr, template?.dmTextAr, template?.topics], [[], '', []])
       // What `dmSend` and `imageButton` meant, read as blocks (no change of the database).
       const both = await store.findTemplate('tpl_both')
       assert.deepEqual([both?.blocks, both?.moreButton, both?.images], [['text', 'images'], 'Photos', [picture]])
@@ -373,10 +376,6 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       const oldOffer = await store.findReplyOffer(`io_${'c'.repeat(24)}`)
       assert.deepEqual([oldOffer?.rest, oldOffer?.images, oldOffer?.platform, oldOffer?.expiresAt, oldOffer?.progress, oldOffer?.restSentAt], [null, [picture], 'facebook', null, 0, null])
       assert.equal((await store.claimReplyOffer(`io_${'c'.repeat(24)}`, at))?.restSentAt?.toISOString(), at.toISOString())
-      // An order and a receipt from before products and PDFs.
-      assert.equal((await store.findShopOrder('so_old'))?.productId, null)
-      const oldReceipt = await store.findShopReceipt('old.png')
-      assert.deepEqual([oldReceipt?.type, oldReceipt?.size], ['image/png', 3])
       // A picture or recording kept before lengths: none.
       assert.equal(await store.countMediaOf('usr_1', 'voice'), 0)
       assert.deepEqual((await store.listTemplates('usr_1'))[0]?.images, [])
@@ -399,197 +398,179 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
     }
   })
 
-  test('order forms and shop orders: an offer taken once; the open order, lists, counts and deletes as the in-memory store', async () => {
+  test('what products, order forms and buyers’ orders kept goes for good the first time this version starts; running it again changes nothing', async () => {
+    const { connectMongo } = await import('../src/mongo.ts')
+    const { MongoClient } = await import('mongodb')
+    const name = `welambot_test_${randomBytes(4).toString('hex')}`
+    const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
+    const raw = new MongoClient(`${URL}/${name}`)
+    try {
+      const at = new Date('2026-12-01T10:00:00Z')
+      const now = new Date('2026-12-07T10:00:00Z')
+      const db = raw.db()
+      const bytes = randomBytes(64)
+      const picture = (id: string) => ({ id, ownerId: 'usr_1', type: 'image/jpeg' as const, size: bytes.length, width: 800, height: 600, seconds: 0, data: bytes, createdAt: at })
+      // a: a product's picture that the template's own pictures use too; e and f: products' pictures only; g: a
+      // product's picture that an offer still waiting will send; h: a picture nothing ever used (the sweep's, not this).
+      const [a, e, f, g, h] = ['A', 'E', 'F', 'G', 'H'].map((letter) => `${letter.repeat(22)}.jpg`) as [string, string, string, string, string]
+      for (const id of [a, e, f, g, h]) await store.addMedia(picture(id))
+      // As the version with products and order forms kept them.
+      await db.collection('shop_orders').insertOne({ _id: 'so_1', code: 'AAAAAA', ownerId: 'usr_1', pageId: 'pg_1', buyerId: 'psid_1', buyerName: 'Sara', phone: '07501234567', status: 'received', createdAt: at } as never)
+      await db.collection('shop_receipts').insertOne({ _id: 'r1.png', orderId: 'so_1', ownerId: 'usr_1', data: Buffer.from([1, 2, 3]), size: 3, createdAt: at, expiresAt: now } as never)
+      await db.collection('order_offers').insertOne({ _id: `oo_${'a'.repeat(24)}`, pageId: 'pg_1', buyerName: 'Sara', status: 'pending', createdAt: at } as never)
+      await db.collection('templates').createIndex({ 'products.images': 1 })
+      const template = { ownerId: 'usr_1', replies: ['Hi'], repliesAr: [], tag: false, dmTextAr: '', headline: '', moreButton: '', voice: null, topics: [], createdAt: at, updatedAt: at }
+      const order = { on: true, category: 'clothing', words: ['order'], product: 'Coat', price: '', fields: ['size'], sizes: ['S'], colors: [], cities: [] }
+      await db.collection('templates').insertOne({ _id: 'tpl_shop', ...template, name: 'Shop', dm: true, dmText: 'Price', blocks: ['products', 'text', 'images'], images: [a], products: [{ id: 'pr_1', name: 'Coat', images: [e, a] }], order } as never)
+      await db.collection('templates').insertOne({ _id: 'tpl_cards', ...template, name: 'Cards', dm: true, dmText: '', blocks: ['products'], images: [], products: [{ id: 'pr_2', name: 'Hat', images: [f, g] }], order: null } as never)
+      await db.collection('templates').insertOne({ _id: 'tpl_plain', ...template, name: 'Plain', dm: true, dmText: 'Price', blocks: ['text'], images: [] } as never)
+      const offer = { pageId: 'pg_1', platform: 'facebook', recipientId: 'psid_1', commentId: 'c_1', postId: '1001_5001', lang: 'ckb', templateId: 'tpl_shop', images: [], attempts: 0, error: null, progress: 0, restSentAt: null, createdAt: at, updatedAt: at, sentAt: null, expiresAt: now }
+      await db.collection('image_offers').insertOne({ _id: `io_${'a'.repeat(24)}`, ...offer, status: 'pending', buyerName: 'Sara', rest: { blocks: ['products', 'text', 'images'], text: 'Price', voice: null, images: [g], products: ['pr_2'], order: true } } as never)
+      await db.collection('image_offers').insertOne({ _id: `io_${'b'.repeat(24)}`, ...offer, status: 'sent', buyerName: 'Ali', rest: { blocks: ['products'], text: '', voice: null, images: [], products: ['pr_1'], order: false } } as never)
+      const job = { pageId: 'pg_1', postId: '1001_5001', fromId: 'psid_1', status: 'done', attempts: 1, replied: true, liked: false, messaged: true, error: null, createdAt: now, updatedAt: now }
+      await db.collection('reply_jobs').insertOne({ _id: '1001_5001_7001', ...job, fromName: 'Sara Ali', order: true, topics: ['price'] } as never)
+      await db.collection('reply_jobs').insertOne({ _id: '18000000000000001', ...job, pageId: 'pg_ig', fromName: 'sara.shop' } as never)
+      const notice = { audience: 'user', userId: 'usr_1', pageId: 'pg_1', title: '', body: '', createdAt: at, createdBy: 'system' }
+      await db.collection('notices').insertOne({ _id: 'ntc_order', ...notice, kind: 'shop_order', data: { orderId: 'so_1', code: 'AAAAAA', product: 'Coat', buyer: 'Sara' } } as never)
+      await db.collection('notices').insertOne({ _id: 'ntc_plan', ...notice, kind: 'plan_active', data: {} } as never)
+      const line = { at: new Date(), kind: 'activity', userId: 'usr_1', ip: null, path: null, status: null, message: null, requestId: null }
+      await db.collection('events').insertOne({ _id: 'evt_order', ...line, action: 'shop.order_placed', details: { pageId: 'pg_1', orderId: 'so_1' } } as never)
+      await db.collection('events').insertOne({ _id: 'evt_login', ...line, action: 'auth.login', details: {} } as never)
+
+      await store.prepare(now)
+      const names = (await db.listCollections({}, { nameOnly: true }).toArray()).map((item: { name: string }) => item.name)
+      for (const gone of ['shop_orders', 'shop_receipts', 'order_offers']) assert.ok(!names.includes(gone), `${gone} is dropped`)
+      assert.deepEqual((await db.collection('notices').find({}).toArray()).map((doc: { _id: unknown }) => doc._id), ['ntc_plan'], 'only the notices of new orders go')
+      assert.deepEqual((await db.collection('events').find({ _id: { $in: ['evt_order', 'evt_login'] } } as never).toArray()).map((doc: { _id: unknown }) => doc._id), ['evt_login'], 'only the log’s lines about orders go')
+      // Templates: the products block and what it held go; a private message left with no block is off; nothing else changes.
+      const shop = await db.collection('templates').findOne({ _id: 'tpl_shop' } as never)
+      assert.deepEqual([shop?.blocks, shop?.dm, 'products' in (shop ?? {}), 'order' in (shop ?? {}), shop?.images], [['text', 'images'], true, false, false, [a]])
+      const cards = await db.collection('templates').findOne({ _id: 'tpl_cards' } as never)
+      assert.deepEqual([cards?.blocks, cards?.dm, 'products' in (cards ?? {})], [[], false, false])
+      assert.deepEqual((await store.findTemplate('tpl_cards'))?.dm, false)
+      assert.deepEqual((await db.collection('templates').findOne({ _id: 'tpl_plain' } as never))?.blocks, ['text'])
+      assert.ok(!(await db.collection('templates').listIndexes().toArray()).some((index: { name?: string }) => index.name === 'products.images_1'), 'the products’ index is dropped')
+      // Offers: the cards still to send, the order line and the commenter's name go; what else waits still goes.
+      const waiting = await db.collection('image_offers').findOne({ _id: `io_${'a'.repeat(24)}` } as never)
+      assert.deepEqual([waiting?.rest, 'buyerName' in (waiting ?? {}), waiting?.status], [{ blocks: ['text', 'images'], text: 'Price', voice: null, images: [g] }, false, 'pending'])
+      const sent = await db.collection('image_offers').findOne({ _id: `io_${'b'.repeat(24)}` } as never)
+      assert.deepEqual([sent?.rest, 'buyerName' in (sent ?? {})], [{ blocks: [], text: '', voice: null, images: [] }, false])
+      // Comments: the mark of asking to order and a Facebook commenter's name go; an Instagram username stays (the mention).
+      const facebook = await db.collection('reply_jobs').findOne({ _id: '1001_5001_7001' } as never)
+      assert.deepEqual([facebook?.fromName, 'order' in (facebook ?? {}), facebook?.topics], [null, false, ['price']])
+      assert.equal((await db.collection('reply_jobs').findOne({ _id: '18000000000000001' } as never))?.fromName, 'sara.shop')
+      // The products' pictures that nothing else uses go; a picture the template or a waiting offer still uses stays.
+      const left = (await db.collection('media').find({}, { projection: { _id: 1 } }).toArray()).map((doc: { _id: unknown }) => doc._id).sort()
+      assert.deepEqual(left, [a, g, h].sort())
+
+      // Running it again (every start) changes nothing and fails on nothing.
+      await store.prepare(now)
+      assert.deepEqual((await db.collection('notices').find({}).toArray()).map((doc: { _id: unknown }) => doc._id), ['ntc_plan'])
+      assert.deepEqual((await db.collection('templates').findOne({ _id: 'tpl_shop' } as never))?.blocks, ['text', 'images'])
+      assert.deepEqual((await db.collection('media').find({}, { projection: { _id: 1 } }).toArray()).map((doc: { _id: unknown }) => doc._id).sort(), [a, g, h].sort())
+    } finally {
+      await raw.close()
+      await store.dropDatabaseForTests()
+      await store.close()
+    }
+  })
+
+  test('plans 5 days from their end are found until their owner is told (again for a new end); push subscriptions and keys are kept', async () => {
     const { connectMongo } = await import('../src/mongo.ts')
     const name = `welambot_test_${randomBytes(4).toString('hex')}`
     const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
     try {
-      const memory = new MemoryStore()
-      const at = (minute: number) => new Date(Date.parse('2026-11-28T10:00:00Z') + minute * 60_000)
-      const offer = { id: `oo_${'a'.repeat(24)}`, pageId: 'pg_1', postId: '1001_5001', templateId: 'tpl_1', buyerName: 'Sara', commentId: 'c_1', lang: 'ckb' as const, status: 'pending' as const, createdAt: at(0) }
-      for (const each of [store, memory]) {
-        await each.addOrderOffer(offer)
-        assert.equal((await each.findOrderOffer(offer.id))?.buyerName, 'Sara')
-        assert.equal((await each.startOrderOffer(offer.id))?.status, 'started')
-        assert.equal(await each.startOrderOffer(offer.id), null, 'taken once')
-      }
-      const order = (id: string, minute: number, fields: Partial<ShopOrder> = {}): ShopOrder => ({
-        id,
-        code: `K7Q29${id.slice(-1)}`,
-        ownerId: 'usr_1',
-        pageId: 'pg_1',
-        postId: '1001_5001',
-        templateId: 'tpl_1',
-        productId: null,
-        buyerId: 'psid_1',
-        buyerName: 'Sara',
-        lang: 'ckb',
-        category: 'clothing',
-        product: 'Coat',
-        price: '',
-        phone: null,
-        city: null,
-        address: null,
-        model: null,
-        size: null,
-        age: null,
-        color: null,
-        flavor: null,
-        weight: null,
-        quantity: null,
-        date: null,
-        message: null,
-        notes: null,
-        status: 'received',
-        pending: [],
-        steps: ['phone', 'city', 'address', 'confirm'],
-        step: null,
-        lastMessageId: null,
-        lastBuyerAt: at(minute),
-        placedAt: at(minute),
-        createdAt: at(minute),
-        updatedAt: at(minute),
-        ...fields,
-      })
-      const orders = [
-        order('so_1', 1),
-        order('so_2', 2, { status: 'approved' }),
-        order('so_3', 3, { status: 'incomplete', step: 'city', placedAt: null }),
-        order('so_4', 4, { status: 'incomplete', step: 'phone', placedAt: null }),
-        order('so_5', 5, { pageId: 'pg_2', status: 'received' }),
-        order('so_6', 6, { ownerId: 'usr_2', pageId: 'pg_3', buyerId: 'psid_2' }),
-      ]
-      for (const each of [store, memory]) for (const entry of orders) await each.addShopOrder(entry)
-      const ids = (list: ShopOrder[]) => list.map((entry) => entry.id)
-      for (const each of [store, memory]) {
-        // The buyer's newest open order, if they wrote since then.
-        assert.equal((await each.openShopOrder('pg_1', 'psid_1', at(0)))?.id, 'so_4')
-        assert.equal(await each.openShopOrder('pg_1', 'psid_1', at(5)), null)
-        assert.equal(await each.openShopOrder('pg_1', 'psid_9', at(0)), null)
-        assert.deepEqual(ids(await each.listShopOrders({ limit: 10, ownerId: 'usr_1', pageId: 'pg_1', status: 'placed' })), ['so_2', 'so_1'])
-        assert.deepEqual(ids(await each.listShopOrders({ limit: 10, ownerId: 'usr_1', status: 'incomplete' })), ['so_4', 'so_3'])
-        assert.deepEqual(ids(await each.listShopOrders({ limit: 2, ownerId: 'usr_1' })), ['so_5', 'so_4'])
-        assert.deepEqual(ids(await each.listShopOrders({ limit: 10, ownerId: 'usr_1', before: at(3) })), ['so_2', 'so_1'])
-        assert.deepEqual(ids(await each.listShopOrders({ limit: 10, status: 'received' })), ['so_6', 'so_5', 'so_1'])
-        assert.deepEqual(await each.countShopOrders({ ownerId: 'usr_1', pageId: 'pg_1' }), { received: 1, approved: 1, incomplete: 2 })
-        assert.deepEqual(await each.newShopOrders('usr_1'), { pg_1: 1, pg_2: 1 })
-      }
-      for (const each of [store, memory]) {
-        await each.updateShopOrder('so_3', { phone: '07501234567', city: null, step: 'address', lastMessageId: 'm_1' }, at(10))
-        const updated = await each.findShopOrder('so_3')
-        assert.deepEqual([updated?.phone, updated?.city, updated?.step, updated?.lastMessageId, updated?.updatedAt.toISOString()], ['07501234567', null, 'address', 'm_1', at(10).toISOString()])
-        assert.equal(await each.deleteShopOrder('so_3'), true)
-        assert.equal(await each.deleteShopOrder('so_3'), false)
-        assert.equal(await each.deleteShopOrdersOf('usr_1'), 4)
-        assert.deepEqual(ids(await each.listShopOrders({ limit: 10 })), ['so_6'])
-      }
+      const now = new Date('2026-11-28T10:00:00Z')
+      const day = 24 * 60 * 60 * 1000
+      const plan = (endsIn: number): PagePlan => ({ packageId: 'basic', postLimit: 10, startsAt: new Date(now.getTime() - 20 * day), endsAt: new Date(now.getTime() + endsIn * day), orderId: null, source: 'admin', closedAt: null })
+      const page = (id: string, pagePlan: PagePlan): Page => ({ id, ownerId: 'usr_1', platform: 'facebook', externalId: null, name: id, url: null, status: 'active', plan: pagePlan, freeTrialAt: null, createdAt: now, updatedAt: now })
+      // Saved as before the field existed (none at all), and one already told of its end.
+      await store.createPage(page('pg_soon', plan(3)))
+      await store.createPage(page('pg_later', plan(9)))
+      await store.createPage(page('pg_past', plan(-1)))
+      const told = plan(4)
+      await store.createPage(page('pg_told', { ...told, endingNoticeFor: told.endsAt }))
+      const until = new Date(now.getTime() + 5 * day)
+      assert.deepEqual((await store.listEndingPlans(now, until, 10)).map((item) => item.id), ['pg_soon'])
+      const soon = (await store.findPage('pg_soon'))?.plan as PagePlan
+      await store.updatePage('pg_soon', { plan: { ...soon, endingNoticeFor: soon.endsAt } }, now)
+      assert.deepEqual(await store.listEndingPlans(now, until, 10), [])
+      // Its end moved: found again, for the new end.
+      await store.updatePage('pg_soon', { plan: { ...soon, endingNoticeFor: soon.endsAt, endsAt: new Date(now.getTime() + 4 * day) } }, now)
+      assert.deepEqual((await store.listEndingPlans(now, until, 10)).map((item) => item.id), ['pg_soon'])
+
+      // One record per browser (its endpoint, a long address), replaced when it subscribes again.
+      const subscription = { endpoint: `https://fcm.googleapis.com/fcm/send/${'x'.repeat(600)}`, userId: 'usr_1', sessionId: 's1', p256dh: 'key', auth: 'secret', lang: 'ckb' as const, createdAt: now, updatedAt: now }
+      await store.savePushSubscription(subscription)
+      await store.savePushSubscription({ ...subscription, sessionId: 's2', lang: 'en' })
+      assert.deepEqual(await store.listPushSubscriptions('usr_1'), [{ ...subscription, sessionId: 's2', lang: 'en' }])
+      assert.deepEqual(await store.listPushSubscriptions('usr_2'), [])
+      assert.equal(await store.deletePushSubscription(subscription.endpoint), true)
+      assert.equal(await store.deletePushSubscription(subscription.endpoint), false)
+      await store.savePushSubscription(subscription)
+      assert.equal(await store.deletePushSubscriptionsOf('usr_1'), 1)
+      // The keys: kept once, whoever saves first; beside the app's settings, which stay as they were.
+      const settings = await store.getAppSettings()
+      assert.equal(await store.getPushKeys(), null)
+      const first = { publicKey: 'public-1', privateKey: 'private-1', createdAt: now }
+      assert.deepEqual(await store.savePushKeys(first), first)
+      assert.deepEqual(await store.savePushKeys({ publicKey: 'public-2', privateKey: 'private-2', createdAt: now }), first)
+      assert.deepEqual(await store.getPushKeys(), first)
+      assert.deepEqual(await store.getAppSettings(), settings)
     } finally {
       await store.dropDatabaseForTests()
       await store.close()
     }
   })
 
-  test('order codes: unique, and given to orders kept before them; a buyer’s touch; receipts’ pictures; order notices', async () => {
+  test('an account deleted: its pages with their links, posts’ settings and replies, its log and the account go, as in the in-memory store; the free plan’s marks stay, the earliest time kept', async () => {
     const { connectMongo } = await import('../src/mongo.ts')
     const name = `welambot_test_${randomBytes(4).toString('hex')}`
     const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
     try {
+      const now = new Date('2026-12-06T10:00:00Z')
+      const user = (id: string): User => ({ id, email: null, name: id, role: 'user', status: 'active', passwordHash: null, facebookId: `fb_${id}`, phone: null, createdAt: now, updatedAt: now, lastLoginAt: now })
+      const page = (id: string, ownerId: string): Page => ({ id, ownerId, platform: 'facebook', externalId: `ext_${id}`, name: id, url: null, status: 'active', plan: null, freeTrialAt: null, createdAt: now, updatedAt: now })
+      const line = (id: string, userId: string): LogEvent => ({ id, at: now, kind: 'activity', action: 'auth.login', userId, ip: null, path: null, status: null, message: null, requestId: null, details: {} })
       const memory = new MemoryStore()
-      const at = (minute: number) => new Date(Date.parse('2026-12-01T10:00:00Z') + minute * 60_000)
-      const order = (id: string, code: string, fields: Partial<ShopOrder> = {}): ShopOrder => ({
-        id,
-        code,
-        ownerId: 'usr_1',
-        pageId: 'pg_1',
-        postId: '1001_5001',
-        templateId: 'tpl_1',
-        productId: null,
-        buyerId: 'psid_1',
-        buyerName: 'Sara',
-        lang: 'ckb',
-        category: 'sweets',
-        product: 'Cake',
-        price: '',
-        phone: '07501234567',
-        city: 'Erbil',
-        address: 'Azadi',
-        model: null,
-        size: null,
-        age: null,
-        color: null,
-        flavor: 'Chocolate',
-        weight: '2 kg',
-        quantity: null,
-        date: 'Friday',
-        message: 'Happy birthday',
-        notes: null,
-        status: 'received',
-        pending: [],
-        steps: ['phone', 'city', 'address', 'flavor', 'weight', 'date', 'message', 'confirm'],
-        step: null,
-        lastMessageId: null,
-        lastBuyerAt: at(0),
-        placedAt: at(0),
-        createdAt: at(0),
-        updatedAt: at(0),
-        ...fields,
-      })
-      const waitingNews = [{ status: 'approved' as const, receiptId: 'r2.png', at: at(1) }]
-      for (const each of [store, memory]) {
-        await each.addShopOrder(order('so_1', 'AAAAAA'))
-        await assert.rejects(each.addShopOrder(order('so_2', 'AAAAAA')), ConflictError, 'a code is one order’s')
-        await each.addShopOrder(order('so_2', 'BBBBBB', { status: 'incomplete', step: 'city', placedAt: null }))
-        await each.addShopOrder(order('so_3', 'CCCCCC', { pending: waitingNews, createdAt: at(1) }))
-        await each.addShopOrder(order('so_4', 'DDDDDD', { buyerId: 'psid_2', pending: waitingNews }))
-        const read = await each.findShopOrder('so_3')
-        assert.deepEqual([read?.code, read?.flavor, read?.date, read?.message, read?.pending], ['CCCCCC', 'Chocolate', 'Friday', 'Happy birthday', waitingNews])
-        // The buyer writes: their sent orders note the time; the one being filled keeps its own; those waiting come back.
-        const waiting = await each.touchShopBuyer('pg_1', 'psid_1', at(30))
-        assert.deepEqual(waiting.map((entry) => entry.id), ['so_3'])
-        assert.equal((await each.findShopOrder('so_1'))?.lastBuyerAt.toISOString(), at(30).toISOString())
-        assert.equal((await each.findShopOrder('so_2'))?.lastBuyerAt.toISOString(), at(0).toISOString())
-        assert.equal((await each.findShopOrder('so_4'))?.lastBuyerAt.toISOString(), at(0).toISOString(), 'another buyer’s')
-        await each.updateShopOrder('so_3', { pending: [] }, at(31))
-        assert.deepEqual(await each.touchShopBuyer('pg_1', 'psid_1', at(32)), [])
-        // A receipt's picture: its bytes back as a Buffer; kept until it expires (never later than set); gone with its order.
-        const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 250])
-        await each.addShopReceipt({ id: 'r1.png', orderId: 'so_1', ownerId: 'usr_1', type: 'image/png', data: bytes, size: bytes.length, createdAt: at(0), expiresAt: at(100) })
-        const kept = await each.findShopReceipt('r1.png')
-        assert.ok(kept && Buffer.isBuffer(kept.data) && kept.data.equals(bytes))
-        assert.equal(kept.type, 'image/png')
-        await each.expireShopReceipt('r1.png', at(50))
-        await each.expireShopReceipt('r1.png', at(90))
-        assert.equal((await each.findShopReceipt('r1.png'))?.expiresAt.toISOString(), at(50).toISOString())
-        assert.equal(await each.deleteShopOrder('so_1'), true)
-        assert.equal(await each.findShopReceipt('r1.png'), null)
-        // Notices about new orders, apart from the rest; removed one order's at a time, or all.
-        const notice = (id: string, kind: 'shop_order' | 'plan_active', minute: number, orderId?: string) => ({
-          id,
-          audience: 'user' as const,
-          userId: 'usr_1',
-          kind,
-          pageId: 'pg_1',
-          data: orderId ? { orderId, code: 'CCCCCC' } : {},
-          title: '',
-          body: '',
-          createdAt: at(minute),
-          createdBy: 'system',
-        })
-        await each.createNotice(notice('ntc_1', 'shop_order', 1, 'so_3'))
-        await each.createNotice(notice('ntc_2', 'plan_active', 2))
-        await each.createNotice(notice('ntc_3', 'shop_order', 3, 'so_4'))
-        assert.deepEqual((await each.listNotices({ limit: 10, userId: 'usr_1', notKind: 'shop_order' })).map((entry) => entry.id), ['ntc_2'])
-        assert.deepEqual((await each.listNotices({ limit: 10, userId: 'usr_1', kind: 'shop_order' })).map((entry) => entry.id), ['ntc_3', 'ntc_1'])
-        assert.equal(await each.deleteNotices({ userId: 'usr_1', orderId: 'so_3' }), 1)
-        assert.equal(await each.deleteNotices({ userId: 'usr_1', kind: 'shop_order' }), 1)
-        assert.deepEqual((await each.listNotices({ limit: 10, userId: 'usr_1' })).map((entry) => entry.id), ['ntc_2'])
+      for (const target of [store, memory]) {
+        await target.createUser(user('usr_gone'))
+        await target.createUser(user('usr_kept'))
+        for (const [id, owner] of [['pg_a', 'usr_gone'], ['pg_b', 'usr_gone'], ['pg_c', 'usr_kept']] as const) {
+          await target.createPage(page(id, owner))
+          await target.savePageLink({ pageId: id, token: 'sealed', connectedBy: 'fb', tasks: [], subscribed: true, fields: [], problem: null, updatedAt: now })
+          await target.savePostSetting({ id: `${id}:1_2`, pageId: id, postId: '1_2', active: true, autoLike: false, templateId: null, activatedAt: now, caption: '', image: null, link: null, reel: false, postedAt: null, updatedAt: now })
+          await target.addReplyJob(job(`job_${id}`, '2026-12-06T09:00:00Z', { pageId: id }))
+        }
+        await target.addEvent(line('ev_gone', 'usr_gone'))
+        await target.addEvent(line('ev_kept', 'usr_kept'))
+
+        assert.equal(await target.deletePagesOf('usr_gone'), 2)
+        assert.equal(await target.deleteEventsOf('usr_gone'), 1)
+        assert.equal(await target.deleteUser('usr_gone'), true)
+        assert.equal(await target.deleteUser('usr_gone'), false)
+        assert.equal(await target.findUserById('usr_gone'), null)
+        assert.equal((await target.findUserById('usr_kept'))?.id, 'usr_kept')
+        assert.deepEqual((await target.findPagesByIds(['pg_a', 'pg_b', 'pg_c'])).map((item) => item.id), ['pg_c'])
+        assert.deepEqual((await target.listPageLinks(['pg_a', 'pg_b', 'pg_c'])).map((item) => item.pageId), ['pg_c'])
+        for (const id of ['pg_a', 'pg_b']) {
+          assert.deepEqual(await target.listPostSettings(id), [])
+          assert.equal(await target.findReplyJob(`job_${id}`), null)
+        }
+        assert.equal((await target.listPostSettings('pg_c')).length, 1)
+        assert.ok(await target.findReplyJob('job_pg_c'))
+        assert.deepEqual((await target.listEvents({ limit: 10 })).map((item) => item.id), ['ev_kept'])
+
+        // The marks: made once, the earliest time kept, found by their ids.
+        await target.saveFreeMarks([{ id: 'a'.repeat(64), at: new Date('2026-12-01T00:00:00Z') }, { id: 'b'.repeat(64), at: now }])
+        await target.saveFreeMarks([{ id: 'a'.repeat(64), at: now }, { id: 'b'.repeat(64), at: new Date('2026-11-01T00:00:00Z') }])
+        const marks = (await target.findFreeMarks(['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)])).sort((x, y) => x.id.localeCompare(y.id))
+        assert.deepEqual(marks, [
+          { id: 'a'.repeat(64), at: new Date('2026-12-01T00:00:00Z') },
+          { id: 'b'.repeat(64), at: new Date('2026-11-01T00:00:00Z') },
+        ])
+        assert.deepEqual(await target.findFreeMarks([]), [])
       }
-      // An order kept before codes and waiting messages: given a code of its own, and none waiting.
-      await store.addShopOrder({ ...order('so_9', 'unused'), code: undefined, pending: undefined } as never)
-      await (store as unknown as { migrate(): Promise<void> }).migrate()
-      const coded = await store.findShopOrder('so_9')
-      assert.match(coded?.code ?? '', /^[2-9A-HJ-NP-Z]{6}$/)
-      assert.deepEqual(coded?.pending, [])
     } finally {
       await store.dropDatabaseForTests()
       await store.close()

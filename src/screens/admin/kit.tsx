@@ -2,8 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import { useSettings } from '../../app/settings'
 import { LoaderMark, ScreenLoader } from '../../components/Loader'
 import { Modal, PanelHeader } from '../../components/Overlay'
-import { Ban, CircleCheck, Hourglass, Search, type IconComponent } from '../../components/icons'
-import type { ArtName } from '../../components/illustrations'
+import { Ban, CircleCheck, Hourglass, ScrollText, Search, TriangleAlert, type IconComponent } from '../../components/icons'
 import { buttonClass, EmptyState, Field, inputClass, type ButtonVariant } from '../../components/ui'
 import { ApiError } from '../../data/api'
 import { formatNumber } from '../../i18n'
@@ -214,7 +213,7 @@ const TONES: Record<Tone, { className: string; icon: IconComponent | null }> = {
 export function StatusPill({ tone, children, icon, qa }: { tone: Tone; children: ReactNode; icon?: IconComponent | null; qa?: string }) {
   const Icon = icon === undefined ? TONES[tone].icon : icon
   return (
-    <span data-qa={qa} data-tone={tone} data-round="" className={cx('inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-pill px-2.5 py-0.5 text-caption', TONES[tone].className)}>
+    <span data-qa={qa} data-tone={tone} data-round="" className={cx('inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-mark px-2.5 py-0.5 text-caption', TONES[tone].className)}>
       {Icon && <Icon size={14} className="shrink-0" />}
       <span className="min-w-0 break-words">{children}</span>
     </span>
@@ -226,7 +225,7 @@ export function SectionHeader({ title, intro, action }: { title: string; intro?:
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
       <div className="min-w-0">
-        <h1 id="screen-title" tabIndex={-1} className="text-balance text-display-sm text-fg outline-none">
+        <h1 id="screen-title" tabIndex={-1} className="text-balance text-title text-fg outline-none">
           {title}
         </h1>
         {intro && <p className="mt-1 max-w-[640px] text-label text-fg-2">{intro}</p>}
@@ -241,8 +240,8 @@ export function Panel({ title, action, children, className, qa, id }: { title?: 
   return (
     <section data-qa={qa} id={id} aria-labelledby={title ? headingId : undefined} className={cx('rounded-card border border-line bg-surface shadow-card', className)}>
       {title && (
-        <div className="flex min-h-14 items-center justify-between gap-3 border-b border-line px-4 sm:px-5">
-          <h2 id={headingId} className="text-title-sm text-fg">
+        <div className="flex min-h-13 items-center justify-between gap-3 border-b border-line px-4 sm:px-5">
+          <h2 id={headingId} className="text-body text-fg">
             {title}
           </h2>
           {action}
@@ -258,7 +257,7 @@ export function StatTile({ label, value, sub, tone, onClick, qa }: { label: stri
   const body = (
     <>
       <span className="block text-label text-fg-2">{label}</span>
-      <span data-qa="tile-value" className={cx('mt-1 block break-words text-display-sm', tone === 'bad' ? 'text-danger' : tone === 'warn' ? 'text-warn' : 'text-fg')}>
+      <span data-qa="tile-value" className={cx('mt-1 block break-words text-title', tone === 'bad' ? 'text-danger' : tone === 'warn' ? 'text-warn' : 'text-fg')}>
         <bdi>{value}</bdi>
       </span>
       {sub && (
@@ -293,7 +292,7 @@ export function ListState({
   empty,
   emptyText,
   onRetry,
-  art = 'logs',
+  icon = ScrollText,
   emptyBody,
   children,
 }: {
@@ -304,7 +303,8 @@ export function ListState({
   /** Under the empty text: what will appear, or how to find more. */
   emptyBody?: string
   onRetry: () => void
-  art?: ArtName
+  /** The mark of the empty list: what belongs there. */
+  icon?: IconComponent
   children: ReactNode
 }) {
   const a = useAdminText()
@@ -312,11 +312,11 @@ export function ListState({
   if (error) {
     return (
       <div role="alert">
-        <EmptyState qa="admin-load-failed" art="error" title={error} body={a.common.failedBody} compact action={{ label: a.common.retry, onClick: onRetry, qa: 'admin-retry' }} />
+        <EmptyState qa="admin-load-failed" icon={TriangleAlert} title={error} body={a.common.failedBody} compact action={{ label: a.common.retry, onClick: onRetry, qa: 'admin-retry' }} />
       </div>
     )
   }
-  if (empty) return <EmptyState qa="admin-empty" art={art} title={emptyText} body={emptyBody} compact />
+  if (empty) return <EmptyState qa="admin-empty" icon={icon} title={emptyText} body={emptyBody} compact />
   return <>{children}</>
 }
 
@@ -350,7 +350,7 @@ export function FilterChips<T extends string>({ label, value, options, onChange,
             data-round=""
             onClick={() => onChange(option.value)}
             className={cx(
-              'inline-flex h-11 shrink-0 items-center gap-2 rounded-pill border px-4 text-label transition-colors duration-100',
+              'inline-flex h-control shrink-0 items-center gap-2 rounded-control border px-4 text-label transition-colors duration-100',
               selected ? 'border-accent bg-accent text-on-accent' : 'border-line-strong bg-surface text-fg hover:bg-subtle',
             )}
           >
@@ -381,7 +381,7 @@ export function SearchBox({ label, value, onChange, qa }: { label: string; value
         {label}
       </label>
       <Search size={18} className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-icon" />
-      <input id={id} type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={label} data-qa={qa} className={cx(inputClass(), 'h-11 ps-10')} />
+      <input id={id} type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={label} data-qa={qa} className={cx(inputClass(), 'h-control ps-10')} />
     </div>
   )
 }
@@ -390,7 +390,7 @@ export function SelectField<T extends string>({ label, value, options, onChange,
   return (
     <Field label={label} hint={hint}>
       {({ id, describedBy }) => (
-        <select id={id} value={value} aria-describedby={describedBy} data-qa={qa} onChange={(e) => onChange(e.target.value as T)} className={cx(inputClass(), 'h-12 appearance-auto')}>
+        <select id={id} value={value} aria-describedby={describedBy} data-qa={qa} onChange={(e) => onChange(e.target.value as T)} className={cx(inputClass(), 'h-control appearance-auto')}>
           {options.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
@@ -425,7 +425,7 @@ export function DataTable<T>({ columns, rows, rowKey, onOpen, title, sub, label,
           <thead>
             <tr className="border-b border-line bg-subtle">
               {columns.map((column) => (
-                <th key={column.key} scope="col" className={cx('h-11 whitespace-nowrap px-4 text-caption text-fg-2', column.numeric ? 'text-end' : 'text-start', column.className)}>
+                <th key={column.key} scope="col" className={cx('h-control whitespace-nowrap px-4 text-caption text-fg-2', column.numeric ? 'text-end' : 'text-start', column.className)}>
                   {column.header}
                 </th>
               ))}
@@ -444,7 +444,7 @@ export function DataTable<T>({ columns, rows, rowKey, onOpen, title, sub, label,
                   <td key={column.key} className={cx('px-4 py-3 align-middle text-fg', column.numeric && 'text-end tabular-nums', column.className)}>
                     {index === 0 && onOpen ? (
                       // The click reaches the row, which opens it; the button is what keyboards and screen readers use.
-                      <button type="button" data-qa="admin-row-open" className="-mx-1 -my-2 inline-flex min-h-11 max-w-full items-center px-1 text-start text-fg hover:text-accent-text">
+                      <button type="button" data-qa="admin-row-open" className="-mx-1 -my-2 inline-flex min-h-control max-w-full items-center px-1 text-start text-fg hover:text-accent-text">
                         <span className="min-w-0">{column.cell(row)}</span>
                       </button>
                     ) : (
@@ -465,7 +465,7 @@ export function DataTable<T>({ columns, rows, rowKey, onOpen, title, sub, label,
       {rows.map((row) => {
         const content = (
           <>
-            <span className="block min-w-0 text-body text-fg">{title(row)}</span>
+            <span className="block min-w-0 text-label text-fg">{title(row)}</span>
             {sub && <span className="mt-0.5 block min-w-0 text-caption text-fg-2">{sub(row)}</span>}
             <span className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
               {rest.map((column) => (
@@ -559,7 +559,7 @@ export function Confirm({
         </>
       }
     >
-      <p className="text-body text-fg-2">{body}</p>
+      <p className="text-label text-fg-2">{body}</p>
       {children}
     </FormDialog>
   )
@@ -651,9 +651,9 @@ function Picker<T extends { id: string }>({ label, value, onChange, search, name
     return (
       <div className="flex flex-col gap-1.5">
         <span className="text-label text-fg">{label}</span>
-        <div data-qa={qa ? `${qa}-chosen` : undefined} className="flex min-h-12 items-center gap-3 rounded-control border border-accent bg-tint px-3.5">
+        <div data-qa={qa ? `${qa}-chosen` : undefined} className="flex min-h-control items-center gap-3 rounded-control border border-accent bg-tint px-3.5">
           <span className="min-w-0 flex-1">
-            <span className="block break-words text-body text-fg">
+            <span className="block break-words text-label text-fg">
               <bdi>{name(value)}</bdi>
             </span>
             {line(value) && (
@@ -662,7 +662,7 @@ function Picker<T extends { id: string }>({ label, value, onChange, search, name
               </span>
             )}
           </span>
-          <button type="button" onClick={() => onChange(null)} className={buttonClass('ghost', '-me-2 px-3')}>
+          <button type="button" onClick={() => onChange(null)} className={buttonClass('ghost', '-me-2')}>
             {a.common.change}
           </button>
         </div>
@@ -677,7 +677,7 @@ function Picker<T extends { id: string }>({ label, value, onChange, search, name
       </label>
       <div className="relative">
         <Search size={18} className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-icon" />
-        <input id={id} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={a.common.search} data-qa={qa} autoComplete="off" className={cx(inputClass(), 'h-12 ps-10')} />
+        <input id={id} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={a.common.search} data-qa={qa} autoComplete="off" className={cx(inputClass(), 'h-control ps-10')} />
       </div>
       {failed && <p className="text-caption text-danger">{a.common.failed}</p>}
       {results && results.length === 0 && <p className="text-caption text-fg-3">{a.common.noResults}</p>}
@@ -685,8 +685,8 @@ function Picker<T extends { id: string }>({ label, value, onChange, search, name
         <ul className="max-h-60 overflow-y-auto rounded-control border border-line">
           {results.map((item) => (
             <li key={item.id} className="border-b border-line last:border-b-0">
-              <button type="button" onClick={() => onChange(item)} data-qa="picker-option" className="flex min-h-12 w-full flex-col justify-center px-3.5 py-2 text-start transition-colors duration-100 hover:bg-subtle">
-                <span className="block break-words text-body text-fg">
+              <button type="button" onClick={() => onChange(item)} data-qa="picker-option" className="flex min-h-control w-full flex-col justify-center px-3.5 py-2 text-start transition-colors duration-100 hover:bg-subtle">
+                <span className="block break-words text-label text-fg">
                   <bdi>{name(item)}</bdi>
                 </span>
                 {line(item) && (

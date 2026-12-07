@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
-import { Clock, ExternalLink, RefreshCw, Wallet, X } from '../components/icons'
+import { Clock, ExternalLink, FileText, RefreshCw, Wallet, X } from '../components/icons'
 import { LoaderMark, ScreenLoader } from '../components/Loader'
 import { buttonClass, CheckBadge, EmptyState, type ButtonVariant } from '../components/ui'
 import { cx } from '../lib/cx'
@@ -30,7 +30,7 @@ export function PostsWaiting({ state, pageId, instagram = false }: { state: 'loa
   }
   return (
     <EmptyState
-      art="postsFailed"
+      icon={FileText}
       title={instagram ? l.postsFailedInstagram : l.postsFailed}
       body={l.postsFailedBody}
       action={{ label: l.retry, onClick: () => reloadPosts(pageId), qa: 'posts-retry' }}
@@ -52,11 +52,11 @@ export function Reconnect({ page }: { page: Page }) {
   const body = noComments ? l.noCommentsBody : instagram ? l.notConnectedInstagramBody : l.notConnectedBody
   return (
     <section data-qa="reconnect" data-platform={instagram ? 'instagram' : 'facebook'} role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-line bg-warn-tint p-4">
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-control bg-surface text-warn">
+      <span className="flex size-control shrink-0 items-center justify-center rounded-control bg-surface text-warn">
         <RefreshCw size={22} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-body text-fg">{title}</span>
+        <span className="block text-label text-fg">{title}</span>
         <span className="block text-label text-fg-2">{body}</span>
       </span>
       <button type="button" onClick={() => (instagram ? connectInstagram('/home') : startSignIn('/home'))} className={buttonClass('primary')}>
@@ -184,12 +184,12 @@ export function FastpayPanel({ order, onPaid, onCancelled }: { order: Purchase; 
   const appButton = (label: string) =>
     phone && app ? (
       // Asked for already: the link itself (a second tap opens the app the phone's own way).
-      <a href={app.link} data-qa="fastpay-app" className={buttonClass('primary', 'mt-4 h-12 w-full text-body')}>
+      <a href={app.link} data-qa="fastpay-app" className={buttonClass('primary', 'mt-4 w-full')}>
         <Wallet size={18} />
         {label}
       </a>
     ) : (
-      <button type="button" onClick={() => void payWithApp()} data-qa="fastpay-app" aria-busy={preparing} className={buttonClass('primary', 'mt-4 h-12 w-full text-body')}>
+      <button type="button" onClick={() => void payWithApp()} data-qa="fastpay-app" aria-busy={preparing} className={buttonClass('primary', 'mt-4 w-full')}>
         {preparing ? <LoaderMark size={22} inverse /> : <Wallet size={18} />}
         {preparing ? l.preparing : label}
       </button>
@@ -200,7 +200,7 @@ export function FastpayPanel({ order, onPaid, onCancelled }: { order: Purchase; 
       <div className="flex items-center gap-3">
         <BrandMark brand="fastpay" size={44} className="shrink-0 rounded-[12px]" fallback={<Wallet size={24} className="text-icon" />} />
         <div className="min-w-0 flex-1">
-          <h2 id="fastpay-panel-title" className="text-title-sm text-fg">
+          <h2 id="fastpay-panel-title" className="text-body text-fg">
             {l.pay}
           </h2>
           {appWay && <p className="text-label text-fg-2">{phone ? l.appBody : l.scanBody}</p>}
@@ -225,7 +225,7 @@ export function FastpayPanel({ order, onPaid, onCancelled }: { order: Purchase; 
           {l.waiting}
         </p>
       )}
-      <FastpayButton order={order} variant={appWay ? 'secondary' : 'primary'} className={cx('h-12 w-full text-body', appWay ? 'mt-3' : 'mt-4')} />
+      <FastpayButton order={order} variant={appWay ? 'secondary' : 'primary'} className={cx('w-full', appWay ? 'mt-3' : 'mt-4')} />
     </section>
   )
 }
@@ -238,7 +238,7 @@ export function PendingOrder({ order }: { order: Purchase }) {
   const online = useApp().fastpay
   return (
     <div data-qa="plans-pending" role="note" className="flex gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-control bg-warn-tint text-warn">
+      <span className="flex size-control shrink-0 items-center justify-center rounded-control bg-warn-tint text-warn">
         <Clock size={22} />
       </span>
       <div className="min-w-0 flex-1">
@@ -246,7 +246,7 @@ export function PendingOrder({ order }: { order: Purchase }) {
         <p data-qa="pending-order-package" className="text-caption text-fg-3">
           {t.packages[order.packageId]} · <bdi className="tabular-nums">{t.common.price(formatNumber(order.amount))}</bdi>
         </p>
-        <p className="mt-0.5 text-body text-fg">{l.pendingTitle}</p>
+        <p className="mt-0.5 text-label text-fg">{l.pendingTitle}</p>
         <p className="mt-1 text-label text-fg-2">{online ? l.fastpay.pendingBody : l.pendingBody}</p>
         {/* The buttons: one above the other on a phone; side by side on a wider screen, cancelling at the far end. */}
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">
@@ -298,12 +298,12 @@ export function FastpayResult({ result, how, page, endsAt, onCheck }: { result: 
       ) : result === 'paid' ? (
         <CheckBadge size={32} className="animate-pop" />
       ) : (
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-pill bg-warn-tint text-warn">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-warn-tint text-warn">
           <Clock size={18} />
         </span>
       )}
       <div className="min-w-0 flex-1 basis-48">
-        <p className="text-body text-fg">{title}</p>
+        <p className="text-label text-fg">{title}</p>
         {body && <p className="text-label text-fg-2">{body}</p>}
       </div>
       {unconfirmed && (

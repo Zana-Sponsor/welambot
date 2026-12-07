@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHmac, randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 import { dialogUrl, openToken, parseSignedRequest, safeNext, sealToken, validSignature, verifyToken } from '../src/fbkit.ts'
+import { freeMarkKey, pageMark, personMark } from '../src/free.ts'
 import { GraphError, type GraphPage } from '../src/graph.ts'
 import { commentsIn, pickReply } from '../src/replies.ts'
 import { FakeGraph, PAGE_FB, POST } from './fake-graph.ts'
@@ -157,8 +158,8 @@ describe('the small pieces', () => {
       object: 'page',
       entry: [{ id: PAGE_FB, changes: [comment('c1').entry[0]?.changes[0], { field: 'feed', value: { item: 'reaction', verb: 'add' } }, { field: 'feed', value: { item: 'comment', verb: 'edited', comment_id: 'c2', post_id: POST } }] }],
     })
-    // The commenter's name (kept only with an order they place) and the words (read for questions, then dropped).
-    assert.deepEqual(found, [{ platform: 'facebook', pageExternalId: PAGE_FB, commentId: 'c1', postId: POST, parentId: POST, fromId: 'psid_77', fromName: 'Sara', text: 'How much is it?' }])
+    // Not the commenter's name (Facebook mentions by id), and the words only to read for questions (then dropped).
+    assert.deepEqual(found, [{ platform: 'facebook', pageExternalId: PAGE_FB, commentId: 'c1', postId: POST, parentId: POST, fromId: 'psid_77', fromName: null, text: 'How much is it?' }])
     assert.deepEqual(commentsIn({ object: 'instagram', entry: [] }), [])
     assert.equal(pickReply(['a', 'b', 'c'], () => 0.99), 'c')
   })
@@ -266,7 +267,7 @@ describe('signing in with Facebook', () => {
     assert.equal((await visit(`/v1/auth/facebook/callback?error=access_denied&state=${state}`, stateCookie)).location, `${SITE}/login?error=facebook_cancelled`)
     assert.equal(graph.named('exchangeCode').length, 0)
 
-    await app.store.saveAppSettings({ open: false, message: 'Back soon', paused: [], instagram: false, updatedAt: app.clock.now(), updatedBy: null })
+    await app.store.saveAppSettings({ open: false, message: 'Back soon', paused: [], instagram: false, weeklyOffers: true, updatedAt: app.clock.now(), updatedBy: null })
     await new Promise((resolve) => setTimeout(resolve, 5100))
     const closed = await signInWithFacebook()
     assert.equal(closed.back.location, `${SITE}/login?error=app_closed`)
@@ -302,6 +303,64 @@ describe('signing in with Facebook', () => {
     assert.equal((await me.post('/v1/my/pages/pg_nope/free')).status, 404)
     const events = (await app.store.listEvents({ limit: 20, kind: 'activity' })).filter((entry) => entry.action === 'plan.free_started')
     assert.equal(events.length, 1)
+  })
+
+  test('the free plan: one tap starts it on every page that can have it, once per Facebook account; a running plan is kept', async () => {
+    graph.pageList = [
+      ...graph.pageList,
+      { id: '1002', name: 'Second Shop', username: null, link: null, accessToken: 'PAGE-TOKEN-1002', tasks: ['MODERATE'] },
+      { id: '1003', name: 'Paid Shop', username: null, link: null, accessToken: 'PAGE-TOKEN-1003', tasks: ['MODERATE'] },
+    ]
+    const { session } = await signInWithFacebook()
+    const me = as(session)
+    const before = (await me.get('/v1/my/state')).body
+    assert.equal(before.user.freeUsed, false, 'a new account is offered the free plan')
+    assert.deepEqual(before.pages.map((page: { freeUsed: boolean }) => page.freeUsed), [false, false, false])
+    // One page already has a paid plan running: it keeps it.
+    const paid = (await app.store.findPageByExternalId('facebook', '1003'))?.id ?? ''
+    const now = app.clock.now()
+    await app.store.updatePage(paid, { plan: { packageId: 'pro', postLimit: 1000, startsAt: now, endsAt: new Date(now.getTime() + 20 * 86_400_000), orderId: null, source: 'admin', closedAt: null } }, now)
+    await app.store.updatePackage('free', { days: 14 }, 'admin', now)
+
+    const started = await me.post('/v1/my/free')
+    assert.equal(started.status, 200, JSON.stringify(started.body))
+    assert.equal(started.body.freeUsed, true)
+    const byId = new Map((started.body.pages as Array<{ id: string; plan: { packageId: string; startsAt: string; endsAt: string } | null; freeUsed: boolean }>).map((page) => [page.id, page]))
+    const first = (await app.store.findPageByExternalId('facebook', PAGE_FB))?.id ?? ''
+    const second = (await app.store.findPageByExternalId('facebook', '1002'))?.id ?? ''
+    for (const id of [first, second]) {
+      assert.equal(byId.get(id)?.plan?.packageId, 'free', 'every page without a plan gets it')
+      assert.equal(byId.get(id)?.freeUsed, true)
+      assert.equal(Date.parse(byId.get(id)?.plan?.endsAt ?? '') - Date.parse(byId.get(id)?.plan?.startsAt ?? ''), 14 * 86_400_000, 'the days an admin set')
+    }
+    assert.equal(byId.get(paid)?.plan?.packageId, 'pro', 'a running paid plan is not replaced')
+    assert.equal(byId.get(paid)?.freeUsed, false)
+    // The account and the pages that had it are marked: one-way hashes, not their ids.
+    const key = freeMarkKey(KEY)
+    const user = await app.store.findUserByFacebookId('fbu_1')
+    const marks = await app.store.findFreeMarks([personMark(key, { id: user?.id ?? '', facebookId: 'fbu_1' }), ...[first, second, paid].map((id) => pageMark(key, { id, platform: 'facebook', externalId: id === first ? PAGE_FB : id === second ? '1002' : '1003' }))])
+    assert.equal(marks.length, 3, 'the account and its two pages, not the paid one')
+    assert.ok(marks.every((mark) => /^[0-9a-f]{64}$/.test(mark.id) && !mark.id.includes('fbu_1')))
+    // Once: a second tap, or one from the old app on a page, is refused.
+    assert.equal((await me.post('/v1/my/free')).body.error, 'free_used')
+    await app.store.updatePage(second, { plan: null }, now)
+    assert.equal((await me.post(`/v1/my/pages/${second}/free`)).body.error, 'free_used', 'once per account, not once per page')
+    assert.equal((await me.get('/v1/my/state')).body.user.freeUsed, true)
+    const events = (await activity()).filter((entry) => entry.action === 'plan.free_started')
+    assert.equal(events.length, 1)
+    assert.deepEqual((events[0]?.details as { pages: string[] }).pages.sort(), [first, second].sort())
+  })
+
+  test('the free plan: an account with nothing to start it on is told so; an admin turning it off stops it', async () => {
+    const { session } = await signInWithFacebook()
+    const me = as(session)
+    await app.store.updatePackage('free', { enabled: false }, 'admin', app.clock.now())
+    assert.equal((await me.post('/v1/my/free')).body.error, 'free_off')
+    await app.store.updatePackage('free', { enabled: true }, 'admin', app.clock.now())
+    const pageId = (await me.get('/v1/my/state')).body.pages[0].id
+    await app.store.updatePage(pageId, { status: 'blocked' }, app.clock.now())
+    assert.equal((await me.post('/v1/my/free')).body.error, 'has_plan', 'no page can have it now')
+    assert.equal((await me.get('/v1/my/state')).body.user.freeUsed, false, 'still offered once a page can')
   })
 
   test('Facebook failing during sign-in goes back with “facebook_failed”, signed out', async () => {
@@ -395,12 +454,12 @@ describe('plans that end', () => {
   test('when a plan ends its posts switch off (each keeps its template) and the owner is told, once', async () => {
     const { me, pageId, templateId } = await readyToReply()
     assert.equal(await app.store.countActivePosts(pageId), 1)
-    assert.deepEqual(await app.app.sweep.run(), { closed: 0, posts: 0, media: 0 }, 'nothing while the plan runs')
+    assert.deepEqual(await app.app.sweep.run(), { closed: 0, reminded: 0, posts: 0, media: 0 }, 'nothing while the plan runs')
     // The plan ends in an hour.
     const page = await app.store.findPage(pageId)
     await app.store.updatePage(pageId, { plan: { ...(page?.plan as NonNullable<typeof page>['plan'] & object), endsAt: new Date(app.clock.now().getTime() + 60 * 60 * 1000) } }, app.clock.now())
     app.clock.advance(2 * 60 * 60 * 1000)
-    assert.deepEqual(await app.app.sweep.run(), { closed: 1, posts: 1, media: 0 })
+    assert.deepEqual(await app.app.sweep.run(), { closed: 1, reminded: 0, posts: 1, media: 0 })
     assert.equal(await app.store.countActivePosts(pageId), 0)
     const post = (await me.get(`/v1/my/pages/${pageId}/posts`)).body.posts[0]
     assert.equal(post.active, false)
@@ -410,14 +469,14 @@ describe('plans that end', () => {
     assert.equal(notices[0].pageId, pageId)
     assert.deepEqual(notices[0].data, { packageId: 'free', posts: 1, pageName: 'Shilan Shop' })
     assert.ok((await app.store.findPage(pageId))?.plan?.closedAt, 'the plan is marked finished')
-    assert.deepEqual(await app.app.sweep.run(), { closed: 0, posts: 0, media: 0 }, 'once')
+    assert.deepEqual(await app.app.sweep.run(), { closed: 0, reminded: 0, posts: 0, media: 0 }, 'once')
   })
 
   test('a plan that ended long ago is finished quietly (its posts off, no notice)', async () => {
     const { me, pageId } = await readyToReply()
     const page = await app.store.findPage(pageId)
     await app.store.updatePage(pageId, { plan: { ...(page?.plan as NonNullable<typeof page>['plan'] & object), endsAt: new Date(app.clock.now().getTime() - 20 * 86_400_000) } }, app.clock.now())
-    assert.deepEqual(await app.app.sweep.run(), { closed: 1, posts: 1, media: 0 })
+    assert.deepEqual(await app.app.sweep.run(), { closed: 1, reminded: 0, posts: 1, media: 0 })
     assert.equal((await me.get('/v1/my/state')).body.notices.length, 0)
   })
 })
@@ -641,12 +700,12 @@ describe('statistics', () => {
     assert.equal(month.status, 200, JSON.stringify(month.body))
     assert.equal(month.body.days, 30)
     assert.equal(month.body.daily.length, 30)
-    assert.deepEqual(month.body.totals, { comments: 3, replied: 3, liked: 2, messaged: 1, notMessaged: 1, orders: 0, topics: {} })
+    assert.deepEqual(month.body.totals, { comments: 3, replied: 3, liked: 2, messaged: 1, notMessaged: 1, topics: {} })
     assert.equal(month.body.daily.at(-1).day, '2026-11-28', 'the last day is today (Erbil)')
     assert.deepEqual(month.body.daily.at(-1), { day: '2026-11-28', comments: 2, replied: 2, liked: 2, messaged: 1, notMessaged: 1 })
     assert.equal(month.body.daily.at(-3).comments, 1)
     assert.equal(month.body.daily.at(0).day, '2026-10-30')
-    assert.deepEqual(month.body.posts, [{ postId: POST, comments: 3, replied: 3, liked: 2, messaged: 1, notMessaged: 1, orders: 0, topics: {} }])
+    assert.deepEqual(month.body.posts, [{ postId: POST, comments: 3, replied: 3, liked: 2, messaged: 1, notMessaged: 1, topics: {} }])
     assert.equal(month.body.since, '2026-10-29T21:00:00.000Z', 'midnight in Erbil')
 
     const week = await me.get(`/v1/my/pages/${pageId}/stats?days=7`)
@@ -701,6 +760,77 @@ describe('Facebook’s callbacks', () => {
     assert.equal((await app.store.findPageLink(pageId))?.token, null)
     assert.equal((await as(session).get('/v1/my/state')).body.user, null, 'signed out')
     assert.equal((await post('/v1/facebook/deauthorize', 'bad.request')).status, 400)
+  })
+
+  test('a deletion request deletes the account and all it kept; the free plan’s mark stays, so the same Facebook account does not get it again', async () => {
+    const { session, pageId } = await readyToReply()
+    const user = await app.store.findUserByFacebookId('fbu_1')
+    assert.ok(user)
+    assert.ok((await app.store.findPage(pageId))?.freeTrialAt, 'it had the free plan')
+    const answer = await post('/v1/facebook/data-deletion', signedRequest({ user_id: 'fbu_1' }))
+    assert.equal(answer.status, 200)
+    // The account and everything it kept are gone.
+    assert.equal(await app.store.findUserByFacebookId('fbu_1'), null, 'the account')
+    assert.equal(await app.store.findPage(pageId), null, 'its page')
+    assert.equal(await app.store.findPageLink(pageId), null, 'the page’s token')
+    assert.equal((await app.store.listPostSettings(pageId)).length, 0, 'its posts’ settings')
+    assert.equal((await app.store.listTemplates(user.id)).length, 0, 'its templates')
+    assert.equal((await app.store.listEvents({ limit: 50, userId: user.id })).length, 0, 'its log')
+    assert.equal((await app.store.listUserSessions(user.id)).length, 0, 'its devices')
+    assert.equal((await as(session).get('/v1/my/state')).body.user, null, 'signed out')
+    // What stays: the marks, one-way hashes.
+    const key = freeMarkKey(KEY)
+    assert.equal((await app.store.findFreeMarks([personMark(key, { id: user.id, facebookId: 'fbu_1' }), pageMark(key, { id: pageId, platform: 'facebook', externalId: PAGE_FB })])).length, 2)
+    // Back with the same Facebook account: a new account, known at once to have had the free plan.
+    const again = await signInWithFacebook()
+    const state = (await as(again.session).get('/v1/my/state')).body
+    assert.notEqual(state.user.id, user.id, 'a new account')
+    assert.equal(state.user.freeUsed, true, 'not offered the free plan')
+    assert.equal(state.pages[0].plan, null)
+    assert.equal(state.pages[0].freeUsed, true)
+    assert.equal((await as(again.session).post('/v1/my/free')).body.error, 'free_used')
+  })
+
+  test('a deletion request from an account that never had the free plan leaves nothing; back again, it is offered', async () => {
+    const { session } = await signInWithFacebook()
+    const user = await app.store.findUserByFacebookId('fbu_1')
+    const pageId = (await as(session).get('/v1/my/state')).body.pages[0].id
+    assert.equal((await post('/v1/facebook/data-deletion', signedRequest({ user_id: 'fbu_1' }))).status, 200)
+    const key = freeMarkKey(KEY)
+    assert.equal((await app.store.findFreeMarks([personMark(key, { id: user?.id ?? '', facebookId: 'fbu_1' }), pageMark(key, { id: pageId, platform: 'facebook', externalId: PAGE_FB })])).length, 0, 'no mark')
+    const again = await signInWithFacebook()
+    assert.equal((await as(again.session).get('/v1/my/state')).body.user.freeUsed, false)
+    assert.equal((await as(again.session).post('/v1/my/free')).status, 200)
+  })
+
+  test('“Delete account” in the app: everything goes as on Facebook’s request, this device is signed out, the free plan stays had', async () => {
+    const { session, pageId } = await readyToReply()
+    const user = await app.store.findUserByFacebookId('fbu_1')
+    assert.ok(user)
+    const gone = await as(session).post('/v1/my/account/delete')
+    assert.equal(gone.status, 204)
+    assert.ok(gone.cookies.some((line) => line.startsWith('wb_session=;') && /Max-Age=0/i.test(line)), 'the cookie is cleared')
+    assert.equal(await app.store.findUserByFacebookId('fbu_1'), null, 'the account')
+    assert.equal(await app.store.findPage(pageId), null, 'its page')
+    assert.equal((await app.store.listTemplates(user.id)).length, 0, 'its templates')
+    assert.equal((await app.store.listUserSessions(user.id)).length, 0, 'its devices')
+    assert.equal((await as(session).get('/v1/my/state')).body.user, null, 'signed out')
+    // Asked again with the old cookie: nobody is signed in any more.
+    assert.equal((await as(session).post('/v1/my/account/delete')).status, 401)
+    // Back with the same Facebook account: a new account, not offered the free plan again.
+    const again = await signInWithFacebook()
+    const state = (await as(again.session).get('/v1/my/state')).body
+    assert.notEqual(state.user.id, user.id)
+    assert.equal(state.user.freeUsed, true)
+    assert.equal((await as(again.session).post('/v1/my/free')).body.error, 'free_used')
+  })
+
+  test('“Delete account” needs a signed-in customer: not signed in, refused; a super admin’s own account is not deleted this way', async () => {
+    assert.equal((await call(app.base, 'POST', '/v1/my/account/delete')).status, 401)
+    await addUser(app.store, { email: 'admin@welambot.com', password: 'Strong-admin-pass-2026', role: 'super_admin', name: 'Admin' })
+    const admin = await signIn(app.base, 'admin@welambot.com', 'Strong-admin-pass-2026')
+    assert.equal((await call(app.base, 'POST', '/v1/my/account/delete', { cookie: admin })).status, 403)
+    assert.ok(await app.store.findUserByEmail('admin@welambot.com'), 'still there')
   })
 
   test('a deletion request: tokens, settings and templates go, and Facebook gets a code and where to check it', async () => {

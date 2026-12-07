@@ -79,6 +79,16 @@ async function signIn(page) {
   await page.locator('[data-qa=facebook-login]').click()
   await page.locator('[data-qa=select-page-option][data-page=p1]').click()
   await page.locator('[data-qa=home]').waitFor()
+  // The demo's posts as posts of words alone (their sample pictures are the test server's): the clips show
+  // the cards and what is pressed on them, not a picture's empty place.
+  await page.waitForFunction(() => Boolean(JSON.parse(localStorage.getItem('welambot.demo.v5') ?? 'null')?.selectedPageId))
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('welambot.demo.v5'))
+    data.posts = data.posts.map((post) => ({ ...post, image: null }))
+    localStorage.setItem('welambot.demo.v5', JSON.stringify(data))
+  })
+  await page.reload()
+  await page.locator('[data-qa=home]').waitFor()
   await ready(page)
 }
 
@@ -122,27 +132,30 @@ async function record(page, name, run) {
 }
 
 const TEXT = {
-  ckb: { name: 'نرخی کاڵاکان', replies: ['سوپاس، نرخەکەمان لە نامەدا بۆ ناردیت', 'زۆر سوپاس، سەیری نامەکانت بکە'], dm: 'سڵاو، نرخ و قەبارەکان لێرەن' },
-  ar: { name: 'أسعار المنتجات', replies: ['شكراً لك، أرسلنا السعر في رسالة خاصة', 'شكراً جزيلاً، تفقد رسائلك'], dm: 'مرحباً، إليك الأسعار والمقاسات' },
-  en: { name: 'Product prices', replies: ['Thanks! We sent you the price in a message', 'Thank you, please check your messages'], dm: 'Hi! Here are the prices and sizes' },
+  ckb: { replies: ['سوپاس، نرخەکەمان لە نامەدا بۆ ناردیت', 'زۆر سوپاس، سەیری نامەکانت بکە'], dm: 'سڵاو، نرخ و قەبارەکان لێرەن' },
+  ar: { replies: ['شكراً لك، أرسلنا السعر في رسالة خاصة', 'شكراً جزيلاً، تفقد رسائلك'], dm: 'مرحباً، إليك الأسعار والمقاسات' },
+  en: { replies: ['Thanks! We sent you the price in a message', 'Thank you, please check your messages'], dm: 'Hi! Here are the prices and sizes' },
 }
 
-async function smoothScrollBy(page, dy, ms = 700) {
+/** Scrolls the page by dy pixels, smoothly; or, given a selector, the box that scrolls on its own (a sheet's form). */
+async function smoothScrollBy(page, dy, ms = 700, within = null) {
   await page.evaluate(
-    ({ dy, ms }) =>
+    ({ dy, ms, within }) =>
       new Promise((resolve) => {
-        const from = window.scrollY
+        const box = within ? document.querySelector(within) : null
+        const from = box ? box.scrollTop : window.scrollY
         const start = performance.now()
         const ease = (x) => 1 - Math.pow(1 - x, 3)
         const step = (now) => {
           const p = Math.min(1, (now - start) / ms)
-          window.scrollTo(0, from + dy * ease(p))
+          if (box) box.scrollTop = from + dy * ease(p)
+          else window.scrollTo(0, from + dy * ease(p))
           if (p < 1) requestAnimationFrame(step)
           else resolve()
         }
         requestAnimationFrame(step)
       }),
-    { dy, ms },
+    { dy, ms, within },
   )
 }
 
@@ -189,43 +202,57 @@ const CLIPS = {
     })
     await context.close()
   },
-  // Step 2: a template with random replies and a private message.
+  // Step 2: a template in its short form, in the sheet that opens over Templates: the reply, a second wording and
+  // the private message, each a card to tick, then the live preview.
   async 'step-2'(lang) {
     const { context, page } = await newPage(lang, 390, 520)
     await signIn(page)
     await page.locator('[data-qa=menu-button]').click()
     await page.locator('[data-qa=menu][data-state=open]').waitFor()
     await page.locator('[data-qa=nav-item][href="/templates"]').click()
-    await page.locator('[data-qa=template-new]').click()
-    await page.locator('[data-qa=template-form]').waitFor()
+    await page.locator('[data-qa=templates-screen]').waitFor()
     await ready(page)
     await pause(400)
     const text = TEXT[lang]
+    // The form scrolls inside its sheet.
+    const body = '[data-qa=template-body]'
     await record(page, `step-2-${lang}`, async () => {
-      await pause(800)
-      await page.locator('[data-qa=template-name]').tap()
-      await page.keyboard.type(text.name, { delay: 55 })
-      await pause(400)
+      await pause(700)
+      await page.locator('[data-qa=template-new]').tap()
+      await page.locator('[data-qa=template-form]').waitFor()
+      await pause(900)
       await page.locator('[data-qa=reply-text]').first().tap()
       await page.keyboard.type(text.replies[0], { delay: 40 })
       await pause(350)
-      await page.locator('[data-qa=add-reply]').tap()
-      await pause(250)
+      await page.locator('[data-qa=several-switch]').tap()
+      await pause(350)
       await page.keyboard.type(text.replies[1], { delay: 40 })
       await pause(400)
-      const dm = page.locator('[data-qa=dm-switch]')
-      const box = await dm.boundingBox()
-      await smoothScrollBy(page, Math.max(0, box.y - 200), 700)
+      const row = page.locator('[data-qa=message-switch]')
+      const box = await row.boundingBox()
+      await smoothScrollBy(page, Math.max(0, box.y - 200), 700, body)
+      await pause(350)
+      await row.tap()
       await pause(300)
-      await dm.tap()
-      await pause(450)
-      await page.locator('[data-qa=dm-text]').tap()
+      await page.locator('[data-qa=message-text]').tap()
       await page.keyboard.type(text.dm, { delay: 40 })
       await pause(800)
-      // End on the preview: the comment, the tagged reply and the private message the customer gets.
+      // End on the preview: its row opens it; first the post as the platform shows it, then the comment, the
+      // tagged reply and the private message the customer gets.
       await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+      const toggle = page.locator('[data-qa=preview-toggle]')
+      const at = await toggle.boundingBox()
+      await smoothScrollBy(page, Math.max(0, at.y - 300), 600, body)
+      await pause(300)
+      await toggle.tap()
+      await pause(500)
       const preview = await page.locator('[data-qa=reply-preview]').boundingBox()
-      await smoothScrollBy(page, Math.max(0, preview.y - 70), 1000)
+      await smoothScrollBy(page, Math.max(0, preview.y - 70), 1000, body)
+      await pause(1200)
+      // The chat's end just above the sheet's foot (Save and Back).
+      const chat = await page.locator('[data-qa=preview-dm]').boundingBox()
+      const foot = await page.locator('[data-qa=template-save]').boundingBox()
+      await smoothScrollBy(page, Math.max(0, chat.y + chat.height - (foot.y - 32)), 900, body)
       await pause(2400)
     })
     await context.close()

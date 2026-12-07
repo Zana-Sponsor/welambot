@@ -102,7 +102,7 @@ function ConfirmContent({ kind, id, onClose, onMissing }: { kind: string; id: st
   return (
     <>
       <PanelHeader id={CONFIRM_TITLE} title={view.title} onClose={onClose} closeLabel={t.common.close} />
-      <p className="p-4 text-body text-fg-2">{view.body}</p>
+      <p className="p-4 text-label text-fg-2">{view.body}</p>
       <div className="flex gap-3 border-t border-line p-4 pb-[max(16px,env(safe-area-inset-bottom))]">
         <button type="button" onClick={run} disabled={busy} aria-busy={busy} data-qa="confirm-yes" className={buttonClass('destructive', 'flex-1')}>
           {view.action}

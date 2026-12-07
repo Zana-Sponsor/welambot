@@ -16,8 +16,7 @@ export interface StatCounts {
   messaged: number
   /** A private message was wanted and Facebook did not deliver it. */
   notMessaged: number
-  /** In the totals and per post: comments that asked to order, and each question's comments (by key). */
-  orders?: number
+  /** In the totals and per post: each question's comments (by key). */
   topics?: Record<string, number>
 }
 export interface DayStat extends StatCounts {
@@ -54,8 +53,8 @@ const localDay = (date: Date) => `${date.getFullYear()}-${String(date.getMonth()
 /** A question's key, as the server counts it: its kind, or `c:` + its id for the owner's own. */
 export const topicKey = (topic: { kind: string; id: string }) => (topic.kind === 'custom' ? `c:${topic.id}` : topic.kind)
 
-/** Demo: what the comments asked, from the questions and order forms of the templates the posts use. */
-function demoAsked(comments: number, seed: string, used: readonly Template[]): Pick<StatCounts, 'orders' | 'topics'> {
+/** Demo: what the comments asked, from the questions of the templates the posts use. */
+function demoAsked(comments: number, seed: string, used: readonly Template[]): Pick<StatCounts, 'topics'> {
   const topics: Record<string, number> = {}
   for (const template of used) {
     for (const [index, topic] of (template.topics ?? []).entries()) {
@@ -63,8 +62,7 @@ function demoAsked(comments: number, seed: string, used: readonly Template[]): P
       topics[key] = (topics[key] ?? 0) + Math.round(comments * (0.42 / (index + 1)) * (0.8 + noise(`${seed}|${key}`) * 0.4))
     }
   }
-  const orders = used.some((template) => template.order?.on) ? Math.round(comments * (0.08 + noise(`${seed}|o`) * 0.06)) : 0
-  return { orders, topics }
+  return { topics }
 }
 
 /** Demo figures: busier with more posts on, a little more on Fridays, none for a page with no post on. */
@@ -110,9 +108,8 @@ export function demoStats(pageId: string, days: StatsPeriod, posts: readonly Pos
     })
     .sort((a, b) => b.replied - a.replied || a.postId.localeCompare(b.postId))
     .slice(0, 5)
-  const asked = { orders: 0, topics: {} as Record<string, number> }
+  const asked = { topics: {} as Record<string, number> }
   for (const row of postStats) {
-    asked.orders += row.orders ?? 0
     for (const [key, count] of Object.entries(row.topics ?? {})) asked.topics[key] = (asked.topics[key] ?? 0) + count
   }
   return { days, totals: { ...totals, ...asked }, daily, posts: postStats }

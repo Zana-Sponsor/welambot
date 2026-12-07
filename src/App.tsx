@@ -3,9 +3,9 @@ import { useEffect, type ReactNode } from 'react'
 import { RouterProvider } from './app/router'
 import { SettingsProvider, useSettings } from './app/settings'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { TriangleAlert } from './components/icons'
 import { buttonClass, EmptyState } from './components/ui'
 import { bootDone } from './lib/boot'
-import { MotionProvider } from './lib/motion'
 import { AppShell } from './shell/AppShell'
 
 /** Last line of defence: something failed outside any screen. */
@@ -17,7 +17,7 @@ function AppCrash() {
     <div role="alert" className="flex min-h-dvh flex-col items-center justify-center p-6">
       <EmptyState
         qa="app-crash"
-        art="error"
+        icon={TriangleAlert}
         frame="none"
         title={t.errors.title}
         body={t.errors.body}
@@ -41,13 +41,11 @@ export function App() {
   return (
     <SettingsProvider>
       <Directed>
-        <MotionProvider>
-          <ErrorBoundary fallback={() => <AppCrash />}>
-            <RouterProvider>
-              <AppShell />
-            </RouterProvider>
-          </ErrorBoundary>
-        </MotionProvider>
+        <ErrorBoundary fallback={() => <AppCrash />}>
+          <RouterProvider>
+            <AppShell />
+          </RouterProvider>
+        </ErrorBoundary>
       </Directed>
     </SettingsProvider>
   )

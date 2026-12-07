@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { loadPackages } from './data/catalog'
 import { logError } from './lib/log'
+import { watchForUpdates } from './lib/updates'
 import './styles/index.css'
 
 // Marks the QA build so the test run can tell it apart from a production build.
@@ -25,3 +26,6 @@ createRoot(container, {
     <App />
   </StrictMode>,
 )
+
+// A new version of the site, deployed while the app was kept open: loaded when the app comes back into view.
+watchForUpdates()

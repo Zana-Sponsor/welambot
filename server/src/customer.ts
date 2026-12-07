@@ -5,7 +5,7 @@ import { customerNotices } from './notices.ts'
 import { isPackageId } from './packages.ts'
 import { currentPrice } from './plans.ts'
 import { newId } from './security.ts'
-import { usableOffer } from './special-offers.ts'
+import { offerPrice, usableOffer } from './special-offers.ts'
 import { PAYMENT_METHODS, type LogEvent, type Order, type PaymentMethod, type Session } from './types.ts'
 import { customerNoticeJson, customerOrderJson, pageJson, publicAppJson } from './views.ts'
 
@@ -147,8 +147,8 @@ export function customerRoutes(kit: Kit): void {
 
     const id = newId('ord')
     const running = Boolean(page.plan && page.plan.endsAt > context.now)
-    // The special offer an admin sent this page, for this package, while it lasts: taken once (a second order
-    // at the same moment does without it).
+    // The page's special offer (an admin's, for this package; or the weekly one, for any paid package), while it
+    // lasts: taken once (a second order at the same moment does without it).
     const [sent] = await store.openSpecialOffers([page.id])
     const usable = usableOffer(sent, pkg, context.now)
     const offer = usable ? await store.updateSpecialOffer(usable.id, { status: 'used', orderId: id }, context.now, 'open') : null
@@ -162,7 +162,8 @@ export function customerRoutes(kit: Kit): void {
       pageId: page.id,
       packageId: pkg.id,
       months: pkg.months,
-      amount: offer ? offer.price : currentPrice(pkg, context.now),
+      // The offer's price as it is worked out now (the weekly one: 10% off today's), else today's.
+      amount: (offer && offerPrice(offer, pkg, context.now)) ?? currentPrice(pkg, context.now),
       status: 'pending',
       method: body.method as PaymentMethod,
       note: '',

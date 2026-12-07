@@ -25,11 +25,10 @@
 		-Via
 	}
 	# The only bodies above 1 MB: a picture or a voice recording (POST /v1/my/media: the API takes at most 6 MB
-	# for a recording) and a receipt's PDF (PUT /v1/my/shop-orders/<id>/receipt: at most 3 MB). Every other
-	# route stays at 1 MB.
+	# for a recording). Every other route stays at 1 MB.
 	@uploads {
-		method POST PUT
-		path_regexp ^/v1/my/(media|shop-orders/[^/]+/receipt)$
+		method POST
+		path /v1/my/media
 	}
 	handle @uploads {
 		request_body {

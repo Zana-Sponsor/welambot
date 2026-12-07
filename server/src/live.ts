@@ -2,10 +2,9 @@ import type { ServerResponse } from 'node:http'
 
 /*
  * Real-time updates for the signed-in app. Each open app holds a short stream (Server-Sent Events) on which the
- * API says, the moment it happens, what changed for its owner: a notice came (a buyer's new order among them),
- * an order changed on another device, a page's plan changed. The app then asks for what changed (the pulse,
- * the order list, the account) as it did once a minute before; the stream carries no data of its own beyond
- * which kind of change and which page.
+ * API says, the moment it happens, what changed for its owner: a notice came, a page's plan changed. The app then
+ * asks for what changed (the pulse, the account) as it did once a minute before; the stream carries no data of
+ * its own beyond which kind of change and which page.
  *
  * A stream lasts 25 s (under the proxy's 30 s write limit; the browser opens the next one a second later, as the
  * stream asks), and what happened in between is sent again from a short memory: the browser repeats the last
@@ -14,7 +13,7 @@ import type { ServerResponse } from 'node:http'
  * the streams and that memory live here; a restart simply makes the apps ask once (they do on every new stream).
  */
 
-export type LiveKind = 'notices' | 'orders' | 'account'
+export type LiveKind = 'notices' | 'account'
 
 export interface LiveEvent {
   id: number

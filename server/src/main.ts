@@ -55,11 +55,21 @@ async function main(): Promise<void> {
   const sweep = () => {
     app.sweep
       .run()
-      .then((result) => (result.closed || result.media) && log.info('plans.closed', { ...result }))
+      .then((result) => (result.closed || result.reminded || result.media) && log.info('plans.closed', { ...result }))
       .catch((error: unknown) => log.error('plans.sweep_failed', { error }))
   }
   setTimeout(sweep, 30_000).unref()
   setInterval(sweep, SWEEP_EVERY_MS).unref()
+
+  // The weekly offer to pages with no plan running: looked at as often as the plans, sent on Sundays (weekly-offers.ts).
+  const offers = () => {
+    app.weekly
+      .run()
+      .then((result) => result.sent && log.info('offers.weekly_sent', { ...result }))
+      .catch((error: unknown) => log.error('offers.weekly_failed', { error }))
+  }
+  setTimeout(offers, 45_000).unref()
+  setInterval(offers, SWEEP_EVERY_MS).unref()
 
   // Payments with FastPay the customer never came back from (paid in the app, say): checked with FastPay every
   // 2 minutes while the order was tried in the last half hour, then every hour for a day.

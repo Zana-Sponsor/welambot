@@ -140,9 +140,9 @@ export function DayChart({ data, title, format, labels, extra, heading, qa }: Da
 
   return (
     <div data-qa={qa}>
-      <div className="mb-3 flex min-h-11 items-center justify-between gap-3">
+      <div className="mb-3 flex min-h-control items-center justify-between gap-3">
         {heading ?? <span />}
-        <button type="button" onClick={() => setTable((v) => !v)} aria-expanded={table} aria-controls={tableId} data-qa="chart-table-toggle" className="-me-2 h-11 shrink-0 px-2 text-label text-accent-text underline-offset-4 hover:underline">
+        <button type="button" onClick={() => setTable((v) => !v)} aria-expanded={table} aria-controls={tableId} data-qa="chart-table-toggle" className="-me-2 h-control shrink-0 px-2 text-label text-accent-text underline-offset-4 hover:underline">
           {table ? labels.showChart : labels.showTable}
         </button>
       </div>

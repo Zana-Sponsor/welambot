@@ -7,7 +7,7 @@ import type { EventKind, ImageKind, OrderStatus, PaymentMethod, PlanSource, Plat
  * only on /admin), not in the site's main messages. Numbers use Western digits in all three, as agreed.
  */
 
-export type Section = 'overview' | 'accounts' | 'pages' | 'shop' | 'orders' | 'sales' | 'packages' | 'notices' | 'app' | 'backups' | 'logs' | 'me'
+export type Section = 'overview' | 'accounts' | 'pages' | 'orders' | 'sales' | 'packages' | 'notices' | 'app' | 'backups' | 'logs' | 'me'
 export type LogTab = EventKind | 'admin'
 
 type N = (n: number) => string
@@ -225,6 +225,8 @@ export interface AdminText {
     /** The open offer, in the page's facts: the package and price, until when. */
     offerNow: string
     offerLine: (pkg: string, price: string, date: string) => string
+    /** The weekly offer on a page: how much off every package, until its day and time. */
+    weeklyLine: (percent: number, until: string) => string
     withdraw: string
     withdrawTitle: string
     withdrawBody: string
@@ -355,6 +357,12 @@ export interface AdminText {
     instagramSwitch: string
     instagramOnNow: string
     instagramOffNow: string
+    /** The weekly offer («ئۆفەری تایبەت بۆتۆ!»): its switch and what it does. */
+    weeklyTitle: string
+    weeklyText: string
+    weeklySwitch: string
+    weeklyOnNow: string
+    weeklyOffNow: string
     on: string
     off: string
   }
@@ -450,7 +458,6 @@ const ckb: AdminText = {
     overview: 'سەرەتا',
     accounts: 'هەژمارەکان',
     pages: 'پەیجەکان',
-    shop: 'داواکارییەکانی پەیج',
     orders: 'ئۆردەرەکان',
     sales: 'فرۆشەکان',
     packages: 'پاکێج و نرخەکان',
@@ -671,6 +678,7 @@ const ckb: AdminText = {
     offerSent: 'ئۆفەرەکە نێردرا',
     offerNow: 'ئۆفەری تایبەت',
     offerLine: (pkg, price, date) => `${pkg} بە ${price}، تا ${date}`,
+    weeklyLine: (percent, until) => `ئۆفەری هەفتانە: داشکاندنی ${percent}% لە هەموو پاکێجەکان، تا ${until}`,
     withdraw: 'کشاندنەوەی ئۆفەر',
     withdrawTitle: 'ئۆفەرەکە بکشێنرێتەوە؟',
     withdrawBody: 'خاوەنی پەیجەکە چیتر نایبینێت و ئاگادارییەکەشی لادەبرێت.',
@@ -795,6 +803,11 @@ const ckb: AdminText = {
     instagramSwitch: 'پێشکەشکردنی ئینستاگرام بە هەموو کڕیاران',
     instagramOnNow: 'ئینستاگرام بۆ هەموو کڕیاران کرایەوە.',
     instagramOffNow: 'ئینستاگرام بۆ کڕیاران داخرا.',
+    weeklyTitle: 'ئۆفەری هەفتانە',
+    weeklyText: 'هەموو یەکشەممەیەک لە کاتژمێر 11، داشکاندنی 10% لە هەموو پاکێجەکان بۆ 48 کاتژمێر دەنێردرێت بۆ ئەو پەیجانەی پلانی چالاکیان نییە. هەر هەژمارێک هەر 4 هەفتە جارێک.',
+    weeklySwitch: 'ناردنی ئۆفەری هەفتانە',
+    weeklyOnNow: 'ئۆفەری هەفتانە چالاک کرا.',
+    weeklyOffNow: 'ئۆفەری هەفتانە ڕاگیرا؛ ئەوانەی نێردراون تا کۆتایی کاتەکەیان دەمێننەوە.',
     on: 'کراوەیە',
     off: 'داخراوە',
   },
@@ -913,13 +926,6 @@ const ckb: AdminText = {
     reload: 'نوێکردنەوەی پەڕە',
   },
   actions: {
-    'shop.order_started': 'کڕیارێک دەستی بە فۆڕمی داواکاری کرد',
-    'shop.order_placed': 'داواکارییەکی نوێ لە ماسنجەر',
-    'shop.order_cancelled': 'کڕیار فۆڕمی داواکاری هەڵوەشاندەوە',
-    'shop.order_status': 'دۆخی داواکاری گۆڕدرا',
-    'shop.order_deleted': 'داواکارییەک سڕایەوە',
-    'shop.orders_exported': 'داواکارییەکان وەک Excel داگیران',
-    'shop.tap': 'دوگمەی داواکردن دانرا بەڵام کاری نەکرد',
     'auth.login': 'چوونەژوورەوە',
     'auth.logout': 'چوونەدەرەوە',
     'auth.login_failed': 'هەوڵی چوونەژوورەوەی هەڵە',
@@ -1060,7 +1066,6 @@ const ar: AdminText = {
     overview: 'نظرة عامة',
     accounts: 'الحسابات',
     pages: 'الصفحات',
-    shop: 'طلبات الصفحات',
     orders: 'الطلبات',
     sales: 'المبيعات',
     packages: 'الباقات والأسعار',
@@ -1281,6 +1286,7 @@ const ar: AdminText = {
     offerSent: 'أُرسل العرض',
     offerNow: 'عرض خاص',
     offerLine: (pkg, price, date) => `${pkg} بسعر ${price}، حتى ${date}`,
+    weeklyLine: (percent, until) => `العرض الأسبوعي: خصم ${percent}% على كل الباقات، حتى ${until}`,
     withdraw: 'سحب العرض',
     withdrawTitle: 'هل تسحب العرض؟',
     withdrawBody: 'لن يراه صاحب الصفحة بعد الآن، ويُزال إشعاره أيضًا.',
@@ -1405,6 +1411,11 @@ const ar: AdminText = {
     instagramSwitch: 'عرض إنستغرام على كل العملاء',
     instagramOnNow: 'أصبح إنستغرام متاحًا لكل العملاء.',
     instagramOffNow: 'أُغلق إنستغرام أمام العملاء.',
+    weeklyTitle: 'العرض الأسبوعي',
+    weeklyText: 'كل يوم أحد عند الساعة 11 يُرسل خصم 10% على كل الباقات لمدة 48 ساعة إلى الصفحات التي لا خطة فعالة لها. مرة كل 4 أسابيع لكل حساب.',
+    weeklySwitch: 'إرسال العرض الأسبوعي',
+    weeklyOnNow: 'فُعّل العرض الأسبوعي.',
+    weeklyOffNow: 'أُوقف العرض الأسبوعي؛ ما أُرسل يبقى حتى نهاية وقته.',
     on: 'مفتوح',
     off: 'مغلق',
   },
@@ -1518,13 +1529,6 @@ const ar: AdminText = {
     reload: 'تحديث الصفحة',
   },
   actions: {
-    'shop.order_started': 'بدأ زبون استمارة الطلب',
-    'shop.order_placed': 'طلب جديد من ماسنجر',
-    'shop.order_cancelled': 'ألغى الزبون استمارة الطلب',
-    'shop.order_status': 'تغيّرت حالة طلب',
-    'shop.order_deleted': 'حُذف طلب',
-    'shop.orders_exported': 'نُزّلت الطلبات كملف Excel',
-    'shop.tap': 'ضُغط زر الطلب ولم يعمل',
     'auth.login': 'تسجيل دخول',
     'auth.logout': 'تسجيل خروج',
     'auth.login_failed': 'محاولة دخول خاطئة',
@@ -1656,7 +1660,6 @@ const en: AdminText = {
     overview: 'Overview',
     accounts: 'Accounts',
     pages: 'Pages',
-    shop: 'Page orders',
     orders: 'Orders',
     sales: 'Sales',
     packages: 'Packages & prices',
@@ -1877,6 +1880,7 @@ const en: AdminText = {
     offerSent: 'Offer sent',
     offerNow: 'Special offer',
     offerLine: (pkg, price, date) => `${pkg} at ${price}, until ${date}`,
+    weeklyLine: (percent, until) => `Weekly offer: ${percent}% off every package, until ${until}`,
     withdraw: 'Withdraw the offer',
     withdrawTitle: 'Withdraw the offer?',
     withdrawBody: 'The page’s owner no longer sees it, and its notice goes too.',
@@ -2001,6 +2005,11 @@ const en: AdminText = {
     instagramSwitch: 'Offer Instagram to every customer',
     instagramOnNow: 'Instagram is now offered to every customer.',
     instagramOffNow: 'Instagram is no longer offered to customers.',
+    weeklyTitle: 'Weekly offer',
+    weeklyText: 'Every Sunday at 11:00, 10% off every package for 48 hours goes to the pages with no plan running. Each account at most once every 4 weeks.',
+    weeklySwitch: 'Send the weekly offer',
+    weeklyOnNow: 'The weekly offer is on.',
+    weeklyOffNow: 'The weekly offer is off; the ones sent last until their end.',
     on: 'Open',
     off: 'Closed',
   },
@@ -2114,13 +2123,6 @@ const en: AdminText = {
     reload: 'Reload the page',
   },
   actions: {
-    'shop.order_started': 'A buyer started the order form',
-    'shop.order_placed': 'A new order from Messenger',
-    'shop.order_cancelled': 'A buyer cancelled the order form',
-    'shop.order_status': 'An order’s status changed',
-    'shop.order_deleted': 'An order was deleted',
-    'shop.orders_exported': 'Orders downloaded as Excel',
-    'shop.tap': 'The order button was tapped but did not start',
     'auth.login': 'Signed in',
     'auth.logout': 'Signed out',
     'auth.login_failed': 'Wrong password',

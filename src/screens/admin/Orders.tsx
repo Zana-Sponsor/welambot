@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useSettings } from '../../app/settings'
-import { Plus } from '../../components/icons'
-import { buttonClass, Field, inputClass, Switch, toast } from '../../components/ui'
+import { Plus, Receipt } from '../../components/icons'
+import { buttonClass, Field, inputClass, Switch, TextArea, toast } from '../../components/ui'
 import { ApiError, fetchPackageRows, type PackageRow } from '../../data/api'
 import { getPackages, paidPackages } from '../../data/catalog'
 import { cx } from '../../lib/cx'
@@ -107,7 +107,7 @@ export function OrdersSection() {
           options={(['pending', 'paid', 'cancelled', 'refunded', 'all'] as const).map((value) => ({ value, label: a.orders.filters[value] }))}
         />
       </div>
-      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.common.noResults} emptyBody={a.common.noResultsBody} onRetry={list.reload} art="ordersFilter">
+      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.common.noResults} emptyBody={a.common.noResultsBody} onRetry={list.reload} icon={Receipt}>
         <DataTable
           label={a.sections.orders}
           qa="admin-orders"
@@ -314,7 +314,7 @@ function OrderDialog({ order, names, onClose, onChanged }: { order: Order | null
             {payer && (
               <div data-qa="refund-to-fastpay" className="flex items-center gap-3 rounded-control border border-line px-3.5 py-2">
                 <span className="min-w-0 flex-1">
-                  <span className="block text-body text-fg">{a.orders.toFastpay}</span>
+                  <span className="block text-label text-fg">{a.orders.toFastpay}</span>
                   <span className="block text-caption text-fg-2">
                     <bdi>{a.orders.toFastpayHint(payer)}</bdi>
                   </span>
@@ -424,7 +424,7 @@ function NewOrderDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
                 value={quantity}
                 data-qa="new-order-quantity"
                 onChange={(e) => setQuantity(e.target.value.replace(/[^\d]/g, '').slice(0, 2))}
-                className={cx(inputClass(), 'h-12 tabular-nums rtl:text-right')}
+                className={cx(inputClass(), 'h-control tabular-nums rtl:text-right')}
               />
             )}
           </Field>
@@ -442,16 +442,16 @@ function NewOrderDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
               aria-describedby={describedBy}
               data-qa="new-order-amount"
               onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, '').slice(0, 9))}
-              className={cx(inputClass(), 'h-12 tabular-nums rtl:text-right')}
+              className={cx(inputClass(), 'h-control tabular-nums rtl:text-right')}
             />
           )}
         </Field>
         <Field label={`${a.orders.note} (${a.common.optional})`}>
-          {({ id }) => <textarea id={id} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={cx(inputClass(), 'min-h-20 py-3')} />}
+          {({ id }) => <TextArea id={id} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />}
         </Field>
         <div className="flex items-center gap-3 rounded-control border border-line px-3.5 py-2">
           <span className="min-w-0 flex-1">
-            <span className="block text-body text-fg">{a.orders.paidNow}</span>
+            <span className="block text-label text-fg">{a.orders.paidNow}</span>
             <span className="block text-caption text-fg-2">{a.orders.paidNowHint}</span>
           </span>
           <Switch checked={paid} onChange={() => setPaid((v) => !v)} label={a.orders.paidNow} qa="new-order-paid" />

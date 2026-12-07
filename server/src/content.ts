@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto'
-import { legacyFields, readArabic, readBlocks, readDmSend, readImages, readOrderForm, readProducts, readTopics, readVoice, topicImages, topicVoices } from './answers.ts'
+import { legacyFields, readArabic, readBlocks, readDmSend, readImages, readTopics, readVoice, topicImages, topicVoices } from './answers.ts'
 import { appClosed } from './app.ts'
 import { facebookReady, instagramReady } from './config.ts'
 import { pagePicture } from './fbkit.ts'
 import { pageToken } from './facebook.ts'
+import { freeMarkKey, freeState, pageMark, personMark } from './free.ts'
 import { GraphError, type GraphPost } from './graph.ts'
 import { HttpError, RateLimiter, readJson, readRaw } from './http.ts'
 import { asObject, type Context, header, HOUR, iso, type Kit, MINUTE, onlyFields, signedIn } from './kit.ts'
@@ -18,7 +19,6 @@ import {
   MEDIA_TYPES,
   REPLY_BLOCKS,
   type MediaType,
-  type Package,
   type Page,
   type PageLink,
   type PagePlan,
@@ -61,10 +61,7 @@ export const MEDIA_BYTES_MAX = 1_000_000
 /** A picture's sides, in pixels. */
 const MEDIA_SIDE_MIN = 16
 const MEDIA_SIDE_MAX = 6000
-/**
- * Pictures one account keeps at most: a template with ten products holds up to fifty, besides its own five and
- * its questions' (the ones no template uses go within a day).
- */
+/** Pictures one account keeps at most: its templates' own and their questions' (the ones no template uses go within a day). */
 export const MEDIA_PER_USER = 600
 /** Voice recordings one account keeps at most (a template holds two, its questions two each). */
 export const VOICE_PER_USER = 60
@@ -72,23 +69,21 @@ export const VOICE_PER_USER = 60
 const STATS_POSTS = 5
 
 type Counts = Omit<ReplyStatRow, 'day' | 'postId'>
-const noCounts = (): Counts => ({ comments: 0, replied: 0, liked: 0, messaged: 0, notMessaged: 0, orders: 0, topics: {} })
+const noCounts = (): Counts => ({ comments: 0, replied: 0, liked: 0, messaged: 0, notMessaged: 0, topics: {} })
 function addCounts(into: Counts, from: Counts): void {
   into.comments += from.comments
   into.replied += from.replied
   into.liked += from.liked
   into.messaged += from.messaged
   into.notMessaged += from.notMessaged
-  into.orders += from.orders ?? 0
   for (const [key, count] of Object.entries(from.topics ?? {})) into.topics[key] = (into.topics[key] ?? 0) + count
 }
-/** A day's counts in the list of days: what Welambot did (the questions and orders are counted per post and in all). */
+/** A day's counts in the list of days: what Welambot did (the questions are counted per post and in all). */
 const dayCounts = ({ comments, replied, liked, messaged, notMessaged }: Counts) => ({ comments, replied, liked, messaged, notMessaged })
 
 /**
  * A page's statistics: the totals, every day of the period (days without comments as zeros), the top posts.
- * The totals and each post also say what the comments asked (the template's questions, by key) and how many
- * asked to order.
+ * The totals and each post also say what the comments asked (the template's questions, by key).
  */
 export function statsJson(rows: readonly ReplyStatRow[], since: Date, days: number) {
   const daily = new Map<string, Counts>()
@@ -120,6 +115,9 @@ export function contentRoutes(kit: Kit): void {
   /** Each page's latest posts from Facebook or Instagram, for a minute (opening the app twice reads Meta once). */
   const postsCache = new Map<string, { at: number; posts: GraphPost[] }>()
 
+  /** The key the free plan's marks are made with (free.ts). */
+  const freeKey = freeMarkKey(facebook.tokenKey)
+
   const limitWrites = (user: User) => {
     const hit = writes.hit(user.id)
     if (!hit.ok) throw new HttpError(429, 'too_many_requests', { headers: { 'Retry-After': String(Math.max(1, hit.retryAfter)) } })
@@ -140,7 +138,8 @@ export function contentRoutes(kit: Kit): void {
     return pagePicture(facebook, page.externalId)
   }
 
-  function myPageJson(page: Page, link: PageLink | null, now: Date) {
+  /** `freeUsed`: the page has had the free plan (its own record, or its mark: free.ts). */
+  function myPageJson(page: Page, link: PageLink | null, now: Date, freeUsed = Boolean(page.freeTrialAt)) {
     return {
       id: page.id,
       name: page.name,
@@ -152,8 +151,8 @@ export function contentRoutes(kit: Kit): void {
       plan: page.plan
         ? { packageId: page.plan.packageId, postLimit: page.plan.postLimit, startsAt: iso(page.plan.startsAt), endsAt: iso(page.plan.endsAt), running: page.plan.endsAt > now }
         : null,
-      // The free plan is started once per page.
-      freeUsed: Boolean(page.freeTrialAt),
+      // The free plan is had once per page (and once per account: the state's `user.freeUsed`).
+      freeUsed,
       // Replies need the page's token and its comments coming in.
       connected: Boolean(link?.token && link.subscribed),
       problem: link ? link.problem : 'not_connected',
@@ -181,9 +180,7 @@ export function contentRoutes(kit: Kit): void {
     moreButton: template.moreButton,
     voice: voiceJson(template.voice),
     images: template.images.map(imageJson),
-    products: template.products.map((product) => ({ ...product, images: product.images.map(imageJson) })),
     topics: template.topics.map((topic) => ({ ...topicJson(topic), send: legacyFields({ blocks: topic.blocks, moreButton: '', images: topic.images }).dmSend })),
-    order: template.order,
     // For one release: the fields an app tab opened before blocks reads (the pictures' button, what is sent).
     ...legacyFields(template),
     updatedAt: iso(template.updatedAt),
@@ -258,24 +255,24 @@ export function contentRoutes(kit: Kit): void {
     if (!user) return { status: 200, body: { user: null, facebook: { ready: facebookReady(facebook), instagram: instagramReady(facebook) } } }
     const settings = await kit.appSettings()
     if (user.role !== 'super_admin' && !settings.open) throw appClosed(settings)
-    const [pages, templates, orders, notices, newShopOrders] = await Promise.all([
+    const [pages, templates, orders, notices] = await Promise.all([
       store.listPages({ limit: 100, ownerId: user.id, now: context.now }),
       store.listTemplates(user.id),
       store.listOrders({ limit: 100, userId: user.id }),
       customerNotices(store, user.id),
-      store.newShopOrders(user.id),
     ])
     const pageIds = pages.map((page) => page.id)
-    const [linked, offers] = await Promise.all([store.listPageLinks(pageIds), store.openSpecialOffers(pageIds)])
+    const [linked, offers, free] = await Promise.all([store.listPageLinks(pageIds), store.openSpecialOffers(pageIds), freeState(store, freeKey, user, pages)])
     const links = new Map(linked.map((link) => [link.pageId, link]))
     return {
       status: 200,
       body: {
         // The picture's address on this API (it redirects to Facebook's copy), when the person came through Facebook.
-        user: { id: user.id, name: user.name, picture: user.facebookId ? '/v1/my/picture' : null },
+        // `freeUsed`: this Facebook account has had the free plan (also before its data was deleted), so it is not offered.
+        user: { id: user.id, name: user.name, picture: user.facebookId ? '/v1/my/picture' : null, freeUsed: free.account },
         // `instagram`: whether this account is offered to connect Instagram accounts (the app shows its button only then).
         facebook: { ready: facebookReady(facebook), instagram: instagramOffered(user, settings, pages, facebook) },
-        pages: pages.map((page) => myPageJson(page, links.get(page.id) ?? null, context.now)),
+        pages: pages.map((page) => myPageJson(page, links.get(page.id) ?? null, context.now, free.pages.has(page.id))),
         templates: templates.map(templateJson),
         orders: orders.map(customerOrderJson),
         notices: notices.map(customerNoticeJson),
@@ -283,20 +280,17 @@ export function contentRoutes(kit: Kit): void {
         offers: offers.filter((offer) => offer.endsAt > context.now).map(customerOfferJson),
         // How orders can be paid in the app: online with FastPay once its keys are set.
         payments: { fastpay: Boolean(kit.fastpay) },
-        // Buyers' orders not looked at yet, per page (the Orders screen's count).
-        shopOrders: Object.fromEntries(pageIds.map((id) => [id, newShopOrders[id] ?? 0])),
       },
     }
   })
 
-  // What changes while the app is open, asked about once a minute: the notices (a buyer's new order among
-  // them) and each page's new orders.
+  // What changes while the app is open, asked about once a minute: the notices.
   route('GET', '/v1/my/pulse', 'customer', async (context) => {
     const { user } = signedIn(context)
     const settings = await kit.appSettings()
     if (user.role !== 'super_admin' && !settings.open) throw appClosed(settings)
-    const [notices, newShopOrders] = await Promise.all([customerNotices(store, user.id), store.newShopOrders(user.id)])
-    return { status: 200, body: { notices: notices.map(customerNoticeJson), shopOrders: newShopOrders } }
+    const notices = await customerNotices(store, user.id)
+    return { status: 200, body: { notices: notices.map(customerNoticeJson) } }
   })
 
   // ------------------------------------------------------------------ posts and reels
@@ -419,24 +413,65 @@ export function contentRoutes(kit: Kit): void {
   })
 
   /**
-   * Starts the page's free plan, for the days an admin set: once per page, while it has no running plan and an
-   * admin offers it (nothing is given at sign-in any more).
+   * Starts the free plan, for the days an admin set, on every page of the account that can have it (active, no
+   * plan running, never had it), all at once, with one tap: once per Facebook account, while an admin offers
+   * it (nothing is given at sign-in). The account and those pages are marked (free.ts), for good. Returns the
+   * account's pages after.
+   */
+  async function startFree(context: Context, user: User): Promise<Page[]> {
+    return kit.pageLock.run(`free:${user.id}`, async () => {
+      const pkg = await store.findPackage('free')
+      if (!pkg || !pkg.enabled || !pkg.days) throw new HttpError(409, 'free_off')
+      const pages = await store.listPages({ limit: 100, ownerId: user.id, now: context.now })
+      const state = await freeState(store, freeKey, user, pages)
+      if (state.account) throw new HttpError(409, 'free_used')
+      const plan = freePlan(pkg, context.now)
+      const started: Page[] = []
+      for (const listed of pages) {
+        if (state.pages.has(listed.id)) continue
+        const saved = await kit.pageLock.run(listed.id, async () => {
+          // Checked again under the page's lock: a plan bought a moment ago is not replaced.
+          const page = await store.findPage(listed.id)
+          if (!page || page.ownerId !== user.id || freeProblem(page, pkg, context.now)) return null
+          return store.updatePage(page.id, { plan, freeTrialAt: context.now }, context.now)
+        })
+        if (saved) started.push(saved)
+      }
+      if (!started.length) throw new HttpError(409, pages.length ? 'has_plan' : 'no_pages')
+      await store.saveFreeMarks([{ id: personMark(freeKey, user), at: context.now }, ...started.map((page) => ({ id: pageMark(freeKey, page), at: context.now }))])
+      event(context, 'activity', 'plan.free_started', { details: { pages: started.map((page) => page.id), days: pkg.days } })
+      return store.listPages({ limit: 100, ownerId: user.id, now: context.now })
+    })
+  }
+
+  /** The account's pages as the app reads them (each with its connection and whether it has had the free plan). */
+  async function myPagesJson(user: User, pages: readonly Page[], now: Date) {
+    const [linked, free] = await Promise.all([store.listPageLinks(pages.map((page) => page.id)), freeState(store, freeKey, user, pages)])
+    const links = new Map(linked.map((link) => [link.pageId, link]))
+    return { pages: pages.map((page) => myPageJson(page, links.get(page.id) ?? null, now, free.pages.has(page.id))), freeUsed: free.account }
+  }
+
+  route('POST', '/v1/my/free', 'customer', async (context) => {
+    const { user } = signedIn(context)
+    limitWrites(user)
+    const pages = await startFree(context, user)
+    return { status: 200, body: await myPagesJson(user, pages, context.now) }
+  })
+
+  /**
+   * The free plan started from one page (the app before it was started for all pages at once): the same, for
+   * all of them; this page's plan running already is said first. Answers with this page.
    */
   route('POST', '/v1/my/pages/:id/free', 'customer', async (context) => {
     const { user } = signedIn(context)
     limitWrites(user)
     const own = await ownPage(context)
-    return kit.pageLock.run(own.id, async () => {
-      const page = (await store.findPage(own.id)) ?? own
-      const pkg = await store.findPackage('free')
-      const problem = freeProblem(page, pkg, context.now)
-      if (problem) throw new HttpError(409, problem)
-      const plan = freePlan(pkg as Package, context.now)
-      const saved = await store.updatePage(page.id, { plan, freeTrialAt: context.now }, context.now)
-      if (!saved) throw new HttpError(404, 'not_found')
-      event(context, 'activity', 'plan.free_started', { details: { pageId: page.id, days: pkg?.days ?? null } })
-      return { status: 200, body: { page: myPageJson(saved, await store.findPageLink(page.id), context.now) } }
-    })
+    if (own.plan && own.plan.endsAt > context.now) throw new HttpError(409, 'has_plan')
+    const pages = await startFree(context, user)
+    const { pages: json } = await myPagesJson(user, pages, context.now)
+    const page = json.find((entry) => entry.id === own.id)
+    if (!page) throw new HttpError(404, 'not_found')
+    return { status: 200, body: { page } }
   })
 
   /**
@@ -470,14 +505,15 @@ export function contentRoutes(kit: Kit): void {
 
   // ------------------------------------------------------------------ templates
   /**
-   * A template's fields from the app. The private message is blocks in the owner's order (text, voice, pictures,
-   * products; each kind once; at least one while the message is on), each with what it carries: the text fits
-   * Instagram's limit (1000 bytes: about 500 Kurdish letters), so one template works on both; the recording is a
-   * WAV file, the pictures and products' pictures are the customer's own uploads. Content without its block is
-   * refused, so nothing is kept that nothing uses. The questions, the Arabic texts and the order form (answers.ts)
-   * come as before: an app that does not send them leaves the template's as they are. An app tab opened before
-   * blocks sends `dmSend` and `imageButton` instead; they are read as the blocks they meant, and the voice and
-   * products the template already has are kept.
+   * A template's fields from the app. The private message is blocks in the owner's order (text, voice, pictures;
+   * each kind once; at least one while the message is on), each with what it carries: the text fits Instagram's
+   * limit (1000 bytes: about 500 Kurdish letters), so one template works on both; the recording is a WAV file,
+   * the pictures are the customer's own uploads. Content without its block is refused, so nothing is kept that
+   * nothing uses. The questions and the Arabic texts (answers.ts) come as before: an app that does not send them
+   * leaves the template's as they are. An app tab opened before blocks sends `dmSend` and `imageButton` instead;
+   * they are read as the blocks they meant, and the voice the template already has is kept. One opened before
+   * products and order forms were taken out of Welambot may still send them (`products`, `order`, a products
+   * block): they are left out.
    */
   async function readTemplate(body: Record<string, unknown>, user: User, existing: Template | null) {
     onlyFields(body, ['name', 'replies', 'tag', 'dm', 'dmText', 'images', 'repliesAr', 'dmTextAr', 'topics', 'order', 'blocks', 'headline', 'moreButton', 'voice', 'products', 'dmSend', 'imageButton'])
@@ -494,27 +530,23 @@ export function contentRoutes(kit: Kit): void {
     const images = readImages(body.images, 'images')
     // The blocks: as the app composed them, or (a tab opened before blocks) from what it sends.
     let blocks: ReplyBlock[]
-    if (body.blocks !== undefined) blocks = readBlocks(body.blocks, 'blocks', REPLY_BLOCKS)
+    if (body.blocks !== undefined) blocks = readBlocks(Array.isArray(body.blocks) ? body.blocks.filter((block) => block !== 'products') : body.blocks, 'blocks', REPLY_BLOCKS)
     else {
       const send = body.dmSend === undefined ? (images.length ? (existing && legacyFields(existing).dmSend === 'images' ? 'images' : 'both') : 'text') : readDmSend(body.dmSend)
-      const kept = (existing?.blocks ?? []).filter((block) => block === 'voice' || block === 'products')
+      const kept = (existing?.blocks ?? []).filter((block) => block === 'voice')
       blocks = [...(send === 'images' ? [] : (['text'] as const)), ...(send === 'text' ? [] : (['images'] as const)), ...kept]
     }
-    const products = body.products === undefined ? (existing?.products ?? []) : readProducts(body.products)
     const voice = body.voice === undefined ? (existing?.voice ?? null) : readVoice(body.voice, 'voice')
     // Content only with its block, and only with the private message; the message, while it is on, needs a block and what each one carries.
     if (!dm && images.length) throw new HttpError(400, 'invalid', { field: 'images' })
     if (!dm && voice) throw new HttpError(400, 'invalid', { field: 'voice' })
-    if (!dm && products.length) throw new HttpError(400, 'invalid', { field: 'products' })
     if (images.length && !blocks.includes('images')) throw new HttpError(400, 'invalid', { field: 'images' })
     if (voice && !blocks.includes('voice')) throw new HttpError(400, 'invalid', { field: 'voice' })
-    if (products.length && !blocks.includes('products')) throw new HttpError(400, 'invalid', { field: 'products' })
     if (dm) {
       if (!blocks.length) throw new HttpError(400, 'invalid', { field: 'blocks' })
       if (blocks.includes('text') && !dmText) throw new HttpError(400, 'invalid', { field: 'dmText' })
       if (blocks.includes('images') && !images.length) throw new HttpError(400, 'invalid', { field: 'images' })
       if (blocks.includes('voice') && !voice) throw new HttpError(400, 'invalid', { field: 'voice' })
-      if (blocks.includes('products') && !products.length) throw new HttpError(400, 'invalid', { field: 'products' })
     }
     const headline = body.headline === undefined ? (existing?.headline ?? '') : typeof body.headline === 'string' ? body.headline.trim() : null
     if (headline === null || [...headline].length > HEADLINE_MAX) throw new HttpError(400, 'invalid', { field: 'headline' })
@@ -527,10 +559,9 @@ export function contentRoutes(kit: Kit): void {
     const moreButton = body.blocks === undefined && body.moreButton === undefined && !images.length ? '' : rawButton.trim()
     const arabic = readArabic(body)
     const topics = body.topics === undefined ? (existing?.topics ?? []) : readTopics(body.topics)
-    const order = body.order === undefined ? (existing?.order ?? null) : readOrderForm(body.order, { products: products.length > 0 })
-    // Every picture and recording, the message's, the products' and the questions', is one of the customer's own uploads.
+    // Every picture and recording, the message's and the questions', is one of the customer's own uploads.
     const recordings = [...(voice ? [voice.media, ...(voice.mediaAr ? [voice.mediaAr] : [])] : []), ...topicVoices(topics)]
-    const pictures = [...new Set([...images, ...products.flatMap((product) => product.images), ...topicImages(topics), ...recordings])]
+    const pictures = [...new Set([...images, ...topicImages(topics), ...recordings])]
     const owned = pictures.length ? await store.findOwnMedia(user.id, pictures) : []
     if (owned.length !== pictures.length) throw new HttpError(404, 'not_found', { field: 'images' })
     // A recording's length is the file's, not the app's word for it.
@@ -550,9 +581,7 @@ export function contentRoutes(kit: Kit): void {
       moreButton,
       voice: timed(voice),
       images,
-      products,
       topics: topics.map((topic) => ({ ...topic, voice: timed(topic.voice) })),
-      order,
     }
   }
 

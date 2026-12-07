@@ -21,19 +21,50 @@ last super admin cannot be made a customer or blocked.
 | Overview | `GET /v1/admin/overview` | sales (today, month, all), waiting orders, plans, accounts, errors and security events in 24 h, app and server state |
 | Accounts | `GET/POST /v1/admin/users`, `GET/PATCH /v1/admin/users/:id`, `POST …/:id/password`, `DELETE …/:id/sessions` | search, create (customer or super admin), rename, phone, block and unblock (signed out at once), role, a customer's password, sign out everywhere |
 | Pages and plans | `GET/POST /v1/admin/pages`, `GET/PATCH /v1/admin/pages/:id`, `POST/DELETE …/:id/plan`, `POST …/:id/transfer` | add a page for a customer, block it, give it to another account, activate a plan (more of the same package adds months to its end; or an end date), remove it, move it to another page (not the free month) |
-| Special offers | `POST/DELETE /v1/admin/pages/:id/offer` | send one page a package on sale at a special price (below its price) until a day within a year, with words for the customer; its owner is told in the bell. One open offer per page (another replaces it, and its notice); withdraw it (its notice goes too). It serves one order of that package for that page, also while the page's plan runs: once paid, its months go on the end of that plan. An order turned down gives it back while it lasts |
+| Special offers | `POST/DELETE /v1/admin/pages/:id/offer` | send one page a package on sale at a special price (below its price) until a day within a year, with words for the customer; its owner is told in the bell. One open offer per page (another replaces it, and its notice); withdraw it (its notice goes too). It serves one order of that package for that page, also while the page's plan runs: once paid, its months go on the end of that plan. An order turned down gives it back while it lasts. The weekly offer is made by the server itself (below) |
 | Orders | `GET/POST /v1/admin/orders`, `POST /v1/admin/orders/:id/status` | record an order (today's price, or less for a discount; paid at once if wanted), mark paid (the plan starts), cancel, refund (its months come off the plan). Each change applies once, however often it is sent |
 | Sales | `GET /v1/admin/sales?days=7..90` | paid orders by day (Erbil time), by package, by payment method; refunds left out |
 | Packages | `PATCH /v1/admin/packages/:id` | price, months, posts at once, recommended, offer price and end date |
 | Notices | `GET/POST /v1/admin/notifications`, `DELETE …/:id` | to every customer or to one; take one back |
-| App | `GET/PUT /v1/admin/app` | open or close the app, with a message. Closed: customers' routes and sign-ins answer 503 with the message; super admins carry on; `GET /v1/status` and the prices say so |
+| App | `GET/PUT /v1/admin/app` | open or close the app, with a message. Closed: customers' routes and sign-ins answer 503 with the message; super admins carry on; `GET /v1/status` and the prices say so. Also: whether every customer is offered Instagram, and whether the weekly offer goes out (`weeklyOffers`, on unless turned off) |
 | Logs | `GET /v1/admin/logs?kind=error\|security\|activity`, `GET /v1/admin/audit` | server errors (with the request id), security events, customers' activity (90 days); every admin change with what it changed (400 days) |
 | Backups | `GET/POST /v1/admin/backups`, `POST /v1/admin/backups/restore` | the data backups and full images as the server's helper reports them; a data backup or a full image now (a few images an hour at most); the data back to a backup, or the whole server back to a full image, only with `confirm: "YES"`; one at a time. The API only leaves a request file for the helper (below) |
 
 Customers: `GET /v1/notifications`, `GET /v1/my/pages`, `GET/POST /v1/my/orders` (an order for their own page,
-at its special offer's price if the page has one for that package; paid online with FastPay, below, or an admin
-marks it paid), `POST /v1/my/orders/:id/pay`, `…/check` and `…/cancel`. `GET /v1/my/state` also lists their pages' special
-offers while they last, and whether orders can be paid online (`payments.fastpay`).
+at its special offer's price if the page has one for that package, or 10% off with the weekly offer; paid online
+with FastPay, below, or an admin marks it paid), `POST /v1/my/orders/:id/pay`, `…/check` and `…/cancel`.
+`GET /v1/my/state` also lists their pages' special offers while they last (the weekly one with `percent`, no
+package and no price), and whether orders can be paid online (`payments.fastpay`).
+
+## The weekly offer («ئۆفەری تایبەت بۆتۆ!»)
+
+Every Sunday from 11:00 to 17:00 in Erbil, the runs that look at the plans (every 5 minutes, `src/weekly-offers.ts`)
+send 10% off every paid package for 48 hours to each active page with no plan running (its plan ended and was not
+renewed, or it never had one; a page in its free month has a plan running) whose owner's account is active and was
+not sent it in the last four weeks, whatever came of it. A page with an order waiting for its payment, or with an
+admin's offer still open, is left as it is. Each page gets its own offer (`special_offers`, `percent: 10`,
+`createdBy: 'system'`) and its own notice (`weekly_offer`), which also goes to the owner's devices. An order of any
+paid package for that page takes it once, at 10% off today's price in whole dinars; an order turned down gives it
+back while it lasts, as with an admin's offer. An admin stops it, or starts it again, in the console (App): the
+offers already sent last their 48 hours.
+
+## Notifications on customers' devices (Web Push)
+
+A page's plan tells its owner three things, in the bell: it is active (an order paid, a plan given or moved to it),
+it ends in 5 days (`plan_ending`, sent by the plans' run every 5 minutes, once for each end: a plan renewed or cut
+short is told again for its new end; a plan given for 5 days or fewer is not, its notice that it is active already
+said when it ends), and it has ended. The same three, and the weekly offer, also go as notifications to the devices
+where the owner turned them on (the bell's switch in the app): `GET /v1/push/key` (the public key to subscribe with),
+`PUT /v1/my/push` (the browser's subscription, with the app's language for the words) and `DELETE /v1/my/push`.
+
+Standard Web Push with Node's own crypto, no package (`src/push.ts`): each message is signed with the server's key
+pair (VAPID, RFC 8292), made the first time it is needed and kept in the database (`settings`, beside the app's
+settings, so backups keep it), and encrypted for that one browser (RFC 8291), so the push service carries it
+without reading it. Only the push services browsers use are sent to (Google's, Apple's, Mozilla's, Microsoft's).
+A subscription belongs to the signed-in device it was made on: once it signs out, or its session ends, nothing more
+goes to it and it is forgotten, as is one the push service no longer knows (404 or 410). The words are those of
+the app's bell, in Kurdish, Arabic or English (`src/push-words.ts`), dates and times in Erbil time. Nothing to set:
+no secret, no setting.
 
 ## Paying online (FastPay)
 

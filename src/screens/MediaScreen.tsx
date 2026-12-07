@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { mediaPath, useRouterActions, type MediaFilter } from '../app/router'
 import { useSettings } from '../app/settings'
-import { buttonClass, EmptyState, inputClass, ScreenHeader, Tabs } from '../components/ui'
-import { planInfo, postsState, selectedPage, useApp, type MediaType, type Post } from '../data/store'
+import { Clapperboard, FileText, Search } from '../components/icons'
+import { buttonClass, EmptyState, inputClass, ScreenHeader, Tabs, toast } from '../components/ui'
+import { activeCount, deactivateAll, planInfo, postsState, restoreActive, selectedPage, useApp, type MediaType, type Post } from '../data/store'
 import { isUnlimited } from '../data/catalog'
 import { formatNumber } from '../i18n'
 import { cx } from '../lib/cx'
@@ -17,6 +18,31 @@ export function matchesFilter(post: Post, filter: MediaFilter): boolean {
   if (filter === 'all') return true
   if (filter === 'scheduled') return Boolean(post.scheduledAt)
   return !post.scheduledAt && post.active === (filter === 'active')
+}
+
+/**
+ * Turns every post and reel of the page off with one tap: a quiet blue link at the end of the line under Posts'
+ * title that counts the posts on (the same link as Home's “See all”: 14/22, 8px either side, a 40px place to tap
+ * kept inside the 22px line). Shown only while something is on; Undo in the message covers a slip.
+ */
+function TurnOffAll({ pageId }: { pageId: string }) {
+  const { t } = useSettings()
+  return (
+    <button
+      type="button"
+      data-qa="deactivate-all"
+      onClick={() => {
+        const ids = deactivateAll(pageId)
+        toast(t.toast.allDeactivated(ids.length), {
+          label: t.common.undo,
+          run: () => toast(t.toast.restored(restoreActive(ids))),
+        })
+      }}
+      className="-my-2.25 -ms-2 inline-flex min-h-control items-center rounded-control px-2 text-label text-accent-text hover:bg-tint active:bg-tint"
+    >
+      {t.media.turnOffAll}
+    </button>
+  )
 }
 
 /** Posts or reels of the selected page only: search, a status filter with its own address, and one-click on/off. */
@@ -45,7 +71,18 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
     <div data-qa={`${type}s-screen`}>
       <ScreenHeader
         title={title}
-        sub={<span className="tabular-nums">{isUnlimited(info.limit) ? t.media.usageUnlimited(formatNumber(info.used)) : t.media.usage(formatNumber(info.used), formatNumber(info.limit))}</span>}
+        sub={
+          // What is on, then (Posts, while something is) the way to turn it all off.
+          <span className="flex flex-wrap items-center gap-x-1.5">
+            <span className="tabular-nums">{isUnlimited(info.limit) ? t.media.usageUnlimited(formatNumber(info.used)) : t.media.usage(formatNumber(info.used), formatNumber(info.limit))}</span>
+            {type === 'post' && activeCount(app, page.id) > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <TurnOffAll pageId={page.id} />
+              </>
+            )}
+          </span>
+        }
       />
       {__LIVE__ && <Reconnect page={page} />}
       <input
@@ -59,7 +96,7 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
         placeholder={type === 'post' ? t.media.searchPosts : t.media.searchReels}
         aria-label={type === 'post' ? t.media.searchPosts : t.media.searchReels}
         data-qa="media-search"
-        className={cx(inputClass(), 'mb-4 h-12')}
+        className={cx(inputClass(), 'mb-4 h-control')}
       />
       <Tabs
         value={filter}
@@ -78,13 +115,13 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
             <PostsWaiting state={loading} pageId={page.id} instagram={page.platform === 'instagram'} />
           ) : all.length === 0 ? (
             <EmptyState
-              art={type === 'post' ? 'posts' : 'reels'}
+              icon={type === 'post' ? FileText : Clapperboard}
               title={type === 'post' ? t.media.emptyPosts : t.media.emptyReels}
               body={type === 'post' ? t.media.emptyPostsBody : t.media.emptyReelsBody}
             />
           ) : items.length === 0 && query.trim() ? (
             <EmptyState
-              art="search"
+              icon={Search}
               title={t.media.noResults}
               body={t.media.noResultsBody}
               action={{
@@ -99,15 +136,15 @@ export function MediaScreen({ type, filter }: { type: MediaType; filter: MediaFi
           ) : items.length === 0 ? (
             // Nothing with this status (no word searched): the way back to all of them.
             <EmptyState
-              art={type === 'post' ? 'postsFilter' : 'reelsFilter'}
+              icon={type === 'post' ? FileText : Clapperboard}
               title={t.media.noResults}
               body={t.media.noneInFilter}
               action={{ label: t.common.seeAll, onClick: () => navigate(mediaPath(type, 'all'), { replace: true }), qa: 'filter-clear' }}
             />
           ) : (
-            <div className={cx('grid gap-4', 'md:grid-cols-2 xl:grid-cols-3')}>
+            <div className="grid items-start gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
               {items.slice(0, shown).map((post) => (
-                <PostCard key={post.id} post={post} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} canLike={page?.canLike !== false} />
+                <PostCard key={post.id} post={post} page={page} templateName={post.templateId ? (templateNames.get(post.templateId) ?? null) : null} canLike={page?.canLike !== false} />
               ))}
             </div>
           )}
