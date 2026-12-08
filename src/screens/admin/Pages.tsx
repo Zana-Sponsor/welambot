@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useSettings } from '../../app/settings'
 import { ScreenLoader } from '../../components/Loader'
-import { ExternalLink, Plus, Tag } from '../../components/icons'
+import { ExternalLink, Plus } from '../../components/icons'
 import { buttonClass, Field, inputClass, Segmented, TextArea, toast } from '../../components/ui'
 import { cx } from '../../lib/cx'
 import { getPackages, isUnlimited, onSale, paidPackages } from '../../data/catalog'
@@ -97,6 +97,7 @@ export function PagesSection() {
               {a.platforms[page.platform]} · <bdi>{personName(list.people, page.ownerId, a)}</bdi>
             </>
           )}
+          aside={(page) => (page.status === 'active' ? <PlanPill page={page} /> : <PageStatusPill page={page} />)}
           columns={[
             {
               key: 'page',
@@ -200,12 +201,10 @@ function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null;
       {details.error && <FormError text={details.error} />}
       {page && details.data && (
         <div className="flex flex-col gap-5">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <PlanPill page={page} />
             <PageStatusPill page={page} />
-            <StatusPill tone="neutral" icon={null}>
-              {a.platforms[page.platform]}
-            </StatusPill>
+            <span className="text-label text-fg-2">{a.platforms[page.platform]}</span>
           </div>
 
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
@@ -242,10 +241,7 @@ function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null;
 
           {/* The special offer this page has now: what, at what price, until when, and the admin's words. */}
           {offer && (
-            <div data-qa="page-offer" className="flex items-start gap-3 rounded-control border border-accent bg-surface p-3">
-              <span aria-hidden="true" className="inline-flex size-10 shrink-0 items-center justify-center rounded-control bg-accent text-on-accent">
-                <Tag size={20} />
-              </span>
+            <div data-qa="page-offer" className="flex items-start gap-3 rounded-control bg-tint p-4">
               <div className="min-w-0 flex-1">
                 <p className="text-caption text-fg-2">{a.pages.offerNow}</p>
                 <p className="text-label text-fg">

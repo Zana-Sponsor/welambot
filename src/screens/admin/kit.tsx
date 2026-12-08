@@ -2,19 +2,20 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import { useSettings } from '../../app/settings'
 import { LoaderMark, ScreenLoader } from '../../components/Loader'
 import { Modal, PanelHeader } from '../../components/Overlay'
-import { Ban, CircleCheck, Hourglass, ScrollText, Search, TriangleAlert, type IconComponent } from '../../components/icons'
+import { ScrollText, Search, TriangleAlert, type IconComponent } from '../../components/icons'
 import { buttonClass, EmptyState, Field, inputClass, type ButtonVariant } from '../../components/ui'
 import { ApiError } from '../../data/api'
 import { formatNumber } from '../../i18n'
 import { cx } from '../../lib/cx'
-import { useMediaQuery } from '../../lib/hooks'
+import { useMediaQuery, useReducedMotion } from '../../lib/hooks'
 import { admin, type AdminPage, type AdminUser, type People } from './api'
 import { useAdminText, type AdminText } from './text'
 
 /*
  * The console's shared pieces: loading lists, turning the server's refusals into words, money and dates,
- * status pills, stat tiles, filters, tables that become lists on phones, confirmation and form dialogs,
- * and pickers for an account or a page.
+ * states (a dot and a word), stat tiles, filters, tables that become one list of rows on phones, confirmation and
+ * form dialogs, and pickers for an account or a page. They speak the customer app's language: white cards on the
+ * pale page, quiet states, soft chips, one list per card.
  */
 
 // ------------------------------------------------------------------ the console around every section
@@ -202,19 +203,17 @@ export function When({ iso, className }: { iso: string; className?: string }) {
 // ------------------------------------------------------------------ status
 export type Tone = 'good' | 'warn' | 'bad' | 'neutral'
 
-const TONES: Record<Tone, { className: string; icon: IconComponent | null }> = {
-  good: { className: 'bg-tint text-accent-text', icon: CircleCheck },
-  warn: { className: 'bg-warn-tint text-warn', icon: Hourglass },
-  bad: { className: 'bg-danger-tint text-danger', icon: Ban },
-  neutral: { className: 'border border-line bg-subtle text-fg-2', icon: null },
-}
+/** The dot of each state: done or on (blue), waiting (amber), stopped or refused (red), nothing set (grey). */
+const DOTS: Record<Tone, string> = { good: 'bg-accent', warn: 'bg-warn', bad: 'bg-danger', neutral: 'bg-fg-3' }
 
-/** A state in a few words, with an icon, never colour alone. */
-export function StatusPill({ tone, children, icon, qa }: { tone: Tone; children: ReactNode; icon?: IconComponent | null; qa?: string }) {
-  const Icon = icon === undefined ? TONES[tone].icon : icon
+/**
+ * A state in a few words after a small dot of its colour, as the customer app shows a purchase's: no tag around
+ * it, no icon (the words say it; the colour only helps an eye scanning a list).
+ */
+export function StatusPill({ tone, children, qa }: { tone: Tone; children: ReactNode; qa?: string }) {
   return (
-    <span data-qa={qa} data-tone={tone} data-round="" className={cx('inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-mark px-2.5 py-0.5 text-caption', TONES[tone].className)}>
-      {Icon && <Icon size={14} className="shrink-0" />}
+    <span data-qa={qa} data-tone={tone} className="inline-flex max-w-full items-center gap-2 text-label text-fg">
+      <span aria-hidden="true" data-round="" className={cx('size-2 shrink-0 rounded-pill', DOTS[tone])} />
       <span className="min-w-0 break-words">{children}</span>
     </span>
   )
@@ -240,7 +239,7 @@ export function Panel({ title, action, children, className, qa, id }: { title?: 
   return (
     <section data-qa={qa} id={id} aria-labelledby={title ? headingId : undefined} className={cx('rounded-card border border-line bg-surface shadow-card', className)}>
       {title && (
-        <div className="flex min-h-13 items-center justify-between gap-3 border-b border-line px-4 sm:px-5">
+        <div className="flex min-h-13 items-center justify-between gap-3 border-b border-line px-5">
           <h2 id={headingId} className="text-body text-fg">
             {title}
           </h2>
@@ -267,10 +266,10 @@ export function StatTile({ label, value, sub, tone, onClick, qa }: { label: stri
       )}
     </>
   )
-  const className = 'block min-w-0 rounded-card border border-line bg-surface p-4 text-start shadow-card sm:p-5'
+  const className = 'block min-w-0 rounded-card border border-line bg-surface p-5 text-start shadow-card'
   if (onClick) {
     return (
-      <button type="button" onClick={onClick} data-qa={qa} className={cx(className, 'transition-colors duration-100 hover:border-line-strong hover:bg-subtle')}>
+      <button type="button" onClick={onClick} data-qa={qa} className={cx(className, 'transition-colors duration-150 ease-soft hover:border-line-strong hover:bg-subtle')}>
         {body}
       </button>
     )
@@ -284,7 +283,8 @@ export function StatTile({ label, value, sub, tone, onClick, qa }: { label: stri
 
 /**
  * Loading, failed (with a retry), empty, or the content. Failed and empty take the app's one empty-place shape
- * (components/ui.tsx, EmptyState), with this list's own drawing (`art`).
+ * (components/ui.tsx, EmptyState), with this list's own mark (`icon`): a card of its own on a section's page, or,
+ * inside a card already (`framed`), no second card around it.
  */
 export function ListState({
   loading,
@@ -294,6 +294,7 @@ export function ListState({
   onRetry,
   icon = ScrollText,
   emptyBody,
+  framed = false,
   children,
 }: {
   loading: boolean
@@ -305,6 +306,8 @@ export function ListState({
   onRetry: () => void
   /** The mark of the empty list: what belongs there. */
   icon?: IconComponent
+  /** Inside a card (a panel's list): no card of its own. */
+  framed?: boolean
   children: ReactNode
 }) {
   const a = useAdminText()
@@ -312,11 +315,11 @@ export function ListState({
   if (error) {
     return (
       <div role="alert">
-        <EmptyState qa="admin-load-failed" icon={TriangleAlert} title={error} body={a.common.failedBody} compact action={{ label: a.common.retry, onClick: onRetry, qa: 'admin-retry' }} />
+        <EmptyState qa="admin-load-failed" icon={TriangleAlert} title={error} body={a.common.failedBody} compact frame={framed ? 'none' : 'card'} action={{ label: a.common.retry, onClick: onRetry, qa: 'admin-retry' }} />
       </div>
     )
   }
-  if (empty) return <EmptyState qa="admin-empty" icon={icon} title={emptyText} body={emptyBody} compact />
+  if (empty) return <EmptyState qa="admin-empty" icon={icon} title={emptyText} body={emptyBody} compact frame={framed ? 'none' : 'card'} />
   return <>{children}</>
 }
 
@@ -334,10 +337,33 @@ export function LoadMore({ next, busy, onMore }: { next: string | null; busy: bo
 }
 
 // ------------------------------------------------------------------ filters
-/** One choice out of a few, as chips in a row (it scrolls on narrow screens). */
+/** One choice out of a few, as soft chips in a row (it scrolls on narrow screens): the chosen one tinted. */
 export function FilterChips<T extends string>({ label, value, options, onChange, qa }: { label: string; value: T; options: readonly { value: T; label: string; count?: number }[]; onChange: (value: T) => void; qa?: string }) {
+  const rowRef = useRef<HTMLDivElement>(null)
+  const reduced = useReducedMotion()
+  const placed = useRef(false)
+  // The chosen chip in full view, clear of the faded edges: at once when the list opens, gently after a tap.
+  useEffect(() => {
+    const row = rowRef.current
+    const chip = row?.querySelector<HTMLElement>('[aria-checked="true"]')
+    if (!row || !chip) return
+    const room = row.getBoundingClientRect()
+    const box = chip.getBoundingClientRect()
+    const edge = 16
+    const shift = box.left < room.left + edge ? box.left - room.left - edge : box.right > room.right - edge ? box.right - room.right + edge : 0
+    if (Math.abs(shift) >= 1) row.scrollBy({ left: shift, behavior: placed.current && !reduced ? 'smooth' : 'auto' })
+    placed.current = true
+  }, [value, reduced])
   return (
-    <div role="radiogroup" aria-label={label} data-qa={qa} className="-mx-1 flex gap-2 overflow-x-auto px-1 py-0.5 [scrollbar-width:none]">
+    // On a phone the row runs from one edge of the screen to the other, the first chip in line with the page: it
+    // scrolls sideways under the screen's edges, which fade (16px, the page's margin), never cut inside the page.
+    <div
+      ref={rowRef}
+      role="radiogroup"
+      aria-label={label}
+      data-qa={qa}
+      className="-mx-4 flex gap-2 overflow-x-auto overscroll-x-contain px-4 py-0.5 [scrollbar-width:none] max-lg:[mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%_-_1rem),transparent)] lg:mx-0 lg:px-0 [&::-webkit-scrollbar]:hidden"
+    >
       {options.map((option) => {
         const selected = option.value === value
         return (
@@ -350,12 +376,12 @@ export function FilterChips<T extends string>({ label, value, options, onChange,
             data-round=""
             onClick={() => onChange(option.value)}
             className={cx(
-              'inline-flex h-control shrink-0 items-center gap-2 rounded-control border px-4 text-label transition-colors duration-100',
-              selected ? 'border-accent bg-accent text-on-accent' : 'border-line-strong bg-surface text-fg hover:bg-subtle',
+              'inline-flex h-control shrink-0 items-center gap-2 rounded-control border px-4 text-label transition-colors duration-150 ease-soft',
+              selected ? 'border-transparent bg-tint text-accent-text' : 'border-line bg-surface text-fg-2 hover:bg-subtle hover:text-fg',
             )}
           >
             {option.label}
-            {option.count !== undefined && <span className={cx('tabular-nums', selected ? 'text-on-accent' : 'text-fg-3')}>{formatNumber(option.count)}</span>}
+            {option.count !== undefined && <span className={cx('tabular-nums', selected ? 'text-accent-text' : 'text-fg-3')}>{formatNumber(option.count)}</span>}
           </button>
         )
       })}
@@ -413,10 +439,31 @@ export interface Column<T> {
 }
 
 /**
- * Rows of records: a table from 768px, a list of cards below (title, its line, then the other columns
- * as label-value pairs). Each row opens its details.
+ * Rows of records: a table from 768px; below, one card of rows, as the customer app lists purchases: each row the
+ * record's name over its line, and its one telling value at the end (`aside`: a state, an amount over a state);
+ * its other columns are in its details, which the row opens.
  */
-export function DataTable<T>({ columns, rows, rowKey, onOpen, title, sub, label, qa }: { columns: readonly Column<T>[]; rows: readonly T[]; rowKey: (row: T) => string; onOpen?: (row: T) => void; title: (row: T) => ReactNode; sub?: (row: T) => ReactNode; label: string; qa?: string }) {
+export function DataTable<T>({
+  columns,
+  rows,
+  rowKey,
+  onOpen,
+  title,
+  sub,
+  aside,
+  label,
+  qa,
+}: {
+  columns: readonly Column<T>[]
+  rows: readonly T[]
+  rowKey: (row: T) => string
+  onOpen?: (row: T) => void
+  title: (row: T) => ReactNode
+  sub?: (row: T) => ReactNode
+  aside?: (row: T) => ReactNode
+  label: string
+  qa?: string
+}) {
   const wide = useMediaQuery('(min-width: 768px)')
   if (wide) {
     return (
@@ -459,32 +506,31 @@ export function DataTable<T>({ columns, rows, rowKey, onOpen, title, sub, label,
       </div>
     )
   }
-  const rest = columns.slice(1)
   return (
-    <ul data-qa={qa} aria-label={label} className="flex flex-col gap-2">
+    <ul data-qa={qa} aria-label={label} className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
       {rows.map((row) => {
         const content = (
           <>
-            <span className="block min-w-0 text-label text-fg">{title(row)}</span>
-            {sub && <span className="mt-0.5 block min-w-0 text-caption text-fg-2">{sub(row)}</span>}
-            <span className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
-              {rest.map((column) => (
-                <span key={column.key} className="min-w-0">
-                  <span className="block text-caption text-fg-3">{column.header}</span>
-                  <span className={cx('block min-w-0 text-label text-fg', column.numeric && 'tabular-nums')}>{column.cell(row)}</span>
-                </span>
-              ))}
+            <span className="min-w-0 flex-1">
+              <span className="block min-w-0 break-words text-label text-fg">{title(row)}</span>
+              {sub && <span className="mt-0.5 block min-w-0 break-words text-caption text-fg-2">{sub(row)}</span>}
             </span>
+            {aside && <span className="flex max-w-[45%] shrink-0 flex-col items-end gap-1 text-end">{aside(row)}</span>}
           </>
         )
         return (
           <li key={rowKey(row)} data-qa="admin-row" data-id={rowKey(row)}>
             {onOpen ? (
-              <button type="button" onClick={() => onOpen(row)} data-qa="admin-row-open" className="block w-full rounded-card border border-line bg-surface p-4 text-start shadow-card transition-colors duration-100 hover:bg-subtle">
+              <button
+                type="button"
+                onClick={() => onOpen(row)}
+                data-qa="admin-row-open"
+                className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-start transition-colors duration-150 ease-soft hover:bg-subtle active:bg-subtle"
+              >
                 {content}
               </button>
             ) : (
-              <div className="rounded-card border border-line bg-surface p-4 shadow-card">{content}</div>
+              <div className="flex min-h-16 items-center gap-3 px-4 py-3">{content}</div>
             )}
           </li>
         )

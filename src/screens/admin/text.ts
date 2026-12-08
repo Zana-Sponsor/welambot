@@ -342,7 +342,6 @@ export interface AdminText {
     screensIntro: string
     /** The switch: on while the screen works. */
     screenOn: (name: string) => string
-    working: string
     paused: string
     screenMessage: string
     screenMessageHint: string
@@ -363,8 +362,6 @@ export interface AdminText {
     weeklySwitch: string
     weeklyOnNow: string
     weeklyOffNow: string
-    on: string
-    off: string
   }
   logs: {
     tabs: Record<LogTab, string>
@@ -378,7 +375,6 @@ export interface AdminText {
     request: string
     path: string
     code: string
-    more: string
   }
   me: {
     title: string
@@ -789,7 +785,6 @@ const ckb: AdminText = {
     screensTitle: 'بەشەکانی ئەپ',
     screensIntro: 'کاتێک کار لەسەر بەشێک دەکرێت، بیوەستێنە: کڕیاران لە جیاتی ئەو بەشە پەیامێکی ئارام دەبینن و بەشەکانی تر وەک هەمیشە کار دەکەن.',
     screenOn: (name) => `${name} کار دەکات`,
-    working: 'کار دەکات',
     paused: 'وەستێنراوە',
     screenMessage: 'پەیام بۆ کڕیاران (ئارەزوومەندانە)',
     screenMessageHint: 'ئەگەر بەتاڵ بێت، دەقێکی ئامادەکراو پیشان دەدرێت.',
@@ -808,8 +803,6 @@ const ckb: AdminText = {
     weeklySwitch: 'ناردنی ئۆفەری هەفتانە',
     weeklyOnNow: 'ئۆفەری هەفتانە چالاک کرا.',
     weeklyOffNow: 'ئۆفەری هەفتانە ڕاگیرا؛ ئەوانەی نێردراون تا کۆتایی کاتەکەیان دەمێننەوە.',
-    on: 'کراوەیە',
-    off: 'داخراوە',
   },
   logs: {
     tabs: { error: 'هەڵەکان', security: 'ئاسایش', activity: 'جووڵەی کڕیاران', admin: 'کارەکانی ئادمین' },
@@ -833,7 +826,6 @@ const ckb: AdminText = {
     request: 'ژمارەی داواکاری',
     path: 'ڕێڕەو',
     code: 'کۆد',
-    more: 'وردەکاری',
   },
   me: {
     title: 'گۆڕینی وشەی نهێنی',
@@ -1397,7 +1389,6 @@ const ar: AdminText = {
     screensTitle: 'أقسام التطبيق',
     screensIntro: 'أوقِف أي قسم أثناء العمل عليه: يرى العملاء بدلًا منه رسالة هادئة، وتعمل بقية الأقسام كالمعتاد.',
     screenOn: (name) => `${name} يعمل`,
-    working: 'يعمل',
     paused: 'متوقف',
     screenMessage: 'رسالة للعملاء (اختيارية)',
     screenMessageHint: 'إذا تُركت فارغة تظهر رسالة جاهزة.',
@@ -1416,8 +1407,6 @@ const ar: AdminText = {
     weeklySwitch: 'إرسال العرض الأسبوعي',
     weeklyOnNow: 'فُعّل العرض الأسبوعي.',
     weeklyOffNow: 'أُوقف العرض الأسبوعي؛ ما أُرسل يبقى حتى نهاية وقته.',
-    on: 'مفتوح',
-    off: 'مغلق',
   },
   logs: {
     tabs: { error: 'الأخطاء', security: 'الأمان', activity: 'نشاط العملاء', admin: 'أعمال الإدارة' },
@@ -1436,7 +1425,6 @@ const ar: AdminText = {
     request: 'رقم الطلب',
     path: 'المسار',
     code: 'الرمز',
-    more: 'التفاصيل',
   },
   me: {
     title: 'تغيير كلمة المرور',
@@ -1991,7 +1979,6 @@ const en: AdminText = {
     screensTitle: 'Screens of the app',
     screensIntro: 'Pause a screen while it is being worked on: customers see a calm notice in its place, and the rest of the app works as usual.',
     screenOn: (name) => `${name} works`,
-    working: 'Working',
     paused: 'Paused',
     screenMessage: 'Message for customers (optional)',
     screenMessageHint: 'Left empty, a standard message shows.',
@@ -2010,8 +1997,6 @@ const en: AdminText = {
     weeklySwitch: 'Send the weekly offer',
     weeklyOnNow: 'The weekly offer is on.',
     weeklyOffNow: 'The weekly offer is off; the ones sent last until their end.',
-    on: 'Open',
-    off: 'Closed',
   },
   logs: {
     tabs: { error: 'Errors', security: 'Security', activity: 'Customer activity', admin: 'Admin actions' },
@@ -2030,7 +2015,6 @@ const en: AdminText = {
     request: 'Request id',
     path: 'Path',
     code: 'Code',
-    more: 'Details',
   },
   me: {
     title: 'Change your password',

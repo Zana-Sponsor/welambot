@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Activity, Bug, ShieldAlert, UserRound } from '../../components/icons'
+import { Activity, Bug, ChevronDown, ShieldAlert, UserRound } from '../../components/icons'
 import { Tabs } from '../../components/ui'
 import { cx } from '../../lib/cx'
 import { admin, type AuditEntry, type LogEvent, type People } from './api'
@@ -44,7 +44,7 @@ function EventList({ kind }: { kind: 'error' | 'security' | 'activity' }) {
   const Icon = ICONS[kind]
   return (
     <Panel qa="admin-log" className="overflow-hidden">
-      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.logs.empty[kind]} emptyBody={a.logs.emptyBody} onRetry={list.reload}>
+      <ListState framed loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.logs.empty[kind]} emptyBody={a.logs.emptyBody} onRetry={list.reload}>
         <ul className="divide-y divide-line">
           {list.items.map((event) => (
             <LogRow
@@ -60,7 +60,7 @@ function EventList({ kind }: { kind: 'error' | 'security' | 'activity' }) {
           ))}
         </ul>
         {list.next && (
-          <div className="px-4 pb-4">
+          <div className="px-5 pb-5">
             <LoadMore next={list.next} busy={list.state === 'more'} onMore={list.more} />
           </div>
         )}
@@ -77,7 +77,7 @@ function AuditList() {
   }, 'audit')
   return (
     <Panel qa="admin-log" className="overflow-hidden">
-      <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.logs.empty.admin} emptyBody={a.logs.emptyBody} onRetry={list.reload}>
+      <ListState framed loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.logs.empty.admin} emptyBody={a.logs.emptyBody} onRetry={list.reload}>
         <ul className="divide-y divide-line">
           {list.items.map((entry) => (
             <LogRow
@@ -93,7 +93,7 @@ function AuditList() {
           ))}
         </ul>
         {list.next && (
-          <div className="px-4 pb-4">
+          <div className="px-5 pb-5">
             <LoadMore next={list.next} busy={list.state === 'more'} onMore={list.more} />
           </div>
         )}
@@ -103,12 +103,12 @@ function AuditList() {
 }
 
 function LogRow({ icon, tone, title, at, who, ip, target, details }: { icon: ReactNode; tone?: 'bad' | 'warn'; title: string; at: string; who: string | null; ip: string | null; target?: string | null; details: ReactNode }) {
-  const a = useAdminText()
   return (
     <li data-qa="log-row">
       <details className="group">
-        <summary className="flex min-h-14 cursor-pointer list-none items-start gap-3 px-4 py-3 transition-colors duration-100 hover:bg-subtle [&::-webkit-details-marker]:hidden">
-          <span aria-hidden="true" className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-subtle" data-round="" data-tone={tone}>
+        <summary className="flex min-h-16 cursor-pointer list-none items-start gap-3 px-5 py-3 transition-colors duration-150 ease-soft hover:bg-subtle [&::-webkit-details-marker]:hidden">
+          {/* Its kind's mark, level with the first line (no circle round it). */}
+          <span aria-hidden="true" className="mt-0.5 inline-flex shrink-0" data-tone={tone}>
             {icon}
           </span>
           {/* Addresses (who, what) have no spaces: they break anywhere rather than widen a phone's page. */}
@@ -139,9 +139,9 @@ function LogRow({ icon, tone, title, at, who, ip, target, details }: { icon: Rea
               )}
             </span>
           </span>
-          <span className="mt-1 shrink-0 text-caption text-accent-text group-open:hidden">{a.logs.more}</span>
+          <ChevronDown size={18} className="mt-0.5 shrink-0 text-icon transition-transform duration-200 ease-soft group-open:rotate-180" />
         </summary>
-        <div className="border-t border-line bg-subtle px-4 py-3">{details}</div>
+        <div className="border-t border-line bg-subtle px-5 py-3">{details}</div>
       </details>
     </li>
   )

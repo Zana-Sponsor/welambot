@@ -166,7 +166,7 @@ export function BackupsSection() {
           <StatusPanel info={info} offline={offline} />
 
           <Panel title={b.imageTitle} qa="backups-images">
-            <div className="flex flex-col gap-4 px-4 py-4 sm:px-5">
+            <div className="flex flex-col gap-4 p-5">
               <p className="text-label text-fg-2">{b.imageText(info.schedule.imageAt, images?.slots ?? 2)}</p>
               {images && !images.ready && <p className="rounded-control bg-warn-tint px-3 py-2.5 text-label text-warn">{b.imagesOff}</p>}
               {images?.ready && images.problem && <p className="rounded-control bg-warn-tint px-3 py-2.5 text-label text-warn">{b.imagesProblem}</p>}
@@ -181,12 +181,9 @@ export function BackupsSection() {
             </div>
             {images?.ready && (
               <ul className="divide-y divide-line border-t border-line">
-                {images.items.length === 0 && <li className="px-4 py-4 text-label text-fg-3 sm:px-5">{b.noImages}</li>}
+                {images.items.length === 0 && <li className="px-5 py-4 text-label text-fg-3">{b.noImages}</li>}
                 {images.items.map((item) => (
-                  <li key={item.id} data-qa="backup-image" data-id={item.id} data-kind={item.kind} className="flex items-center gap-3 px-4 py-3 sm:px-5">
-                    <span aria-hidden="true" className="inline-flex size-10 shrink-0 items-center justify-center rounded-control bg-subtle">
-                      <Server size={20} className="text-icon" />
-                    </span>
+                  <li key={item.id} data-qa="backup-image" data-id={item.id} data-kind={item.kind} className="flex min-h-16 items-center gap-3 px-5 py-3">
                     {/* An image's name has no spaces: it breaks anywhere rather than widen the row. */}
                     <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                       <p className="text-label text-fg">{item.at ? dates.dateTime(item.at) : item.name}</p>
@@ -203,7 +200,7 @@ export function BackupsSection() {
           </Panel>
 
           <Panel title={b.dataTitle} qa="backups-data">
-            <div className="flex flex-col gap-4 px-4 py-4 sm:px-5">
+            <div className="flex flex-col gap-4 p-5">
               <p className="text-label text-fg-2">{b.dataText(info.schedule.backupAt, info.schedule.backupsKept)}</p>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <BusyButton type="button" busy={sending === 'backup'} disabled={blocked} onClick={() => void take('backup')} qa="backups-take-backup">
@@ -214,12 +211,9 @@ export function BackupsSection() {
               </div>
             </div>
             <ul className="divide-y divide-line border-t border-line">
-              {backups.length === 0 && <li className="px-4 py-4 text-label text-fg-3 sm:px-5">{b.noBackups}</li>}
+              {backups.length === 0 && <li className="px-5 py-4 text-label text-fg-3">{b.noBackups}</li>}
               {shownBackups.map((item) => (
-                <li key={item.name} data-qa="backup-data" data-name={item.name} data-kind={item.kind} className="flex items-center gap-3 px-4 py-3 sm:px-5">
-                  <span aria-hidden="true" className="inline-flex size-10 shrink-0 items-center justify-center rounded-control bg-subtle">
-                    <Database size={20} className="text-icon" />
-                  </span>
+                <li key={item.name} data-qa="backup-data" data-name={item.name} data-kind={item.kind} className="flex min-h-16 items-center gap-3 px-5 py-3">
                   <div className="min-w-0 flex-1">
                     <p className="text-label text-fg">{dates.dateTime(item.at)}</p>
                     <p className="mt-0.5 text-caption text-fg-3">
@@ -231,7 +225,7 @@ export function BackupsSection() {
               ))}
             </ul>
             {backups.length > SHOWN && !allBackups && (
-              <div className="border-t border-line px-4 py-3 sm:px-5">
+              <div className="border-t border-line px-5 py-3">
                 <button type="button" onClick={() => setAllBackups(true)} data-qa="backups-show-all" className={buttonClass('ghost')}>
                   {b.showAll(backups.length)}
                 </button>
@@ -302,7 +296,7 @@ function StatusPanel({ info, offline }: { info: Backups; offline: boolean }) {
   const last: OpsDone | null = state.last && isDone(state.last.action) ? state.last : null
   return (
     <Panel qa="backups-status">
-      <div className="flex flex-col gap-3 p-4 sm:p-5">
+      <div className="flex flex-col gap-3 p-5">
         {(running || waiting) && (
           <div className="flex items-center gap-3" data-qa="backups-running" data-action={running?.action ?? waiting?.action}>
             <LoaderMark size={24} />
@@ -317,10 +311,11 @@ function StatusPanel({ info, offline }: { info: Backups; offline: boolean }) {
           </div>
         )}
         {!running && !waiting && last && (
-          <div data-qa="backups-last" data-ok={last.ok ? 'true' : 'false'} data-action={last.action} className="flex flex-wrap items-start gap-3">
+          // The state on its own line, the details under it at the card's full width (never a narrow column beside it).
+          <div data-qa="backups-last" data-ok={last.ok ? 'true' : 'false'} data-action={last.action} className="flex flex-col gap-1.5">
             <StatusPill tone={last.ok ? 'good' : 'bad'}>{last.ok ? b.done[last.action as Done] : b.failed[last.action as Done]}</StatusPill>
             {/* Names and addresses without spaces (an image's, an admin's e-mail) break anywhere rather than widen it. */}
-            <div className="min-w-0 flex-1 text-caption text-fg-3 [overflow-wrap:anywhere]">
+            <div className="min-w-0 text-caption text-fg-3 [overflow-wrap:anywhere]">
               {!last.ok && <p className="text-label text-danger">{b.problems[last.error ?? ''] ?? a.errors.error}</p>}
               <p>
                 {last.finishedAt && <When iso={last.finishedAt} />} · {a.common.by(personName(info.people, last.by, a))}
@@ -339,7 +334,7 @@ function StatusPanel({ info, offline }: { info: Backups; offline: boolean }) {
             </div>
           </div>
         )}
-        <p className="text-caption text-fg-3">
+        <p className={cx('text-caption text-fg-3', (running || waiting || last) && 'border-t border-line pt-3')}>
           {offline ? (
             <span data-qa="backups-offline" className="text-warn">
               {b.reconnecting}

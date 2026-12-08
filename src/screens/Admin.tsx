@@ -362,24 +362,29 @@ function ConsoleNav({ section, user, onSignOut, onClose, titleId }: { section: A
           </div>
         ))}
       </nav>
-      {/* The admin's account, as the customer app shows the Facebook account: name, then language and sign-out. */}
-      <div className="m-3 mt-2 rounded-control border border-line p-3">
-        <div className="flex items-center gap-3">
-          <Avatar name={user.name ?? user.email} size={36} tone={1} />
-          <span className="min-w-0">
+      {/* The admin's account at the sidebar's foot, as the customer app shows its own (a line above it, no box):
+          name and e-mail, then the language and signing out. Where the foot is narrow (the desktop sidebar),
+          signing out is a square (its name for screen readers, and a tooltip), so the language keeps the room for
+          its whole name in every language; where it is wider (the phone's menu), the button says its name. */}
+      <div data-qa="admin-account" className="@container shrink-0 border-t border-line p-3">
+        <div className="flex items-center gap-2.5 px-1">
+          <Avatar name={user.name ?? user.email} size={32} tone={1} />
+          <span className="min-w-0 flex-1">
             <span className="block break-words text-label text-fg">
               <bdi>{user.name ?? user.email}</bdi>
             </span>
-            <span className="block break-words text-caption text-fg-3">
-              <bdi>{a.common.signedInAs(user.email)}</bdi>
-            </span>
+            {user.name && (
+              <span className="block break-words text-caption text-fg-3">
+                <bdi>{user.email}</bdi>
+              </span>
+            )}
           </span>
         </div>
         <div className="mt-3 flex items-center gap-2">
           <LanguageSelect className="min-w-0 flex-1 [&>select]:w-full" />
-          <button type="button" onClick={onSignOut} data-qa="admin-sign-out" className={buttonClass('secondary')}>
+          <button type="button" onClick={onSignOut} title={a.common.signOut} data-qa="admin-sign-out" className={buttonClass('secondary', '@min-[15rem]:w-auto @min-[15rem]:min-w-24 @min-[15rem]:px-4', 'icon')}>
             <LogOut size={18} className="text-icon rtl:-scale-x-100" />
-            {a.common.signOut}
+            <span className="sr-only @min-[15rem]:not-sr-only">{a.common.signOut}</span>
           </button>
         </div>
       </div>

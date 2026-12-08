@@ -3,7 +3,7 @@ import { useSettings } from '../../app/settings'
 import { formatNumber } from '../../i18n'
 import { useState } from 'react'
 import { BrandMark } from '../../components/BrandMark'
-import { CircleCheck, MessageCircle, Power, Server } from '../../components/icons'
+import { ChevronDown } from '../../components/icons'
 import { buttonClass, toast } from '../../components/ui'
 import { cx } from '../../lib/cx'
 import { admin, type FacebookStatus } from './api'
@@ -72,7 +72,7 @@ export function OverviewSection() {
                 </div>
               </section>
               <Panel title={a.overview.week} className="lg:col-span-2" action={<Link to={adminPath('sales')} className="inline-flex h-control items-center text-label text-accent-text hover:underline">{a.overview.seeSales}</Link>}>
-                <div className="px-4 pb-4 sm:px-5">
+                <div className="px-5 pb-5">
                   <DayColumns data={data.sales.byDay} title={a.overview.week} qa="admin-week-chart" />
                 </div>
               </Panel>
@@ -112,43 +112,43 @@ export function OverviewSection() {
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
+              {/* As the server's card beside it: the name and its state on one line, the details under a line. */}
               <Panel qa="admin-app-card">
-                <div className="flex items-start gap-4 p-4 sm:p-5">
-                  <span aria-hidden="true" data-round="" data-tone={data.app.open ? 'good' : 'bad'} className={cx('inline-flex size-control shrink-0 items-center justify-center rounded-full', data.app.open ? 'bg-tint text-accent-text' : 'bg-danger-tint text-danger')}>
-                    <Power size={22} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <h2 className="text-body text-fg">{data.app.open ? a.overview.appOpen : a.overview.appClosed}</h2>
-                    <p className="mt-0.5 text-label text-fg-2">{data.app.open ? a.overview.appOpenText : a.overview.appClosedText}</p>
-                    {!data.app.open && data.app.message && (
-                      <p className="mt-2 border-s-2 border-line-strong ps-3 text-label text-fg">
-                        <bdi>{data.app.message}</bdi>
-                      </p>
-                    )}
-                    {(data.app.paused?.length ?? 0) > 0 && (
-                      <div data-qa="admin-paused-count" className="mt-2">
-                        <StatusPill tone="warn">{a.app.pausedCount(data.app.paused.length)}</StatusPill>
-                      </div>
-                    )}
+                <div className="p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                    <h2 className="text-body text-fg">{a.sections.app}</h2>
+                    <StatusPill tone={data.app.open ? 'good' : 'bad'}>{data.app.open ? a.overview.appOpen : a.overview.appClosed}</StatusPill>
                   </div>
-                  <Link to={adminPath('app')} className={buttonClass('secondary', 'shrink-0')}>
-                    {a.overview.manage}
-                  </Link>
+                  <div className="mt-4 flex flex-col items-start gap-3 border-t border-line pt-4 sm:flex-row sm:gap-4">
+                    <div className="w-full min-w-0 sm:w-auto sm:flex-1">
+                      <p className="text-label text-fg-2">{data.app.open ? a.overview.appOpenText : a.overview.appClosedText}</p>
+                      {!data.app.open && data.app.message && (
+                        <p className="mt-2 border-s-2 border-line-strong ps-3 text-label text-fg">
+                          <bdi>{data.app.message}</bdi>
+                        </p>
+                      )}
+                      {(data.app.paused?.length ?? 0) > 0 && (
+                        <div data-qa="admin-paused-count" className="mt-2">
+                          <StatusPill tone="warn">{a.app.pausedCount(data.app.paused.length)}</StatusPill>
+                        </div>
+                      )}
+                    </div>
+                    <Link to={adminPath('app')} className={buttonClass('secondary', 'shrink-0')}>
+                      {a.overview.manage}
+                    </Link>
+                  </div>
                 </div>
               </Panel>
               <Panel qa="admin-server-card">
-                <div className="flex items-start gap-4 p-4 sm:p-5">
-                  <span aria-hidden="true" data-round="" className="inline-flex size-control shrink-0 items-center justify-center rounded-full bg-subtle text-icon">
-                    <Server size={22} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
+                <div className="p-5">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                       <h2 className="text-body text-fg">{a.overview.server}</h2>
-                      <StatusPill tone={data.server.db === 'up' ? 'good' : 'bad'} icon={data.server.db === 'up' ? CircleCheck : undefined} qa="admin-db-status">
+                      <StatusPill tone={data.server.db === 'up' ? 'good' : 'bad'} qa="admin-db-status">
                         {a.overview.database}: {data.server.db === 'up' ? a.overview.dbUp : a.overview.dbDown}
                       </StatusPill>
                     </div>
-                    <dl className="mt-3 grid grid-cols-3 gap-3">
+                    <dl className="mt-4 grid grid-cols-3 gap-3 border-t border-line pt-4">
                       <div className="min-w-0">
                         <dt className="text-caption text-fg-3">{a.overview.release}</dt>
                         {/* Latin figures kept in their own order, under their label (not pushed to the other edge). */}
@@ -184,7 +184,7 @@ function InstagramLines({ instagram, webhook }: { instagram: NonNullable<Faceboo
   const a = useAdminText()
   const problems = Object.values(instagram.accounts.problems).reduce((n, count) => n + count, 0)
   return (
-    <div data-qa="admin-instagram-lines" className="mt-3 border-t border-line pt-3">
+    <div data-qa="admin-instagram-lines" className="mt-4 border-t border-line pt-4">
       <h3 className="flex items-center gap-2 text-label text-fg">
         <BrandMark brand="instagram" size={18} />
         {a.facebook.instagram}
@@ -241,40 +241,39 @@ function FacebookCard() {
   ]
   return (
     <Panel qa="admin-facebook-card">
-      <div className="flex flex-wrap items-start gap-4 p-4 sm:p-5">
-        <span aria-hidden="true" data-round="" className="inline-flex size-control shrink-0 items-center justify-center rounded-full bg-subtle text-icon">
-          <MessageCircle size={22} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-body text-fg">{a.facebook.title}</h2>
-            <StatusPill tone={tone} icon={tone === 'good' ? CircleCheck : undefined} qa="admin-facebook-status">
-              {label}
-            </StatusPill>
-          </div>
-          <p className="mt-0.5 text-label text-fg-2">{data.ready ? a.facebook.onText : a.facebook.offText}</p>
-          <p className="mt-2 text-label text-fg">
-            {a.facebook.pages(data.pages.connected, data.pages.total)}
-            {problems > 0 && <span className="text-warn"> · {a.facebook.problems(problems)}</span>}
-          </p>
-          <p className="mt-1 text-caption text-fg-3">
-            {a.facebook.config}: <bdi dir="ltr">{data.configId ?? a.facebook.noConfig}</bdi> · Graph <bdi dir="ltr">{data.graphVersion}</bdi>
-          </p>
-          {data.ready && data.webhook?.ok && data.webhook.pageMessages === false && <p className="mt-1 text-caption text-warn">{a.facebook.messagesMissing}</p>}
-          {data.instagram && <InstagramLines instagram={data.instagram} webhook={data.webhook?.instagram ?? null} />}
+      {/* The details at the card's full width; the button under Facebook's own lines, never a column beside them. */}
+      <div className="p-5">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <h2 className="text-body text-fg">{a.facebook.title}</h2>
+          <StatusPill tone={tone} qa="admin-facebook-status">
+            {label}
+          </StatusPill>
         </div>
+        <p className="mt-0.5 text-label text-fg-2">{data.ready ? a.facebook.onText : a.facebook.offText}</p>
+        <p className="mt-2 text-label text-fg">
+          {a.facebook.pages(data.pages.connected, data.pages.total)}
+          {problems > 0 && <span className="text-warn"> · {a.facebook.problems(problems)}</span>}
+        </p>
+        <p className="mt-1 text-caption text-fg-3">
+          {a.facebook.config}: <bdi dir="ltr">{data.configId ?? a.facebook.noConfig}</bdi> · Graph <bdi dir="ltr">{data.graphVersion}</bdi>
+        </p>
+        {data.ready && data.webhook?.ok && data.webhook.pageMessages === false && <p className="mt-1 text-caption text-warn">{a.facebook.messagesMissing}</p>}
         {data.ready && (
-          <button type="button" onClick={() => void resubscribe()} disabled={busy} aria-busy={busy || undefined} data-qa="admin-facebook-subscribe" className={buttonClass('secondary', 'shrink-0')}>
+          <button type="button" onClick={() => void resubscribe()} disabled={busy} aria-busy={busy || undefined} data-qa="admin-facebook-subscribe" className={buttonClass('secondary', 'mt-4')}>
             {a.facebook.resubscribe}
           </button>
         )}
+        {data.instagram && <InstagramLines instagram={data.instagram} webhook={data.webhook?.instagram ?? null} />}
       </div>
-      <div className="border-t border-line px-4 py-3 sm:px-5">
-        <h3 className="text-caption text-fg-3">{a.facebook.addresses}</h3>
-        <dl className="mt-2 grid gap-2">
+      <details data-qa="admin-facebook-addresses" className="group border-t border-line">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-5 text-label text-fg-2 transition-colors duration-150 ease-soft hover:bg-subtle [&::-webkit-details-marker]:hidden">
+          {a.facebook.addresses}
+          <ChevronDown size={18} className="shrink-0 text-icon transition-transform duration-200 ease-soft group-open:rotate-180" />
+        </summary>
+        <dl className="grid gap-3 px-5 pb-5 pt-1">
           {addresses.map(([name, value]) => (
             <div key={name} className="min-w-0">
-              <dt className="text-caption text-fg-2">{name}</dt>
+              <dt className="text-caption text-fg-3">{name}</dt>
               <dd className="mt-0.5 break-all text-label text-fg">
                 <bdi dir="ltr" className="select-all">
                   {value}
@@ -283,7 +282,7 @@ function FacebookCard() {
             </div>
           ))}
         </dl>
-      </div>
+      </details>
     </Panel>
   )
 }

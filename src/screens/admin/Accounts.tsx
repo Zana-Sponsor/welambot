@@ -87,7 +87,13 @@ export function AccountsSection() {
           rowKey={(user) => user.id}
           onOpen={(user) => setOpen(user.id)}
           title={(user) => <bdi>{user.name}</bdi>}
-          sub={(user) => <bdi>{user.email ?? user.phone ?? '—'}</bdi>}
+          sub={(user) => (
+            <>
+              <bdi>{user.email ?? user.phone ?? '—'}</bdi>
+              {user.role === 'super_admin' && <span className="text-accent-text"> · {a.roles.super_admin}</span>}
+            </>
+          )}
+          aside={(user) => <UserStatusPill user={user} />}
           columns={[
             {
               key: 'name',
@@ -125,15 +131,10 @@ export function AccountsSection() {
   )
 }
 
+/** A role is not a state: its word alone, an admin's in blue. */
 export function RolePill({ role }: { role: Role }) {
   const a = useAdminText()
-  return role === 'super_admin' ? (
-    <StatusPill tone="good" icon={null}>
-      {a.roles.super_admin}
-    </StatusPill>
-  ) : (
-    <StatusPill tone="neutral">{a.roles.user}</StatusPill>
-  )
+  return <span className={cx('text-label', role === 'super_admin' ? 'text-accent-text' : 'text-fg-2')}>{role === 'super_admin' ? a.roles.super_admin : a.roles.user}</span>
 }
 
 export function UserStatusPill({ user }: { user: Pick<AdminUser, 'status'> }) {

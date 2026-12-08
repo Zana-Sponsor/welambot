@@ -46,7 +46,7 @@ export function MeSection() {
     <>
       <SectionHeader title={a.sections.me} intro={a.common.signedInAs(me.email)} />
       <Panel title={a.me.title} className="max-w-[560px]">
-        <form onSubmit={submit} data-qa="me-password" className="flex flex-col gap-4 p-4 sm:p-5">
+        <form onSubmit={submit} data-qa="me-password" className="flex flex-col gap-4 p-5">
           <p className="text-label text-fg-2">{a.me.intro}</p>
           {/* The e-mail, for password managers. */}
           <input type="email" autoComplete="username" value={me.email} readOnly hidden />

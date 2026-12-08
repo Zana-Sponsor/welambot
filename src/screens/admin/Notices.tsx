@@ -31,17 +31,20 @@ export function NoticesSection() {
             if (to) list.reload()
           }}
         />
+        {/* As the logs and the backups: rows from edge to edge under the heading, a line between them. */}
         <Panel title={a.notices.history} qa="admin-notices">
-          <div className="p-4 sm:p-5">
-            <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.notices.empty} emptyBody={a.notices.emptyBody} onRetry={list.reload} icon={Megaphone}>
-              <ul className="flex flex-col divide-y divide-line">
-                {list.items.map((notice) => (
-                  <NoticeRow key={notice.id} notice={notice} who={notice.audience === 'all' ? a.notices.toAll : a.notices.toOne(personName(list.people, notice.userId, a))} by={personName(list.people, notice.createdBy, a)} onDeleted={() => list.setItems((items) => items.filter((item) => item.id !== notice.id))} />
-                ))}
-              </ul>
-              <LoadMore next={list.next} busy={list.state === 'more'} onMore={list.more} />
-            </ListState>
-          </div>
+          <ListState framed loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.notices.empty} emptyBody={a.notices.emptyBody} onRetry={list.reload} icon={Megaphone}>
+            <ul className="divide-y divide-line">
+              {list.items.map((notice) => (
+                <NoticeRow key={notice.id} notice={notice} who={notice.audience === 'all' ? a.notices.toAll : a.notices.toOne(personName(list.people, notice.userId, a))} by={personName(list.people, notice.createdBy, a)} onDeleted={() => list.setItems((items) => items.filter((item) => item.id !== notice.id))} />
+              ))}
+            </ul>
+            {list.next && (
+              <div className="px-5 pb-5">
+                <LoadMore next={list.next} busy={list.state === 'more'} onMore={list.more} />
+              </div>
+            )}
+          </ListState>
         </Panel>
       </div>
     </>
@@ -54,7 +57,7 @@ function NoticeRow({ notice, who, by, onDeleted }: { notice: Notice; who: string
   const problem = useProblem()
   const [ask, setAsk] = useState(false)
   return (
-    <li data-qa="notice-row" className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+    <li data-qa="notice-row" className="flex items-start gap-3 px-5 py-4">
       <div className="min-w-0 flex-1">
         <p className="text-label text-fg">
           <bdi>{notice.title}</bdi>
@@ -125,7 +128,7 @@ function Compose({ onSent }: { onSent: (notice: Notice, to: AdminUser | null) =>
 
   return (
     <Panel title={a.notices.compose}>
-      <form onSubmit={submit} data-qa="notice-compose" className="flex flex-col gap-4 p-4 sm:p-5">
+      <form onSubmit={submit} data-qa="notice-compose" className="flex flex-col gap-4 p-5">
         <Segmented
           name="notice-audience"
           legend={a.notices.audience}

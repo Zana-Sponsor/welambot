@@ -6,7 +6,7 @@ import { isUnlimited, packageFromRow, setPackages, UNLIMITED_POSTS, type Package
 import { fetchPackageRows, savePackage, type PackagePatch, type PackageRow } from '../../data/api'
 import { formatNumber } from '../../i18n'
 import { cx } from '../../lib/cx'
-import { badgeOf, cardLines, PackageCard, PackageIcon, perMonthText } from '../packages'
+import { badgeOf, cardLines, PackageCard, perMonthText } from '../packages'
 import { SectionHeader, useConsole } from './kit'
 import { useAdminCore, type AdminCore } from './core-text'
 import { useAdminText } from './text'
@@ -372,7 +372,6 @@ function PackageEditor({
   const { t } = useSettings()
   const core = useAdminCore()
   const free = row.id === 'free'
-  const pkg = packageFromRow(row) as Package
   const name = t.packages[row.id as PackageId]
   const number = (label: string, value: string, key: 'price' | 'postLimit' | 'months' | 'days' | 'salePrice', qa: string) => (
     <Field label={label}>
@@ -402,9 +401,9 @@ function PackageEditor({
   const offerValid = !Number.isNaN(price) && !Number.isNaN(sale) && sale < price
 
   return (
-    <li data-qa="package-editor" data-package={row.id} data-available={draft.enabled} className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
+    <li data-qa="package-editor" data-package={row.id} data-available={draft.enabled} className="rounded-card border border-line bg-surface p-5 shadow-card">
+      {/* Its name and, for a paid one on sale, whether it is the recommended one (no icon: the landing page has those). */}
       <div className="flex min-h-control items-center gap-3">
-        <PackageIcon pkg={{ ...pkg, recommended: !free && draft.enabled && draft.recommended ? true : undefined }} />
         <h3 className="min-w-0 flex-1 text-body text-fg">{name}</h3>
         {!free && draft.enabled && (
           <button type="button" role="checkbox" aria-checked={draft.recommended} onClick={onRecommend} data-qa="admin-recommended" className="-me-2 inline-flex min-h-control items-center gap-2 px-2 text-label text-fg">

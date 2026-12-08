@@ -104,7 +104,7 @@ export function OrdersSection() {
           value={filter}
           onChange={setFilter}
           qa="admin-filter"
-          options={(['pending', 'paid', 'cancelled', 'refunded', 'all'] as const).map((value) => ({ value, label: a.orders.filters[value] }))}
+          options={(['all', 'pending', 'paid', 'cancelled', 'refunded'] as const).map((value) => ({ value, label: a.orders.filters[value] }))}
         />
       </div>
       <ListState loading={list.state === 'loading'} error={list.state === 'failed' ? list.error : null} empty={list.items.length === 0} emptyText={a.common.noResults} emptyBody={a.common.noResultsBody} onRetry={list.reload} icon={Receipt}>
@@ -115,7 +115,17 @@ export function OrdersSection() {
           rowKey={(order) => order.id}
           onOpen={setOpen}
           title={(order) => <bdi>{names.pages[order.pageId]?.name ?? '—'}</bdi>}
-          sub={(order) => <bdi>{personName(names.people, order.userId, a)}</bdi>}
+          sub={(order) => (
+            <>
+              {orderName(order)} · <bdi>{personName(names.people, order.userId, a)}</bdi>
+            </>
+          )}
+          aside={(order) => (
+            <>
+              <bdi className="text-label tabular-nums text-fg">{money(order.amount)}</bdi>
+              <OrderStatusPill status={order.status} />
+            </>
+          )}
           columns={[
             {
               key: 'page',

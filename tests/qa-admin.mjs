@@ -832,6 +832,96 @@ async function backupsFlows() {
       check('…and it opens the menu', (await count(page, '[role=dialog][data-qa="admin-drawer"][data-state=open]')) >= 1)
       await context.close()
     })
+
+    await step('A phone: no squeezed columns (the last backup, Facebook’s card with its button); the filter chips run to the screen’s edges and keep the chosen one in view', async () => {
+      const { context, page } = await openConsole(api, { width: 390, lang: 'ckb', section: 'backups' })
+      // The live server's console once showed the last backup's details as a column one word wide beside its state.
+      await page.locator('[data-qa=backups-last]').waitFor({ timeout: 20000 })
+      await settle(page)
+      const backup = await page.evaluate(() => {
+        const panel = document.querySelector('[data-qa=backups-status] > div')
+        const details = document.querySelector('[data-qa=backups-last] > div')
+        const pad = parseFloat(getComputedStyle(panel).paddingInlineStart) + parseFloat(getComputedStyle(panel).paddingInlineEnd)
+        return { room: Math.round(panel.clientWidth - pad), details: Math.round(details.getBoundingClientRect().width) }
+      })
+      check('Backups: the last action’s details take the card’s full width, under its state', backup.details >= backup.room - 1, JSON.stringify(backup))
+      await shot(page, 'admin-backups-status-390-ckb', false)
+
+      // Facebook ready, as on the live server: its button once squeezed every line into a narrow column beside it.
+      await context.route('**/v1/admin/facebook', (route) =>
+        route.fulfill({
+          json: {
+            ready: true,
+            appId: '1234567890',
+            configId: '987654321012345',
+            graphVersion: 'v27.0',
+            secrets: { appSecret: true, tokenKey: true },
+            addresses: { redirect: 'https://api.welambot.com/v1/auth/facebook/callback', webhook: 'https://api.welambot.com/v1/facebook/webhook', deauthorize: 'https://api.welambot.com/v1/facebook/deauthorize', dataDeletion: 'https://api.welambot.com/v1/facebook/data-deletion' },
+            verifyToken: 'qa-verify-token',
+            webhook: { ok: true, pageMessages: true, instagram: true, at: new Date().toISOString(), error: null },
+            pages: { connected: 6, total: 6, problems: {}, messages: 6 },
+            instagram: { ready: true, configId: '4262234680578916', accounts: { connected: 0, total: 0, problems: {}, messages: 0 } },
+          },
+        }),
+      )
+      await section(page, 'overview', '[data-qa=admin-facebook-subscribe]')
+      await settle(page)
+      const facebook = await page.evaluate(() => {
+        const body = document.querySelector('[data-qa=admin-facebook-card] > div')
+        const pad = parseFloat(getComputedStyle(body).paddingInlineStart) + parseFloat(getComputedStyle(body).paddingInlineEnd)
+        const lines = [...body.querySelectorAll(':scope > p')]
+        const button = document.querySelector('[data-qa=admin-facebook-subscribe]').getBoundingClientRect()
+        return {
+          room: Math.round(body.clientWidth - pad),
+          narrowest: Math.round(Math.min(...lines.map((line) => line.getBoundingClientRect().width))),
+          below: button.top >= lines[lines.length - 1].getBoundingClientRect().bottom - 0.5,
+        }
+      })
+      check('Facebook ready: its lines take the card’s full width; the button sits under them', facebook.narrowest >= facebook.room - 1 && facebook.below, JSON.stringify(facebook))
+      await page.locator('[data-qa=admin-facebook-card]').screenshot({ path: path.join(SHOTS, 'admin-facebook-ready-390-ckb.jpg'), type: 'jpeg', quality: 82 })
+      const app = await page.evaluate(() => {
+        const words = document.querySelector('[data-qa=admin-app-card] p')
+        const link = document.querySelector('[data-qa=admin-app-card] a').getBoundingClientRect()
+        return { below: link.top >= words.getBoundingClientRect().bottom - 0.5 }
+      })
+      check('The app’s card on a phone: its button under its words', app.below, JSON.stringify(app))
+
+      // The chips: from one edge of the screen to the other, the first in line with the page (16px in); the chosen
+      // one (All, first) in full view, and a chip tapped at the far edge scrolled into full view.
+      // Measured at rest: a section comes in with a short slide, the page's content moving with it.
+      await section(page, 'orders', '[data-qa=admin-row]')
+      await settle(page)
+      await shot(page, 'admin-orders-chips-390-ckb', false)
+      const row = () =>
+        page.evaluate(() => {
+          const el = document.querySelector('[data-qa=admin-filter]')
+          const box = el.getBoundingClientRect()
+          const chips = [...el.querySelectorAll('[role=radio]')].map((chip) => {
+            const r = chip.getBoundingClientRect()
+            return { value: chip.dataset.value, checked: chip.getAttribute('aria-checked') === 'true', left: Math.round(r.left), right: Math.round(r.right) }
+          })
+          return { left: Math.round(box.left), right: Math.round(box.right), overflows: el.scrollWidth > el.clientWidth, chips }
+        })
+      const before = await row()
+      const first = before.chips[0]
+      const chosen = before.chips.find((chip) => chip.checked)
+      check(
+        'Orders’ chips: edge to edge, All first and chosen, in line with the page, in full view',
+        before.left === 0 && before.right === 390 && first.value === 'all' && chosen?.value === 'all' && first.right === 390 - 16 && chosen.left >= 16,
+        JSON.stringify(before),
+      )
+      // Tapped where it shows (the mouse, not Playwright's click, which would scroll it into view itself).
+      const last = before.chips[before.chips.length - 1]
+      const target = await page.locator(`[data-qa=admin-filter] [data-value=${last.value}]`).boundingBox()
+      await page.mouse.click((Math.max(target.x, 0) + Math.min(target.x + target.width, 390)) / 2, target.y + target.height / 2)
+      await page.waitForTimeout(400)
+      await settle(page)
+      await page.waitForTimeout(300)
+      const after = await row()
+      const tapped = after.chips.find((chip) => chip.value === last.value)
+      check('A chip tapped at the far edge is scrolled into full view', !before.overflows || (tapped.checked && tapped.left >= 16 - 1 && tapped.right <= 390 - 16 + 1), JSON.stringify({ overflows: before.overflows, tapped }))
+      await context.close()
+    })
   } finally {
     await api.close()
     await world.close()

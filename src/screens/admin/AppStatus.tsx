@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSettings } from '../../app/settings'
 import { BrandMark } from '../../components/BrandMark'
-import { Power, Tag } from '../../components/icons'
+import { Power } from '../../components/icons'
 import { buttonClass, Field, inputClass, Switch, TextArea, toast } from '../../components/ui'
 import { PAUSABLE_SCREENS, type PausableScreen } from '../../data/api'
 import { cx } from '../../lib/cx'
@@ -51,33 +51,24 @@ export function AppSection() {
         {app && (
           <div className="flex max-w-[760px] flex-col gap-4">
             <Panel qa="admin-app-state">
-              <div className="flex flex-wrap items-start gap-4 p-5 sm:p-6">
-                <span aria-hidden="true" data-round="" data-tone={app.open ? 'good' : 'bad'} className={cx('inline-flex size-14 shrink-0 items-center justify-center rounded-full', app.open ? 'bg-tint text-accent-text' : 'bg-danger-tint text-danger')}>
-                  <Power size={28} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-title-sm text-fg">{app.open ? a.app.openTitle : a.app.closedTitle}</h2>
-                    <StatusPill tone={app.open ? 'good' : 'bad'} qa="app-status">
-                      {app.open ? a.status.open : a.status.closed}
-                    </StatusPill>
-                  </div>
-                  <p className="mt-1 text-label text-fg-2">{app.open ? a.app.openText : a.app.closedText}</p>
-                  {!app.open && app.message && (
-                    <p className="mt-3 border-s-2 border-danger ps-3 text-label text-fg">
-                      <bdi>{app.message}</bdi>
-                    </p>
-                  )}
-                  {app.updatedAt && app.updatedBy && (
-                    <p className="mt-3 text-caption text-fg-3">
-                      <bdi>{a.app.lastChange(personName(state.data?.people ?? {}, app.updatedBy, a), dates.dateTime(app.updatedAt))}</bdi>
-                    </p>
-                  )}
-                </div>
+              <div className="p-5">
+                <h2 data-qa="app-status" data-tone={app.open ? 'good' : 'bad'} className="flex items-center gap-2 text-title-sm text-fg">
+                  <span aria-hidden="true" data-round="" className={cx('size-2 shrink-0 rounded-pill', app.open ? 'bg-accent' : 'bg-danger')} />
+                  {app.open ? a.app.openTitle : a.app.closedTitle}
+                </h2>
+                <p className="mt-1 text-label text-fg-2">{app.open ? a.app.openText : a.app.closedText}</p>
+                {!app.open && app.message && (
+                  <p className="mt-3 border-s-2 border-danger ps-3 text-label text-fg">
+                    <bdi>{app.message}</bdi>
+                  </p>
+                )}
+                {app.updatedAt && app.updatedBy && (
+                  <p className="mt-3 text-caption text-fg-3">
+                    <bdi>{a.app.lastChange(personName(state.data?.people ?? {}, app.updatedBy, a), dates.dateTime(app.updatedAt))}</bdi>
+                  </p>
+                )}
               </div>
-            </Panel>
-            <Panel>
-              <div className="flex flex-col gap-4 p-5 sm:p-6">
+              <div className="flex flex-col gap-4 border-t border-line p-5">
                 <Field label={a.app.message} hint={a.app.messageHint}>
                   {({ id, describedBy }) => (
                     <TextArea id={id} maxLength={MESSAGE_MAX} value={message} aria-describedby={describedBy} onChange={(e) => setMessage(e.target.value)} data-qa="app-message" />
@@ -155,17 +146,12 @@ function InstagramPanel({ app, onSaved }: { app: AppState; onSaved: (result: Awa
   return (
     <div className="mt-4 max-w-[760px]">
       <Panel qa="admin-instagram">
-        <div className="flex items-start gap-4 p-5 sm:p-6">
-          <span aria-hidden="true" className="inline-flex size-control shrink-0 items-center justify-center rounded-control bg-subtle">
-            <BrandMark brand="instagram" size={26} />
-          </span>
+        <div className="flex items-start gap-4 p-5">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-body text-fg">{a.app.instagramTitle}</h2>
-              <StatusPill tone={on ? 'good' : 'neutral'} qa="admin-instagram-status">
-                {on ? a.app.on : a.app.off}
-              </StatusPill>
-            </div>
+            <h2 className="flex items-center gap-2 text-body text-fg">
+              <BrandMark brand="instagram" size={20} />
+              {a.app.instagramTitle}
+            </h2>
             <p className="mt-1 text-label text-fg-2">{a.app.instagramText}</p>
           </div>
           <Switch checked={on} onChange={() => void flip()} label={a.app.instagramSwitch} qa="admin-instagram-switch" />
@@ -198,17 +184,9 @@ function WeeklyOffersPanel({ app, onSaved }: { app: AppState; onSaved: (result: 
   return (
     <div className="mt-4 max-w-[760px]">
       <Panel qa="admin-weekly-offers">
-        <div className="flex items-start gap-4 p-5 sm:p-6">
-          <span aria-hidden="true" className="inline-flex size-control shrink-0 items-center justify-center rounded-control bg-tint">
-            <Tag size={22} className="text-icon" />
-          </span>
+        <div className="flex items-start gap-4 p-5">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-body text-fg">{a.app.weeklyTitle}</h2>
-              <StatusPill tone={on ? 'good' : 'neutral'} qa="admin-weekly-status">
-                {on ? a.app.on : a.app.off}
-              </StatusPill>
-            </div>
+            <h2 className="text-body text-fg">{a.app.weeklyTitle}</h2>
             <p className="mt-1 text-label text-fg-2">{a.app.weeklyText}</p>
           </div>
           <Switch checked={on} onChange={() => void flip()} label={a.app.weeklySwitch} qa="admin-weekly-switch" />
@@ -263,18 +241,18 @@ function ScreensPanel({ app, onSaved }: { app: AppState; onSaved: (result: Await
   return (
     <div className="mt-4 max-w-[760px]">
       <Panel title={a.app.screensTitle} qa="admin-screens" action={draft.length > 0 ? <StatusPill tone="warn">{a.app.pausedCount(draft.length)}</StatusPill> : undefined}>
-        <p className="px-4 pt-4 text-label text-fg-2 sm:px-5">{a.app.screensIntro}</p>
+        <p className="px-5 pt-4 text-label text-fg-2">{a.app.screensIntro}</p>
         <ul className="mt-2 divide-y divide-line">
           {PAUSABLE_SCREENS.map((screen) => {
             const item = NAV_ITEMS.find((nav) => nav.key === screen)
             const Icon = item?.icon
             const pause = pauseOf(screen)
             return (
-              <li key={screen} data-qa="admin-screen" data-screen={screen} data-paused={pause ? 'true' : 'false'} className="px-4 py-2.5 sm:px-5">
+              <li key={screen} data-qa="admin-screen" data-screen={screen} data-paused={pause ? 'true' : 'false'} className="px-5 py-2.5">
                 <div className="flex min-h-control items-center gap-3">
                   {Icon && <Icon size={20} className="shrink-0 text-icon" />}
                   <span className="min-w-0 flex-1 break-words text-label text-fg">{t.nav[screen]}</span>
-                  <StatusPill tone={pause ? 'warn' : 'good'}>{pause ? a.app.paused : a.app.working}</StatusPill>
+                  {pause && <StatusPill tone="warn">{a.app.paused}</StatusPill>}
                   <Switch checked={!pause} onChange={() => toggle(screen)} label={a.app.screenOn(t.nav[screen])} qa="admin-screen-switch" />
                 </div>
                 {pause && (
@@ -315,7 +293,7 @@ function ScreensPanel({ app, onSaved }: { app: AppState; onSaved: (result: Await
             )
           })}
         </ul>
-        <div className="flex justify-end border-t border-line px-4 py-3 sm:px-5">
+        <div className="flex justify-end border-t border-line px-5 py-3">
           <BusyButton busy={busy} type="button" onClick={save} disabled={!changed} qa="admin-screens-save">
             {a.app.saveScreens}
           </BusyButton>

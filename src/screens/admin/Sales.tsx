@@ -47,18 +47,18 @@ export function SalesSection() {
               <StatTile label={a.sales.waiting} value={money(data.pending.amount)} sub={a.sales.orders(data.pending.count)} tone={data.pending.count > 0 ? 'warn' : undefined} qa="sales-waiting" />
             </div>
             <Panel title={`${a.sales.byDay} · ${a.sales.days(days)}`}>
-              <div className="px-4 pb-4 sm:px-5">
+              <div className="px-5 pb-5">
                 <DayColumns data={data.byDay} title={a.sales.byDay} qa="admin-sales-chart" />
               </div>
             </Panel>
             <div className="grid gap-4 md:grid-cols-2">
               <Panel title={a.sales.byPackage}>
-                <div className="p-4 sm:p-5">
+                <div className="p-5">
                   <RankBars label={a.sales.byPackage} qa="sales-by-package" rows={data.byPackage.map((row) => ({ ...row, name: t.packages[row.id] }))} />
                 </div>
               </Panel>
               <Panel title={a.sales.byMethod}>
-                <div className="p-4 sm:p-5">
+                <div className="p-5">
                   <RankBars label={a.sales.byMethod} qa="sales-by-method" rows={data.byMethod.map((row) => ({ ...row, name: a.methods[row.id] }))} />
                 </div>
               </Panel>
