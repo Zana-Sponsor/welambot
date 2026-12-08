@@ -1207,7 +1207,9 @@ async function main() {
         fastpay.pay(scan?.orderId ?? '', 15000, 'IQD', '+9647507778899')
         await until('[data-qa=fastpay-result][data-state=paid]', 'paid with the QR', desk.page)
         check('Scanned and paid: the summary finds it by itself', (await paying.store.findOrder(other?.id ?? ''))?.status === 'paid')
-        const badDesk = unexpected(desk.log, [/\.jpg: net::ERR_ABORTED/])
+        // Signed in, the test goes straight on to the order's summary: on a slow machine the browser cancels the
+        // push key the app was still asking for (as the pictures above), which is not a failure.
+        const badDesk = unexpected(desk.log, [/\.jpg: net::ERR_ABORTED/, /\/v1\/push\/key: net::ERR_ABORTED/])
         check('FastPay on a computer: no console errors or failed requests', badDesk.errors.length === 0 && badDesk.failed.length === 0, [...badDesk.errors, ...badDesk.failed].slice(0, 3).join(' | '))
         await desk.context.close()
 
