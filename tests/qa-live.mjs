@@ -684,6 +684,75 @@ async function main() {
       }
     })
 
+    await step('Screens open at once: the button that goes to Facebook busy on the way, the shapes of the posts while they come, the statistics fetched as their link is pointed at', async () => {
+      const { context, page, log } = await openPage({ width: 390, route: '/login', api, waitFor: '[data-qa=login]' })
+      try {
+        await standInFacebook(context)
+        // The way to Facebook and the posts held back a moment, as on a slow line.
+        let holdSignIn = 900
+        await context.route('**/v1/auth/facebook/start**', async (route) => {
+          const wait = holdSignIn
+          holdSignIn = 0
+          if (wait) await new Promise((resolve) => setTimeout(resolve, wait))
+          return route.fallback()
+        })
+        let holdPosts = 1200
+        await context.route(/\/v1\/my\/pages\/[^/]+\/posts(\?|$)/, async (route) => {
+          const wait = route.request().method() === 'GET' ? holdPosts : 0
+          holdPosts = 0
+          if (wait) await new Promise((resolve) => setTimeout(resolve, wait))
+          return route.fallback()
+        })
+        const asked = []
+        page.on('request', (request) => {
+          const days = /\/stats\?days=(\d+)/.exec(request.url())?.[1]
+          if (days) asked.push(Number(days))
+        })
+        // Tapped and looked at a frame later, in one go: once the browser is on its way to Facebook, Playwright
+        // waits for the next page before it looks again. A second tap meanwhile does nothing.
+        const leaving = await page.evaluate(async () => {
+          const button = document.querySelector('[data-qa=facebook-login]')
+          button.click()
+          await new Promise((resolve) => requestAnimationFrame(resolve))
+          const seen = { busy: button.getAttribute('aria-busy'), ring: Boolean(button.querySelector('[data-qa=loader]')), events: getComputedStyle(button).pointerEvents }
+          button.click()
+          return seen
+        })
+        check('On the way to Facebook, its button shows the spinner and takes no second tap', leaving.busy === 'true' && leaving.ring && leaving.events === 'none', JSON.stringify(leaving))
+        await page.waitForURL(`${ctx.BASE}/home`)
+        await page.locator('[data-qa=posts-loading]').waitFor({ timeout: 8000 })
+        const waiting = await page.evaluate(() => {
+          const shapes = document.querySelector('[data-qa=posts-loading]')
+          return { role: shapes?.getAttribute('role') ?? null, cards: shapes?.querySelectorAll(':scope > div').length ?? 0, bones: shapes?.querySelectorAll('.wb-bone').length ?? 0, ring: document.querySelectorAll('[data-qa=home] [data-qa=screen-loader]').length }
+        })
+        await page.locator('[data-qa=post-card]').first().waitFor({ timeout: 8000 })
+        check('Posts on their way from Facebook: the shapes of their cards in their place (no blank, no lone ring), then the posts', waiting.role === 'status' && waiting.cards === 3 && waiting.bones >= 15 && waiting.ring === 0 && (await page.locator('[data-qa=posts-loading]').count()) === 0, JSON.stringify(waiting))
+        // Statistics: pointed at in the menu, their figures are already on their way; the tap opens them.
+        await page.click('[data-qa=menu-button]')
+        await waitOpen(page, 'menu')
+        const link = page.locator(`${dialog('menu')} [data-qa=nav-item][href="/stats"]`)
+        await link.hover()
+        await page.waitForTimeout(500)
+        const ahead = [...asked]
+        await link.click()
+        await page.locator('[data-qa=stats-figures]').waitFor({ timeout: 8000 })
+        await page.waitForTimeout(800)
+        check(
+          'The statistics are asked for as their link is pointed at (before the tap), once; the screen opens with them, then the other period is fetched ahead',
+          JSON.stringify(ahead) === '[30]' && asked.filter((days) => days === 30).length === 1 && asked.includes(7),
+          JSON.stringify({ ahead, asked }),
+        )
+        await page.click('[data-qa=stats-period] [data-value="7"]')
+        await page.waitForURL('**/stats/week')
+        const week = await page.evaluate(() => ({ figures: document.querySelectorAll('[data-qa=stats-figures]').length, shapes: document.querySelectorAll('[data-qa=stats-loading]').length }))
+        check('…so the other period’s tab shows its figures at once (no shapes, no wait)', week.figures === 1 && week.shapes === 0 && asked.filter((days) => days === 7).length === 1, JSON.stringify({ week, asked }))
+        const bad = unexpected(log)
+        check('No console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
+      } finally {
+        await context.close()
+      }
+    })
+
     await step('Notifications on this device: on from the bell; the plan’s news reaches it, encrypted for it; off again, and on signing out', async () => {
       // The browser's side of Web Push, stood in for (a headless browser reaches no push service): a subscription
       // with a real key pair, so what the server sends can be read here as the browser would.
@@ -1484,6 +1553,24 @@ async function main() {
           JSON.stringify(card),
         )
         await shot(page, 'select-page-none')
+        // Its main way goes to Facebook: on the way, the spinner in it, and a second tap does nothing (looked at a
+        // frame after the tap, in one go, as Playwright waits for the next page once the browser is on its way).
+        await context.route('**/v1/auth/facebook/start**', async (route) => {
+          await new Promise((resolve) => setTimeout(resolve, 600))
+          return route.fallback()
+        })
+        const starts = []
+        page.on('request', (request) => request.url().includes('/v1/auth/facebook/start') && starts.push(request.url()))
+        const going = await page.evaluate(async () => {
+          const button = document.querySelector('[data-qa=connect-pages]')
+          button.click()
+          await new Promise((resolve) => requestAnimationFrame(resolve))
+          const seen = { busy: button.getAttribute('aria-busy'), ring: Boolean(button.querySelector('[data-qa=loader]')), events: getComputedStyle(button).pointerEvents }
+          button.click()
+          return seen
+        })
+        await page.waitForTimeout(200)
+        check('“Connect pages” goes to Facebook with the spinner in it, and a second tap does not go again', going.busy === 'true' && going.ring && going.events === 'none' && starts.length === 1, JSON.stringify({ going, starts: starts.length }))
         await context.close()
       } finally {
         graph.person = null

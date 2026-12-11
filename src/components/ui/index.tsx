@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Link } from '../../app/router'
 import { EMPTY } from '../../i18n/empty'
 import { cx } from '../../lib/cx'
+import { MOTION } from '../../lib/motion'
 import { CROWN, PACKAGE_GLYPHS } from '../glyphs'
 import { ArrowLeft, Check, type IconComponent } from '../icons'
 import { Picture } from '../Picture'
@@ -231,7 +232,7 @@ export function Field({ label, hideLabel, hint, error, children }: FieldProps) {
 
 export const inputClass = (invalid?: boolean) =>
   cx(
-    'w-full rounded-control border bg-surface px-3 text-field text-fg placeholder:text-fg-3 transition-[border-color,box-shadow] duration-100',
+    'w-full rounded-control border bg-surface px-3 text-field text-fg placeholder:text-fg-3',
     'focus:border-accent focus:shadow-[0_0_0_3px_var(--c-tint)] focus-visible:outline-offset-0',
     invalid ? 'border-danger' : 'border-line-strong',
   )
@@ -376,7 +377,7 @@ export function Segmented<T extends string>({
           so each part keeps the device's full control height. */}
       <div className="grid h-control overflow-hidden rounded-control bg-surface shadow-[0_0_0_1px_var(--c-line-strong)]" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
         {options.map((option, index) => (
-          <label key={option.value} className={cx('relative block', index > 0 && 'border-s border-line-strong')}>
+          <label key={option.value} className={cx('group relative block', index > 0 && 'border-s border-line-strong')}>
             <input
               type="radio"
               name={name}
@@ -390,8 +391,8 @@ export function Segmented<T extends string>({
               data-qa="segment"
               data-value={option.value}
               className={cx(
-                'flex h-full cursor-pointer items-center justify-center px-2 text-label text-fg-2 transition-colors duration-100',
-                'hover:bg-subtle hover:text-fg peer-checked:bg-tint peer-checked:text-accent-text',
+                'flex h-full cursor-pointer items-center justify-center px-2 text-label text-fg-2',
+                'hover:bg-subtle hover:text-fg group-active:bg-subtle peer-checked:bg-tint peer-checked:text-accent-text',
                 'peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-2 peer-focus-visible:outline-accent',
               )}
             >
@@ -579,13 +580,14 @@ const dismiss = (id: number) => {
 
 /**
  * A short confirmation at the bottom of the screen, read out by screen readers. It rises in and, just before
- * it goes, fades down (index.css, .wb-toast). With an action (such as Undo) it stays a little longer.
+ * it goes, fades down (index.css, .wb-toast; its times in lib/motion.ts). With an action (such as Undo) it stays a
+ * little longer.
  */
 export function toast(text: string, action?: ToastAction) {
   const id = ++toastId
   toasts = [...toasts.slice(-2), { id, text, action }]
   emitToasts()
-  window.setTimeout(() => dismiss(id), action ? 6000 : 3200)
+  window.setTimeout(() => dismiss(id), action ? MOTION.toast.stayLongMs : MOTION.toast.stayMs)
 }
 
 function subscribeToasts(listener: () => void) {

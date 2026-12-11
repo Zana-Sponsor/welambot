@@ -5,6 +5,8 @@
  * shows. One that never became visible (a quick start: it shows only after 350 ms) simply goes.
  */
 
+import { MOTION } from './motion'
+
 let wanted = false
 let holds = 0
 
@@ -25,7 +27,7 @@ function finish(): void {
   boot.style.pointerEvents = 'none'
   boot.removeAttribute('role')
   const remove = () => boot.remove()
-  boot.animate([{ opacity }, { opacity: 0 }], { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'forwards' }).finished.then(remove, remove)
+  boot.animate([{ opacity }, { opacity: 0 }], { duration: MOTION.loaded.ms, easing: MOTION.loaded.easing, fill: 'forwards' }).finished.then(remove, remove)
 }
 
 /** The app is up: the start-up sign fades away, unless the first screen still waits under it (holdBoot). */

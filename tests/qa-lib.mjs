@@ -381,8 +381,12 @@ export function overlayState(page) {
 
 export const clean = (s) => !s.inert && !s.locked && s.dialogs === 0 && s.overlay === null
 
-/** Waits for running transitions and one-shot animations, so colours are measured at rest. */
-export function settle(page) {
+/**
+ * Waits for running transitions and one-shot animations, so colours and sizes are measured at rest: a press let
+ * go first (src/lib/press.ts keeps a quick tap's press a moment, then eases it back).
+ */
+export async function settle(page) {
+  await page.waitForFunction(() => !document.querySelector('[data-pressed]'), null, { timeout: 2000 }).catch(() => {})
   return page.evaluate(() =>
     Promise.all(
       document

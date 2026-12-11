@@ -8,6 +8,7 @@ import { Switch, toast } from '../components/ui'
 import { setAutoLike, togglePost, type Page, type Post } from '../data/store'
 import { parseDate, type Messages } from '../i18n'
 import { cx } from '../lib/cx'
+import { buzz } from '../lib/motion'
 
 /** True for one short animation when a value turns on (not when the card first appears already on). */
 function usePop(on: boolean): [boolean, () => void] {
@@ -68,7 +69,8 @@ export const PostCard = memo(function PostCard({
 
   const onToggle = () => {
     const result = togglePost(post.id)
-    if (result === 'needsTemplate') openOverlay('reply', `${post.id}:activate`)
+    if (result === 'on') buzz('enable')
+    else if (result === 'needsTemplate') openOverlay('reply', `${post.id}:activate`)
     else if (result === 'limit') toast(t.toast.limit)
     else if (result === 'noPlan') toast(t.toast.noPlan)
   }
@@ -104,7 +106,16 @@ export const PostCard = memo(function PostCard({
   const actions: ReactNode = (
     <div className={cx('flex', !hasPicture && 'border-t border-line')}>
       {canLike && (
-        <button type="button" aria-pressed={post.autoLike} onClick={() => setAutoLike(post.id, !post.autoLike)} data-qa="auto-like" className={cx(ACTION, 'flex-1', post.autoLike ? on : off)}>
+        <button
+          type="button"
+          aria-pressed={post.autoLike}
+          onClick={() => {
+            if (!post.autoLike) buzz('enable')
+            setAutoLike(post.id, !post.autoLike)
+          }}
+          data-qa="auto-like"
+          className={cx(ACTION, 'flex-1', post.autoLike ? on : off)}
+        >
           {post.autoLike ? (
             <LikeActive size={18} onAnimationEnd={endLikePop} className={cx('shrink-0 text-accent dark:text-accent-text', likePop && 'animate-pop')} />
           ) : (

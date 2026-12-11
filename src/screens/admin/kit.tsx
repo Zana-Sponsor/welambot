@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useSettings } from '../../app/settings'
-import { LoaderMark, ScreenLoader } from '../../components/Loader'
+import { LoaderMark } from '../../components/Loader'
+import { RowsSkeleton } from '../../components/RowsSkeleton'
 import { Modal, PanelHeader } from '../../components/Overlay'
 import { ScrollText, Search, TriangleAlert, type IconComponent } from '../../components/icons'
 import { buttonClass, EmptyState, Field, inputClass, type ButtonVariant } from '../../components/ui'
@@ -311,7 +312,8 @@ export function ListState({
   children: ReactNode
 }) {
   const a = useAdminText()
-  if (loading) return <ScreenLoader label={a.common.loading} />
+  // The list's rows, shaped, while it loads.
+  if (loading) return <RowsSkeleton label={a.common.loading} mark="square" bare={framed} count={5} qa="admin-loading" />
   if (error) {
     return (
       <div role="alert">
@@ -485,7 +487,7 @@ export function DataTable<T>({
                 data-qa="admin-row"
                 data-id={rowKey(row)}
                 onClick={onOpen ? () => onOpen(row) : undefined}
-                className={cx('border-b border-line last:border-b-0', onOpen && 'cursor-pointer transition-colors duration-100 hover:bg-subtle')}
+                className={cx('border-b border-line last:border-b-0', onOpen && 'cursor-pointer hover:bg-subtle')}
               >
                 {columns.map((column, index) => (
                   <td key={column.key} className={cx('px-4 py-3 align-middle text-fg', column.numeric && 'text-end tabular-nums', column.className)}>

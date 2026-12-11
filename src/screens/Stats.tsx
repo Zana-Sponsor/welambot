@@ -1,12 +1,13 @@
+import { useEffect } from 'react'
 import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { DayChart } from '../components/DayChart'
 import { Info, MessageCircle, MessagesSquare, Send, ThumbsUp, type IconComponent } from '../components/icons'
-import { ScreenLoader } from '../components/Loader'
+import { Bone, SKELETON_CARD } from '../components/Skeleton'
 import { MediaArt } from '../components/MediaArt'
 import { EmptyNote, ScreenHeader, Tabs } from '../components/ui'
 import { selectedPage, useApp, type Post, type Template } from '../data/store'
-import { topicKey, useStats, type PageStats, type StatCounts, type StatsPeriod } from '../data/stats'
+import { prefetchStats, topicKey, useStats, type PageStats, type StatCounts, type StatsPeriod } from '../data/stats'
 import { formatNumber } from '../i18n'
 import { EMPTY } from '../i18n/empty'
 import { statsText } from '../i18n/stats'
@@ -185,17 +186,54 @@ function StatsBody({ stats }: { stats: PageStats }) {
   )
 }
 
+/** The statistics on their way (as Stats draws them): four figures, then the chart's card. */
+function FiguresSkeleton({ label, className }: { label: string; className?: string }) {
+  return (
+    <div role="status" aria-label={label} data-qa="stats-loading" className={cx('flex flex-col gap-4', className)}>
+      <div aria-hidden="true" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div key={index} className={cx('p-4', SKELETON_CARD)}>
+            <span className="flex items-center gap-2.5">
+              <Bone className="size-8 shrink-0 rounded-control" />
+              <Bone className="h-3 w-1/2" />
+            </span>
+            <Bone className="mt-4 h-6 w-2/5" />
+            <Bone className="mt-2 h-3 w-3/5" />
+          </div>
+        ))}
+      </div>
+      <div aria-hidden="true" className={cx('p-4 sm:p-5', SKELETON_CARD)}>
+        <Bone className="h-3.5 w-1/3" />
+        <Bone className="mt-5 h-40 w-full rounded-control" />
+      </div>
+    </div>
+  )
+}
+
 export function StatsScreen({ period }: { period: StatsPeriod }) {
   const { t, lang } = useSettings()
   const w = statsText[lang]
   const app = useApp()
   const { navigate } = useRouterActions()
   const page = selectedPage(app)
-  const { status, stats, retry } = useStats(page?.id ?? '', period, app.posts, app.templates)
+  const { status, stats, before, retry } = useStats(page?.id ?? '', period, app.posts, app.templates)
+  const pageId = page?.id ?? ''
+  // Live: the other period's figures, fetched once these are here (its tab is the likely next tap).
+  useEffect(() => {
+    if (status === 'ready') prefetchStats(pageId, period === 30 ? 7 : 30)
+  }, [status, pageId, period])
   if (!page) return null
 
   let body
-  if (!stats && status === 'loading') body = <ScreenLoader label={t.common.loading} className="mt-5 rounded-card border border-line bg-surface py-16 shadow-card" />
+  // Another period on its way: the figures shown until now stay in view, faded, until it comes; the first time,
+  // the shapes of the figures and the chart.
+  if (!stats && status === 'loading' && before && before.totals.comments > 0)
+    body = (
+      <div aria-busy="true" className="pointer-events-none opacity-50">
+        <StatsBody stats={before} />
+      </div>
+    )
+  else if (!stats && status === 'loading') body = <FiguresSkeleton label={t.common.loading} className="mt-5" />
   else if (!stats) body = <EmptyNote qa="stats-failed" text={EMPTY.statsFailed} retry={{ onClick: retry, qa: 'stats-retry' }} className="mt-5" />
   else if (stats.totals.comments === 0) body = <EmptyNote qa="stats-empty" text={EMPTY.stats} className="mt-5" />
   else body = <StatsBody stats={stats} />

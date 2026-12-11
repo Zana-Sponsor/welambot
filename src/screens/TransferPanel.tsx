@@ -5,6 +5,7 @@ import { Modal, PanelHeader } from '../components/Overlay'
 import { buttonClass, PlanBadge, RadioMark, toast } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
 import { daysUntil, hasActivePaidPlan, planInfo, planKind, selectedPage, transferPlan, useApp, useFreezableApp } from '../data/store'
+import { buzz } from '../lib/motion'
 import { cx } from '../lib/cx'
 import { planLine } from '../lib/plan'
 import { profileText } from '../i18n/profile'
@@ -32,7 +33,10 @@ function TransferContent({ onDone }: { onDone: () => void }) {
     freeze()
     const result = transferPlan(from.id, target.id)
     onDone()
-    if (result === 'ok') toast(t.toast.transferred(target.name))
+    if (result === 'ok') {
+      buzz('save')
+      toast(t.toast.transferred(target.name))
+    }
   }
 
   return (

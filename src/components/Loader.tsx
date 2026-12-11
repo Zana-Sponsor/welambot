@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { cx } from '../lib/cx'
+import { MOTION } from '../lib/motion'
 
 /*
  * The one loading sign, used everywhere something has to wait: a thin ring with a quarter of it drawn in the
@@ -52,7 +53,7 @@ export function ScreenLoader({ label, className }: { label: string; className?: 
       Object.assign(ghost.style, { position: 'fixed', left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`, margin: '0', zIndex: '45', pointerEvents: 'none' })
       document.body.append(ghost)
       const remove = () => ghost.remove()
-      ghost.animate([{ opacity }, { opacity: 0 }], { duration: 180, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'forwards' }).finished.then(remove, remove)
+      ghost.animate([{ opacity }, { opacity: 0 }], { duration: MOTION.loaded.ms, easing: MOTION.loaded.easing, fill: 'forwards' }).finished.then(remove, remove)
     }
   }, [])
   return (

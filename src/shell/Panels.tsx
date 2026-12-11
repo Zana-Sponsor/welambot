@@ -4,6 +4,7 @@ import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
 import { CheckBadge, EmptyNote, PlanBadge, Switch, toast } from '../components/ui'
 import { Plus, X } from '../components/icons'
+import { LoaderMark } from '../components/Loader'
 import { PageAvatar } from '../components/PageAvatar'
 import {
   connectInstagram,
@@ -22,6 +23,8 @@ import { turnPushOff, turnPushOn, usePushState } from '../data/push'
 import { formatNumber, parseDate, type Messages } from '../i18n'
 import { EMPTY } from '../i18n/empty'
 import { cx } from '../lib/cx'
+import { useLeaving } from '../lib/hooks'
+import { buzz } from '../lib/motion'
 import { planLine } from '../lib/plan'
 
 export const PAGES_TITLE_ID = 'pages-title'
@@ -29,21 +32,25 @@ export const NOTIFICATIONS_TITLE_ID = 'notifications-title'
 
 function CloseButton({ onClose, label }: { onClose: () => void; label: string }) {
   return (
-    <button type="button" aria-label={label} onClick={onClose} data-qa="panel-close" className="inline-flex size-control shrink-0 items-center justify-center rounded-control hover:bg-subtle">
+    <button type="button" aria-label={label} onClick={onClose} data-qa="panel-close" className="wb-press inline-flex size-control shrink-0 items-center justify-center rounded-control hover:bg-subtle active:bg-tint">
       <X size={20} className="text-icon" />
     </button>
   )
 }
 
-/** Every page of the account; one click switches the whole app to it. */
+/**
+ * Every page of the account; one click switches the whole app to it. Adding a page or an Instagram account goes
+ * to Meta (live): its row shows the spinner while the browser goes, and takes no second tap.
+ */
 export function PagesList({ onClose }: { onClose?: () => void }) {
   const { t } = useSettings()
   const app = useApp()
   const { closeOverlay } = useRouterActions()
+  const [leaving, leave] = useLeaving<'page' | 'instagram'>()
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-13 shrink-0 items-center gap-2 pe-1.5 ps-4">
+      <div data-grip="" className="flex min-h-13 shrink-0 items-center gap-2 pe-1.5 ps-4">
         <h2 id={PAGES_TITLE_ID} className="min-w-0 flex-1 truncate text-body text-fg">
           {t.pages.title}
         </h2>
@@ -67,7 +74,7 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
                 }
                 closeOverlay()
               }}
-              className={cx('flex min-h-14 items-center gap-3 border-t border-line px-4 py-2 text-start transition-colors duration-100', current ? 'bg-tint' : 'hover:bg-subtle')}
+              className={cx('flex min-h-14 items-center gap-3 border-t border-line px-4 py-2 text-start transition-colors duration-100', current ? 'bg-tint' : 'hover:bg-subtle active:bg-tint')}
             >
               <PageAvatar page={page} size={36} />
               <span className="min-w-0 flex-1">
@@ -87,18 +94,20 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
       <button
         type="button"
         onClick={() => {
+          if (leaving) return
           // Live, more pages come through Facebook's sign-in, where the person chooses them.
           if (__LIVE__) {
-            startSignIn('/home')
+            if (!startSignIn('/home')) leave('page')
             return
           }
           closeOverlay()
           toast(t.toast.reconnected)
         }}
         data-qa="add-page"
-        className={cx('flex min-h-row shrink-0 items-center gap-2 border-t border-line px-4 text-label text-accent-text hover:bg-subtle', !app.instagram && 'pb-[env(safe-area-inset-bottom)]')}
+        aria-busy={leaving === 'page' || undefined}
+        className={cx('flex min-h-row shrink-0 items-center gap-2 border-t border-line px-4 text-label text-accent-text hover:bg-subtle active:bg-tint', !app.instagram && 'pb-[env(safe-area-inset-bottom)]')}
       >
-        <Plus size={18} className="text-icon" />
+        {leaving === 'page' ? <LoaderMark size={18} /> : <Plus size={18} className="text-icon" />}
         {t.pages.add}
       </button>
       {/* Instagram accounts come through Meta's Unified Login (with Instagram, or with Facebook for an
@@ -108,14 +117,16 @@ export function PagesList({ onClose }: { onClose?: () => void }) {
           type="button"
           data-qa="connect-instagram"
           onClick={() => {
+            if (leaving) return
             if (connectInstagram(window.location.pathname)) {
               closeOverlay()
               toast(t.toast.instagramConnected)
-            }
+            } else leave('instagram')
           }}
-          className="flex min-h-row shrink-0 items-center gap-2 border-t border-line px-4 pb-[env(safe-area-inset-bottom)] text-label text-accent-text hover:bg-subtle"
+          aria-busy={leaving === 'instagram' || undefined}
+          className="flex min-h-row shrink-0 items-center gap-2 border-t border-line px-4 pb-[env(safe-area-inset-bottom)] text-label text-accent-text hover:bg-subtle active:bg-tint"
         >
-          <BrandMark brand="instagram" size={18} fallback={<Plus size={18} className="text-icon" />} />
+          {leaving === 'instagram' ? <LoaderMark size={18} /> : <BrandMark brand="instagram" size={18} fallback={<Plus size={18} className="text-icon" />} />}
           {t.pages.addInstagram}
         </button>
       )}
@@ -230,8 +241,10 @@ function PushRow() {
             const result = await turnPushOn(lang)
             setBusy(false)
             // Dismissed (the question closed unanswered): nothing to say.
-            if (result === 'on') toast(t.notifications.pushOnToast)
-            else if (result === 'blocked') toast(t.notifications.pushBlocked)
+            if (result === 'on') {
+              buzz('enable')
+              toast(t.notifications.pushOnToast)
+            } else if (result === 'blocked') toast(t.notifications.pushBlocked)
             else if (result === 'failed') toast(t.notifications.pushFailed)
           }}
         />
@@ -248,12 +261,12 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-14 shrink-0 items-center gap-2 pe-1.5 ps-4">
+      <div data-grip="" className="flex min-h-14 shrink-0 items-center gap-2 pe-1.5 ps-4">
         <h2 id={NOTIFICATIONS_TITLE_ID} className="min-w-0 flex-1 truncate text-title-sm text-fg">
           {t.notifications.title}
         </h2>
         {unread > 0 && (
-          <button type="button" onClick={markAllNoticesRead} data-qa="mark-all-read" className="h-control shrink-0 rounded-control px-3 text-label text-accent-text hover:bg-tint">
+          <button type="button" onClick={markAllNoticesRead} data-qa="mark-all-read" className="wb-press h-control shrink-0 rounded-control px-3 text-label text-accent-text hover:bg-tint active:bg-tint">
             {t.notifications.markAllRead}
           </button>
         )}
@@ -282,7 +295,7 @@ export function NotificationsList({ onClose }: { onClose?: () => void }) {
                     if (page && page.id !== app.selectedPageId) selectPage(page.id)
                     if (to) navigate(to)
                   }}
-                  className={cx('flex w-full items-start gap-3 px-4 py-3.5 text-start transition-colors duration-100', notice.read ? 'hover:bg-subtle' : 'bg-tint')}
+                  className={cx('flex w-full items-start gap-3 px-4 py-3.5 text-start transition-colors duration-100', notice.read ? 'hover:bg-subtle active:bg-tint' : 'bg-tint active:bg-subtle')}
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block text-body text-fg">{text.title}</span>

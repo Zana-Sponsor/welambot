@@ -50,6 +50,7 @@ import {
 } from './qa-lib.mjs'
 import { adminConsoleFlows, adminLayout } from './qa-admin.mjs'
 import { composerDesign, composerFlows, composerStatic, previewMatchesServer, voiceFlows, wavEncoder } from './qa-composer.mjs'
+import { motionFlows } from './qa-motion.mjs'
 import { emptyStates } from './qa-states.mjs'
 
 const MOBILE_WIDTHS = [320, 360, 375, 390, 414, 430, 768]
@@ -166,6 +167,7 @@ async function main() {
     await run('admin', adminConsoleFlows)
     await run('admin-layout', adminLayout)
     await run('history', historyFlows)
+    await run('motion', motionFlows)
     await run('keyboard', keyboardAndA11y)
     await run('resilience', resilience)
     await run('speed', speed)
@@ -691,7 +693,7 @@ async function landingFlows() {
         await context.close()
         continue
       }
-      // It fades away over the app (220 ms), then is gone.
+      // It fades away over the app (200 ms, lib/motion.ts), then is gone.
       const fading = await page.evaluate(() => {
         const box = document.querySelector('.wb-boot')
         return box ? { fades: box.getAnimations().some((a) => !(a instanceof CSSAnimation)), events: getComputedStyle(box).pointerEvents, role: box.getAttribute('role') } : null
@@ -1301,7 +1303,7 @@ async function postsAndReels() {
     )
     check(
       'Choosing another tab, its line glides there from the tab before, then rests under it alone (2px, brand blue)',
-      moving.chosen === 'active' && moving.glides.includes('active') && moving.from === moving.expected && lines.length === 1 && lines[0].value === 'active' && lines[0].transform === 'none' && lines[0].color === 'rgb(0, 90, 238)' && lines[0].height === '2px',
+      moving.chosen === 'active' && moving.glides.includes('active') && Math.abs(parseFloat(moving.from) - parseFloat(moving.expected)) < 0.05 && lines.length === 1 && lines[0].value === 'active' && lines[0].transform === 'none' && lines[0].color === 'rgb(0, 90, 238)' && lines[0].height === '2px',
       JSON.stringify({ moving, lines }),
     )
     const ready = scheduled.find((c) => c.id === 'p1-post-s1')
@@ -1387,6 +1389,8 @@ async function postsAndReels() {
         .catch(() => false)
     }
     const playing = await open()
+    // Measured once it has grown into place (it fades in as it grows a hair, lib/motion.ts).
+    await page.waitForFunction(() => document.querySelector('[role=dialog][data-qa=reel]')?.getAnimations().length === 0, null, { timeout: 2000 }).catch(() => {})
     const view = await page.evaluate(() => {
       const panel = document.querySelector('[role=dialog][data-qa=reel]')
       const video = panel?.querySelector('[data-qa=reel-video]')
@@ -2031,6 +2035,8 @@ async function templateFlows() {
       await page.locator('[data-qa=reply-text] >> nth=1').waitFor()
       await page.click('[data-qa=message-switch]')
       await page.locator('[data-qa=message-text]').waitFor()
+      // Measured once the tick cards pressed have eased back (a pressed card is a hair smaller).
+      await settle(page)
       const others = { wording: await measure('[data-qa=reply-text]', 1), message: await measure('[data-qa=message-text]') }
       await page.fill('[data-qa=message-text]', 'سڵاو، ئەمە نرخەکانە')
       others.written = await measure('[data-qa=message-text]')
@@ -3518,6 +3524,8 @@ async function notificationFlows() {
       const notices = await page.$$eval(`${dialog('notifications')} [data-qa=notification]`, (els) => els.map((el) => el.innerText.replace(/\s+/g, ' ')))
       check(`${width}px: the demo’s four notices, none about an order`, notices.length === 4 && notices.every((notice) => !notice.includes('داواکاری')), notices.join(' | ').slice(0, 200))
       if (width >= 1024) {
+        // Measured at rest: the menu fades in as it drops 4px into place, and the bell eases back from its press.
+        await page.waitForFunction(() => document.querySelector('[data-qa=notifications]').getAnimations().length === 0 && document.querySelector('[data-qa=bell]').getAnimations().length === 0)
         const pos = await page.evaluate(() => {
           const b = document.querySelector('[data-qa=bell]').getBoundingClientRect()
           const p = document.querySelector('[data-qa=notifications]').getBoundingClientRect()
@@ -3588,8 +3596,8 @@ async function menuAndSidebar() {
       const { context, page } = await openPage({ width: 390, lang, route: '/home', session: true })
       await page.click('[data-qa=menu-button]')
       await waitOpen(page, 'menu')
-      // The menu slides in over 320 ms (components/Overlay.tsx): measured once it is in place.
-      await page.waitForTimeout(400)
+      // The menu slides in on the sheets' spring, settled by 420 ms (lib/motion.ts): measured once it is in place.
+      await page.waitForTimeout(500)
       const info = await page.evaluate(() => {
         const panel = document.querySelector('[data-qa=menu]')
         const r = panel.getBoundingClientRect()
@@ -3814,7 +3822,7 @@ async function panelBehaviour() {
       check('Phones: a sheet can be dragged down to close', clean(await overlayState(page)))
       await page.click('[data-qa=bell]')
       await waitOpen(page, 'notifications')
-      const reopened = await page.evaluate(() => document.querySelector('[data-qa=notifications]').style.transform)
+      const reopened = await page.evaluate(() => document.querySelector('[data-qa=notifications]').style.translate)
       check('…and opens normally again after being dragged away', reopened === '', reopened)
       await page.keyboard.press('Escape')
       await waitClosed(page, 'notifications')
@@ -3905,11 +3913,18 @@ async function databaseFlows() {
     await context.close()
   })
 
-  await step('A first visit waits for the prices with the loading sign; out of reach, the built-in prices show', async () => {
+  await step('A first visit waits for the prices with the cards’ shapes; out of reach, the built-in prices show', async () => {
     const slow = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]', db: { delay: 4000 } })
-    const waiting = await slow.page.evaluate(() => Boolean(document.querySelector('#packages [data-qa=screen-loader]')) && !document.querySelector('[data-qa=landing-package]'))
+    const waiting = await slow.page.evaluate(() => {
+      const shapes = document.querySelector('#packages [data-qa=packages-loading]')
+      return { shapes: shapes?.querySelectorAll('.wb-bone').length ?? 0, status: shapes?.getAttribute('role') ?? null, label: shapes?.getAttribute('aria-label') ?? null, cards: document.querySelectorAll('[data-qa=landing-package]').length }
+    })
     await slow.page.locator('[data-qa=landing-package]').first().waitFor({ timeout: 8000 })
-    check('A first visit on a slow line: the loading sign where the prices go, then the cards', waiting, String(waiting))
+    check(
+      'A first visit on a slow line: the shapes of the cards where the prices go (one “Loading…” for screen readers), then the cards',
+      waiting.shapes > 8 && waiting.status === 'status' && waiting.label === 'بار دەکرێت…' && waiting.cards === 0,
+      JSON.stringify(waiting),
+    )
     await slow.context.close()
     const off = await openPage({ width: 390, route: '/', waitFor: '[data-qa=landing]', db: { offline: true } })
     await off.page.locator('[data-qa=landing-package]').first().waitFor({ timeout: 10000 })
@@ -4215,8 +4230,8 @@ async function historyFlows() {
     check('…and everything that was in sight stands exactly where it stood', first?.seen > 20 && first?.missing === 0 && first?.moved === 0, `${first?.seen} in sight, ${first?.missing} missing, ${first?.moved} moved`)
     check(`The move covers the page beside the sidebar (0–${wide}px in Kurdish), under the bar on top and the sidebar`, first?.stage[0] === 0 && first?.stage[1] === wide && first?.stage[2] === '2', JSON.stringify(first?.stage))
     check(
-      'Forward: the new screen and its ground slide in from the side the reading goes to (in Kurdish, the left) over the old one, which drifts a quarter of the way to the right and darkens; 380 ms',
-      first?.nav === 'forward' && px(first.main[0]) === -wide && first.main[1] === 'none' && px(first.ground?.[0]) === -wide && first.old?.[0] === 'none' && px(first.old?.[1]) === drift && JSON.stringify(first.shade) === '["0","0.3"]' && first.lifted === '3' && first.ms === 380,
+      'Forward: the new screen and its ground slide in from the side the reading goes to (in Kurdish, the left) over the old one, which drifts a quarter of the way to the right and darkens; 240 ms, ease-out (lib/motion.ts)',
+      first?.nav === 'forward' && px(first.main[0]) === -wide && first.main[1] === 'none' && px(first.ground?.[0]) === -wide && first.old?.[0] === 'none' && px(first.old?.[1]) === drift && JSON.stringify(first.shade) === '["0","0.3"]' && first.lifted === '3' && first.ms === 240,
       JSON.stringify({ main: first?.main, ground: first?.ground, old: first?.old, shade: first?.shade, lifted: first?.lifted, ms: first?.ms }),
     )
     await desk.page.waitForTimeout(650)
@@ -4243,7 +4258,12 @@ async function historyFlows() {
       const style = getComputedStyle(document.querySelector('main .animate-screen-in'))
       return { animation: style.animationName, opacity: style.opacity, moving: document.querySelector('main').getAnimations().length }
     })
-    check('With reduced motion there is no move: the new screen is simply there', made.length === before && still.animation === 'none' && still.opacity === '1' && still.moving === 0, `${made.length - before} made, ${JSON.stringify(still)}`)
+    const faded = made.at(-1)
+    check(
+      'With reduced motion nothing slides: the screen that leaves fades away over the new one (150 ms), which is simply there',
+      made.length === before + 1 && JSON.stringify(faded?.old) === '["1","0"]' && faded?.main === null && still.animation === 'none' && still.opacity === '1' && still.moving === 0,
+      `${made.length - before} made, ${JSON.stringify({ old: faded?.old, main: faded?.main, ...still })}`,
+    )
     await desk.context.close()
 
     // A phone: screens are reached from the menu; the page still slides, behind it as it closes.
@@ -4376,8 +4396,25 @@ async function keyboardAndA11y() {
     const { context, page } = await openPage({ width: 390, route: '/home', session: true, reducedMotion: 'reduce' })
     await page.click('[data-qa=menu-button]')
     await waitOpen(page, 'menu')
-    const d = await page.evaluate(() => getComputedStyle(document.querySelector('[data-qa=menu]')).transitionDuration)
-    check('With reduced motion, panels appear without sliding', parseFloat(d) <= 0.001, d)
+    // Caught as it opens: in its place from the first frame (nothing slides), fading in over the quick 150 ms.
+    const menu = await page.evaluate(() => {
+      const panel = document.querySelector('[data-qa=menu]')
+      const s = getComputedStyle(panel)
+      return { duration: s.transitionDuration, translate: s.translate, edge: Math.round(innerWidth - panel.getBoundingClientRect().right) }
+    })
+    check('With reduced motion, panels fade in where they stand (no slide)', menu.duration === '0.15s' && menu.translate === 'none' && menu.edge === 0, JSON.stringify(menu))
+    await page.keyboard.press('Escape')
+    await waitClosed(page, 'menu')
+    await page.click('[data-qa=reply-button] >> nth=0')
+    await waitOpen(page, 'reply')
+    const sheet = await page.evaluate(() => {
+      const panel = document.querySelector('[data-qa=reply]')
+      const s = getComputedStyle(panel)
+      return { duration: s.transitionDuration, translate: s.translate, bottom: Math.round(innerHeight - panel.getBoundingClientRect().bottom) }
+    })
+    check('…a bottom sheet too: no rise, a quick fade', sheet.duration === '0.15s' && sheet.translate === 'none' && sheet.bottom === 0, JSON.stringify(sheet))
+    await page.keyboard.press('Escape')
+    await waitClosed(page, 'reply')
     await context.close()
   })
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { usePanel, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { Modal, PanelHeader } from '../components/Overlay'
+import { LoaderMark } from '../components/Loader'
 import { buttonClass, toast } from '../components/ui'
 import { cancelOrder, deleteTemplate, logout, useFreezableApp } from '../data/store'
 import { formatNumber } from '../i18n'
@@ -94,6 +95,7 @@ function ConfirmContent({ kind, id, onClose, onMissing }: { kind: string; id: st
   }, [missing, onMissing])
   if (!view) return null
   const run = () => {
+    if (busy) return
     const waiting = view.run()
     if (!waiting) return
     setBusy(true)
@@ -104,7 +106,9 @@ function ConfirmContent({ kind, id, onClose, onMissing }: { kind: string; id: st
       <PanelHeader id={CONFIRM_TITLE} title={view.title} onClose={onClose} closeLabel={t.common.close} />
       <p className="p-4 text-label text-fg-2">{view.body}</p>
       <div className="flex gap-3 border-t border-line p-4 pb-[max(16px,env(safe-area-inset-bottom))]">
-        <button type="button" onClick={run} disabled={busy} aria-busy={busy} data-qa="confirm-yes" className={buttonClass('destructive', 'flex-1')}>
+        {/* Busy, it keeps its colour and shows the spinner (it takes no second tap). */}
+        <button type="button" onClick={run} aria-busy={busy} data-qa="confirm-yes" className={buttonClass('destructive', 'flex-1')}>
+          {busy && <LoaderMark size={16} inverse />}
           {view.action}
         </button>
         <button type="button" onClick={onClose} disabled={busy} data-qa="confirm-no" className={buttonClass('secondary')}>

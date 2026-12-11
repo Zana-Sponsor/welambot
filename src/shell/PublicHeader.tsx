@@ -49,7 +49,7 @@ export function PublicHeader({
   const { t } = useSettings()
   const scrolled = useScrolled()
   return (
-    <header className={cx('sticky top-0 z-30 transition-[border-color] duration-150', canvas ? 'bg-canvas' : 'bg-bg', scrolled ? 'border-b border-line' : 'border-b border-transparent')}>
+    <header className={cx('sticky top-0 z-30', canvas ? 'bg-canvas' : 'bg-bg', scrolled ? 'border-b border-line' : 'border-b border-transparent')}>
       <div className={cx('mx-auto flex h-14 max-w-[1200px] items-center gap-3 lg:px-8', back ? 'pe-4 ps-1.5' : 'px-4')}>
         {back && <BackButton label={back.label} onClick={back.onClick} className="-me-2" />}
         <Link

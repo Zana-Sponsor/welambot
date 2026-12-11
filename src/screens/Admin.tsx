@@ -272,7 +272,7 @@ function ConsoleBar({ desktop, user, menuOpen, onMenu }: { desktop: boolean; use
   return (
     <header
       data-qa="admin-bar"
-      className={cx('sticky top-0 z-20 bg-canvas pt-[env(safe-area-inset-top)] transition-[border-color] duration-150', scrolled ? 'border-b border-line' : 'border-b border-transparent')}
+      className={cx('sticky top-0 z-20 bg-canvas pt-[env(safe-area-inset-top)]', scrolled ? 'border-b border-line' : 'border-b border-transparent')}
     >
       <div className="mx-auto flex h-13 w-full max-w-[1200px] items-center justify-between px-1.5 lg:px-6">
         {desktop ? (

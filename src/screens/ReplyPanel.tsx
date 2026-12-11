@@ -6,6 +6,7 @@ import { MediaArt } from '../components/MediaArt'
 import { Modal, PanelHeader } from '../components/Overlay'
 import { buttonClass, EmptyNote, RadioMark, toast } from '../components/ui'
 import { assignTemplate, useApp, useFreezableApp, type Post } from '../data/store'
+import { buzz } from '../lib/motion'
 import { EMPTY } from '../i18n/empty'
 import { cx } from '../lib/cx'
 import { postStateLine } from './PostCard'
@@ -54,6 +55,7 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
           onSaved={(template) => {
             setChoice(template.id)
             setMode('pick')
+            buzz('save')
             toast(t.toast.saved)
           }}
         />
@@ -68,7 +70,10 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
     onDone()
     if (result === 'limit') toast(t.toast.limit)
     else if (result === 'noPlan') toast(t.toast.noPlan)
-    else toast(activate && result === 'on' ? t.toast.activated : t.toast.saved)
+    else {
+      buzz(activate && result === 'on' ? 'enable' : 'save')
+      toast(activate && result === 'on' ? t.toast.activated : t.toast.saved)
+    }
   }
 
   const page = app.pages.find((item) => item.id === post.pageId)
@@ -113,7 +118,7 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
               type="button"
               onClick={() => navigate('/templates')}
               data-qa="reply-manage"
-              className="inline-flex h-control shrink-0 items-center rounded-control px-2 text-label text-accent-text transition-colors duration-150 ease-soft hover:bg-tint"
+              className="wb-press inline-flex h-control shrink-0 items-center rounded-control px-2 text-label text-accent-text transition-colors duration-150 ease-soft hover:bg-tint active:bg-tint"
             >
               {t.reply.manage}
             </button>
@@ -154,7 +159,7 @@ function ReplyForm({ post, app, freeze, activate, onDone }: { post: Post; app: R
               type="button"
               onClick={() => setMode('create')}
               data-qa="new-template"
-              className="flex min-h-14 w-full items-center gap-3 border-t border-line bg-surface px-4 text-body text-accent-text transition-colors duration-150 ease-soft hover:bg-tint"
+              className="flex min-h-14 w-full items-center gap-3 border-t border-line bg-surface px-4 text-body text-accent-text transition-colors duration-150 ease-soft hover:bg-tint active:bg-tint"
             >
               {/* The plus in the 22px column of the round marks above. */}
               <span className="inline-flex w-[22px] shrink-0 justify-center">

@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useSettings } from '../app/settings'
 import { Check, ChevronDown, Plus, X } from '../components/icons'
-import { buttonClass, Field, inputClass, Switch, TextArea } from '../components/ui'
+import { buttonClass, Field, inputClass, PRESS, Switch, TextArea } from '../components/ui'
 import { hasActivePaidPlan, saveTemplate, useApp, type ReplyBlock, type Template } from '../data/store'
 import { composerText } from '../i18n/composer'
 import { cx } from '../lib/cx'
@@ -73,7 +73,8 @@ const ROW = 'rounded-control border border-line bg-subtle shadow-row transition-
  */
 function CheckRow({ qa, label, checked, onChange, children }: { qa: string; label: string; checked: boolean; onChange: () => void; children?: ReactNode }) {
   return (
-    <div className={ROW}>
+    // Pressed by its label, the whole card gives way and tints, as everything that can be pressed (lib/press.ts).
+    <div className={cx(ROW, PRESS, 'data-pressed:bg-tint')}>
       {/* 50px and the card's two hairlines: every option card is 52px tall. */}
       <label data-qa={qa} data-checked={checked ? 'true' : 'false'} className="flex min-h-12.5 cursor-pointer items-center gap-3 px-4 py-2.5">
         <input type="checkbox" checked={checked} onChange={onChange} className="peer sr-only" />

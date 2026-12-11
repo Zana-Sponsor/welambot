@@ -77,14 +77,24 @@ const screenReady = (route: Route) => LAZY.find((entry) => entry.name === route.
 /**
  * Fetches the screens that are downloads of their own before they are needed: as soon as a link to one is
  * pointed at, touched or focused, or a few seconds after the app has opened, once the browser is idle (well
- * after the first load, so that stays small).
+ * after the first load, so that stays small). Live, a link to Statistics fetches the page's figures too (once a
+ * minute at most), so the screen opens with them.
  */
-function useScreensAhead() {
+function useScreensAhead(pageId: string | null) {
+  const page = useRef(pageId)
+  useLayoutEffect(() => {
+    page.current = pageId
+  })
   useEffect(() => {
     const intent = (event: Event) => {
       const link = event.target instanceof Element ? event.target.closest('a[href]') : null
       const href = link?.getAttribute('href') ?? ''
       for (const entry of LAZY) if (href.startsWith(entry.prefix)) void entry.screen.fetch()
+      // A block the demo's bundler drops whole.
+      if (__LIVE__ && href.startsWith('/stats') && page.current) {
+        const pageId = page.current
+        void import('../data/stats').then((stats) => stats.prefetchStats(pageId, href.startsWith('/stats/week') ? 7 : 30))
+      }
     }
     // Safari has no requestIdleCallback: there it simply goes after the wait.
     const idle = typeof window.requestIdleCallback === 'function' ? (work: () => void) => window.requestIdleCallback(work, { timeout: 2000 }) : (work: () => void) => work()
@@ -197,11 +207,14 @@ function QaCrash(): null {
 
 /** The screen itself. Memoised, so opening a panel does not re-render the screen behind it. */
 /**
- * Screens whose filters or tabs have their own address stay mounted when only that part changes; so does the
- * templates list under the sheet a new template or an edit opens in.
+ * Screens whose filters or tabs have their own address stay mounted when only that part changes (so switching tabs
+ * fades their content instead of sliding a new page in); so does the templates list under the sheet a new template
+ * or an edit opens in. Plans and its history are two tabs of one screen; an order summary or a purchase's summary is
+ * a page of its own.
  */
 function screenKey(route: Route, path: string): string {
   if (route.name === 'templates' || route.name === 'templateNew' || route.name === 'templateEdit') return 'templates'
+  if (route.name === 'plans') return route.checkout || route.receipt ? path : 'plans'
   return route.name === 'posts' || route.name === 'reels' || route.name === 'home' || route.name === 'stats' ? route.name : path
 }
 
@@ -258,7 +271,7 @@ function AppBar({ isDesktop, bellRef }: { isDesktop: boolean; bellRef: RefObject
   return (
     <header
       data-qa="app-bar"
-      className={cx('sticky top-0 z-20 bg-canvas pt-[env(safe-area-inset-top)] transition-[border-color] duration-150', scrolled ? 'border-b border-line' : 'border-b border-transparent')}
+      className={cx('sticky top-0 z-20 bg-canvas pt-[env(safe-area-inset-top)]', scrolled ? 'border-b border-line' : 'border-b border-transparent')}
     >
       {/* The buttons' icons line up with the content's edges: the bar's padding is the content's, less the
           room around an icon inside its button. */}
@@ -354,7 +367,7 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
   const pageId = app.selectedPageId
   const switcherRef = useRef<HTMLButtonElement>(null)
   const bellRef = useRef<HTMLButtonElement>(null)
-  useScreensAhead()
+  useScreensAhead(pageId)
   // Moving to another screen asks the server again (at most once a minute) whether a screen is paused.
   useEffect(() => refreshCatalog(), [path])
   // The screen shown is the route's, at once. Only when its code has not arrived yet (Plans, opened before

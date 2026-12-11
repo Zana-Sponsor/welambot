@@ -5,8 +5,15 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { loadPackages } from './data/catalog'
 import { logError } from './lib/log'
+import { applyMotion } from './lib/motion'
+import { watchPresses } from './lib/press'
 import { watchForUpdates } from './lib/updates'
 import './styles/index.css'
+
+// The app's motion (lib/motion.ts) as CSS variables, before anything is drawn: every transition reads them. Then
+// the press: whatever is pressed answers the moment a finger lands (lib/press.ts).
+applyMotion()
+watchPresses()
 
 // Marks the QA build so the test run can tell it apart from a production build.
 if (import.meta.env.VITE_QA_HOOKS === 'true') window.__qaErrors ??= []

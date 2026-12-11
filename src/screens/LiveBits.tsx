@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { Clock, ExternalLink, RefreshCw, Send, Wallet, X } from '../components/icons'
-import { LoaderMark, ScreenLoader } from '../components/Loader'
+import { LoaderMark } from '../components/Loader'
+import { PostsSkeleton } from '../components/Skeleton'
 import { buttonClass, CheckBadge, EmptyNote, ResultBanner, type ButtonVariant } from '../components/ui'
 import { cx } from '../lib/cx'
+import { useLeaving } from '../lib/hooks'
 import { TELEGRAM_URL } from '../data/catalog'
 import { checkPayment, connectInstagram, payInApp, payOnline, reloadPosts, startSignIn, useApp, type Page, type Purchase } from '../data/store'
 import { formatNumber, parseDate } from '../i18n'
@@ -19,25 +21,24 @@ import { OrderSteps } from './OrderSteps'
  * waiting for its payment, with the button that pays it online with FastPay.
  */
 
-/** In place of the post list while it comes from Facebook or Instagram, or when it could not be read. */
+/**
+ * In place of the post list while it comes from Facebook or Instagram (its cards' shapes, so the screen is laid out
+ * at once and the posts take the same room), or when it could not be read.
+ */
 export function PostsWaiting({ state, pageId, compact = false }: { state: 'loading' | 'error'; pageId: string; compact?: boolean }) {
   const { t } = useSettings()
-  if (state === 'loading') {
-    return (
-      <div data-qa="posts-loading" className="py-10">
-        <ScreenLoader label={t.common.loading} />
-      </div>
-    )
-  }
+  if (state === 'loading') return <PostsSkeleton label={t.common.loading} count={compact ? 3 : 6} />
   return <EmptyNote qa="posts-failed" text={EMPTY.postsFailed} retry={{ onClick: () => reloadPosts(pageId), qa: 'posts-retry' }} compact={compact} />
 }
 
 /**
  * The page cannot answer: its connection has to be made again (Facebook: a new sign-in; Instagram: Unified
- * Login again), or an Instagram account was connected without the comments permission.
+ * Login again), or an Instagram account was connected without the comments permission. Its button shows the
+ * spinner while the browser goes to Meta, and takes no second tap.
  */
 export function Reconnect({ page }: { page: Page }) {
   const { lang } = useSettings()
+  const [leaving, leave] = useLeaving<'reconnect'>()
   const l = liveText[lang]
   const instagram = page.platform === 'instagram'
   const noComments = instagram && page.problem === 'no_comments'
@@ -53,7 +54,17 @@ export function Reconnect({ page }: { page: Page }) {
         <span className="block text-label text-fg">{title}</span>
         <span className="block text-label text-fg-2">{body}</span>
       </span>
-      <button type="button" onClick={() => (instagram ? connectInstagram('/home') : startSignIn('/home'))} className={buttonClass('primary')}>
+      <button
+        type="button"
+        onClick={() => {
+          if (leaving) return
+          if (!(instagram ? connectInstagram('/home') : startSignIn('/home'))) leave('reconnect')
+        }}
+        data-qa="reconnect-button"
+        aria-busy={leaving !== null || undefined}
+        className={buttonClass('primary')}
+      >
+        {leaving && <LoaderMark size={16} inverse />}
         {l.reconnect}
       </button>
     </section>

@@ -8,7 +8,7 @@ import { Avatar, Card, CheckBadge, ScreenHeader, toast } from '../components/ui'
 import { connectInstagram, startSignIn, useApp, type Page } from '../data/store'
 import { LANG_NAMES, LANGS, type Lang } from '../i18n'
 import { cx } from '../lib/cx'
-import { useIsDesktop } from '../lib/hooks'
+import { useIsDesktop, useLeaving } from '../lib/hooks'
 import { profileText } from '../i18n/profile'
 import { DeleteAccountSheet } from './DeleteAccount'
 import { ActionRow, Languages, Lead, ProfileSection, SunMoon } from './ProfileAccount'
@@ -39,12 +39,19 @@ function AccountSection() {
   const { t, lang } = useSettings()
   const w = profileText[lang]
   const app = useApp()
+  const [leaving, leave] = useLeaving<'reconnect' | 'page' | 'instagram'>()
   if (!app.session) return null
   const allWork = app.pages.every(pageWorks)
-  /** Off to Meta and back to Profile (live); the demo connects at once and says so. */
-  const connect = (instagram: boolean) => {
+  /**
+   * Off to Meta and back to Profile (live: the row shows the spinner while the browser goes, and takes no second
+   * tap); the demo connects at once and says so.
+   */
+  const connect = (row: 'reconnect' | 'page' | 'instagram') => {
+    if (leaving) return
+    const instagram = row === 'instagram'
     const done = instagram ? connectInstagram('/profile') : startSignIn('/profile')
     if (done) toast(instagram ? t.toast.instagramConnected : t.toast.reconnected)
+    else leave(row)
   }
   return (
     <>
@@ -64,8 +71,8 @@ function AccountSection() {
       </ProfileSection>
       <ProfileSection qa="connect-section">
         <div className="py-1">
-          <ActionRow control="reconnect" icon={RefreshCw} title={w.profile.reconnect} arrow onClick={() => connect(false)} />
-          <ActionRow control="profile-add-page" icon={Plus} title={t.pages.add} arrow onClick={() => connect(false)} />
+          <ActionRow control="reconnect" icon={RefreshCw} title={w.profile.reconnect} arrow busy={leaving === 'reconnect'} onClick={() => connect('reconnect')} />
+          <ActionRow control="profile-add-page" icon={Plus} title={t.pages.add} arrow busy={leaving === 'page'} onClick={() => connect('page')} />
           {/* Instagram accounts come through Meta's Unified Login, when this account is offered it. */}
           {app.instagram && (
             <ActionRow
@@ -73,7 +80,8 @@ function AccountSection() {
               mark={<BrandMark brand="instagram" size={20} fallback={<Plus size={20} className="text-icon" />} />}
               title={t.pages.addInstagram}
               arrow
-              onClick={() => connect(true)}
+              busy={leaving === 'instagram'}
+              onClick={() => connect('instagram')}
             />
           )}
         </div>
@@ -112,12 +120,12 @@ function SettingChooser({ anchors }: { anchors: Record<Setting, RefObject<HTMLDi
   }
   const body = (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-13 shrink-0 items-center gap-2 pe-1.5 ps-4">
+      <div data-grip="" className="flex min-h-13 shrink-0 items-center gap-2 pe-1.5 ps-4">
         <h2 id={SETTING_TITLE} className="min-w-0 flex-1 truncate text-body text-fg">
           {which === 'language' ? t.profile.language : w.profile.theme}
         </h2>
         {!desktop && (
-          <button type="button" aria-label={t.common.close} onClick={closeOverlay} data-qa="panel-close" className="inline-flex size-control shrink-0 items-center justify-center rounded-control hover:bg-subtle">
+          <button type="button" aria-label={t.common.close} onClick={closeOverlay} data-qa="panel-close" className="wb-press inline-flex size-control shrink-0 items-center justify-center rounded-control hover:bg-subtle active:bg-tint">
             <X size={20} className="text-icon" />
           </button>
         )}
@@ -135,7 +143,7 @@ function SettingChooser({ anchors }: { anchors: Record<Setting, RefObject<HTMLDi
               data-qa="setting-option"
               data-value={option.value}
               onClick={() => choose(option.value)}
-              className={cx('flex min-h-14 items-center gap-3 border-t border-line px-4 py-2 text-start transition-colors duration-100', on ? 'bg-tint' : 'hover:bg-subtle')}
+              className={cx('flex min-h-14 items-center gap-3 border-t border-line px-4 py-2 text-start transition-colors duration-100', on ? 'bg-tint' : 'hover:bg-subtle active:bg-tint')}
             >
               <span lang={option.lang} className="min-w-0 flex-1 truncate text-label text-fg">
                 {option.label}

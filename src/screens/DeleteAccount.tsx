@@ -60,13 +60,13 @@ function LeaveContent({ busy, setBusy, onBack }: { busy: boolean; setBusy: (busy
           <label
             data-qa="leave-check"
             data-checked={sure ? 'true' : 'false'}
-            className="mt-5 flex min-h-12.5 w-full cursor-pointer items-center gap-3 rounded-control border border-line bg-subtle px-4 py-2.5 shadow-row transition-colors duration-100 hover:border-line-strong"
+            className="wb-press mt-5 flex min-h-12.5 w-full cursor-pointer items-center gap-3 rounded-control border border-line bg-subtle px-4 py-2.5 shadow-row hover:border-line-strong active:bg-tint"
           >
             <input type="checkbox" checked={sure} disabled={busy} onChange={() => setSure((value) => !value)} className="peer sr-only" />
             <span
               aria-hidden="true"
               className={cx(
-                'inline-flex size-5 shrink-0 items-center justify-center rounded-mark border transition-colors duration-150',
+                'inline-flex size-5 shrink-0 items-center justify-center rounded-mark border',
                 'peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent',
                 sure ? 'border-accent bg-accent' : 'border-line-strong bg-surface',
               )}

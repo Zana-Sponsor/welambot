@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { lastMove } from '../app/router'
+import { MOTION, reducedMotion } from '../lib/motion'
 
 /*
  * Moving between screens as the FastPay app does (its video): forward, the new screen slides in from the side the
@@ -11,17 +12,20 @@ import { lastMove } from '../app/router'
  * React has already swapped the screens when the move starts, so the one that leaves is a still copy of what was in
  * sight of it, on a page of its own (outside the app, at the end of <body>): no ids, no test names, no field names,
  * no taps, hidden from screen readers. A copy of a window too full to copy cheaply is skipped (the new screen still
- * slides in). With reduced motion there is no move at all: the new screen is simply there.
+ * slides in). The new screen takes taps from the first frame: nothing waits for a move to end. With reduced motion
+ * nothing slides: the screen that leaves fades away over the new one, as a screen replaced where it stands does.
+ *
+ * Lengths, pace and distances: lib/motion.ts (MOTION.page, MOTION.fade).
  */
 
-/** A move's length and pace: a quick start that settles softly into place, as the video's slides do. */
-const MOVE_MS = 380
-const MOVE_EASING = 'cubic-bezier(0.2, 0, 0, 1)'
+/** A move's length and pace: it leaves quickly and settles softly into place (ease-out). */
+const MOVE_MS = MOTION.page.ms
+const MOVE_EASING = MOTION.page.easing
 /** How far the screen underneath drifts (a share of the page's width), and how dark it gets. */
-const DRIFT = 0.25
-const DIM = 0.3
-/** A screen replaced where it stands fades away over the new one this fast. */
-const FADE_MS = 200
+const DRIFT = MOTION.page.drift
+const DIM = MOTION.page.dim
+/** A screen replaced where it stands (or any screen, with reduced motion) fades away over the new one this fast. */
+const FADE_MS = MOTION.fade.ms
 /** The layers never outlive their move by more than this, however busy the device is. */
 const GRACE_MS = 80
 /** A move counts for the screen that opens this long after it (its code may still have been coming). */
@@ -91,8 +95,6 @@ let pending: Pending | null = null
 /** The move under way, so a tap in the middle of one ends it at once (its layers never pile up). */
 let running: (() => void) | null = null
 
-const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
-
 /** A sheet of the page's size, in its colour (or black, for the shade over a page underneath). */
 function sheet(color: string): HTMLDivElement {
   const el = document.createElement('div')
@@ -132,7 +134,7 @@ function start(p: Pending, opened: boolean) {
   const lifted = way !== 'fade'
 
   if (way === 'fade') {
-    if (old) parts.push(old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: 'ease-out', fill: 'forwards' }))
+    if (old) parts.push(old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: MOTION.fade.easing, fill: 'forwards' }))
   } else if (way === 'forward') {
     // Underneath, the screen before drifts back and darkens; on top, the new page (its ground in the stage, its
     // screen in <main>, above the stage) slides in from the side the reading goes to, the two as one.
@@ -206,7 +208,7 @@ export function ScreenFrame({ children }: { children: ReactNode }) {
       // A screen gone as soon as it came (a redirect, or React's strict mode trying the effect in development)
       // leaves nothing behind.
       if (performance.now() - born < 100) return
-      if (typeof node.animate !== 'function' || reduced() || document.visibilityState !== 'visible') {
+      if (typeof node.animate !== 'function' || document.visibilityState !== 'visible') {
         settle()
         return
       }
@@ -214,7 +216,7 @@ export function ScreenFrame({ children }: { children: ReactNode }) {
       const page = main?.parentElement
       if (!main || !page) return
       const move = lastMove()
-      const way: Way = move && move.path !== bornPath && performance.now() - move.at < MOVE_FRESH_MS ? move.way : 'fade'
+      const way: Way = !reducedMotion() && move && move.path !== bornPath && performance.now() - move.at < MOVE_FRESH_MS ? move.way : 'fade'
       // The page beside the sidebar (the layout's column, less the room it keeps for the sidebar) and its colour.
       const frame = page.getBoundingClientRect()
       const look = getComputedStyle(page)

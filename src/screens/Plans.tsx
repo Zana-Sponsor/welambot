@@ -2,8 +2,9 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { ArrowLeftRight, CalendarPlus, Clock, Receipt, Send, Tag, Wallet } from '../components/icons'
-import { LoaderMark, ScreenLoader } from '../components/Loader'
-import { buttonClass, CARD_PRESS, CheckBadge, EmptyNote, EmptyState, RadioMark, ResultBanner, ScreenHeader, Tabs, toast } from '../components/ui'
+import { LoaderMark } from '../components/Loader'
+import { RowsSkeleton } from '../components/RowsSkeleton'
+import { buttonClass, CheckBadge, EmptyNote, EmptyState, RadioMark, ResultBanner, ScreenHeader, Tabs, toast } from '../components/ui'
 import { findPackage, freeOffer, isUnlimited, onSale, paidPackages, priceOf, saleOf, TELEGRAM_URL, usePackages, type Package, type PackageId } from '../data/catalog'
 import {
   activateFreePlan,
@@ -37,6 +38,7 @@ import { profileText } from '../i18n/profile'
 import { CancelOrderButton, FastpayPanel, FastpayResult, PendingOrder } from './LiveBits'
 import { OrderSteps } from './OrderSteps'
 import { cx } from '../lib/cx'
+import { buzz } from '../lib/motion'
 import { freeMessage, yearMonthDay } from './Home'
 import { TransferPanel } from './TransferPanel'
 import { badgeOf, lengthOf, limitText, limitValue, perMonthText, WasPrice, type BadgeKind } from './packages'
@@ -509,6 +511,7 @@ function ChoosePackage({ page, info, offer, onOfferEnd }: { page: Page; info: Pl
     const pages = app.pages.filter(freeEligible).length
     const result = await activateFreePlan()
     setStarting(false)
+    if (result === 'ok') buzz('enable')
     toast(freeMessage(t, result, pages))
   }
 
@@ -521,8 +524,8 @@ function ChoosePackage({ page, info, offer, onOfferEnd }: { page: Page; info: Pl
         <h2 id="packages-title" className="sr-only">
           {w.plans.choose}
         </h2>
-        {/* A first visit waits for the prices. */}
-        {status === 'loading' && <ScreenLoader label={t.common.loading} className="rounded-card border border-line bg-surface py-10 shadow-card" />}
+        {/* A first visit waits for the prices: the list's rows, shaped, meanwhile. */}
+        {status === 'loading' && <RowsSkeleton label={t.common.loading} qa="packages-loading" />}
         <div
           hidden={status === 'loading'}
           role="radiogroup"
@@ -630,7 +633,7 @@ function History({ purchases }: { purchases: Purchase[] }) {
                 to={`/plans/history/${purchase.id}`}
                 data-qa="history-row"
                 aria-label={w.history.open(name)}
-                className={cx('flex min-h-16 items-center gap-4 px-4 py-3 hover:bg-subtle active:bg-subtle', CARD_PRESS)}
+                className="flex min-h-16 items-center gap-4 px-4 py-3 hover:bg-subtle active:bg-subtle"
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body text-fg">{name}</span>

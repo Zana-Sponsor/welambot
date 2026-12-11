@@ -3,10 +3,11 @@ import { Link, useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
 import { BrandMark } from '../components/BrandMark'
 import { ChevronRight, LogIn, Search } from '../components/icons'
+import { LoaderMark } from '../components/Loader'
 import { Logo } from '../components/Logo'
-import { buttonClass, CARD_PRESS, CheckBadge, EmptyState, PlanBadge } from '../components/ui'
+import { buttonClass, CheckBadge, EmptyState, PlanBadge } from '../components/ui'
 import { PageAvatar } from '../components/PageAvatar'
-import { cx } from '../lib/cx'
+import { useLeaving } from '../lib/hooks'
 import { connectInstagram, planInfo, planKind, selectPage, startSignIn, useApp } from '../data/store'
 import { liveText } from '../i18n/live'
 import { planLine } from '../lib/plan'
@@ -71,7 +72,7 @@ export function LoginScreen() {
             // Facebook's own mark on a white button, as Meta's brand rules show it; the app's one button shape.
             className={buttonClass('secondary', 'mt-6 w-full')}
           >
-            <BrandMark brand="facebook" size={24} fallback={<LogIn size={20} className="shrink-0 text-icon rtl:-scale-x-100" />} />
+            {leaving ? <LoaderMark size={16} /> : <BrandMark brand="facebook" size={24} fallback={<LogIn size={20} className="shrink-0 text-icon rtl:-scale-x-100" />} />}
             {__LIVE__ && leaving ? liveText[lang].opening : t.login.facebook}
           </button>
           <p className="mt-3 text-center text-caption text-fg-3">{t.login.adminNote}</p>
@@ -140,7 +141,7 @@ export function SelectPageScreen() {
                           selectPage(page.id)
                           navigate(safeNext() ?? '/home', { replace: true })
                         }}
-                        className={cx('flex min-h-[72px] w-full items-center gap-3 px-4 py-3 text-start hover:bg-subtle active:bg-tint', CARD_PRESS)}
+                        className="flex min-h-[72px] w-full items-center gap-3 px-4 py-3 text-start hover:bg-subtle active:bg-tint"
                       >
                         <PageAvatar page={page} size={44} />
                         <span className="min-w-0 flex-1">
@@ -174,6 +175,7 @@ export function SelectPageScreen() {
 function NoPages() {
   const { t, lang } = useSettings()
   const app = useApp()
+  const [leaving, leave] = useLeaving<'pages' | 'instagram'>()
   const l = liveText[lang]
   return (
     <section data-qa="no-pages" aria-labelledby="screen-title" className="rounded-panel border border-line bg-surface p-6 text-center shadow-card sm:p-8">
@@ -181,12 +183,25 @@ function NoPages() {
         {l.noPages}
       </h1>
       <p className="mt-2 text-label text-fg-2">{l.noPagesBody}</p>
-      <button type="button" data-qa="connect-pages" onClick={() => startSignIn('/home')} className={buttonClass('primary', 'mt-6 w-full')}>
+      <button
+        type="button"
+        data-qa="connect-pages"
+        onClick={() => !leaving && !startSignIn('/home') && leave('pages')}
+        aria-busy={leaving === 'pages' || undefined}
+        className={buttonClass('primary', 'mt-6 w-full')}
+      >
+        {leaving === 'pages' && <LoaderMark size={16} inverse />}
         {l.connectPages}
       </button>
       {app.instagram && (
-        <button type="button" data-qa="connect-instagram" onClick={() => connectInstagram('/home')} className={buttonClass('secondary', 'mt-3 w-full')}>
-          <BrandMark brand="instagram" size={20} />
+        <button
+          type="button"
+          data-qa="connect-instagram"
+          onClick={() => !leaving && !connectInstagram('/home') && leave('instagram')}
+          aria-busy={leaving === 'instagram' || undefined}
+          className={buttonClass('secondary', 'mt-3 w-full')}
+        >
+          {leaving === 'instagram' ? <LoaderMark size={16} /> : <BrandMark brand="instagram" size={20} />}
           {t.pages.addInstagram}
         </button>
       )}

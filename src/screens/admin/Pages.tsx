@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useSettings } from '../../app/settings'
-import { ScreenLoader } from '../../components/Loader'
+import { RowsSkeleton } from '../../components/RowsSkeleton'
 import { ExternalLink, Plus } from '../../components/icons'
 import { buttonClass, Field, inputClass, Segmented, TextArea, toast } from '../../components/ui'
 import { cx } from '../../lib/cx'
@@ -197,7 +197,7 @@ function PageDialog({ id, onClose, onChanged, onOpenPage }: { id: string | null;
 
   return (
     <FormDialog open={id !== null} onClose={onClose} title={page?.name ?? a.sections.pages} qa="admin-page">
-      {!page && !details.error && <ScreenLoader label={a.common.loading} />}
+      {!page && !details.error && <RowsSkeleton label={a.common.loading} mark="square" count={3} qa="admin-loading" />}
       {details.error && <FormError text={details.error} />}
       {page && details.data && (
         <div className="flex flex-col gap-5">

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSettings } from '../../app/settings'
-import { LoaderMark, ScreenLoader } from '../../components/Loader'
+import { LoaderMark } from '../../components/Loader'
+import { RowsSkeleton } from '../../components/RowsSkeleton'
 import { buttonClass, Field, inputClass, Pill, RadioMark, Switch, toast } from '../../components/ui'
 import { isUnlimited, packageFromRow, setPackages, UNLIMITED_POSTS, type Package, type PackageId } from '../../data/catalog'
 import { fetchPackageRows, savePackage, type PackagePatch, type PackageRow } from '../../data/api'
@@ -235,7 +236,7 @@ function PriceEditor({ onDenied }: { onDenied: () => void }) {
       </p>
     )
   }
-  if (!rows) return <ScreenLoader label={t.common.loading} />
+  if (!rows) return <RowsSkeleton label={t.common.loading} count={4} qa="admin-loading" />
 
   const draftFor = (id: string) => drafts[id] as Draft
   const edit = (id: string, change: Partial<Draft>) => setDrafts((all) => ({ ...all, [id]: { ...(all[id] as Draft), ...change } }))
