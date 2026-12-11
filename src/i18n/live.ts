@@ -98,6 +98,7 @@ const ckb: LiveMessages = {
       too_many_templates: 'گەیشتوویتە زۆرترین ژمارەی قاڵبەکان.',
       not_found: 'ئەمە نەدۆزرایەوە؛ لاپەڕەکە نوێ بکەوە.',
       like_unavailable: 'ئینستاگرام ڕێگەی لایککردنی بۆ ئەم هەژمارە نەداوە.',
+      stale: 'پاشەکەوت نەکرا، چونکە ئەم ڕێکخستنە لە شوێنێکی ترەوە گۆڕدرابوو. ئێستا نوێترین بارەکەی دەبینیت.',
     },
   },
   loginErrors: {
@@ -198,6 +199,7 @@ const ar: LiveMessages = {
       too_many_templates: 'بلغ عدد القوالب الحد الأقصى.',
       not_found: 'لم يُعثر على هذا؛ حدّث الصفحة.',
       like_unavailable: 'لم يسمح إنستغرام بالإعجاب لهذا الحساب.',
+      stale: 'لم يُحفظ، لأن هذا الإعداد تغيّر من مكان آخر. ترى الآن أحدث حالة له.',
     },
   },
   loginErrors: {
@@ -298,6 +300,7 @@ const en: LiveMessages = {
       too_many_templates: 'You have the most templates allowed.',
       not_found: "That wasn't found; reload the page.",
       like_unavailable: "Instagram hasn't allowed likes for this account.",
+      stale: "Not saved, because this setting was changed elsewhere. You're now seeing its latest state.",
     },
   },
   loginErrors: {

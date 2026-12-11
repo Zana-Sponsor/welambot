@@ -491,11 +491,13 @@ describe('plans that end', () => {
     assert.deepEqual(await app.app.sweep.run(), { closed: 0, reminded: 0, posts: 0, media: 0 }, 'once')
   })
 
-  test('a plan that ended long ago is finished quietly (its posts off, no notice)', async () => {
+  test('a plan that ended long ago with no post on is finished quietly (no notice)', async () => {
     const { me, pageId } = await readyToReply()
+    // Posts it would stop are never stopped quietly (posts.test.ts): here none is on.
+    assert.equal((await me.post(`/v1/my/pages/${pageId}/posts/off`)).status, 200)
     const page = await app.store.findPage(pageId)
     await app.store.updatePage(pageId, { plan: { ...(page?.plan as NonNullable<typeof page>['plan'] & object), endsAt: new Date(app.clock.now().getTime() - 20 * 86_400_000) } }, app.clock.now())
-    assert.deepEqual(await app.app.sweep.run(), { closed: 1, reminded: 0, posts: 1, media: 0 })
+    assert.deepEqual(await app.app.sweep.run(), { closed: 1, reminded: 0, posts: 0, media: 0 })
     assert.equal((await me.get('/v1/my/state')).body.notices.length, 0)
   })
 })

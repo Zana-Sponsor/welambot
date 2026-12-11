@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouterActions } from '../app/router'
 import { useSettings } from '../app/settings'
-import { ExternalLink, Heart, HeartActive, MessageCircle, MessageCircleActive, ThumbsUp, ThumbsUpActive } from '../components/icons'
+import { ExternalLink, Heart, HeartActive, Info, MessageCircle, MessageCircleActive, ThumbsUp, ThumbsUpActive } from '../components/icons'
 import { MediaArt } from '../components/MediaArt'
 import { PageAvatar } from '../components/PageAvatar'
 import { Switch, toast } from '../components/ui'
@@ -41,7 +41,8 @@ const ACTION = 'flex h-control min-w-0 items-center justify-center gap-2 px-2 te
 /**
  * One post or reel, laid out as its platform shows it but kept to what matters here, on one 12px grid: the card's
  * sides 12px in. The header (the page's 40px picture, its name over the post's state and date in one quiet grey
- * line, the switch at the end; 12px above and under it); the picture across the card (a Facebook post of words
+ * line, the switch at the end; 12px above and under it); while Welambot (not its owner) has its replies off, why
+ * and what to do, in a quiet line under the header; the picture across the card (a Facebook post of words
  * alone has none); then, where the platform has like, comment and share, this app's own three: comment likes on or
  * off in one click, the replies (one click away), and the post itself on the platform. The post's words and its
  * template are not shown (the words still name the picture and the switch for screen readers). Instagram: the
@@ -62,6 +63,8 @@ export const PostCard = memo(function PostCard({
   const { state, when } = postStateLine(t, post)
   const [likePop, endLikePop] = usePop(post.autoLike)
   const [replyPop, endReplyPop] = usePop(post.active)
+  // Why Welambot turned its replies off (its plan ended, its template was deleted, its page has no plan), while off.
+  const offReason = !post.active && post.offReason ? post.offReason : null
 
   const onToggle = () => {
     const result = togglePost(post.id)
@@ -161,6 +164,12 @@ export const PostCard = memo(function PostCard({
         </div>
         <Switch checked={post.active} onChange={onToggle} label={`${t.card.toggle}: ${post.caption}`} qa="post-switch" />
       </header>
+      {offReason && (
+        <p data-qa="post-off-reason" data-reason={offReason} className="mx-3 mb-3 flex items-start gap-2 rounded-control bg-subtle px-3 py-2 text-caption text-fg-2">
+          <Info size={16} className="mt-0.5 shrink-0 text-icon" />
+          <span>{t.card.offReasons[offReason]}</span>
+        </p>
+      )}
       {picture}
       {actions}
     </article>

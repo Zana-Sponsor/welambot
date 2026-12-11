@@ -20,7 +20,11 @@ import type {
   PageStatus,
   PaymentMethod,
   Platform,
+  PostChangeSource,
+  PostOffReason,
   PostSetting,
+  PostSwitch,
+  PostVersions,
   PushKeys,
   PushSubscription,
   ReplyJob,
@@ -33,6 +37,7 @@ import type {
   User,
   UserStatus,
 } from './types.ts'
+import { POST_SWITCHES } from './types.ts'
 import { withParts } from './answers.ts'
 import { erbilDay } from './time.ts'
 
@@ -244,15 +249,30 @@ export interface Store {
 
   listPostSettings(pageId: string): Promise<PostSetting[]>
   findPostSetting(pageId: string, postId: string): Promise<PostSetting | null>
-  /** Adds the setting, or replaces the one with its id. */
+  /** Adds the setting, or replaces the one with its id (how tests make one; changes go through changePostSetting). */
   savePostSetting(setting: PostSetting): Promise<void>
+  /**
+   * Changes some of a post's settings in one step, and only those: while each of its settings still has the
+   * version `expected` gives it (none changed since it was read), the ones in the change take their new values and
+   * go up a version. A post with no record yet gets `fresh` first. Returns the record after, or null when a setting
+   * changed meanwhile (then nothing is saved).
+   */
+  changePostSetting(fresh: PostSetting, change: PostChange, expected: PostVersions, now: Date): Promise<PostSetting | null>
   countActivePosts(pageId: string): Promise<number>
   /** How many of the page's posts were turned on before `activatedAt` (and still are). */
   countActivatedBefore(pageId: string, activatedAt: Date): Promise<number>
-  /** Turns off the posts that use the template, and takes it off them. Returns how many changed. */
-  releaseTemplate(templateId: string, now: Date): Promise<number>
-  /** Turns off every post of the page. Returns how many were on. */
-  deactivatePosts(pageId: string, now: Date): Promise<number>
+  /**
+   * Takes the template off the posts that use it, each in one step (templateReleased: replies that were on go off,
+   * with the reason). Returns the posts changed.
+   */
+  releaseTemplate(templateId: string, now: Date): Promise<PostSettingChange[]>
+  /**
+   * Turns off the replies of every post of the page that has them on, each in one step (switchedOff), with the
+   * reason shown on it (null: its owner did it). Returns the posts turned off.
+   */
+  deactivatePosts(pageId: string, reason: PostOffReason | null, now: Date): Promise<PostSettingChange[]>
+  /** Pages with a post whose replies are on while their record says outright (null) that they have no plan; at most `limit`. */
+  listPlanlessWithActivePosts(limit: number): Promise<string[]>
 
   /** False when there is already a job for that comment. */
   addReplyJob(job: ReplyJob): Promise<boolean>
@@ -331,6 +351,62 @@ export function defined<T extends object>(value: T): Partial<T> {
 export function planState(page: Pick<Page, 'plan'>, now: Date): PlanState {
   if (!page.plan) return 'none'
   return page.plan.endsAt > now ? 'active' : 'expired'
+}
+
+/**
+ * A change to some of a post's settings (Store.changePostSetting): `set`, the settings that change and their new
+ * values (each goes up a version); with them, when its replies were turned on, why they went off (null: no
+ * reason to show), and the post as just seen on Facebook or Instagram.
+ */
+export interface PostChange {
+  set: Partial<Pick<PostSetting, PostSwitch>>
+  activatedAt?: Date
+  offReason?: PostOffReason | null
+  seen?: Pick<PostSetting, 'caption' | 'image' | 'link' | 'reel' | 'postedAt'>
+}
+
+/** A post's record just before a change and just after it. */
+export interface PostSettingChange {
+  before: PostSetting
+  after: PostSetting
+}
+
+/** Each setting's version (missing, as in records saved before versions: 0). */
+export function versionsOf(setting: Pick<PostSetting, 'versions'> | null): PostVersions {
+  const versions = setting?.versions ?? {}
+  return { active: versions.active ?? 0, autoLike: versions.autoLike ?? 0, templateId: versions.templateId ?? 0 }
+}
+
+/** A post whose replies were on, after they are turned off (for `reason`; null: by its owner). */
+export function switchedOff(was: PostSetting, reason: PostOffReason | null, now: Date): PostSetting {
+  const versions = versionsOf(was)
+  return { ...was, active: false, offReason: reason, versions: { ...versions, active: versions.active + 1 }, updatedAt: now }
+}
+
+/** A post that used a deleted template, after it is taken off (its replies, if they were on, turned off with the reason). */
+export function templateReleased(was: PostSetting, now: Date): PostSetting {
+  const versions = versionsOf(was)
+  return was.active
+    ? { ...was, templateId: null, active: false, offReason: 'template_deleted', versions: { ...versions, templateId: versions.templateId + 1, active: versions.active + 1 }, updatedAt: now }
+    : { ...was, templateId: null, versions: { ...versions, templateId: versions.templateId + 1 }, updatedAt: now }
+}
+
+/**
+ * The log's details for changes to posts' settings: one entry per setting that changed, with what made the change
+ * and, for replies Welambot turned off, why.
+ */
+export function postChangeDetails(changes: readonly PostSettingChange[], source: PostChangeSource): Record<string, unknown>[] {
+  return changes.flatMap(({ before, after }) =>
+    POST_SWITCHES.filter((field) => before[field] !== after[field]).map((field) => ({
+      pageId: after.pageId,
+      postId: after.postId,
+      field,
+      from: before[field],
+      to: after[field],
+      source,
+      ...(field === 'active' && !after.active && after.offReason ? { reason: after.offReason } : {}),
+    })),
+  )
 }
 
 const includes = (value: string | null | undefined, q: string) => Boolean(value && value.toLowerCase().includes(q.toLowerCase()))
@@ -845,6 +921,19 @@ export class MemoryStore implements Store {
     this.postSettings.set(setting.id, copy(setting))
   }
 
+  async changePostSetting(fresh: PostSetting, change: PostChange, expected: PostVersions, now: Date): Promise<PostSetting | null> {
+    const current = this.postSettings.get(fresh.id) ?? copy(fresh)
+    const versions = versionsOf(current)
+    if (POST_SWITCHES.some((key) => versions[key] !== expected[key])) return null
+    const set = defined(change.set)
+    const next: PostSetting = { ...current, ...set, ...(change.seen ?? {}), updatedAt: now, versions: { ...versions } }
+    for (const key of Object.keys(set) as PostSwitch[]) next.versions = { ...next.versions, [key]: versions[key] + 1 }
+    if (change.activatedAt !== undefined) next.activatedAt = change.activatedAt
+    if (change.offReason !== undefined) next.offReason = change.offReason
+    this.postSettings.set(next.id, copy(next))
+    return copy(next)
+  }
+
   async countActivePosts(pageId: string): Promise<number> {
     return [...this.postSettings.values()].filter((setting) => setting.pageId === pageId && setting.active).length
   }
@@ -855,24 +944,31 @@ export class MemoryStore implements Store {
     ).length
   }
 
-  async releaseTemplate(templateId: string, now: Date): Promise<number> {
-    let changed = 0
-    for (const setting of this.postSettings.values()) {
+  async releaseTemplate(templateId: string, now: Date): Promise<PostSettingChange[]> {
+    const changes: PostSettingChange[] = []
+    for (const setting of [...this.postSettings.values()]) {
       if (setting.templateId !== templateId) continue
-      Object.assign(setting, { templateId: null, active: false, updatedAt: now })
-      changed += 1
+      const after = templateReleased(setting, now)
+      this.postSettings.set(setting.id, copy(after))
+      changes.push({ before: copy(setting), after })
     }
-    return changed
+    return changes
   }
 
-  async deactivatePosts(pageId: string, now: Date): Promise<number> {
-    let changed = 0
-    for (const setting of this.postSettings.values()) {
+  async deactivatePosts(pageId: string, reason: PostOffReason | null, now: Date): Promise<PostSettingChange[]> {
+    const changes: PostSettingChange[] = []
+    for (const setting of [...this.postSettings.values()]) {
       if (setting.pageId !== pageId || !setting.active) continue
-      Object.assign(setting, { active: false, updatedAt: now })
-      changed += 1
+      const after = switchedOff(setting, reason, now)
+      this.postSettings.set(setting.id, copy(after))
+      changes.push({ before: copy(setting), after })
     }
-    return changed
+    return changes
+  }
+
+  async listPlanlessWithActivePosts(limit: number): Promise<string[]> {
+    const ids = new Set([...this.postSettings.values()].filter((setting) => setting.active).map((setting) => setting.pageId))
+    return [...ids].filter((id) => this.pages.get(id)?.plan === null).slice(0, limit)
   }
 
   async addReplyJob(job: ReplyJob): Promise<boolean> {

@@ -160,6 +160,11 @@ export interface Messages {
     /** The reel player, while the reel's video is fetched, and when it cannot play. */
     reelLoading: string
     reelFailed: string
+    /**
+     * Under a post whose replies Welambot turned off (not its owner), until they are turned on again: why, and what
+     * to do. Its plan ended, its template was deleted, its page has no plan.
+     */
+    offReasons: { plan_ended: string; template_deleted: string; no_plan: string }
   }
   toast: {
     activated: string

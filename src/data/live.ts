@@ -1,6 +1,7 @@
 import { ApiError, apiCall, apiUpload, API_URL } from './api'
 import { isPackageId, type PackageId } from './catalog'
-import type { Notice, Page, Post, Purchase, SpecialOffer, Template, TemplateMedia } from './demo'
+import type { Notice, Page, Post, PostOffReason, Purchase, SpecialOffer, Template, TemplateMedia } from './demo'
+import { createPostSync, type ServerPostSwitches, type ServerSwitches } from './post-sync'
 import { turnPushOff } from './push'
 import { normalizeTemplate, type RawTemplate } from './template'
 import type { AppState } from './store'
@@ -9,7 +10,8 @@ import type { AppState } from './store'
  * The app on Welambot's server (the production build; QA builds keep the demo in the browser). Sign-in is
  * Facebook's, through the API; then one request brings the account, pages, templates, purchases and
  * notices, and each page's posts come when the page is opened. Changes show at once and are saved in the
- * background; if the server refuses one, it is undone and the reason shows (store.ts: syncError).
+ * background; if the server refuses one, it is undone and the reason shows (store.ts: syncError). A post's
+ * settings are saved in turn and taken from the server by version (post-sync.ts).
  */
 
 export interface LiveHost {
@@ -68,16 +70,13 @@ interface ApiNotice {
   body: string
   createdAt: string
 }
-interface ApiPost {
+interface ApiPost extends ServerSwitches {
   id: string
   type: 'post' | 'reel'
   caption: string
   date: string | null
   image: string | null
   link: string | null
-  active: boolean
-  autoLike: boolean
-  templateId: string | null
 }
 interface ApiState {
   /** `picture`: the address on the API that leads to the person's Facebook profile picture. */
@@ -176,6 +175,8 @@ function toOffers(offers: ApiOffer[] | undefined): SpecialOffer[] {
   })
 }
 
+const OFF_REASONS: readonly PostOffReason[] = ['plan_ended', 'template_deleted', 'no_plan']
+
 function toPost(pageId: string, post: ApiPost): Post {
   return {
     id: post.id,
@@ -188,6 +189,8 @@ function toPost(pageId: string, post: ApiPost): Post {
     templateId: post.templateId,
     image: post.image,
     link: post.link,
+    // Why Welambot turned its replies off (older servers: no word).
+    offReason: OFF_REASONS.find((reason) => reason === post.offReason) ?? null,
   }
 }
 
@@ -255,6 +258,8 @@ export function createLive(host: LiveHost) {
     host.set({ syncError: { code, at: Date.now() } })
   }
 
+  const sync = createPostSync({ posts: () => host.get().posts, setPosts: (posts) => host.set({ posts }), resolveId, fail })
+
   function apply(data: ApiState) {
     if (!data.user) {
       host.set({ status: 'ready', session: null })
@@ -298,35 +303,28 @@ export function createLive(host: LiveHost) {
     }
   }
 
-  async function loadPosts(pageId: string, fresh = false): Promise<void> {
+  /**
+   * A page's posts from the server (`fresh`: Meta read again too). Each post's settings are taken by version, with
+   * the taps under way kept (post-sync.ts). `quiet`: read again in the background (a plan changed), with no
+   * loading state and no message if it fails.
+   */
+  async function loadPosts(pageId: string, fresh = false, quiet = false): Promise<void> {
     const state = host.get()
-    if (!fresh && state.postsFor[pageId] === 'ready') return
-    host.set({ postsFor: { ...state.postsFor, [pageId]: 'loading' } })
+    if (!fresh && !quiet && state.postsFor[pageId] === 'ready') return
+    if (!quiet) host.set({ postsFor: { ...state.postsFor, [pageId]: 'loading' } })
     try {
       const { posts } = await apiCall<{ posts: ApiPost[] }>(`/v1/my/pages/${encodeURIComponent(pageId)}/posts${fresh ? '?fresh=1' : ''}`, { timeout: 20000 })
       const now = host.get()
       host.set({
-        posts: [...now.posts.filter((post) => post.pageId !== pageId), ...posts.map((post) => toPost(pageId, post))],
+        posts: [...now.posts.filter((post) => post.pageId !== pageId), ...sync.loaded(posts.map((post) => ({ post: toPost(pageId, post), data: post })))],
         postsFor: { ...now.postsFor, [pageId]: 'ready' },
       })
     } catch (error) {
+      if (quiet) return
       host.set({ postsFor: { ...host.get().postsFor, [pageId]: 'error' } })
       const code = codeOf(error)
       if (code === 'page_not_connected') host.set({ pages: host.get().pages.map((page) => (page.id === pageId ? { ...page, connected: false } : page)) })
       else fail(error)
-    }
-  }
-
-  /** Saves a post's switch, like or template; the server's answer is kept, a refusal undone. */
-  async function savePost(post: Post, change: { active?: boolean; autoLike?: boolean; templateId?: string | null }, before: Post): Promise<void> {
-    try {
-      const body = { ...change, ...(change.templateId !== undefined ? { templateId: await resolveId(change.templateId) } : {}) }
-      const { post: saved } = await apiCall<{ post: ApiPost }>(`/v1/my/pages/${encodeURIComponent(post.pageId)}/posts/${encodeURIComponent(post.id)}`, { method: 'PUT', body })
-      const fresh = toPost(post.pageId, saved)
-      host.set({ posts: host.get().posts.map((p) => (p.id === post.id ? { ...p, active: fresh.active, autoLike: fresh.autoLike, templateId: fresh.templateId } : p)) })
-    } catch (error) {
-      host.set({ posts: host.get().posts.map((p) => (p.id === post.id ? before : p)) })
-      fail(error)
     }
   }
 
@@ -385,14 +383,31 @@ export function createLive(host: LiveHost) {
     })
   }
 
-  function deleteTemplate(id: string): void {
+  /**
+   * Deletes a template; the posts that used it (`postIds`, shown off and without it already) take their settings
+   * from the server's answer. If it fails, they go back and everything is read again.
+   */
+  function deleteTemplate(id: string, postIds: readonly string[]): void {
+    sync.hold(postIds, ['active', 'templateId'])
     void resolveId(id)
-      .then((realId) => apiCall(`/v1/my/templates/${encodeURIComponent(realId ?? '')}`, { method: 'DELETE' }))
-      .catch(fail)
+      .then((realId) => apiCall<{ posts?: ServerPostSwitches[] }>(`/v1/my/templates/${encodeURIComponent(realId ?? '')}`, { method: 'DELETE' }))
+      .then((answer) => sync.release(postIds, ['active', 'templateId'], answer?.posts))
+      .catch((error: unknown) => {
+        sync.release(postIds, ['active', 'templateId'])
+        fail(error)
+        void boot()
+      })
   }
 
-  function pageOff(pageId: string): void {
-    apiCall(`/v1/my/pages/${encodeURIComponent(pageId)}/posts/off`, { method: 'POST' }).catch(fail)
+  /** Turns off every post of the page (`ids`: those on, shown off already); if it fails, they go back. */
+  function pageOff(pageId: string, ids: readonly string[]): void {
+    sync.hold(ids, ['active'])
+    apiCall<{ posts?: ServerPostSwitches[] }>(`/v1/my/pages/${encodeURIComponent(pageId)}/posts/off`, { method: 'POST' })
+      .then((answer) => sync.release(ids, ['active'], answer?.posts))
+      .catch((error: unknown) => {
+        sync.release(ids, ['active'])
+        fail(error)
+      })
   }
 
   /**
@@ -515,12 +530,19 @@ export function createLive(host: LiveHost) {
     }
   }
 
-  /** Moves a paid plan; if the server refuses, everything is read again from it. */
-  function transfer(fromId: string, toId: string): void {
-    apiCall(`/v1/my/pages/${encodeURIComponent(fromId)}/transfer`, { method: 'POST', body: { toPageId: toId } }).catch((error: unknown) => {
-      fail(error)
-      void boot()
-    })
+  /**
+   * Moves a paid plan; the posts of the page it leaves (`ids`, shown off already) take their settings from the
+   * server's answer. If the server refuses, everything is read again from it.
+   */
+  function transfer(fromId: string, toId: string, ids: readonly string[]): void {
+    sync.hold(ids, ['active'])
+    apiCall<{ posts?: ServerPostSwitches[] }>(`/v1/my/pages/${encodeURIComponent(fromId)}/transfer`, { method: 'POST', body: { toPageId: toId } })
+      .then((answer) => sync.release(ids, ['active'], answer?.posts))
+      .catch((error: unknown) => {
+        sync.release(ids, ['active'])
+        fail(error)
+        void boot()
+      })
   }
 
   /** A picture for a template, kept on the server: its id and its address there. */
@@ -606,6 +628,14 @@ export function createLive(host: LiveHost) {
     }
   }
 
+  /**
+   * Welambot turned a page's posts off (the real-time line says so), or the app is back after a while (`pageId`
+   * null: every page's already open): their posts again, quietly; the taps under way stay as they are.
+   */
+  function refreshPosts(pageId: string | null = null): void {
+    for (const [id, status] of Object.entries(host.get().postsFor)) if (status === 'ready' && (pageId === null || id === pageId)) void loadPosts(id, false, true)
+  }
+
   function markRead(ids: readonly string[]): void {
     const read = readIds()
     for (const id of ids) read.add(id)
@@ -616,8 +646,10 @@ export function createLive(host: LiveHost) {
     boot,
     pulse,
     refreshAccount,
+    refreshPosts,
     loadPosts,
-    savePost,
+    /** A tap on a post (`before`: as it was shown before it): saved in turn (post-sync.ts). */
+    changePost: sync.change,
     saveTemplate,
     deleteTemplate,
     pageOff,

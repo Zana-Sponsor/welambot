@@ -3,14 +3,20 @@ import type { Logger } from './log.ts'
 import { planNotice, sendNotice } from './notices.ts'
 import { daysBefore } from './push-words.ts'
 import { newId } from './security.ts'
-import type { Store } from './store.ts'
+import { postChangeDetails, type PostSettingChange, type Store } from './store.ts'
+import type { Page, PostChangeSource } from './types.ts'
 
 /*
  * Plans that end. Every few minutes (see main.ts), each page whose plan has ended gets its posts switched off
- * (each keeps its template and its like setting, so turning it on again after a new plan is one tap) and its
- * owner is told, once. Comments already stop being answered the moment the plan ends (replies.ts); this makes
- * the app show the same. A plan that ended long before this was done (an old record) is finished without a
- * notice. Pages are handled under the page lock, so a plan renewed at the same moment is left as it is.
+ * (each keeps its template and its like setting, so turning it on again after a new plan is one tap, and shows
+ * why it went off) and its owner is told, once. Comments already stop being answered the moment the plan ends
+ * (replies.ts); this makes the app show the same. A plan that ended long before this was done (an old record)
+ * with no post on is finished without a notice. Pages are handled under the page lock, so a plan renewed at the
+ * same moment is left as it is. Every post switched off is logged, with what did it.
+ *
+ * The same run switches off posts still on, on a page with no plan (left so by an older version, or by a change
+ * cut short), each showing why: only once the page's own record, read again in its turn, says it has no plan.
+ * When that cannot be read, or the page is no longer there, nothing changes and the problem is logged.
  *
  * The same run tells the owner of a plan with 5 days left when it ends, once for that end (a plan renewed or
  * cut short is told again for its new end). A plan given for 5 days or fewer is not: its notice that it is
@@ -36,7 +42,7 @@ export interface SweepResult {
   closed: number
   /** Owners told their plan ends in 5 days. */
   reminded: number
-  /** Posts switched off. */
+  /** Posts switched off (their plan ended, or their page has no plan). */
   posts: number
   /** Unused pictures and recordings deleted. */
   media: number
@@ -47,8 +53,28 @@ export interface PlanSweep {
   run(): Promise<SweepResult>
 }
 
-export function createPlanSweep({ store, lock, log, now }: { store: Store; lock: KeyedLock; log: Logger; now: () => Date }): PlanSweep {
+/** `changed`: tells the owner's open apps that a page's posts changed, so they read them again. */
+export function createPlanSweep({ store, lock, log, now, changed }: { store: Store; lock: KeyedLock; log: Logger; now: () => Date; changed?: (userId: string, pageId: string) => void }): PlanSweep {
   let running: Promise<SweepResult> | null = null
+
+  const event = (at: Date, kind: 'activity' | 'error', action: string, userId: string | null, details: Record<string, unknown>) =>
+    store
+      .addEvent({ id: newId('evt'), at, kind, action, userId, ip: null, path: null, status: null, message: null, requestId: null, details })
+      .catch((error: unknown) => log.error('event.failed', { action, error }))
+
+  /** Each post setting the run turned, in the log (as its owner's): what did it and why, and when. */
+  async function logChanges(page: Page, changes: readonly PostSettingChange[], source: PostChangeSource, at: Date): Promise<void> {
+    for (const details of postChangeDetails(changes, source)) await event(at, 'activity', 'post.changed', page.ownerId, details)
+  }
+
+  /**
+   * A problem in the check for pages with no plan, in the server's log and the console's: it could not be sure
+   * (`posts.no_plan_unsure`: nothing changed), or a change failed (`posts.no_plan_failed`).
+   */
+  async function problem(at: Date, action: 'posts.no_plan_unsure' | 'posts.no_plan_failed', pageId: string | null, why: string, error?: unknown): Promise<void> {
+    log.error(action, { pageId, why, error })
+    await event(at, 'error', action, null, { pageId, why, ...(error instanceof Error ? { error: error.message } : {}) })
+  }
 
   async function sweep(): Promise<SweepResult> {
     const at = now()
@@ -66,29 +92,51 @@ export function createPlanSweep({ store, lock, log, now }: { store: Store; lock:
         // Renewed, removed or already finished meanwhile: nothing to do.
         if (!page?.plan || page.plan.endsAt > at || page.plan.closedAt) return
         const plan = page.plan
-        const stopped = await store.deactivatePosts(page.id, at)
+        const stopped = await store.deactivatePosts(page.id, 'plan_ended', at)
         await store.updatePage(page.id, { plan: { ...plan, closedAt: at } }, at)
-        if (at.getTime() - plan.endsAt.getTime() <= NOTIFY_WITHIN_MS) {
-          await sendNotice(store, log, planNotice('plan_ended', page, { packageId: plan.packageId, posts: stopped }, at))
+        // Posts that stopped are never stopped quietly, however long ago the plan ended.
+        if (stopped.length || at.getTime() - plan.endsAt.getTime() <= NOTIFY_WITHIN_MS) {
+          await sendNotice(store, log, planNotice('plan_ended', page, { packageId: plan.packageId, posts: stopped.length }, at))
         }
-        await store
-          .addEvent({
-            id: newId('evt'),
-            at,
-            kind: 'activity',
-            action: 'plan.ended',
-            userId: page.ownerId,
-            ip: null,
-            path: null,
-            status: null,
-            message: null,
-            requestId: null,
-            details: { pageId: page.id, packageId: plan.packageId, stopped },
-          })
-          .catch((error: unknown) => log.error('event.failed', { action: 'plan.ended', error }))
+        await logChanges(page, stopped, 'plan_ended', at)
+        if (stopped.length) changed?.(page.ownerId, page.id)
+        await event(at, 'activity', 'plan.ended', page.ownerId, { pageId: page.id, packageId: plan.packageId, stopped: stopped.length })
         result.closed += 1
-        result.posts += stopped
+        result.posts += stopped.length
       })
+    }
+    // Posts on, on pages with no plan: switched off only when the page's record, read again in turn, says so.
+    let planless: string[] = []
+    try {
+      planless = await store.listPlanlessWithActivePosts(BATCH)
+    } catch (error) {
+      await problem(at, 'posts.no_plan_unsure', null, 'lookup_failed', error)
+    }
+    for (const pageId of planless) {
+      await lock
+        .run(pageId, async () => {
+          let page: Page | null
+          try {
+            page = await store.findPage(pageId)
+          } catch (error) {
+            await problem(at, 'posts.no_plan_unsure', pageId, 'lookup_failed', error)
+            return
+          }
+          if (!page) {
+            await problem(at, 'posts.no_plan_unsure', pageId, 'page_missing')
+            return
+          }
+          // Given a plan meanwhile: nothing to do.
+          if (page.plan !== null) return
+          const stopped = await store.deactivatePosts(page.id, 'no_plan', at)
+          await logChanges(page, stopped, 'no_plan', at)
+          if (stopped.length) {
+            log.info('posts.no_plan_stopped', { pageId: page.id, posts: stopped.length })
+            changed?.(page.ownerId, page.id)
+          }
+          result.posts += stopped.length
+        })
+        .catch((error: unknown) => problem(at, 'posts.no_plan_failed', pageId, 'change_failed', error))
     }
     // Plans with 5 days left (or less: the server was off when they got there), their owners not told yet.
     for (const found of await store.listEndingPlans(at, new Date(at.getTime() + REMIND_BEFORE_MS), BATCH)) {

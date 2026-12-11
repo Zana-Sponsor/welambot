@@ -186,7 +186,8 @@ export function createApp({ store, config, log, now = () => new Date(), graph: g
   const accessOf = new Map<string, Access>()
 
   const pageLock = new KeyedLock()
-  const sweep = createPlanSweep({ store, lock: pageLock, log: log.child({ part: 'plans' }), now })
+  // Posts it switches off (a plan that ended, a page with no plan): the owner's open apps read that page's posts again.
+  const sweep = createPlanSweep({ store, lock: pageLock, log: log.child({ part: 'plans' }), now, changed: (userId, pageId) => live.publish(userId, 'posts', pageId) })
   // Reads the settings through the kit's short-lived copy (set below), so an admin's switch applies at once.
   const weekly = createWeeklyOffers({ store, lock: pageLock, log: log.child({ part: 'offers' }), now, settings: () => kit.appSettings() })
 

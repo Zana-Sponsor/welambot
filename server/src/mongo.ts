@@ -13,9 +13,13 @@ import {
   type PagePatch,
   type PageQuery,
   type PlanState,
+  type PostChange,
+  type PostSettingChange,
   type ReplyJobPatch,
   type SpecialOfferPatch,
   type Store,
+  switchedOff,
+  templateReleased,
   type UserPatch,
   type UserQuery,
   withDefaults,
@@ -39,7 +43,10 @@ import type {
   PageLink,
   PageStatus,
   Platform,
+  PostOffReason,
   PostSetting,
+  PostSwitch,
+  PostVersions,
   PushKeys,
   PushSubscription,
   ReplyJob,
@@ -52,6 +59,7 @@ import type {
   User,
   UserStatus,
 } from './types.ts'
+import { POST_SWITCHES } from './types.ts'
 
 /*
  * The MongoDB store. The database runs in its own container on a network with no way out, with its own
@@ -340,9 +348,7 @@ export class MongoStore implements Store {
     await this.pages.updateMany(where<PageDoc>({ freeTrialAt: { $exists: false }, _id: { $regex: '^pg_' } }), [{ $set: { freeTrialAt: '$createdAt' } }])
     await this.pages.updateMany(where<PageDoc>({ freeTrialAt: { $exists: false } }), { $set: { freeTrialAt: null } })
     await this.notices.updateMany(where<NoticeDoc>({ kind: { $exists: false } }), { $set: { kind: 'message', pageId: null, data: {} } })
-    // A page left with no plan (an admin removed it, before posts stopped with it) has no post that answers.
-    const planless = await this.pages.find(where<PageDoc>({ plan: null }), { projection: { _id: 1 } }).toArray()
-    if (planless.length) await this.postSettings.updateMany(where<PostSettingDoc>({ pageId: { $in: planless.map((page) => page._id) }, active: true }), { $set: { active: false } })
+    // (Posts left on, on a page with no plan, are turned off by the plans' regular check, sweep.ts, with the reason.)
     // Templates from before pictures could go with the private message: none.
     await this.templates.updateMany(where<TemplateDoc>({ images: { $exists: false } }), { $set: { images: [] } })
     // Links from before private messages had a button: a subscribed page sent its feed only (main.ts asks again
@@ -855,6 +861,33 @@ export class MongoStore implements Store {
     await this.postSettings.replaceOne({ _id }, rest, { upsert: true })
   }
 
+  async changePostSetting(fresh: PostSetting, change: PostChange, expected: PostVersions, now: Date): Promise<PostSetting | null> {
+    const { _id, ...inserted } = toDoc(fresh)
+    // The post's record first, when it has none (one already there is left as it is).
+    try {
+      await this.postSettings.updateOne({ _id }, { $setOnInsert: defined(inserted) }, { upsert: true })
+    } catch (error) {
+      // Made at the same moment by another change: it is there now.
+      if (!(error instanceof MongoServerError && error.code === 11000)) throw error
+    }
+    // Every setting as it was read (a record saved before versions has none: 0), so nothing changed since is overwritten.
+    const unchanged = POST_SWITCHES.map((key) =>
+      expected[key] === 0 ? { $or: [{ [`versions.${key}`]: 0 }, { [`versions.${key}`]: { $exists: false } }] } : { [`versions.${key}`]: expected[key] },
+    )
+    const set = defined(change.set)
+    const switches = Object.keys(set) as PostSwitch[]
+    const doc = await this.postSettings.findOneAndUpdate(
+      where<PostSettingDoc>({ _id, $and: unchanged }),
+      // Dotted paths (see where): the driver's type cannot follow them.
+      {
+        $set: defined({ ...set, ...change.seen, activatedAt: change.activatedAt, offReason: change.offReason, updatedAt: now }),
+        ...(switches.length ? { $inc: Object.fromEntries(switches.map((key) => [`versions.${key}`, 1])) } : {}),
+      } as unknown as UpdateFilter<PostSettingDoc>,
+      { returnDocument: 'after' },
+    )
+    return doc ? fromDoc<PostSetting>(doc) : null
+  }
+
   async countActivePosts(pageId: string): Promise<number> {
     return this.postSettings.countDocuments({ pageId, active: true })
   }
@@ -863,14 +896,53 @@ export class MongoStore implements Store {
     return this.postSettings.countDocuments({ pageId, active: true, activatedAt: { $lt: activatedAt } })
   }
 
-  async releaseTemplate(templateId: string, now: Date): Promise<number> {
-    const result = await this.postSettings.updateMany({ templateId }, { $set: { templateId: null, active: false, updatedAt: now } })
-    return result.modifiedCount
+  async releaseTemplate(templateId: string, now: Date): Promise<PostSettingChange[]> {
+    const changes: PostSettingChange[] = []
+    const ids = (await this.postSettings.find({ templateId }, { projection: { _id: 1 } }).toArray()).map((doc) => doc._id)
+    for (const _id of ids) {
+      // Each post in one step, as templateReleased says: replies on go off with the reason. One turned on or off
+      // meanwhile is tried again as it is then (one no longer using the template is left).
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const on = attempt % 2 === 0
+        const was = await this.postSettings.findOneAndUpdate(
+          { _id, templateId, active: on },
+          (on
+            ? { $set: { templateId: null, active: false, offReason: 'template_deleted', updatedAt: now }, $inc: { 'versions.templateId': 1, 'versions.active': 1 } }
+            : { $set: { templateId: null, updatedAt: now }, $inc: { 'versions.templateId': 1 } }) as unknown as UpdateFilter<PostSettingDoc>,
+          { returnDocument: 'before' },
+        )
+        if (!was) continue
+        const before = fromDoc<PostSetting>(was)
+        changes.push({ before, after: templateReleased(before, now) })
+        break
+      }
+    }
+    return changes
   }
 
-  async deactivatePosts(pageId: string, now: Date): Promise<number> {
-    const result = await this.postSettings.updateMany({ pageId, active: true }, { $set: { active: false, updatedAt: now } })
-    return result.modifiedCount
+  async deactivatePosts(pageId: string, reason: PostOffReason | null, now: Date): Promise<PostSettingChange[]> {
+    const changes: PostSettingChange[] = []
+    const ids = (await this.postSettings.find({ pageId, active: true }, { projection: { _id: 1 } }).toArray()).map((doc) => doc._id)
+    for (const _id of ids) {
+      // Each post in one step, as switchedOff says; one turned off meanwhile (by its owner) is not this change's.
+      const was = await this.postSettings.findOneAndUpdate(
+        { _id, active: true },
+        { $set: { active: false, offReason: reason, updatedAt: now }, $inc: { 'versions.active': 1 } } as unknown as UpdateFilter<PostSettingDoc>,
+        { returnDocument: 'before' },
+      )
+      if (!was) continue
+      const before = fromDoc<PostSetting>(was)
+      changes.push({ before, after: switchedOff(before, reason, now) })
+    }
+    return changes
+  }
+
+  async listPlanlessWithActivePosts(limit: number): Promise<string[]> {
+    const ids = (await this.postSettings.distinct('pageId', { active: true })) as string[]
+    if (!ids.length) return []
+    // Said outright: a record with no word on its plan at all is not taken for one without a plan.
+    const docs = await this.pages.find(where<PageDoc>({ _id: { $in: ids }, plan: { $type: 'null' } }), { projection: { _id: 1 } }).limit(limit).toArray()
+    return docs.map((doc) => doc._id)
   }
 
   async addReplyJob(job: ReplyJob): Promise<boolean> {
