@@ -1611,6 +1611,8 @@ async function pageSwitching() {
       const chip = await badges(page, '[data-qa=home-page-switch]', '[data-qa=home-page-switch]')
       await page.click('[data-qa=home-page-switch]')
       await waitOpen(page, 'pages')
+      // Measured once the sheet has risen: while it moves, a tag's height can read a hair off 24px.
+      await settle(page)
       const list = await badges(page, dialog('pages'))
       check(
         `${lang}: Home’s page and every row of the page list say their plan in English (“Paid” with the crown, “Free” with the gift; none without a plan), as the app’s tag, in the middle of the row, the list’s badges in one column`,
@@ -1625,6 +1627,7 @@ async function pageSwitching() {
         await go(page, '/plans', '[data-qa=transfer-open]')
         await page.click('[data-qa=transfer-open]')
         await waitOpen(page, 'transfer')
+        await settle(page)
         const targets = await badges(page, dialog('transfer'))
         check('Moving a plan (Plans): the pages it can move to say theirs the same way, in one column', rows(targets) === 'p2:Free,p4:Paid' && drawn(targets) && lined(targets), JSON.stringify(targets).slice(0, 300))
         await page.keyboard.press('Escape')
