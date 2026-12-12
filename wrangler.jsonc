@@ -20,5 +20,7 @@
   },
   // Cloudflare's own addresses for this site and its previews (kept out of search engines in public/_headers).
   "workers_dev": true,
-  "preview_urls": true
+  "preview_urls": true,
+  // Pull-request previews (`wrangler preview`): the same files and settings as above; nothing of their own.
+  "previews": {}
 }
