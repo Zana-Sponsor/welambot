@@ -202,7 +202,8 @@ async function cloudflareChecks() {
     '…and on the admin console, the noindex the zone’s Transform Rule sends (and the QA server here)',
     vercelAdmin.length === 2 && vercelAdmin.every((rule) => rule.headers.length === 1 && rule.headers[0].key === 'X-Robots-Tag' && rule.headers[0].value === ADMIN_ROBOTS),
   )
-  check('…and HSTS as Vercel sent it: two years, subdomains included, preload', siteHeaders('/')['strict-transport-security'] === 'max-age=63072000; includeSubDomains; preload')
+  // Vercel's own HSTS on welambot.com, as it answered before the move: two years, no includeSubDomains, no preload.
+  check('…and HSTS as Vercel sent it: two years (no includeSubDomains, no preload)', siteHeaders('/')['strict-transport-security'] === 'max-age=63072000')
   const hosts = cloudflareHeaders.filter((rule) => !rule.pattern.startsWith('/'))
   check(
     '…Cloudflare’s own addresses (workers.dev, the previews) and the test address stay out of search engines',
@@ -241,9 +242,13 @@ async function cloudflareChecks() {
   check('Cloudflare, a video asked for whole: 200, the whole file, and it says parts may be asked for', whole.status === 200 && whole.headers.get('accept-ranges') === 'bytes' && (await bytes(whole)).equals(video))
   const first = await ask({ Range: 'bytes=0-1' })
   check(
-    '…its first two bytes (what Safari asks first): 206 with Content-Range, those two bytes only',
-    first.status === 206 && first.headers.get('content-range') === `bytes 0-1/${size}` && first.headers.get('content-length') === '2' && (await bytes(first)).equals(video.subarray(0, 2)),
-    `${first.status} ${first.headers.get('content-range')}`,
+    '…its first two bytes (what Safari asks first): 206 with Content-Range, those two bytes only, checked again on each visit as Vercel had it',
+    first.status === 206 &&
+      first.headers.get('content-range') === `bytes 0-1/${size}` &&
+      first.headers.get('content-length') === '2' &&
+      first.headers.get('cache-control') === 'public, max-age=0, must-revalidate' &&
+      (await bytes(first)).equals(video.subarray(0, 2)),
+    `${first.status} ${first.headers.get('content-range')} ${first.headers.get('cache-control')}`,
   )
   const rest = await ask({ Range: 'bytes=1000-' })
   const last = await ask({ Range: 'bytes=-500' })

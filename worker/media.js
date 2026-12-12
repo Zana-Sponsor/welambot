@@ -70,6 +70,9 @@ export default {
     }
     headers.set('Content-Range', `bytes ${part.start}-${part.end}/${file.byteLength}`)
     headers.set('Content-Length', String(part.end - part.start + 1))
+    // Cloudflare leaves the cache header off a file asked for in parts; the browser checks it again on each visit,
+    // as it does for the whole file (and as on Vercel).
+    if (!headers.has('Cache-Control')) headers.set('Cache-Control', 'public, max-age=0, must-revalidate')
     return new Response(file.slice(part.start, part.end + 1), { status: 206, headers })
   },
 }

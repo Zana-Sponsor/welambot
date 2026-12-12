@@ -8,7 +8,7 @@
   Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=(), usb=(), browsing-topics=()
   X-Frame-Options: DENY
   Cross-Origin-Opener-Policy: same-origin
-  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+  Strict-Transport-Security: max-age=63072000
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
