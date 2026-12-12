@@ -20,11 +20,8 @@
   Clear-Site-Data: "cache"
   Cache-Control: no-store
 
-/admin
-  X-Robots-Tag: noindex, nofollow
-
-/admin/*
-  X-Robots-Tag: noindex, nofollow
+# /admin and /admin/* (noindex, nofollow, as in vercel.json) are in worker/index.js: rules for a path here only
+# reach real files, and the console's addresses get index.html.
 
 # Cloudflare's own addresses for the site (workers.dev, pull-request previews) and the test address used before the
 # move stay out of search engines.

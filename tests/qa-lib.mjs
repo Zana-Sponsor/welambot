@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
+import { ADMIN_ROBOTS, isAdminPath } from '../worker/index.js'
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const DIST = path.join(ROOT, 'dist')
@@ -136,8 +137,9 @@ export function startServer() {
       }
       file = path.join(DIST, 'index.html')
     }
-    // /media/* is answered by the worker (worker/media.js), which public/_headers does not reach.
-    const headers = { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'accept-ranges': 'bytes', ...(url.pathname.startsWith('/media/') ? {} : siteHeaders(url.pathname)) }
+    const headers = { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'accept-ranges': 'bytes', ...siteHeaders(url.pathname) }
+    // The admin console's noindex comes from worker/index.js on Cloudflare (its addresses have no file of their own).
+    if (isAdminPath(url.pathname)) headers['x-robots-tag'] = ADMIN_ROBOTS
     // Served over plain http here, so the https upgrade is dropped; production keeps it.
     if (headers['content-security-policy']) {
       headers['content-security-policy'] = headers['content-security-policy'].replace(/;\s*upgrade-insecure-requests/, '')
