@@ -8,15 +8,16 @@
 {
   "name": "welambot",
   "compatibility_date": "2026-12-08",
-  // Only /media/* runs code: videos answered in parts, which Safari needs to play them (worker/media.js).
-  // Every other address is a static file, with the headers in public/_headers.
-  "main": "worker/media.js",
+  // Only two kinds of address run code (worker/index.js): videos, answered in parts, which Safari needs to play
+  // them, and the admin console, kept out of search engines. Every other address is a static file, with the
+  // headers in public/_headers.
+  "main": "worker/index.js",
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
     // An address with no file (a screen of the app, such as /posts) gets index.html, as vercel.json's rewrite does.
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/media/*"]
+    "run_worker_first": ["/media/*", "/admin", "/admin/*"]
   },
   // Cloudflare's own addresses for this site and its previews (kept out of search engines in public/_headers).
   "workers_dev": true,

@@ -2,12 +2,9 @@
 //
 // Cloudflare sends static files whole: a request for part of a file (a Range header) still gets all of it, with
 // 200. Safari on an iPhone asks a video for its first bytes before it plays it and gives up when the whole file
-// comes back, so /media/* comes here first. The file still comes from the static files, and when the browser asked
-// for part of it, only that part goes back (206, with Content-Range), as Vercel did. Every other address is a
-// static file that never runs this code.
-//
-// The headers in public/_headers do not reach answers made here; they are for pages and scripts, and these are
-// videos and pictures.
+// comes back, so /media/* comes here first. The file still comes from the static files, with its headers (those
+// in public/_headers included), and when the browser asked for part of it, only that part goes back (206, with
+// Content-Range), as Vercel did. Every other address is a static file that never runs this code.
 
 /** @typedef {{ ASSETS: { fetch(request: Request): Promise<Response> } }} Env */
 
