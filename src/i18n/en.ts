@@ -136,6 +136,11 @@ export const en: Messages = {
     watchReel: 'Watch the reel',
     reelLoading: 'Loading the reel…',
     reelFailed: 'This reel can’t play here.',
+    offReasons: {
+      plan_ended: 'The plan ended and replies stopped. Subscribe to a plan, then turn it on again.',
+      template_deleted: 'Its template was deleted and replies stopped. Choose a template, then turn it on again.',
+      no_plan: 'This page has no plan and replies stopped. Subscribe to a plan, then turn it on again.',
+    },
   },
   toast: {
     activated: 'Auto-reply is on',

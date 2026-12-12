@@ -2,8 +2,9 @@ import { API_URL } from './api'
 
 /*
  * The app's real-time line to the API (server/src/live.ts): while the app is signed in and in view, a stream of
- * changes says, the moment it happens, that a notice came or that a page's plan changed; the app then asks for it
- * as it did once a minute before (store.ts keeps that minute's check too, in case the line is down). The browser opens the server's next
+ * changes says, the moment it happens, that a notice came, that a page's plan changed or that Welambot turned a
+ * page's posts off; the app then asks for it as it did once a minute before (store.ts keeps that minute's check
+ * too, in case the line is down). The browser opens the server's next
  * stream itself every 25 seconds, and the server repeats what came in between. Out of view for a minute, the
  * line closes; back in view, it opens again and the app asks once for what it may have missed. A download of
  * its own, fetched once the app is up.
@@ -14,6 +15,18 @@ export interface LiveHandlers {
   notices(): void
   /** A page's plan changed: the account again. */
   account(): void
+  /** Welambot turned a page's posts off (its plan ended, it has no plan): that page's posts again. */
+  posts(pageId: string | null): void
+}
+
+/** The page an event names (its data: {"pageId": …}). */
+function pageOf(event: Event): string | null {
+  try {
+    const { pageId } = JSON.parse((event as MessageEvent<string>).data) as { pageId?: unknown }
+    return typeof pageId === 'string' ? pageId : null
+  } catch {
+    return null
+  }
 }
 
 const HIDDEN_CLOSE_MS = 60_000
@@ -49,6 +62,7 @@ export function connectLive(handlers: LiveHandlers): () => void {
     })
     line.addEventListener('notices', () => handlers.notices())
     line.addEventListener('account', () => handlers.account())
+    line.addEventListener('posts', (event) => handlers.posts(pageOf(event)))
     line.onerror = () => {
       // Still connecting: the browser tries again by itself. Closed: the server said no; try later.
       if (line.readyState !== EventSource.CLOSED || source !== line) return

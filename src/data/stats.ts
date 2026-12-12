@@ -37,6 +37,43 @@ export type StatsPeriod = 7 | 30
 
 const FRESH_MS = 60_000
 const cache = new Map<string, { at: number; stats: PageStats }>()
+/** Requests under way, by page and period: a fetch ahead and the screen that opens meanwhile share one. */
+const pending = new Map<string, Promise<PageStats>>()
+
+/** The page's figures for the period from the server, kept a minute. */
+function fetchStats(pageId: string, days: StatsPeriod): Promise<PageStats> {
+  const key = `${pageId}|${days}`
+  let request = pending.get(key)
+  if (!request) {
+    request = apiCall<PageStats>(`/v1/my/pages/${encodeURIComponent(pageId)}/stats?days=${days}`, { timeout: 12000 })
+      .then((stats) => {
+        cache.set(key, { at: Date.now(), stats })
+        return stats
+      })
+      .finally(() => pending.delete(key))
+    pending.set(key, request)
+  }
+  return request
+}
+
+/** When each page and period was last fetched ahead: at most once in this long, whatever came of it. */
+const AHEAD_MS = 10_000
+const ahead = new Map<string, number>()
+
+/**
+ * Live: fetches a page's figures before Statistics opens (a link to it pointed at or touched, the other period's
+ * tab likely next), so the screen opens with them. Nothing when they are fresh, already coming, or were just asked
+ * for (a server that did not answer is not asked again at each move of the pointer).
+ */
+export function prefetchStats(pageId: string, days: StatsPeriod): void {
+  if (!__LIVE__ || !pageId) return
+  const key = `${pageId}|${days}`
+  const hit = cache.get(key)
+  const now = Date.now()
+  if ((hit && now - hit.at < FRESH_MS) || now - (ahead.get(key) ?? 0) < AHEAD_MS) return
+  ahead.set(key, now)
+  fetchStats(pageId, days).catch(() => undefined)
+}
 const DAY_MS = 24 * 60 * 60 * 1000
 
 const zero = (): StatCounts => ({ comments: 0, replied: 0, liked: 0, messaged: 0, notMessaged: 0 })
@@ -118,6 +155,8 @@ export function demoStats(pageId: string, days: StatsPeriod, posts: readonly Pos
 export interface StatsResult {
   status: 'loading' | 'ready' | 'error'
   stats: PageStats | null
+  /** While another period of the same page loads: the figures shown until now, to keep in view meanwhile. */
+  before?: PageStats | null
   retry: () => void
 }
 
@@ -141,9 +180,8 @@ export function useStats(pageId: string, days: StatsPeriod, posts: readonly Post
     let cancelled = false
     // The figures already shown for this period stay while fresher ones come.
     setLive((current) => (current.key === key && current.stats ? current : { key, status: 'loading', stats: hit?.stats ?? null }))
-    apiCall<PageStats>(`/v1/my/pages/${encodeURIComponent(pageId)}/stats?days=${days}`, { timeout: 12000 })
+    fetchStats(pageId, days)
       .then((stats) => {
-        cache.set(key, { at: Date.now(), stats })
         if (!cancelled) setLive({ key, status: 'ready', stats })
       })
       .catch(() => {
@@ -159,6 +197,10 @@ export function useStats(pageId: string, days: StatsPeriod, posts: readonly Post
     setAttempt((n) => n + 1)
   }
   if (!__LIVE__) return { status: 'ready', stats: demo, retry }
-  if (live.key !== key) return { status: 'loading', stats: null, retry }
+  if (live.key !== key) {
+    const hit = cache.get(key)
+    if (hit) return { status: 'ready', stats: hit.stats, retry }
+    return { status: 'loading', stats: null, before: live.key.startsWith(`${pageId}|`) ? live.stats : null, retry }
+  }
   return { ...live, retry }
 }

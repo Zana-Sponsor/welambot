@@ -47,3 +47,28 @@ export function useScrolled(threshold = 4): boolean {
   }, [threshold])
   return scrolled
 }
+
+/** How long a button that leaves for another site (Facebook's sign-in) stays busy if the browser never goes. */
+const LEAVING_MS = 15_000
+
+/**
+ * A tap that leaves the app for another site (Facebook's or Instagram's sign-in): which of the screen's buttons set
+ * it off, while the browser is on its way. That button shows its spinner and takes no second tap. Back on this page
+ * as it was left (the browser's back, from its memory), or still here long after, it is ready again.
+ */
+export function useLeaving<T extends string>(): [T | null, (which: T) => void] {
+  const [leaving, setLeaving] = useState<T | null>(null)
+  useEffect(() => {
+    if (leaving === null) return
+    const back = (event: PageTransitionEvent) => {
+      if (event.persisted) setLeaving(null)
+    }
+    const timer = window.setTimeout(() => setLeaving(null), LEAVING_MS)
+    window.addEventListener('pageshow', back)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('pageshow', back)
+    }
+  }, [leaving])
+  return [leaving, setLeaving]
+}

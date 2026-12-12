@@ -221,7 +221,8 @@ if (live) {
   void live.boot()
   // While the app is open and in view: the notices, once a minute and on coming back. Back after a minute or more
   // out of view (the real-time line has closed by then, and a phone may keep the app asleep far longer): all the
-  // account shows (its pages and plans, purchases, offers and notices) again, as opening the app afresh would.
+  // account shows (its pages and plans, purchases, offers and notices, the posts already open) again, as opening
+  // the app afresh would.
   const beat = () => {
     if (document.visibilityState === 'visible') void live.pulse()
   }
@@ -234,8 +235,10 @@ if (live) {
     }
     const away = hiddenAt > 0 && Date.now() - hiddenAt >= AWAY_MS
     hiddenAt = 0
-    if (away) void live.refreshAccount()
-    else beat()
+    if (away) {
+      void live.refreshAccount()
+      live.refreshPosts()
+    } else beat()
   })
 
   // Real time (data/realtime.ts, a download of its own): while someone is signed in, the server says at once what
@@ -254,6 +257,7 @@ if (live) {
           stopLine = connectLive({
             notices: () => void live.pulse(true),
             account: () => void live.refreshAccount(),
+            posts: (pageId) => live.refreshPosts(pageId),
           })
         })
         .catch(() => {
@@ -575,11 +579,11 @@ function canActivate(post: Post): ToggleResult {
   return 'on'
 }
 
-/** Changes a post here at once; live, also on the server (undone if it refuses). */
+/** Changes a post here at once; live, also on the server, in turn (undone if it refuses: post-sync.ts). */
 function patchPost(id: string, patch: Partial<Pick<Post, 'active' | 'autoLike' | 'templateId'>>) {
   const before = state.posts.find((p) => p.id === id)
   update({ posts: state.posts.map((p) => (p.id === id ? { ...p, ...patch } : p)) })
-  if (live && before) void live.savePost(before, patch, before)
+  if (live && before) live.changePost(before, patch)
 }
 
 /** One click: on or off. Turning on needs an active plan, a free slot and a template. */
@@ -671,13 +675,13 @@ export function pageAddress(page: Pick<Page, 'handle' | 'platform'>): string {
 /** Posts that used the template stop replying, since they no longer have replies to send. */
 export function deleteTemplate(chosen: string): number {
   const id = live ? live.alias(chosen) : chosen
-  const affected = state.posts.filter((p) => p.templateId === id).length
+  const affected = state.posts.filter((p) => p.templateId === id).map((p) => p.id)
   update({
     templates: state.templates.filter((t) => t.id !== id),
     posts: state.posts.map((p) => (p.templateId === id ? { ...p, templateId: null, active: false } : p)),
   })
-  live?.deleteTemplate(id)
-  return affected
+  live?.deleteTemplate(id, affected)
+  return affected.length
 }
 
 /** Turns off every post and reel of a page. Returns their ids, so the change can be undone. */
@@ -685,7 +689,7 @@ export function deactivateAll(pageId: string): string[] {
   const ids = state.posts.filter((p) => p.pageId === pageId && p.active).map((p) => p.id)
   if (ids.length) {
     update({ posts: state.posts.map((p) => (p.pageId === pageId ? { ...p, active: false } : p)) })
-    live?.pageOff(pageId)
+    live?.pageOff(pageId, ids)
   }
   return ids
 }
@@ -705,7 +709,7 @@ export function restoreActive(ids: readonly string[]): number {
   if (restored) {
     const turnedOn = posts.filter((p, index) => p.active && !state.posts[index]?.active)
     update({ posts })
-    if (live) for (const post of turnedOn) void live.savePost(post, { active: true }, { ...post, active: false })
+    if (live) for (const post of turnedOn) live.changePost({ ...post, active: false }, { active: true })
   }
   return restored
 }
@@ -815,11 +819,12 @@ export function transferPlan(fromId: string, toId: string): TransferResult {
   if (!from || !to || from.id === to.id) return 'missing'
   if (!hasActivePaidPlan(from)) return 'notTransferable'
   if (hasActivePaidPlan(to)) return 'targetHasPlan'
+  const stopped = state.posts.filter((p) => p.pageId === from.id && p.active).map((p) => p.id)
   update({
     pages: state.pages.map((p) => (p.id === to.id ? { ...p, plan: from.plan } : p.id === from.id ? { ...p, plan: null } : p)),
     posts: state.posts.map((p) => (p.pageId === from.id ? { ...p, active: false } : p)),
   })
-  live?.transfer(from.id, to.id)
+  live?.transfer(from.id, to.id, stopped)
   return 'ok'
 }
 

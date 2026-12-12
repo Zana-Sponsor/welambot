@@ -11,19 +11,37 @@ import { createPortal } from 'react-dom'
 import { useSettings } from '../app/settings'
 import { cx } from '../lib/cx'
 import { useMediaQuery } from '../lib/hooks'
+import { MOTION } from '../lib/motion'
 import { X } from './icons'
 
 /**
  * Sheet (phones), Dialog (wider screens), Drawer (phone menu) and Popover (desktop menus).
  * All are modal: focus stays inside, Escape and the backdrop close them, the page behind is
  * inert, and focus returns to the control that opened them.
+ *
+ * Motion (lib/motion.ts): a sheet rises on a soft spring and shuts a little faster. A dialog, the side menu, the
+ * reel player and the full-screen form come in softly where they stand (a fade with a hair of growth or rise) and
+ * close with a page's quick fade; nothing slides sideways. A menu under its button fades in and out quickly. Only
+ * transform and opacity move. A panel takes taps as soon as it opens, and one that is shutting lets taps through to
+ * the page. With reduced motion nothing slides or grows: every panel simply fades (the moves are motion-safe:
+ * classes, and wb-fades keeps the fades in index.css's reduced-motion rule).
  */
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])'
-/** A sheet or the side menu opens in this long and shuts a little faster. */
-const SHEET_IN_MS = 320
-const SHEET_OUT_MS = 240
-const POPOVER_MS = 140
+/** A sheet opens on its spring in this long and shuts a little faster. */
+const SHEET_IN_MS = MOTION.sheet.inMs
+const SHEET_OUT_MS = MOTION.sheet.outMs
+const POPOVER_MS = MOTION.popover.ms
+const DIALOG_IN_MS = MOTION.dialog.inMs
+const DIALOG_OUT_MS = MOTION.dialog.outMs
+/** A second tap this soon after the one that opened a panel is a double tap: it does not close it again. */
+const DOUBLE_TAP_MS = 300
+/** A sheet dragged down this far, or flicked this fast (px a millisecond) past a short way, shuts. */
+const DRAG_CLOSE_PX = 96
+const FLICK_PX = 24
+const FLICK_SPEED = 0.6
+/** A drag starts once the finger has moved this far down (a tap on a button in the header stays a tap). */
+const DRAG_SLOP_PX = 6
 
 function focusableIn(panel: HTMLElement): HTMLElement[] {
   return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => {
@@ -137,7 +155,7 @@ function Backdrop({ visible, onClose, duration, tinted = true }: { visible: bool
   // A fast double tap on the button that opened the panel must not close it again.
   const [openedAt] = useState(() => performance.now())
   const onClick = () => {
-    if (performance.now() - openedAt > duration) onClose()
+    if (performance.now() - openedAt > Math.min(duration, DOUBLE_TAP_MS)) onClose()
   }
   return (
     <div
@@ -145,7 +163,7 @@ function Backdrop({ visible, onClose, duration, tinted = true }: { visible: bool
       data-qa="backdrop"
       onClick={onClick}
       style={{ transitionDuration: `${duration}ms` }}
-      className={cx('absolute inset-0 transition-opacity ease-soft', tinted && 'bg-scrim', visible ? 'opacity-100' : 'opacity-0')}
+      className={cx('wb-fades absolute inset-0 transition-opacity ease-soft', tinted && 'bg-scrim', visible ? 'opacity-100' : 'opacity-0')}
     />
   )
 }
@@ -163,46 +181,82 @@ function panelProps(open: boolean, visible: boolean, labelledBy: string, qa: str
   }
 }
 
-/** Bottom sheet for phones. The handle can be dragged down to close it. */
+/**
+ * Bottom sheet for phones. It rises on a soft spring and shuts a little faster. Swiped down by its handle or its
+ * header (anything marked data-grip, as PanelHeader is) it follows the finger: let go far enough down, or with a
+ * flick, it shuts; otherwise it springs back into place. Tapping the darkened page around it shuts it too.
+ */
 export function Sheet({ open, onClose, labelledBy, children, initialFocus, qa }: BaseProps) {
   const { mounted, visible } = usePresence(open, SHEET_OUT_MS)
   const panelRef = useRef<HTMLDivElement>(null)
   useModal(open && mounted, panelRef, onClose, initialFocus)
 
-  // A sheet dragged shut keeps its last position inline; reopening must start from the class again.
+  // A sheet swiped shut keeps its last place and pace inline; reopening must start from the classes again.
   useLayoutEffect(() => {
-    if (open && panelRef.current) panelRef.current.style.transform = ''
+    const panel = panelRef.current
+    if (!open || !panel) return
+    panel.style.translate = ''
+    panel.style.transitionTimingFunction = ''
   }, [open])
 
-  const onHandleDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onGripDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const panel = panelRef.current
-    if (!panel || event.button !== 0) return
-    const handle = event.currentTarget
+    if (!panel || !open || event.button !== 0 || !event.isPrimary) return
+    const grip = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-grip]') : null
+    if (!grip || !panel.contains(grip)) return
+    const pointer = event.pointerId
+    const startX = event.clientX
     const startY = event.clientY
-    const startTime = performance.now()
+    let startTime = 0
     let distance = 0
-    handle.setPointerCapture(event.pointerId)
-    panel.style.transition = 'none'
-    const move = (e: PointerEvent) => {
-      distance = Math.max(0, e.clientY - startY)
-      panel.style.transform = `translateY(${distance}px)`
+    let dragging = false
+    const stop = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
     }
-    const end = () => {
-      handle.removeEventListener('pointermove', move)
-      handle.removeEventListener('pointerup', end)
-      handle.removeEventListener('pointercancel', end)
-      panel.style.transition = ''
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== pointer) return
+      const down = e.clientY - startY
+      if (!dragging) {
+        // Up or sideways first: not a swipe down (a scroll of the header's own row, a slip of the finger).
+        if (down < DRAG_SLOP_PX) {
+          if (Math.abs(e.clientX - startX) > DRAG_SLOP_PX || down < -DRAG_SLOP_PX) stop()
+          return
+        }
+        dragging = true
+        startTime = performance.now()
+        // Held by the grip, so the finger lifting elsewhere is not a tap there.
+        try {
+          grip.setPointerCapture(pointer)
+        } catch {
+          // The pointer is gone already: its pointerup or pointercancel ends the drag.
+        }
+        panel.style.transitionProperty = 'none'
+      }
+      distance = Math.max(0, down)
+      panel.style.translate = `0 ${distance}px`
+    }
+    const end = (e: PointerEvent) => {
+      if (e.pointerId !== pointer) return
+      stop()
+      if (!dragging) return
+      panel.style.transitionProperty = ''
       const speed = distance / Math.max(1, performance.now() - startTime)
-      if (distance > 96 || (distance > 24 && speed > 0.6)) {
-        panel.style.transform = 'translateY(100%)'
+      if (e.type === 'pointerup' && (distance > DRAG_CLOSE_PX || (distance > FLICK_PX && speed > FLICK_SPEED))) {
+        // Away at the pace of a sheet shutting.
+        panel.style.transitionDuration = `${SHEET_OUT_MS}ms`
+        panel.style.transitionTimingFunction = 'var(--ease-sheet)'
+        panel.style.translate = '0 100%'
         onClose()
       } else {
-        panel.style.transform = ''
+        // Back into place on the spring.
+        panel.style.translate = ''
       }
     }
-    handle.addEventListener('pointermove', move)
-    handle.addEventListener('pointerup', end)
-    handle.addEventListener('pointercancel', end)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
   }
 
   if (!mounted) return null
@@ -213,13 +267,14 @@ export function Sheet({ open, onClose, labelledBy, children, initialFocus, qa }:
       <div
         ref={panelRef}
         {...panelProps(open, visible, labelledBy, qa, duration)}
+        onPointerDown={onGripDown}
         className={cx(
-          'absolute inset-x-0 bottom-0 mx-auto flex max-h-[90dvh] w-full max-w-[640px] flex-col overflow-hidden rounded-t-panel bg-surface shadow-overlay outline-none',
-          'transition-transform ease-sheet will-change-transform',
-          visible ? 'translate-y-0' : 'translate-y-full',
+          'wb-sheet wb-fades absolute inset-x-0 bottom-0 mx-auto flex max-h-[90dvh] w-full max-w-[640px] flex-col overflow-hidden rounded-t-panel bg-surface shadow-overlay outline-none',
+          'transition-[translate,opacity] will-change-transform motion-reduce:ease-soft',
+          visible ? 'ease-spring' : 'ease-sheet motion-safe:translate-y-full motion-reduce:opacity-0',
         )}
       >
-        <div className="flex h-5 shrink-0 cursor-grab touch-none items-center justify-center" onPointerDown={onHandleDown}>
+        <div data-grip="" className="flex h-5 shrink-0 cursor-grab touch-none items-center justify-center">
           <span className="h-1 w-9 rounded-pill bg-line-strong" />
         </div>
         <div className="flex min-h-0 flex-1 flex-col">{children}</div>
@@ -229,22 +284,23 @@ export function Sheet({ open, onClose, labelledBy, children, initialFocus, qa }:
   )
 }
 
-/** Centred dialog for tablets and desktop. */
+/** Centred dialog for tablets and desktop: it fades in as it grows a hair into place, and closes with a quick fade. */
 export function Dialog({ open, onClose, labelledBy, children, initialFocus, qa }: BaseProps) {
-  const { mounted, visible } = usePresence(open, POPOVER_MS)
+  const { mounted, visible } = usePresence(open, DIALOG_OUT_MS)
   const panelRef = useRef<HTMLDivElement>(null)
   useModal(open && mounted, panelRef, onClose, initialFocus)
   if (!mounted) return null
+  const duration = visible ? DIALOG_IN_MS : DIALOG_OUT_MS
   return createPortal(
     <div className={cx('fixed inset-0 z-50 flex items-center justify-center p-6', !open && 'pointer-events-none')}>
-      <Backdrop visible={visible} onClose={onClose} duration={POPOVER_MS} />
+      <Backdrop visible={visible} onClose={onClose} duration={duration} />
       <div
         ref={panelRef}
-        {...panelProps(open, visible, labelledBy, qa, POPOVER_MS)}
+        {...panelProps(open, visible, labelledBy, qa, duration)}
         className={cx(
-          'relative flex max-h-[85dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-panel bg-surface shadow-overlay outline-none',
-          'transition-[opacity,transform] ease-soft',
-          visible ? 'scale-100 opacity-100' : 'scale-[0.98] opacity-0',
+          'wb-fades relative flex max-h-[85dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-panel bg-surface shadow-overlay outline-none',
+          'transition-[opacity,scale]',
+          visible ? 'opacity-100 ease-soft' : open ? 'opacity-0 ease-soft motion-safe:scale-[0.98]' : 'opacity-0 ease-away',
         )}
       >
         {children}
@@ -260,32 +316,35 @@ export function Modal(props: BaseProps) {
   return wide ? <Dialog {...props} /> : <Sheet {...props} />
 }
 
-/** Title row with a close button, shared by every panel. `lg`: a full-screen sheet's, its title a screen's size. */
+/**
+ * Title row with a close button, shared by every panel. `lg`: a full-screen sheet's, its title a screen's size.
+ * In a bottom sheet it is a grip too: swiped down, it takes the sheet with it (Sheet).
+ */
 export function PanelHeader({ id, title, onClose, closeLabel, start, size = 'md' }: { id: string; title: string; onClose: () => void; closeLabel: string; start?: ReactNode; size?: 'md' | 'lg' }) {
   return (
-    <div className={cx('flex shrink-0 items-center gap-2 border-b border-line pe-1.5 ps-4', size === 'lg' ? 'min-h-14 sm:pe-3.5 sm:ps-6' : 'min-h-13')}>
+    <div data-grip="" className={cx('flex shrink-0 items-center gap-2 border-b border-line pe-1.5 ps-4', size === 'lg' ? 'min-h-14 sm:pe-3.5 sm:ps-6' : 'min-h-13')}>
       {start}
       <h2 id={id} className={cx('min-w-0 flex-1 truncate text-fg', size === 'lg' ? 'text-title' : 'text-body')}>
         {title}
       </h2>
-      <button type="button" aria-label={closeLabel} onClick={onClose} data-qa="panel-close" className="inline-flex size-control items-center justify-center rounded-control hover:bg-subtle">
+      <button type="button" aria-label={closeLabel} onClick={onClose} data-qa="panel-close" className="wb-press inline-flex size-control items-center justify-center rounded-control hover:bg-subtle active:bg-tint">
         <X size={size === 'lg' ? 22 : 20} className="text-icon" />
       </button>
     </div>
   )
 }
 
-const FORM_SHEET_IN_MS = 280
-const FORM_SHEET_OUT_MS = 200
+const FORM_SHEET_IN_MS = MOTION.form.inMs
+const FORM_SHEET_OUT_MS = MOTION.form.outMs
 const stay = () => undefined
 
 /**
  * A form that takes the whole screen on a phone; on a wider screen, a tall sheet standing on the bottom edge
  * under a strip of the darkened page, as wide as a form reads well (600px), centred. It rises a little as it
- * fades in (and sinks a little as it fades out), so it reads as coming up from the bottom without sweeping
- * across the whole screen. Modal like every panel, but the darkened page around it does not close it: a long
- * form is not lost to a stray tap. Its close button, Back and Escape do. `wide`: room for a second column (the
- * live preview) beside the form on a large screen.
+ * fades in, so it reads as coming up from the bottom without sweeping across the whole screen. Modal like every
+ * panel, but the darkened page around it does not close it: a long form is not lost to a stray tap. Its close
+ * button, Back and Escape do, with a quick fade where it stands. `wide`: room for a second column (the live
+ * preview) beside the form on a large screen.
  */
 export function FormSheet({ open, onClose, labelledBy, children, initialFocus, qa, wide = false }: BaseProps & { wide?: boolean }) {
   const { mounted, visible } = usePresence(open, FORM_SHEET_OUT_MS, true)
@@ -302,8 +361,8 @@ export function FormSheet({ open, onClose, labelledBy, children, initialFocus, q
         className={cx(
           'relative flex h-full w-full flex-col overflow-hidden bg-surface pt-[env(safe-area-inset-top)] shadow-overlay outline-none sm:max-w-[600px] sm:rounded-t-panel sm:pt-0',
           wide && 'xl:max-w-[1080px]',
-          'transition-[opacity,translate] ease-soft will-change-[opacity,translate]',
-          visible ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0',
+          'wb-fades transition-[opacity,translate] will-change-[opacity,translate]',
+          visible ? 'opacity-100 ease-soft' : open ? 'opacity-0 ease-soft motion-safe:translate-y-4' : 'opacity-0 ease-away',
         )}
       >
         {children}
@@ -313,13 +372,13 @@ export function FormSheet({ open, onClose, labelledBy, children, initialFocus, q
   )
 }
 
-const VIEWER_IN_MS = 220
-const VIEWER_OUT_MS = 180
+const VIEWER_IN_MS = MOTION.viewer.inMs
+const VIEWER_OUT_MS = MOTION.viewer.outMs
 
 /**
  * A video (a reel) across the whole window, on black, on phones and computers alike: it fades in as it grows a
- * hair into place, and fades out the same way. Modal like every panel: Escape, Back and its own close button
- * close it; there is no page around it to tap.
+ * hair into place, and closes with a quick fade where it stands. Modal like every panel: Escape, Back and its own
+ * close button close it; there is no page around it to tap.
  */
 export function Lightbox({ open, onClose, labelledBy, children, initialFocus, qa }: BaseProps) {
   const { mounted, visible } = usePresence(open, VIEWER_OUT_MS)
@@ -333,9 +392,9 @@ export function Lightbox({ open, onClose, labelledBy, children, initialFocus, qa
         ref={panelRef}
         {...panelProps(open, visible, labelledBy, qa, duration)}
         className={cx(
-          'absolute inset-0 flex flex-col overflow-hidden bg-black outline-none',
-          'transition-[opacity,transform] ease-soft will-change-[opacity,transform]',
-          visible ? 'scale-100 opacity-100' : 'scale-[0.98] opacity-0',
+          'wb-fades absolute inset-0 flex flex-col overflow-hidden bg-black outline-none',
+          'transition-[opacity,scale] will-change-[opacity,scale]',
+          visible ? 'opacity-100 ease-soft' : open ? 'opacity-0 ease-soft motion-safe:scale-[0.98]' : 'opacity-0 ease-away',
         )}
       >
         {children}
@@ -345,13 +404,19 @@ export function Lightbox({ open, onClose, labelledBy, children, initialFocus, qa
   )
 }
 
-/** Side menu for phones. It slides in from the start edge, so it mirrors with the language. */
+const MENU_IN_MS = MOTION.menu.inMs
+const MENU_OUT_MS = MOTION.menu.outMs
+
+/**
+ * Side menu for phones, on the start edge (it mirrors with the language). It fades in where it stands as it grows a
+ * hair from that edge, easing out, and closes with a quick fade: nothing slides sideways.
+ */
 export function Drawer({ open, onClose, labelledBy, children, initialFocus, qa }: BaseProps) {
-  const { mounted, visible } = usePresence(open, SHEET_OUT_MS)
+  const { mounted, visible } = usePresence(open, MENU_OUT_MS)
   const panelRef = useRef<HTMLDivElement>(null)
   useModal(open && mounted, panelRef, onClose, initialFocus)
   if (!mounted) return null
-  const duration = visible ? SHEET_IN_MS : SHEET_OUT_MS
+  const duration = visible ? MENU_IN_MS : MENU_OUT_MS
   return createPortal(
     <div className={cx('fixed inset-0 z-50', !open && 'pointer-events-none')}>
       <Backdrop visible={visible} onClose={onClose} duration={duration} />
@@ -361,9 +426,9 @@ export function Drawer({ open, onClose, labelledBy, children, initialFocus, qa }
         className={cx(
           // Edge to edge, square: the panel reads as one clean sheet beside the darkened page (the line keeps the
           // edge sharp in dark mode).
-          'absolute inset-y-0 start-0 flex w-[min(296px,84vw)] flex-col overflow-y-auto overscroll-contain border-e border-line bg-surface shadow-overlay outline-none',
-          'pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] transition-transform ease-sheet will-change-transform',
-          visible ? 'translate-x-0' : 'ltr:-translate-x-full rtl:translate-x-full',
+          'wb-fades absolute inset-y-0 start-0 flex w-[min(296px,84vw)] flex-col overflow-y-auto overscroll-contain border-e border-line bg-surface shadow-overlay outline-none',
+          'pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] transition-[opacity,scale] will-change-[opacity,scale] ltr:origin-left rtl:origin-right',
+          visible ? 'opacity-100 ease-page' : open ? 'opacity-0 ease-page motion-safe:scale-[0.98]' : 'opacity-0 ease-away',
         )}
       >
         {children}
@@ -424,9 +489,9 @@ export function Popover({ open, onClose, labelledBy, children, initialFocus, qa,
           transitionDuration: `${POPOVER_MS}ms`,
         }}
         className={cx(
-          'absolute flex flex-col overflow-y-auto overscroll-contain rounded-card border border-line bg-surface shadow-overlay outline-none',
-          'origin-top transition-[opacity,transform] ease-soft',
-          visible ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0',
+          'wb-fades absolute flex flex-col overflow-y-auto overscroll-contain rounded-card border border-line bg-surface shadow-overlay outline-none',
+          'origin-top transition-[opacity,translate] ease-soft',
+          visible ? 'opacity-100' : 'opacity-0 motion-safe:-translate-y-1',
         )}
       >
         {children}

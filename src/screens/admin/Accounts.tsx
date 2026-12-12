@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useSettings } from '../../app/settings'
-import { ScreenLoader } from '../../components/Loader'
+import { RowsSkeleton } from '../../components/RowsSkeleton'
 import { UserPlus, Users } from '../../components/icons'
 import { buttonClass, Field, inputClass, Segmented, toast } from '../../components/ui'
 import { cx } from '../../lib/cx'
@@ -185,7 +185,7 @@ function AccountDialog({ id, onClose, onChanged }: { id: string | null; onClose:
 
   return (
     <FormDialog open={id !== null} onClose={onClose} title={user?.name ?? a.sections.accounts} qa="admin-account">
-      {!user && !details.error && <ScreenLoader label={a.common.loading} />}
+      {!user && !details.error && <RowsSkeleton label={a.common.loading} mark="square" count={3} qa="admin-loading" />}
       {details.error && <FormError text={details.error} />}
       {user && details.data && (
         <div className="flex flex-col gap-5">

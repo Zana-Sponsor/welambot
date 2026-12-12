@@ -2,7 +2,9 @@
 // for. Signing in goes through Facebook's dialog and back; the page arrives with no plan and its owner starts
 // the free plan with one tap on Home (once per Facebook account); its posts are read from "Facebook"; a template is made with pictures and a post
 // switched on; a comment is answered, and a tap on the message's button sends the pictures; a change the
-// server refuses is undone with the reason; an order waits for its payment; a plan that ends switches the
+// server refuses is undone with the reason; a post's settings are saved one after another, an older answer
+// never undoes a newer tap, one changed elsewhere is refused with the latest state and why, and replies a
+// plan's end turns off say why on the post; an order waits for its payment; a plan that ends switches the
 // posts off and says so in the bell; a template's question answers the price by itself, and a notice reaches the
 // open app at once; an Instagram account is connected through Unified Login and answered like a page; the
 // message builder's parts (pictures, text, a voice recorded in the browser) go in order after the first tap; an
@@ -538,6 +540,217 @@ async function main() {
       const bad = unexpected(log, [/\/v1\/packages: net::ERR_ABORTED/])
       check('Watching a reel: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
       await context.close()
+    })
+
+    await step('A post’s settings, live: taps saved one after another and never undone by an older answer; one changed elsewhere refused, with the latest state and why; replies Welambot turns off say why', async () => {
+      // As this step found them, put back at its end (the steps after it start from there).
+      const planBefore = (await api.store.findPage(pageId))?.plan ?? null
+      await api.store.updatePage(pageId, { plan: { packageId: 'basic', postLimit: 1_000_000, startsAt: new Date(), endsAt: new Date(Date.now() + 20 * DAY), orderId: null, source: 'admin', closedAt: null } }, new Date())
+      const owner = (await api.store.findPage(pageId))?.ownerId ?? ''
+      const [template] = await api.store.listTemplates(owner)
+      const post = `${PAGE_FB}_9001`
+      const settingBefore = await api.store.findPostSetting(pageId, post)
+      await api.store.savePostSetting({ ...settingBefore, active: false, autoLike: false, templateId: template?.id ?? null, offReason: null, updatedAt: new Date() })
+      const versions = (setting) => ({ active: setting?.versions?.active ?? 0, autoLike: setting?.versions?.autoLike ?? 0, templateId: setting?.versions?.templateId ?? 0 })
+      const saved = () => api.store.findPostSetting(pageId, post)
+      // Meta slow, as when settings were seen turning themselves off (the server no longer waits for it on a tap).
+      const realPosts = graph.posts.bind(graph)
+      graph.posts = async (...args) => {
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+        return realPosts(...args)
+      }
+      const { context, page, log } = await openPage({ width: 390, route: '/login', api, waitFor: '[data-qa=login]' })
+      try {
+        await standInFacebook(context)
+        // The next save of this post is held back on its way, as on a slow line: its answer comes late.
+        let hold = 0
+        await context.route(`**/v1/my/pages/*/posts/${post}`, async (route) => {
+          if (route.request().method() === 'PUT' && hold) {
+            const wait = hold
+            hold = 0
+            await new Promise((resolve) => setTimeout(resolve, wait))
+          }
+          return route.fallback()
+        })
+        // Every save of this post: what it sent, when it went and when its answer came.
+        const saves = []
+        page.on('request', (request) => {
+          if (request.method() === 'PUT' && request.url().endsWith(`/posts/${post}`)) saves.push({ body: request.postDataJSON(), sentAt: Date.now(), request })
+        })
+        page.on('response', (response) => {
+          const save = saves.find((item) => item.request === response.request())
+          if (save) save.answeredAt = Date.now()
+        })
+        const answered = async (count) => {
+          for (let i = 0; i < 80 && saves.filter((save) => save.answeredAt).length < count; i++) await page.waitForTimeout(100)
+          await page.waitForTimeout(150)
+        }
+        const card = `[data-post="${post}"]`
+        const shown = () =>
+          page.evaluate((selector) => {
+            const element = document.querySelector(selector)
+            const reason = element?.querySelector('[data-qa=post-off-reason]')
+            return { active: element?.dataset.active ?? null, like: element?.querySelector('[data-qa=auto-like]')?.getAttribute('aria-pressed') ?? null, reason: reason?.dataset.reason ?? null, line: reason?.innerText.trim() ?? '' }
+          }, card)
+        await page.click('[data-qa=facebook-login]')
+        await page.waitForURL(`${ctx.BASE}/home`)
+        await page.goto(`${ctx.BASE}/posts`)
+        await page.locator(card).waitFor({ timeout: 8000 })
+
+        // Replies on, then the like 150 ms later, the first answer slow: both stay on, here, on the server, after a reload.
+        hold = 900
+        await page.click(`${card} [data-qa=post-switch]`)
+        await page.waitForTimeout(150)
+        await page.click(`${card} [data-qa=auto-like]`)
+        await answered(2)
+        const both = await shown()
+        const server = await saved()
+        check(
+          'Replies on, then the like a moment later (the first answer slow): both on, here and on the server',
+          both.active === 'true' && both.like === 'true' && server?.active === true && server?.autoLike === true,
+          JSON.stringify({ both, server: [server?.active, server?.autoLike] }),
+        )
+        check(
+          '…saved one after the other: the like only once the replies’ answer came, each with the version it saw',
+          saves.length === 2 && saves[1].sentAt >= saves[0].answeredAt && saves[0].body.active === true && saves[1].body.autoLike === true && typeof saves[0].body.versions?.active === 'number' && typeof saves[1].body.versions?.autoLike === 'number',
+          JSON.stringify(saves.map((save) => save.body)),
+        )
+        await page.reload()
+        await page.locator(card).waitFor({ timeout: 8000 })
+        const reloaded = await shown()
+        check('…and still both on after a reload', reloaded.active === 'true' && reloaded.like === 'true', JSON.stringify(reloaded))
+
+        // The like off, then on again 200 ms later, the first answer held back a second: the later tap shows throughout
+        // (the older answer never puts its value back) and is the one saved.
+        saves.length = 0
+        await page.evaluate((selector) => {
+          window.__qaLikes = []
+          const button = document.querySelector(selector)
+          if (button) new MutationObserver(() => window.__qaLikes.push(button.getAttribute('aria-pressed'))).observe(button, { attributes: true, attributeFilter: ['aria-pressed'] })
+        }, `${card} [data-qa=auto-like]`)
+        hold = 1000
+        await page.click(`${card} [data-qa=auto-like]`)
+        await page.waitForTimeout(200)
+        await page.click(`${card} [data-qa=auto-like]`)
+        await answered(2)
+        const likes = await page.evaluate(() => window.__qaLikes)
+        const last = await saved()
+        check(
+          'The like off, then on again before the first answer came back: the screen goes off, then on, and stays on when the older answer arrives',
+          likes.join() === 'false,true' && (await shown()).like === 'true',
+          JSON.stringify(likes),
+        )
+        check(
+          '…the server has the later tap (on), sent after the first answer with the version that answer gave',
+          last?.autoLike === true && saves.length === 2 && saves[0].body.autoLike === false && saves[1].body.autoLike === true && saves[1].body.versions.autoLike === saves[0].body.versions.autoLike + 1,
+          JSON.stringify(saves.map((save) => save.body)),
+        )
+
+        // Changed elsewhere meanwhile (another device turned the like off and on again): this screen's tap is refused,
+        // the latest state shows and the message says why.
+        const now = await saved()
+        const off = await api.store.changePostSetting(now, { set: { autoLike: false } }, versions(now), new Date())
+        await api.store.changePostSetting(off, { set: { autoLike: true } }, versions(off), new Date())
+        await page.click(`${card} [data-qa=auto-like]`)
+        await page.locator('[data-qa=toast]').filter({ hasText: 'لە شوێنێکی ترەوە گۆڕدرابوو' }).first().waitFor({ timeout: 8000 })
+        await page.waitForTimeout(150)
+        const toasts = await page.evaluate(() => [...document.querySelectorAll('[data-qa=toast]')].map((t) => t.innerText.trim()))
+        check(
+          'A setting changed elsewhere meanwhile: the tap is refused, the latest state shows (on), and the message says why',
+          (await shown()).like === 'true' && (await saved())?.autoLike === true && toasts.some((text) => text.includes('پاشەکەوت نەکرا، چونکە ئەم ڕێکخستنە لە شوێنێکی ترەوە گۆڕدرابوو. ئێستا نوێترین بارەکەی دەبینیت.')),
+          JSON.stringify(toasts),
+        )
+
+        // The plan ends while the screen is open: the server turns the replies off and tells the open app, which reads
+        // the page's posts again: the post says why at once, its like kept.
+        const page0 = await api.store.findPage(pageId)
+        await api.store.updatePage(pageId, { plan: { ...page0.plan, endsAt: new Date(Date.now() - 60_000) } }, new Date())
+        await api.app.sweep.run()
+        await page.locator(`${card} [data-qa=post-off-reason][data-reason=plan_ended]`).waitFor({ timeout: 10000 })
+        const ended = await shown()
+        check(
+          'The plan ends: the post shows its replies off and why (the plan ended; subscribe, then turn it on again), its like kept, without a reload',
+          ended.active === 'false' && ended.like === 'true' && ended.line === 'پلانەکە کۆتایی هات و وەڵامدانەوە ڕاگیرا. بەشداری پلانێک بکە، پاشان دووبارە چالاکی بکەرەوە.',
+          JSON.stringify(ended),
+        )
+        await shot(page, 'post-off-reason')
+        const bad = unexpected(log, [/409 \/v1\/my\/pages/, /status of 409/])
+        check('No console errors or failed requests (besides the refusal itself)', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
+      } finally {
+        graph.posts = realPosts
+        await context.close()
+        await api.store.updatePage(pageId, { plan: planBefore }, new Date())
+        if (settingBefore) await api.store.savePostSetting(settingBefore)
+      }
+    })
+
+    await step('Screens open at once: the button that goes to Facebook busy on the way, the shapes of the posts while they come, the statistics fetched as their link is pointed at', async () => {
+      const { context, page, log } = await openPage({ width: 390, route: '/login', api, waitFor: '[data-qa=login]' })
+      try {
+        await standInFacebook(context)
+        // The way to Facebook and the posts held back a moment, as on a slow line.
+        let holdSignIn = 900
+        await context.route('**/v1/auth/facebook/start**', async (route) => {
+          const wait = holdSignIn
+          holdSignIn = 0
+          if (wait) await new Promise((resolve) => setTimeout(resolve, wait))
+          return route.fallback()
+        })
+        let holdPosts = 1200
+        await context.route(/\/v1\/my\/pages\/[^/]+\/posts(\?|$)/, async (route) => {
+          const wait = route.request().method() === 'GET' ? holdPosts : 0
+          holdPosts = 0
+          if (wait) await new Promise((resolve) => setTimeout(resolve, wait))
+          return route.fallback()
+        })
+        const asked = []
+        page.on('request', (request) => {
+          const days = /\/stats\?days=(\d+)/.exec(request.url())?.[1]
+          if (days) asked.push(Number(days))
+        })
+        // Tapped and looked at a frame later, in one go: once the browser is on its way to Facebook, Playwright
+        // waits for the next page before it looks again. A second tap meanwhile does nothing.
+        const leaving = await page.evaluate(async () => {
+          const button = document.querySelector('[data-qa=facebook-login]')
+          button.click()
+          await new Promise((resolve) => requestAnimationFrame(resolve))
+          const seen = { busy: button.getAttribute('aria-busy'), ring: Boolean(button.querySelector('[data-qa=loader]')), events: getComputedStyle(button).pointerEvents }
+          button.click()
+          return seen
+        })
+        check('On the way to Facebook, its button shows the spinner and takes no second tap', leaving.busy === 'true' && leaving.ring && leaving.events === 'none', JSON.stringify(leaving))
+        await page.waitForURL(`${ctx.BASE}/home`)
+        await page.locator('[data-qa=posts-loading]').waitFor({ timeout: 8000 })
+        const waiting = await page.evaluate(() => {
+          const shapes = document.querySelector('[data-qa=posts-loading]')
+          return { role: shapes?.getAttribute('role') ?? null, cards: shapes?.querySelectorAll(':scope > div').length ?? 0, bones: shapes?.querySelectorAll('.wb-bone').length ?? 0, ring: document.querySelectorAll('[data-qa=home] [data-qa=screen-loader]').length }
+        })
+        await page.locator('[data-qa=post-card]').first().waitFor({ timeout: 8000 })
+        check('Posts on their way from Facebook: the shapes of their cards in their place (no blank, no lone ring), then the posts', waiting.role === 'status' && waiting.cards === 3 && waiting.bones >= 15 && waiting.ring === 0 && (await page.locator('[data-qa=posts-loading]').count()) === 0, JSON.stringify(waiting))
+        // Statistics: pointed at in the menu, their figures are already on their way; the tap opens them.
+        await page.click('[data-qa=menu-button]')
+        await waitOpen(page, 'menu')
+        const link = page.locator(`${dialog('menu')} [data-qa=nav-item][href="/stats"]`)
+        await link.hover()
+        await page.waitForTimeout(500)
+        const ahead = [...asked]
+        await link.click()
+        await page.locator('[data-qa=stats-figures]').waitFor({ timeout: 8000 })
+        await page.waitForTimeout(800)
+        check(
+          'The statistics are asked for as their link is pointed at (before the tap), once; the screen opens with them, then the other period is fetched ahead',
+          JSON.stringify(ahead) === '[30]' && asked.filter((days) => days === 30).length === 1 && asked.includes(7),
+          JSON.stringify({ ahead, asked }),
+        )
+        await page.click('[data-qa=stats-period] [data-value="7"]')
+        await page.waitForURL('**/stats/week')
+        const week = await page.evaluate(() => ({ figures: document.querySelectorAll('[data-qa=stats-figures]').length, shapes: document.querySelectorAll('[data-qa=stats-loading]').length }))
+        check('…so the other period’s tab shows its figures at once (no shapes, no wait)', week.figures === 1 && week.shapes === 0 && asked.filter((days) => days === 7).length === 1, JSON.stringify({ week, asked }))
+        const bad = unexpected(log)
+        check('No console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
+      } finally {
+        await context.close()
+      }
     })
 
     await step('Notifications on this device: on from the bell; the plan’s news reaches it, encrypted for it; off again, and on signing out', async () => {
@@ -1340,6 +1553,24 @@ async function main() {
           JSON.stringify(card),
         )
         await shot(page, 'select-page-none')
+        // Its main way goes to Facebook: on the way, the spinner in it, and a second tap does nothing (looked at a
+        // frame after the tap, in one go, as Playwright waits for the next page once the browser is on its way).
+        await context.route('**/v1/auth/facebook/start**', async (route) => {
+          await new Promise((resolve) => setTimeout(resolve, 600))
+          return route.fallback()
+        })
+        const starts = []
+        page.on('request', (request) => request.url().includes('/v1/auth/facebook/start') && starts.push(request.url()))
+        const going = await page.evaluate(async () => {
+          const button = document.querySelector('[data-qa=connect-pages]')
+          button.click()
+          await new Promise((resolve) => requestAnimationFrame(resolve))
+          const seen = { busy: button.getAttribute('aria-busy'), ring: Boolean(button.querySelector('[data-qa=loader]')), events: getComputedStyle(button).pointerEvents }
+          button.click()
+          return seen
+        })
+        await page.waitForTimeout(200)
+        check('“Connect pages” goes to Facebook with the spinner in it, and a second tap does not go again', going.busy === 'true' && going.ring && going.events === 'none' && starts.length === 1, JSON.stringify({ going, starts: starts.length }))
         await context.close()
       } finally {
         graph.person = null

@@ -6,7 +6,7 @@ import { DemoVideo } from '../components/DemoVideo'
 import { LogIn } from '../components/icons'
 import { buttonClass, CARD_PRESS } from '../components/ui'
 import { CONTACT, freeOffer, onSale, TELEGRAM_URL, usePackages, type Package } from '../data/catalog'
-import { ScreenLoader } from '../components/Loader'
+import { PackageCardsSkeleton } from '../components/Skeleton'
 import { useApp } from '../data/store'
 import { cx } from '../lib/cx'
 import { PublicHeader } from '../shell/PublicHeader'
@@ -170,7 +170,7 @@ function HowItWorks() {
                     className={cx(
                       'flex w-full items-start gap-4 rounded-card border bg-surface p-4 text-start sm:p-5',
                       CARD_PRESS,
-                      selected ? 'border-accent shadow-card ring-1 ring-inset ring-accent' : 'border-line hover:border-line-strong',
+                      selected ? 'border-accent shadow-card ring-1 ring-inset ring-accent' : 'border-line hover:border-line-strong active:bg-subtle',
                     )}
                   >
                     <span
@@ -299,9 +299,9 @@ export function LandingScreen() {
         <HowItWorks />
 
         <Section id="packages" title={t.landing.packagesTitle} intro={t.landing.packagesBody} tinted>
-          {/* Prices and offers come from the database; a first visit shows the loading sign meanwhile. */}
+          {/* Prices and offers come from the database; a first visit shows the cards' shapes meanwhile. */}
           {status === 'loading' ? (
-            <ScreenLoader label={t.common.loading} className="min-h-[420px]" />
+            <PackageCardsSkeleton label={t.common.loading} />
           ) : (
             <ul className={cx('grid gap-x-4 gap-y-8 sm:grid-cols-2 lg:gap-x-5', packages.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4')}>
               {packages.map((pkg) => (
@@ -347,7 +347,7 @@ export function LandingScreen() {
                     <a
                       href={item.href}
                       {...(item.href.startsWith('https:') ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                      className="block rounded-card border border-line bg-surface p-5 text-start shadow-card transition-colors duration-100 lg:p-6 hover:border-accent"
+                      className="wb-press block rounded-card border border-line bg-surface p-5 text-start shadow-card transition-colors duration-100 lg:p-6 hover:border-accent active:border-accent"
                     >
                       {body}
                     </a>

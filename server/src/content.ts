@@ -13,16 +13,21 @@ import { customerNotices } from './notices.ts'
 import { freePlan, freeProblem, transferProblem } from './plans.ts'
 import { newId } from './security.ts'
 import { customerOfferJson } from './special-offers.ts'
+import { defined, type PostChange, postChangeDetails, type PostSettingChange, versionsOf } from './store.ts'
 import { erbilDay, startOfErbilDay } from './time.ts'
 import {
   HEADLINE_MAX,
   MEDIA_TYPES,
+  POST_SWITCHES,
   REPLY_BLOCKS,
   type MediaType,
   type Page,
   type PageLink,
   type PagePlan,
+  type PostChangeSource,
   type PostSetting,
+  type PostSwitch,
+  type PostVersions,
   type ReplyBlock,
   type ReplyStatRow,
   type Template,
@@ -189,17 +194,31 @@ export function contentRoutes(kit: Kit): void {
     updatedAt: iso(template.updatedAt),
   })
 
+  /**
+   * A post's settings as the app keeps them: replying, liking, the template, each one's version (sent back with
+   * the next change of it), and why Welambot turned its replies off (null: no reason to show).
+   */
+  const switchesJson = (setting: PostSetting | null) => ({
+    active: setting?.active ?? false,
+    autoLike: setting?.autoLike ?? false,
+    templateId: setting?.templateId ?? null,
+    versions: versionsOf(setting),
+    offReason: setting?.offReason ?? null,
+  })
+
   function postJson(post: GraphPost | null, setting: PostSetting | null) {
     const base = post
       ? { id: post.id, caption: post.message, date: post.createdAt, image: post.image, link: post.link, reel: post.reel }
       : { id: setting?.postId ?? '', caption: setting?.caption ?? '', date: iso(setting?.postedAt ?? null), image: setting?.image ?? null, link: setting?.link ?? null, reel: setting?.reel ?? false }
-    return {
-      ...base,
-      type: base.reel ? 'reel' : 'post',
-      active: setting?.active ?? false,
-      autoLike: setting?.autoLike ?? false,
-      templateId: setting?.templateId ?? null,
-    }
+    return { ...base, type: base.reel ? 'reel' : 'post', ...switchesJson(setting) }
+  }
+
+  /** Posts a change turned off or took a template from, as the app takes them in (each with its page). */
+  const changedJson = (changes: readonly PostSettingChange[]) => changes.map(({ after }) => ({ id: after.postId, pageId: after.pageId, ...switchesJson(after) }))
+
+  /** Each setting a change turned, in the log: by whom (the signed-in person), what made the change, when. */
+  const logChanges = (context: Context, changes: readonly PostSettingChange[], source: PostChangeSource) => {
+    for (const details of postChangeDetails(changes, source)) event(context, 'activity', 'post.changed', { details })
   }
 
   // ------------------------------------------------------------------ everything for the first screen
@@ -376,6 +395,30 @@ export function contentRoutes(kit: Kit): void {
     return { status: 200, body: { url: known.url } }
   })
 
+  /** The versions of a post's settings the app saw (whole numbers, 0 or more), for the settings it names. */
+  function readVersions(value: unknown): Partial<PostVersions> {
+    if (value === undefined) return {}
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new HttpError(400, 'invalid', { field: 'versions' })
+    const versions: Partial<PostVersions> = {}
+    for (const [key, version] of Object.entries(value)) {
+      if (!(POST_SWITCHES as readonly string[]).includes(key) || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0) {
+        throw new HttpError(400, 'invalid', { field: 'versions' })
+      }
+      versions[key as PostSwitch] = version
+    }
+    return versions
+  }
+
+  /**
+   * Changes a post's settings: its replies (turned on only with the page active, a running plan with a place
+   * free in it and a template), its like, its template. Only the settings sent are written, each on its own, and
+   * a page's changes go one at a time in the order they came, so a tap on one setting never undoes another. The
+   * app sends the version of each setting it saw (`versions`): one changed since (on another device, by a plan
+   * that ended, its template deleted) is not saved but refused, with the post as it is now (409 `stale`, naming
+   * the settings refused; the others sent with it are saved), so an older view never overwrites a newer one. A
+   * setting already as asked is not refused. A request without versions (an app opened before them) is saved as
+   * it comes.
+   */
   route('PUT', '/v1/my/pages/:id/posts/:postId', 'customer', async (context) => {
     const { user } = signedIn(context)
     limitWrites(user)
@@ -386,69 +429,104 @@ export function contentRoutes(kit: Kit): void {
     const wellFormed = page.platform === 'instagram' ? /^\d{3,40}$/.test(postId) : Boolean(page.externalId) && postId.startsWith(`${page.externalId}_`) && /^\d+_\d+$/.test(postId)
     if (!page.externalId || !wellFormed) throw new HttpError(404, 'not_found', { field: 'postId' })
     const body = asObject(await readJson(context.request, BODY_LIMIT))
-    onlyFields(body, ['active', 'autoLike', 'templateId'])
+    onlyFields(body, ['active', 'autoLike', 'templateId', 'versions'])
     if (body.active !== undefined && typeof body.active !== 'boolean') throw new HttpError(400, 'invalid', { field: 'active' })
     if (body.autoLike !== undefined && typeof body.autoLike !== 'boolean') throw new HttpError(400, 'invalid', { field: 'autoLike' })
     if (body.templateId !== undefined && body.templateId !== null && typeof body.templateId !== 'string') throw new HttpError(400, 'invalid', { field: 'templateId' })
+    const seenVersions = readVersions(body.versions)
 
-    const current = await store.findPostSetting(page.id, postId)
-    const posts = await latestPosts(page, false).catch(() => [] as GraphPost[])
-    const post = posts.find((candidate) => candidate.id === postId) ?? null
-    if (page.platform === 'instagram' && !post && !current) throw new HttpError(404, 'not_found', { field: 'postId' })
-    // Liking on Instagram needs a permission the business may not have given (Facebook pages like with replies).
-    if (page.platform === 'instagram' && body.autoLike === true && !canLike(page, await store.findPageLink(page.id))) throw new HttpError(409, 'like_unavailable')
-    const next: PostSetting = current ?? {
-      id: `${page.id}:${postId}`,
-      pageId: page.id,
-      postId,
-      active: false,
-      autoLike: false,
-      templateId: null,
-      activatedAt: null,
-      caption: '',
-      image: null,
-      link: null,
-      reel: false,
-      postedAt: null,
-      updatedAt: context.now,
-    }
-    if (post) Object.assign(next, { caption: post.message.slice(0, 2000), image: post.image, link: post.link, reel: post.reel, postedAt: new Date(post.createdAt) })
-    if (body.templateId !== undefined) {
-      if (body.templateId === null) next.templateId = null
-      else {
-        const template = await store.findTemplate(body.templateId as string)
+    // The post as Facebook or Instagram show it, for its picture and words (kept, so it still shows once it is no
+    // longer among the latest): from the page's copy of its latest posts, however old, so a change waits for Meta
+    // only when the copy does not have it.
+    const post =
+      postsCache.get(page.id)?.posts.find((candidate) => candidate.id === postId) ??
+      (await latestPosts(page, false).catch(() => [] as GraphPost[])).find((candidate) => candidate.id === postId) ??
+      null
+    return kit.pageLock.run(page.id, async () => {
+      // Read again in turn: the page's plan may have changed meanwhile.
+      const pageNow = await store.findPage(page.id)
+      if (!pageNow || pageNow.ownerId !== user.id) throw new HttpError(404, 'not_found')
+      const current = await store.findPostSetting(page.id, postId)
+      if (page.platform === 'instagram' && !post && !current) throw new HttpError(404, 'not_found', { field: 'postId' })
+      // Liking on Instagram needs a permission the business may not have given (Facebook pages like with replies).
+      if (page.platform === 'instagram' && body.autoLike === true && !canLike(pageNow, await store.findPageLink(page.id))) throw new HttpError(409, 'like_unavailable')
+      let templateId: string | null | undefined
+      if (typeof body.templateId === 'string') {
+        const template = await store.findTemplate(body.templateId)
         if (!template || template.ownerId !== user.id) throw new HttpError(404, 'not_found', { field: 'templateId' })
-        next.templateId = template.id
+        templateId = template.id
+      } else if (body.templateId === null) templateId = null
+      const wanted = { active: body.active as boolean | undefined, autoLike: body.autoLike as boolean | undefined, templateId }
+      const seen = post ? { caption: post.message.slice(0, 2000), image: post.image, link: post.link, reel: post.reel, postedAt: new Date(post.createdAt) } : undefined
+      const fresh: PostSetting = {
+        id: `${page.id}:${postId}`,
+        pageId: page.id,
+        postId,
+        active: false,
+        autoLike: false,
+        templateId: null,
+        activatedAt: null,
+        caption: '',
+        image: null,
+        link: null,
+        reel: false,
+        postedAt: null,
+        updatedAt: context.now,
+        ...seen,
       }
-    }
-    if (body.autoLike !== undefined) next.autoLike = body.autoLike as boolean
-    if (body.active === true && !next.active) {
-      if (page.status !== 'active') throw new HttpError(409, 'page_blocked')
-      if (!page.plan || page.plan.endsAt <= context.now) throw new HttpError(409, 'no_plan')
-      if (!next.templateId) throw new HttpError(409, 'needs_template')
-      if ((await store.countActivePosts(page.id)) >= page.plan.postLimit) throw new HttpError(409, 'limit', { extra: { limit: page.plan.postLimit } })
-      next.active = true
-      next.activatedAt = context.now
-    } else if (body.active === false) {
-      next.active = false
-    }
-    // A post without a template cannot answer.
-    if (!next.templateId) next.active = false
-    next.updatedAt = context.now
-    await store.savePostSetting(next)
-    event(context, 'activity', 'post.changed', { details: { pageId: page.id, postId, active: next.active, autoLike: next.autoLike } })
-    return { status: 200, body: { post: postJson(post, next) } }
+
+      // Read, decided and saved in one step; a setting changed by something outside this order (a template deleted
+      // on another device) between the reading and the saving makes it start again from what is there then.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const record = attempt === 0 ? current : await store.findPostSetting(page.id, postId)
+        const was = record ?? fresh
+        const known = versionsOf(record)
+        // The settings asked to change (one already as asked is left as it is).
+        const asked = POST_SWITCHES.filter((key) => wanted[key] !== undefined && wanted[key] !== was[key])
+        const stale = asked.filter((key) => seenVersions[key] !== undefined && seenVersions[key] !== known[key])
+        const go = asked.filter((key) => !stale.includes(key))
+        const change: PostChange = { set: defined({ active: go.includes('active') ? wanted.active : undefined, autoLike: go.includes('autoLike') ? wanted.autoLike : undefined, templateId: go.includes('templateId') ? wanted.templateId : undefined }) }
+        const templateAfter = change.set.templateId !== undefined ? change.set.templateId : was.templateId
+        if (change.set.active === true) {
+          if (pageNow.status !== 'active') throw new HttpError(409, 'page_blocked')
+          if (!pageNow.plan || pageNow.plan.endsAt <= context.now) throw new HttpError(409, 'no_plan')
+          if (!templateAfter) throw new HttpError(409, 'needs_template')
+          if ((await store.countActivePosts(page.id)) >= pageNow.plan.postLimit) throw new HttpError(409, 'limit', { extra: { limit: pageNow.plan.postLimit } })
+          change.activatedAt = context.now
+        }
+        // A post without a template cannot answer.
+        if (!templateAfter && (change.set.active ?? was.active)) change.set.active = false
+        // Turned on or off by its owner: no reason of Welambot's to show any more.
+        if (change.set.active !== undefined) change.offReason = null
+        const answer = (setting: PostSetting | null) => {
+          if (stale.length) throw new HttpError(409, 'stale', { extra: { fields: stale, post: postJson(post, setting) } })
+          return { status: 200, body: { post: postJson(post, setting) } }
+        }
+        // Nothing to save: every setting sent is already as asked, or was refused.
+        if (!Object.keys(change.set).length) return answer(record)
+        if (seen) change.seen = seen
+        const saved = await store.changePostSetting(fresh, change, known, context.now)
+        if (!saved) continue
+        logChanges(context, [{ before: was, after: saved }], 'customer')
+        return answer(saved)
+      }
+      // Changed again and again meanwhile: refused, with the post as it is now.
+      const latest = await store.findPostSetting(page.id, postId)
+      throw new HttpError(409, 'stale', { extra: { fields: POST_SWITCHES.filter((key) => wanted[key] !== undefined), post: postJson(post, latest) } })
+    })
   })
 
-  /** Switches every post of the page off; returns their ids so the app can offer to undo. */
+  /**
+   * Turns off the replies of every post of the page (in turn with the page's other changes); returns their ids, so
+   * the app can offer to undo, and each one's settings as they are now.
+   */
   route('POST', '/v1/my/pages/:id/posts/off', 'customer', async (context) => {
     const { user } = signedIn(context)
     limitWrites(user)
     const page = await ownPage(context)
-    const settings = await store.listPostSettings(page.id)
-    const ids = settings.filter((setting) => setting.active).map((setting) => setting.postId)
-    await store.deactivatePosts(page.id, context.now)
-    return { status: 200, body: { ids } }
+    const changes = await kit.pageLock.run(page.id, () => store.deactivatePosts(page.id, null, context.now))
+    logChanges(context, changes, 'all_off')
+    return { status: 200, body: { ids: changes.map(({ after }) => after.postId), posts: changedJson(changes) } }
   })
 
   /**
@@ -515,7 +593,7 @@ export function contentRoutes(kit: Kit): void {
 
   /**
    * Moves the page's paid plan to another of the customer's pages (the free plan stays where it is). The
-   * posts of the page it leaves stop answering.
+   * posts of the page it leaves stop answering (each shows why); the answer has their settings as they are now.
    */
   route('POST', '/v1/my/pages/:id/transfer', 'customer', async (context) => {
     const { user } = signedIn(context)
@@ -536,9 +614,11 @@ export function contentRoutes(kit: Kit): void {
       const plan: PagePlan = { ...(from.plan as PagePlan), source: 'transfer' }
       await store.updatePage(to.id, { plan }, context.now)
       await store.updatePage(from.id, { plan: null }, context.now)
-      const stopped = await store.deactivatePosts(from.id, context.now)
-      event(context, 'activity', 'page.plan_transferred', { details: { fromPageId: from.id, toPageId: to.id, stopped } })
-      return { status: 200, body: { ok: true } }
+      const stopped = await store.deactivatePosts(from.id, 'no_plan', context.now)
+      logChanges(context, stopped, 'plan_transferred')
+      event(context, 'activity', 'page.plan_transferred', { details: { fromPageId: from.id, toPageId: to.id, stopped: stopped.length } })
+      // The posts it stopped, as the app takes them in.
+      return { status: 200, body: { ok: true, posts: changedJson(stopped) } }
     })
   })
 
@@ -656,11 +736,13 @@ export function contentRoutes(kit: Kit): void {
     const { user } = signedIn(context)
     limitWrites(user)
     const template = await ownTemplate(context)
-    // Posts that used it stop answering: they have no texts left to send.
+    // Posts that used it stop answering: they have no texts left to send (each shows why). The app takes in
+    // each one's settings as they are now.
     const released = await store.releaseTemplate(template.id, context.now)
     await store.deleteTemplate(template.id)
-    event(context, 'activity', 'template.deleted', { details: { templateId: template.id, released } })
-    return { status: 200, body: { released } }
+    logChanges(context, released, 'template_deleted')
+    event(context, 'activity', 'template.deleted', { details: { templateId: template.id, released: released.length } })
+    return { status: 200, body: { released: released.length, posts: changedJson(released) } }
   })
 
   // ------------------------------------------------------------------ pictures and recordings for private messages

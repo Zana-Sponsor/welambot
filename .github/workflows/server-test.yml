@@ -1,0 +1,64 @@
+name: Server tests
+
+# The API's tests on a pull request, with a real MongoDB for the database tests (test/mongo.test.ts): the same
+# job as the Server workflow runs before it deploys (server.yml), so a change is proven before it reaches main.
+# This one deploys nothing.
+
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - '.github/workflows/server-test.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-test-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Test the API
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    services:
+      mongo:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1}).ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 24
+    env:
+      MONGO_TEST_URL: mongodb://127.0.0.1:27017
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install
+        run: npm install --no-audit --no-fund --ignore-scripts
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Tests
+        run: |
+          if ! node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=/tmp/tap.txt "test/*.test.ts"; then
+            grep -E '^\s*not ok' /tmp/tap.txt | sed -E 's/^\s*not ok [0-9]+ - /::error title=Test failed::/' | head -n 10
+            exit 1
+          fi
+      - name: Tests of the backup helper (bin/ops.py, with Contabo and the scripts stood in for)
+        run: python3 test/ops_test.py

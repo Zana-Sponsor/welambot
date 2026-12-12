@@ -590,6 +590,26 @@ export interface ReplyOffer {
   expiresAt: Date | null
 }
 
+/** A post's three settings, each saved on its own: replying, liking comments, the template. */
+export const POST_SWITCHES = ['active', 'autoLike', 'templateId'] as const
+export type PostSwitch = (typeof POST_SWITCHES)[number]
+/** How many times each setting has changed. */
+export type PostVersions = Record<PostSwitch, number>
+
+/**
+ * Why Welambot (not the post's owner) turned a post's replies off, shown on the post until they are turned on
+ * again: the page's plan ended, the post's template was deleted, the page has no plan.
+ */
+export const POST_OFF_REASONS = ['plan_ended', 'template_deleted', 'no_plan'] as const
+export type PostOffReason = (typeof POST_OFF_REASONS)[number]
+
+/**
+ * Who or what changed a post's setting, for the log: its owner in the app (one post, or all of a page's at once),
+ * the owner deleting its template or moving the plan away, the plans that end, the check for pages with no plan, an
+ * admin removing the plan or refunding it.
+ */
+export type PostChangeSource = 'customer' | 'all_off' | 'template_deleted' | 'plan_transferred' | 'plan_ended' | 'no_plan' | 'plan_removed' | 'plan_refunded'
+
 /** How one post or reel answers its comments. */
 export interface PostSetting {
   /** `${pageId}:${postId}` */
@@ -609,6 +629,14 @@ export interface PostSetting {
   reel: boolean
   postedAt: Date | null
   updatedAt: Date
+  /**
+   * How many times each setting has changed (missing, as in records saved before: 0). The app sends the one it
+   * knows with each change, so a setting changed meanwhile (on another device, by a plan that ended) is never
+   * overwritten by an older view of it.
+   */
+  versions?: Partial<PostVersions>
+  /** Why Welambot turned its replies off, until they are turned on again (missing or null: no reason to show). */
+  offReason?: PostOffReason | null
 }
 
 export const REPLY_JOB_STATUSES = ['pending', 'done', 'failed'] as const

@@ -44,7 +44,7 @@ const ACTIVITY_DETAILS: Record<string, readonly string[]> = {
   'device.signed_out': [],
   'devices.signed_out_others': ['ended'],
   'order.created': ['pageId', 'packageId', 'amount'],
-  'post.changed': ['pageId', 'active', 'autoLike'],
+  'post.changed': ['pageId', 'postId', 'field', 'from', 'to', 'source', 'reason'],
   'page.connected': ['pageId'],
   'page.plan_transferred': ['fromPageId', 'toPageId'],
   'template.created': [],

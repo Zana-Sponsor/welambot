@@ -36,6 +36,27 @@ with FastPay, below, or an admin marks it paid), `POST /v1/my/orders/:id/pay`, `
 `GET /v1/my/state` also lists their pages' special offers while they last (the weekly one with `percent`, no
 package and no price), and whether orders can be paid online (`payments.fastpay`).
 
+## A post's settings
+
+Each post or reel answers with three settings: its replies (`active`), its like (`autoLike`) and its template.
+`PUT /v1/my/pages/:id/posts/:postId` writes only the settings sent, each in one step (`changePostSetting`), and a
+page's changes go one at a time in the order they came (the page lock), so a tap on one setting never undoes
+another. The server keeps a version of each setting (`versions`; records saved before have none: 0). The app sends
+the version it saw: a setting changed since (on another device, by a plan that ended, its template deleted) is not
+saved but refused, `409 stale`, naming the settings refused, with the post as it is now. A setting already as asked
+is not refused, and a tap on one setting is never refused because another changed. A request without versions (an
+app opened before them) is saved as it comes. The app saves a post's taps one after another and takes each setting
+from an answer only when its version is not older than the one it has (`src/data/post-sync.ts`).
+
+When Welambot turns a post's replies off, the post says why (`offReason`, until they are turned on again): its plan
+ended (the plans' run every 5 minutes, which tells the owner whenever posts stopped), its template was deleted, or
+its page has no plan (the plan moved to another page, removed or refunded by an admin). The same run also turns off
+posts still on, on a page whose record says outright that it has no plan (start-up no longer does): only once the
+page, read again in its turn, says so; when it cannot be read, nothing changes and the problem is logged. None of
+these touches the like, and only a deleted template is taken off its posts. When the plans' run or an admin turns
+posts off, the owner's open apps read that page's posts again at once (the real-time line's `posts`). Every change
+of a setting is logged (`post.changed`: the setting, from, to, what made it and why, by whom, when).
+
 ## The weekly offer («ئۆفەری تایبەت بۆتۆ!»)
 
 Every Sunday from 11:00 to 17:00 in Erbil, the runs that look at the plans (every 5 minutes, `src/weekly-offers.ts`)

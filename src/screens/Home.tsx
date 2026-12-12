@@ -11,6 +11,7 @@ import type { Messages } from '../i18n'
 import { EMPTY } from '../i18n/empty'
 import { cx } from '../lib/cx'
 import { useMediaQuery } from '../lib/hooks'
+import { buzz } from '../lib/motion'
 import { PostsWaiting, Reconnect } from './LiveBits'
 import { PostCard } from './PostCard'
 
@@ -34,6 +35,7 @@ export function useActivateFree() {
     const pages = app.pages.filter(freeEligible).length
     const result = await activateFreePlan()
     setBusy(false)
+    if (result === 'ok') buzz('enable')
     toast(freeMessage(t, result, pages))
     // The offer's button is gone with it: the focus goes on to the plan card (Home's is a link).
     if (result === 'ok') requestAnimationFrame(() => document.querySelector<HTMLElement>('a[data-qa=plan-card]')?.focus())
@@ -66,7 +68,7 @@ export function HomePlan({ info }: { info: PlanInfo }) {
       to="/plans"
       data-qa="plan-card"
       data-status={info.status}
-      className={cx('flex items-center gap-3.5 rounded-card border border-line bg-surface p-4 shadow-card hover:border-line-strong', PRESS)}
+      className={cx('flex items-center gap-3.5 rounded-card border border-line bg-surface p-4 shadow-card hover:border-line-strong active:bg-subtle', PRESS)}
     >
       {/* From the top, the way the page reads (anticlockwise in Kurdish and Arabic); empty without a running plan. */}
       <span
@@ -196,7 +198,7 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
             type="button"
             onClick={() => openOverlay('pages')}
             data-qa="home-page-switch"
-            className={cx('mt-1.5 inline-flex min-h-control max-w-full items-center gap-2 rounded-control border border-line bg-surface py-1 pe-2.5 ps-1.5 text-label text-fg shadow-button hover:border-line-strong', PRESS)}
+            className={cx('mt-1.5 inline-flex min-h-control max-w-full items-center gap-2 rounded-control border border-line bg-surface py-1 pe-2.5 ps-1.5 text-label text-fg shadow-button hover:border-line-strong active:bg-tint', PRESS)}
           >
             <PageAvatar page={page} size={28} />
             <bdi className="min-w-0 break-words text-start">{page.name}</bdi>
@@ -213,7 +215,7 @@ export function HomeScreen({ tab }: { tab: MediaType }) {
         <SectionTitle
           id="latest-title"
           action={
-            <Link to={tab === 'post' ? '/posts' : '/reels'} data-qa="see-all" className="-me-2 inline-flex min-h-control items-center rounded-control px-2 text-label text-accent-text hover:bg-tint">
+            <Link to={tab === 'post' ? '/posts' : '/reels'} data-qa="see-all" className="wb-press -me-2 inline-flex min-h-control items-center rounded-control px-2 text-label text-accent-text hover:bg-tint active:bg-tint">
               {t.common.seeAll}
             </Link>
           }

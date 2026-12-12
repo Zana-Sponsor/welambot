@@ -6,21 +6,23 @@ import { cn } from '../../lib/utils'
 
 /*
  * shadcn/ui's Button, drawn as Welambot's. Everything that can be pressed gives way a little under the finger
- * (a 2% press), so taps feel answered at once.
+ * (lib/press.ts), so taps feel answered at once.
  */
 
 /**
- * The press, for buttons: a slight shrink that comes at once (75 ms) and eases smoothly back (200 ms), colours
- * fading over the same 200 ms. No movement for people who ask for less motion.
+ * The press (lib/press.ts, its pace in lib/motion.ts), for what has a shape of its own: a button, an icon button,
+ * a chip, a switch. It gives way a little under the finger at once (a 3% shrink) and eases smoothly back as it is
+ * let go, taking its pressed colour (its active: classes) at once. Everything else that can be pressed (a row of a
+ * list, a tab, a card's action bar) answers with its colour only. Colours change at once: what can be pressed
+ * animates only transform and opacity (index.css). Nothing shrinks for people who ask for less motion.
  */
-export const PRESS =
-  'transition-[transform,background-color,color,border-color,box-shadow,opacity] duration-200 ease-soft active:scale-[0.98] active:duration-75 motion-reduce:active:scale-100'
+export const PRESS = 'wb-press'
 
 /**
- * The press for large tappable cards (a package, a page in a list): the colour answers, nothing moves, so a
- * finger that starts a scroll on a card does not make it jump.
+ * A card pressed as a whole (a step of the landing page, the plan's card): the same press. Under a finger it waits
+ * a moment before it gives way (lib/press.ts), so a scroll that starts on it does not make it jump.
  */
-export const CARD_PRESS = 'transition-[background-color,border-color,box-shadow] duration-150 ease-soft active:duration-75'
+export const CARD_PRESS = PRESS
 
 /*
  * Every button in the app has one shape, soft and in proportion: as tall as the device's controls (index.css

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { describe, test } from 'node:test'
 import { silentLogger } from '../src/log.ts'
-import { MemoryStore } from '../src/store.ts'
-import type { LogEvent, Order, Page, PagePlan, ReplyJob, ReplyStatRow, User } from '../src/types.ts'
+import { MemoryStore, versionsOf } from '../src/store.ts'
+import type { LogEvent, Order, Page, PagePlan, PostSetting, ReplyJob, ReplyStatRow, User } from '../src/types.ts'
 
 /*
  * The MongoDB store against a real MongoDB (CI starts one: MONGO_TEST_URL), for what the in-memory store
@@ -102,8 +102,9 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       assert.equal((await store.findPackage('pro'))?.days, null)
       assert.equal((await store.findPage('pg_old'))?.freeTrialAt?.toISOString(), at.toISOString())
       assert.equal((await store.findPage('pag_hand'))?.freeTrialAt, null)
-      assert.equal((await store.findPostSetting('pag_hand', '1_2'))?.active, false, 'no plan, no post on')
-      assert.equal((await store.findPostSetting('pag_hand', '1_2'))?.templateId, 'tpl_1', 'its template stays')
+      // Start-up no longer switches posts off: the plans' regular run does, with the reason (sweep.ts), once it finds the page.
+      assert.equal((await store.findPostSetting('pag_hand', '1_2'))?.active, true, 'start-up leaves posts as they are')
+      assert.deepEqual(await store.listPlanlessWithActivePosts(10), ['pag_hand'])
       const notices = await store.listNotices({ limit: 10, kind: 'message' })
       assert.deepEqual(notices.map((notice) => [notice.id, notice.kind, notice.pageId]), [['ntc_old', 'message', null]])
       // The old plan has ended and was never finished; once finished, it is not found again.
@@ -117,6 +118,74 @@ describe('the MongoDB store', { skip: URL ? false : 'MONGO_TEST_URL is not set' 
       // Running it again changes nothing.
       await store.prepare(now)
       assert.equal((await store.findPage('pag_hand'))?.freeTrialAt, null)
+    } finally {
+      await raw.close()
+      await store.dropDatabaseForTests()
+      await store.close()
+    }
+  })
+
+  test('a post’s settings change in one step each, as in the in-memory store: only those changed, a version up (none in old records: 0); off with the reason; pages with no plan found', async () => {
+    const { connectMongo } = await import('../src/mongo.ts')
+    const { MongoClient } = await import('mongodb')
+    const name = `welambot_test_${randomBytes(4).toString('hex')}`
+    const store = await connectMongo(`${URL}/${name}`, silentLogger, 'welambot-test')
+    const raw = new MongoClient(`${URL}/${name}`)
+    try {
+      const at = new Date('2026-12-06T10:00:00Z')
+      const later = new Date('2026-12-06T11:00:00Z')
+      const zero = { active: 0, autoLike: 0, templateId: 0 }
+      const fresh = (postId: string, pageId = 'pg_1'): PostSetting => ({ id: `${pageId}:${postId}`, pageId, postId, active: false, autoLike: false, templateId: null, activatedAt: null, caption: '', image: null, link: null, reel: false, postedAt: null, updatedAt: at })
+      const plan: PagePlan = { packageId: 'pro', postLimit: 30, startsAt: at, endsAt: new Date('2027-01-06T10:00:00Z'), orderId: null, source: 'admin', closedAt: null }
+      const page = (id: string, withPlan: boolean): Page => ({ id, ownerId: 'usr_1', platform: 'facebook', externalId: `ext_${id}`, name: id, url: null, status: 'active', plan: withPlan ? plan : null, freeTrialAt: null, createdAt: at, updatedAt: at })
+      // What a post keeps: its settings, their versions (missing: 0) and why its replies went off.
+      const kept = (setting: PostSetting | null | undefined) => (setting ? [setting.active, setting.autoLike, setting.templateId, versionsOf(setting), setting.offReason ?? null] : null)
+      const memory = new MemoryStore()
+      // As earlier versions saved them: a post's record with no versions; a page whose record has no word on its plan.
+      await raw.db().collection('post_settings').insertOne({ _id: 'pg_1:1_2', pageId: 'pg_1', postId: '1_2', active: true, autoLike: true, templateId: 'tpl_1', activatedAt: at, caption: '', image: null, link: null, reel: false, postedAt: null, updatedAt: at } as never)
+      await memory.savePostSetting({ ...fresh('1_2'), active: true, autoLike: true, templateId: 'tpl_1', activatedAt: at })
+      await raw.db().collection('pages').insertOne({ _id: 'pg_unsaid', ownerId: 'usr_1', platform: 'facebook', externalId: 'ext_unsaid', name: 'Unsaid', url: null, status: 'active', freeTrialAt: null, createdAt: at, updatedAt: at } as never)
+      await memory.createPage({ ...page('pg_unsaid', false), plan: undefined } as unknown as Page)
+      for (const target of [store, memory]) {
+        await target.createPage(page('pg_1', true))
+        await target.createPage(page('pg_none', false))
+        // A post with no record yet: made, only the setting changed a version up.
+        const liked = await target.changePostSetting(fresh('1_1'), { set: { autoLike: true } }, zero, at)
+        assert.deepEqual(kept(liked), [false, true, null, { active: 0, autoLike: 1, templateId: 0 }, null])
+        // Read at an older version (a change came between): refused, nothing saved.
+        assert.equal(await target.changePostSetting(fresh('1_1'), { set: { autoLike: false } }, zero, at), null)
+        assert.deepEqual(kept(await target.findPostSetting('pg_1', '1_1')), kept(liked))
+        // Other settings, from what is there now: saved, the like kept.
+        const on = await target.changePostSetting(fresh('1_1'), { set: { templateId: 'tpl_1', active: true }, activatedAt: at, offReason: null }, { active: 0, autoLike: 1, templateId: 0 }, later)
+        assert.deepEqual(kept(on), [true, true, 'tpl_1', { active: 1, autoLike: 1, templateId: 1 }, null])
+        assert.equal(on?.activatedAt?.toISOString(), at.toISOString())
+        assert.equal(on?.updatedAt.toISOString(), later.toISOString())
+        // A record saved before versions counts each setting at 0.
+        const old = await target.changePostSetting(fresh('1_2'), { set: { autoLike: false } }, zero, at)
+        assert.deepEqual(kept(old), [true, false, 'tpl_1', { active: 0, autoLike: 1, templateId: 0 }, null])
+        await target.changePostSetting(fresh('1_3'), { set: { templateId: 'tpl_2', active: true }, activatedAt: at }, zero, at)
+        // The template deleted: taken off its posts, those on turned off and why, each setting a version up.
+        const released = await target.releaseTemplate('tpl_1', later)
+        assert.deepEqual(released.map(({ after }) => after.postId).sort(), ['1_1', '1_2'])
+        for (const { before, after } of released) {
+          assert.equal(before.templateId, 'tpl_1')
+          assert.deepEqual(kept(await target.findPostSetting('pg_1', after.postId)), kept(after), 'as it was saved')
+        }
+        assert.deepEqual(kept(await target.findPostSetting('pg_1', '1_1')), [false, true, null, { active: 2, autoLike: 1, templateId: 2 }, 'template_deleted'])
+        // The page's replies turned off (its plan ended): only the post still on, with the reason.
+        const stopped = await target.deactivatePosts('pg_1', 'plan_ended', later)
+        assert.deepEqual(
+          stopped.map(({ before, after }) => [before.postId, before.active, kept(after)]),
+          [['1_3', true, [false, false, 'tpl_2', { active: 2, autoLike: 0, templateId: 1 }, 'plan_ended']]],
+        )
+        assert.deepEqual(kept(await target.findPostSetting('pg_1', '1_3')), kept(stopped[0]?.after))
+        assert.deepEqual(await target.deactivatePosts('pg_1', 'plan_ended', later), [], 'none left on')
+        // Pages with a post on and no plan, said outright: not one with a plan, nor one whose record says nothing.
+        await target.changePostSetting(fresh('2_1', 'pg_none'), { set: { templateId: 'tpl_2', active: true }, activatedAt: at }, zero, at)
+        await target.changePostSetting(fresh('3_1', 'pg_unsaid'), { set: { templateId: 'tpl_2', active: true }, activatedAt: at }, zero, at)
+        await target.changePostSetting(fresh('1_4'), { set: { templateId: 'tpl_2', active: true }, activatedAt: at }, zero, at)
+        assert.deepEqual(await target.listPlanlessWithActivePosts(10), ['pg_none'])
+      }
     } finally {
       await raw.close()
       await store.dropDatabaseForTests()

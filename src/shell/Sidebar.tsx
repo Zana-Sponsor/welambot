@@ -56,12 +56,12 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className={cx('flex h-14 shrink-0 items-center justify-between border-b pe-2 ps-4 transition-[border-color] duration-150', edges.above ? 'border-line' : 'border-transparent')}>
+      <div className={cx('flex h-14 shrink-0 items-center justify-between border-b pe-2 ps-4', edges.above ? 'border-line' : 'border-transparent')}>
         <Link to="/home" aria-label={`Welambot, ${t.nav.home}`} className="flex h-control items-center">
           <Logo height={22} decorative />
         </Link>
         {onClose && (
-          <button type="button" aria-label={t.menu.close} onClick={onClose} data-qa="menu-close" className="inline-flex size-control items-center justify-center rounded-control hover:bg-subtle">
+          <button type="button" aria-label={t.menu.close} onClick={onClose} data-qa="menu-close" className="wb-press inline-flex size-control items-center justify-center rounded-control hover:bg-subtle active:bg-tint">
             <X size={20} className="text-icon" />
           </button>
         )}
@@ -78,7 +78,7 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
                 onClick={() => openOverlay('pages', onClose ? undefined : 'sidebar')}
                 aria-haspopup="dialog"
                 data-qa="page-switcher"
-                className="flex w-full items-center gap-2.5 p-2.5 text-start transition-colors duration-100 hover:bg-subtle"
+                className="flex w-full items-center gap-2.5 p-2.5 text-start transition-colors duration-100 hover:bg-subtle active:bg-tint"
               >
                 <PageAvatar page={page} size={32} />
                 <span className="min-w-0 flex-1">
@@ -99,7 +99,7 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
                 target="_blank"
                 rel="noopener noreferrer"
                 data-qa="open-page"
-                className="flex h-row items-center gap-2 border-t border-line px-2.5 text-caption text-accent-text transition-colors duration-100 hover:bg-subtle"
+                className="flex h-row items-center gap-2 border-t border-line px-2.5 text-caption text-accent-text transition-colors duration-100 hover:bg-subtle active:bg-tint"
               >
                 <ExternalLink size={14} className="shrink-0 text-icon" />
                 {page.platform === 'instagram' ? t.menu.openInstagram : t.menu.openPage}
@@ -121,7 +121,7 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
                       className={cx(
                         'relative flex h-row items-center gap-2.5 rounded-control px-2.5 text-label transition-colors duration-100',
                         // The current section: a tinted row, its icon and words in the brand blue.
-                        isActive ? 'bg-tint text-accent-text' : 'text-fg hover:bg-subtle',
+                        isActive ? 'bg-tint text-accent-text' : 'text-fg hover:bg-subtle active:bg-tint',
                       )}
                     >
                       <Icon size={18} className={cx('shrink-0', isActive ? 'text-accent dark:text-accent-text' : 'text-icon')} />
@@ -140,7 +140,7 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
               target="_blank"
               rel="noopener noreferrer"
               data-qa="support"
-              className="flex h-row items-center gap-2.5 rounded-control px-2.5 text-label text-fg transition-colors duration-100 hover:bg-subtle"
+              className="flex h-row items-center gap-2.5 rounded-control px-2.5 text-label text-fg transition-colors duration-100 hover:bg-subtle active:bg-tint"
             >
               <Send size={18} className="shrink-0 text-icon" />
               <span className="min-w-0 flex-1">{t.menu.support}</span>
@@ -153,7 +153,7 @@ export function SidebarContent({ onClose, switcherRef }: SidebarContentProps) {
       {/* The Facebook account, always at the foot of the menu, above a hairline. */}
       {app.session && (
         <div className="shrink-0 border-t border-line p-2">
-          <Link to="/profile" data-qa="account" className="flex items-center gap-2.5 rounded-control px-2 py-1.5 transition-colors duration-100 hover:bg-subtle">
+          <Link to="/profile" data-qa="account" className="flex items-center gap-2.5 rounded-control px-2 py-1.5 transition-colors duration-100 hover:bg-subtle active:bg-tint">
             <Avatar name={app.session.fullName} src={app.session.picture} size={32} tone={1} />
             <span className="min-w-0">
               <span className="block truncate text-label text-fg">

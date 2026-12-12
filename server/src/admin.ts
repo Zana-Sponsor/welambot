@@ -20,7 +20,7 @@ import { applyPaidOrder as applyPaid, giveOfferBack, tellPlanActive } from './or
 import { currentPrice, grantPlan, planAfterRefund, transferProblem } from './plans.ts'
 import { OFFER_NOTE_MAX, offerNotice, specialOfferJson } from './special-offers.ts'
 import { hashPassword, newId, normaliseEmail, passwordProblem } from './security.ts'
-import { ConflictError, defined, type PagePatch, type UserPatch } from './store.ts'
+import { ConflictError, defined, type PagePatch, postChangeDetails, type PostSettingChange, type UserPatch } from './store.ts'
 import { addMonths, erbilDay, startOfErbilDay, startOfErbilMonth } from './time.ts'
 import {
   EVENT_KINDS,
@@ -40,6 +40,7 @@ import {
   type PausedScreen,
   type PaymentMethod,
   type Platform,
+  type PostChangeSource,
   type SpecialOffer,
   type User,
 } from './types.ts'
@@ -151,6 +152,15 @@ export function adminRoutes(kit: Kit): void {
 
   /** Tells the page's owner their plan is active (an order paid, a plan given or moved to the page). */
   const planActive = (context: Context, page: Page | null) => tellPlanActive(store, context.log, page, context.now)
+
+  /**
+   * Each post setting an admin's change turned (replies off when a page is left with no plan), in the log; the
+   * owner's open apps read that page's posts again.
+   */
+  const logChanges = (context: Context, page: Page, changes: readonly PostSettingChange[], source: PostChangeSource) => {
+    for (const details of postChangeDetails(changes, source)) event(context, 'activity', 'post.changed', { details })
+    if (changes.length) kit.live.publish(page.ownerId, 'posts', page.id)
+  }
 
   const body = async (context: Context, fields: readonly string[]) => {
     const value = asObject(await readJson(context.request, BODY_LIMIT))
@@ -524,9 +534,10 @@ export function adminRoutes(kit: Kit): void {
       if (!page.plan) return { status: 200, body: { page: pageJson(page, context.now) } }
       const saved = await store.updatePage(page.id, { plan: null }, context.now)
       if (!saved) throw new HttpError(404, 'not_found')
-      // No plan, no replies: the posts show as off (each keeps its template).
-      const stopped = await store.deactivatePosts(page.id, context.now)
-      await audit(context, admin.id, 'page.plan_removed', page.id, { before: planForAudit(page.plan), stopped })
+      // No plan, no replies: the posts show as off, and why (each keeps its template).
+      const stopped = await store.deactivatePosts(page.id, 'no_plan', context.now)
+      logChanges(context, page, stopped, 'plan_removed')
+      await audit(context, admin.id, 'page.plan_removed', page.id, { before: planForAudit(page.plan), stopped: stopped.length })
       return { status: 200, body: { page: pageJson(saved, context.now) } }
     })
   })
@@ -548,14 +559,15 @@ export function adminRoutes(kit: Kit): void {
       const savedFrom = await store.updatePage(from.id, { plan: null }, context.now)
       if (!savedTo || !savedFrom) throw new HttpError(404, 'not_found')
       // The page it leaves stops answering, as when its owner moves it.
-      const stopped = await store.deactivatePosts(from.id, context.now)
+      const stopped = await store.deactivatePosts(from.id, 'no_plan', context.now)
+      logChanges(context, from, stopped, 'plan_transferred')
       await audit(context, admin.id, 'page.plan_transferred', from.id, {
         toPageId: to.id,
         fromOwnerId: from.ownerId,
         toOwnerId: to.ownerId,
         plan: planForAudit(plan),
         replaced: planForAudit(to.plan),
-        stopped,
+        stopped: stopped.length,
       })
       await planActive(context, savedTo)
       return { status: 200, body: { from: pageJson(savedFrom, context.now), to: pageJson(savedTo, context.now) } }
@@ -756,8 +768,8 @@ export function adminRoutes(kit: Kit): void {
       if (status === 'refunded' && page) {
         const plan = planAfterRefund(page.plan, order, context.now)
         if (plan !== 'unchanged') page = await store.updatePage(page.id, { plan }, context.now)
-        // A refund that leaves no plan: the posts stop, as when a plan ends.
-        if (plan === null && page) await store.deactivatePosts(page.id, context.now)
+        // A refund that leaves no plan: the posts stop, as when a plan ends (each shows why).
+        if (plan === null && page) logChanges(context, page, await store.deactivatePosts(page.id, 'no_plan', context.now), 'plan_refunded')
       }
       if (status === 'paid') await planActive(context, page)
       if (status === 'cancelled' && page) await sendNotice(store, context.log, planNotice('order_cancelled', page, { packageId: order.packageId }, context.now))

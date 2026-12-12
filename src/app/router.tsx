@@ -171,29 +171,6 @@ const initialLocation: Location = (() => {
 
 const scrollPositions = new Map<string, number>()
 
-/** The last move between screens: which way it went (forward to a new screen, or back), where to, and when. */
-export interface Move {
-  way: 'forward' | 'back'
-  path: string
-  at: number
-}
-
-let latest: Move | null = null
-
-/** The last move, for the screens' slide (components/ScreenFrame.tsx); null before the first. */
-export function lastMove(): Move | null {
-  return latest
-}
-
-/**
- * Marks a move: on <html> for a first screen's fade-in (styles/index.css), and for the slide between screens
- * (components/ScreenFrame.tsx), which also needs where it went (a screen replaced at the same address fades instead).
- */
-function markMove(way: 'forward' | 'back', path: string) {
-  document.documentElement.dataset.nav = way
-  latest = { way, path, at: performance.now() }
-}
-
 interface RouteValue {
   route: Route
   path: string
@@ -226,7 +203,6 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     const onPop = () => {
       closing.current = false
       lastAction.current = 'pop'
-      markMove('back', window.location.pathname)
       const raw = window.history.state as Partial<HistoryState> | null
       if (!raw || typeof raw.key !== 'string' || typeof raw.index !== 'number') {
         // An entry the app did not make (a #fragment link, a browser extension): stay on this screen.
@@ -269,7 +245,6 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     else window.history.pushState(next, '', target)
     closing.current = false
     lastAction.current = 'push'
-    markMove('forward', url.pathname)
     setLocation({ path: url.pathname, state: next })
   }, [])
 
@@ -277,9 +252,8 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     (fallback: string) => {
       if (readState().index > 0) window.history.back()
       else {
-        // Opened directly, so there is nothing to go back to: the fallback opens as a step back all the same.
+        // Opened directly, so there is nothing to go back to: the fallback opens in its place.
         navigate(fallback, { replace: true })
-        markMove('back', new URL(fallback, window.location.href).pathname)
       }
     },
     [navigate],

@@ -6,6 +6,7 @@ import { LayoutTemplate, Pencil, Plus, Trash2 } from '../components/icons'
 import { buttonClass, EmptyNote, EmptyState, ScreenHeader, toast } from '../components/ui'
 import { useApp, type Template } from '../data/store'
 import { EMPTY } from '../i18n/empty'
+import { buzz } from '../lib/motion'
 import { loadEditor, TemplateEditor, templateSummaryParts } from './templateParts'
 
 const SHEET_TITLE = 'template-sheet-title'
@@ -62,7 +63,7 @@ export function TemplatesScreen({ editing = null }: { editing?: string | null })
 function TemplateCard({ template, used, onDelete }: { template: Template; used: number; onDelete: () => void }) {
   const { t } = useSettings()
   return (
-    <li data-qa="template-card" data-template={template.id} className="flex flex-col rounded-card border border-line bg-surface p-4 shadow-card transition-shadow duration-150 ease-soft hover:shadow-card-hover">
+    <li data-qa="template-card" data-template={template.id} className="flex flex-col rounded-card border border-line bg-surface p-4 shadow-card hover:shadow-card-hover">
       <h2 className="truncate text-body text-fg">{template.name}</h2>
       <ul data-qa="template-chips" className="mt-2.5 flex flex-wrap gap-1.5">
         {templateSummaryParts(template, t).map((part, index) => (
@@ -122,6 +123,7 @@ function TemplateSheet({ editing, onClose }: { editing: string | null; onClose: 
           initial={template}
           onCancel={onClose}
           onSaved={() => {
+            buzz('save')
             toast(t.toast.saved)
             onClose()
           }}

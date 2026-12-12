@@ -59,7 +59,12 @@ export interface Post {
   /** Live: the post's picture on Facebook, and the post itself. */
   image?: string | null
   link?: string | null
+  /** Live: why Welambot (not its owner) turned its replies off; shown on it while they are off. */
+  offReason?: PostOffReason | null
 }
+
+/** Why Welambot turns a post's replies off: its plan ended, its template was deleted, its page has no plan. */
+export type PostOffReason = 'plan_ended' | 'template_deleted' | 'no_plan'
 
 /** A file a private message carries (a picture or a recording): its id (the server's, or the demo's own) and the address it plays from. */
 export interface TemplateMedia {
