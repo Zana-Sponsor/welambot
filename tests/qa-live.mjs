@@ -1188,8 +1188,9 @@ async function main() {
         const other = (await paying.store.listOrders({ limit: 10, pageId, status: 'pending' }))[0]
         check('Another way: the order is sent (no FastPay), and its summary still offers to pay it online', other?.method === 'transfer' && !other.fastpay && (await page.locator('[data-qa=receipt] [data-qa=fastpay-panel]').count()) === 1 && (await page.innerText('[data-qa=checkout-success]')).includes('داواکارییەکە نێردرا'), JSON.stringify(other && { method: other.method, fastpay: other.fastpay }))
         await shot(page, 'receipt-other-way')
-        // Pictures still on their way when the page moves on (to Plans, to FastPay's page) are dropped by the browser.
-        const bad = unexpected(log, [/\.jpg: net::ERR_ABORTED/])
+        // Pictures still on their way when the page moves on (to Plans, to FastPay's page) are dropped by the browser,
+        // and so is the push key the app was still asking for (as on a computer below).
+        const bad = unexpected(log, [/\.jpg: net::ERR_ABORTED/, /\/v1\/push\/key: net::ERR_ABORTED/])
         check('FastPay on a phone: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
         await context.close()
 
@@ -1294,8 +1295,8 @@ async function main() {
         Boolean(again) && again?.id !== before?.id && (await page.locator('[data-qa=free-offer]').count()) === 0 && (await page.getAttribute('[data-qa=plan-card]', 'data-status')) === 'none',
       )
       // This step leaves screens while they load (signed out, sent home, signed in again): the browser cancels the
-      // prices it was reading then, which is not a failure.
-      const bad = unexpected(log, [/\/v1\/packages: net::ERR_ABORTED/])
+      // prices it was reading then, and the pictures still on their way, which is not a failure.
+      const bad = unexpected(log, [/\/v1\/packages: net::ERR_ABORTED/, /\.jpg: net::ERR_ABORTED/])
       check('Deleting the account: no console errors or failed requests', bad.errors.length === 0 && bad.failed.length === 0, [...bad.errors, ...bad.failed].slice(0, 3).join(' | '))
       await context.close()
     })
