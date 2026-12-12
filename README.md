@@ -107,7 +107,7 @@ The site moves from Vercel to Cloudflare Workers (December 2026); the API and it
 
 ## Security headers
 
-`public/_headers` (Cloudflare) sets a strict Content-Security-Policy (no `unsafe-inline`; the only outside address the app may talk to is Welambot's server, api.welambot.com), `nosniff`, `DENY` framing, a referrer policy, a permissions policy and HSTS, and keeps Cloudflare's own addresses for the site out of search engines (the zone's Transform Rule does the same for `/admin`, see Hosting). `vercel.json` carries the same headers for the week after the move; the QA run checks that the two agree. The small start-up script in `index.html` (it applies the saved language and theme before first paint) is allowed by its SHA-256 hash. If you edit that script, update the hash in both files; the QA run checks that they match.
+`public/_headers` (Cloudflare) sets a strict Content-Security-Policy (no `unsafe-inline`; the only outside address the app may talk to is Welambot's server, api.welambot.com), `nosniff`, `DENY` framing, a referrer policy, a permissions policy and HSTS (two years, as Vercel sent it), and keeps Cloudflare's own addresses for the site out of search engines (the zone's Transform Rule does the same for `/admin`, see Hosting). `vercel.json` carries the same headers for the week after the move; the QA run checks that the two agree. The small start-up script in `index.html` (it applies the saved language and theme before first paint) is allowed by its SHA-256 hash. If you edit that script, update the hash in both files; the QA run checks that they match.
 
 ## Layout
 
