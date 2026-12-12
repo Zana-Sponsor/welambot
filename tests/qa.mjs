@@ -810,7 +810,13 @@ async function landingFlows() {
       const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((item) => [item.name, item.value]))
       // The strip's own cost, measured over its quietest 1.5 s of three: whenever anything else on the page asks
       // for a frame (a video, the browser itself), a running animation's style is worked out again in that frame
-      // too, which says nothing about the strip.
+      // too, which says nothing about the strip. So the page's recordings are stopped while it is measured, and
+      // none may start (one in sight plays on into the next, so a quiet window may never come).
+      await on.evaluate(() => {
+        window.__play = HTMLMediaElement.prototype.play
+        HTMLMediaElement.prototype.play = () => Promise.resolve()
+        for (const video of document.querySelectorAll('video')) video.pause()
+      })
       let best = null
       for (let i = 0; i < 3 && !(best && best.layouts === 0 && best.styles <= 2); i++) {
         const before = await metrics()
@@ -820,6 +826,9 @@ async function landingFlows() {
         if (!best || window.layouts + window.styles < best.layouts + best.styles) best = window
       }
       await cdp.detach()
+      await on.evaluate(() => {
+        HTMLMediaElement.prototype.play = window.__play
+      })
       return { ...looks, ...best }
     }
     const phoneGlide = await glide(page)
