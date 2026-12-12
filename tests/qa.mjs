@@ -43,6 +43,7 @@ import {
   tapTime,
   timing,
   unexpected,
+  ADMIN_ROBOTS,
   cloudflareHeaders,
   siteHeaders,
   vercel,
@@ -182,11 +183,10 @@ async function main() {
 // ---------------------------------------------------------------- Cloudflare (the move from Vercel, December 2026)
 async function cloudflareChecks() {
   const { default: media, byteRange } = await import(new URL('../worker/media.js', import.meta.url).href)
-  const { default: worker, ADMIN_ROBOTS, isAdminPath } = await import(new URL('../worker/index.js', import.meta.url).href)
   // vercel.json stays for a week after the move as the way back, so it must send what Cloudflare sends: the same
   // headers on the same paths, apart from HSTS (Vercel added its own) and Cloudflare's own addresses.
-  // The admin console's noindex is in worker/index.js on Cloudflare: its addresses have no file of their own, and
-  // Cloudflare's rules for a path only reach real files.
+  // The admin console's noindex is a Transform Rule of the zone on Cloudflare (README, Hosting): its addresses have
+  // no file of their own, and the index.html Cloudflare sends for them only gets the rules for every path.
   const shape = (rules) => JSON.stringify(rules.map((rule) => [rule.pattern, rule.headers.map((h) => `${h.key}: ${h.value}`).sort()]).sort())
   const fromVercel = vercel.headers.map((rule) => ({ pattern: rule.source.replace('(.*)', '*'), headers: rule.headers }))
   const onPaths = cloudflareHeaders
@@ -199,7 +199,7 @@ async function cloudflareChecks() {
     `${onPaths.length} and ${fromVercel.length - vercelAdmin.length} rules`,
   )
   check(
-    '…and on the admin console, the same noindex from the worker',
+    '…and on the admin console, the noindex the zone’s Transform Rule sends (and the QA server here)',
     vercelAdmin.length === 2 && vercelAdmin.every((rule) => rule.headers.length === 1 && rule.headers[0].key === 'X-Robots-Tag' && rule.headers[0].value === ADMIN_ROBOTS),
   )
   check('…and HSTS as Vercel sent it: two years, subdomains included, preload', siteHeaders('/')['strict-transport-security'] === 'max-age=63072000; includeSubDomains; preload')
@@ -216,11 +216,11 @@ async function cloudflareChecks() {
       .join('\n'),
   )
   check(
-    'wrangler.jsonc: the files from dist, index.html for a screen’s address, code only for /media/* and /admin, and no address of the site attached (that happens at the move)',
+    'wrangler.jsonc: the files from dist, index.html for a screen’s address, code only for /media/*, and no address of the site attached (that happens at the move)',
     wrangler.assets?.directory === './dist' &&
       wrangler.assets?.not_found_handling === 'single-page-application' &&
-      JSON.stringify(wrangler.assets?.run_worker_first) === '["/media/*","/admin","/admin/*"]' &&
-      wrangler.main === 'worker/index.js' &&
+      JSON.stringify(wrangler.assets?.run_worker_first) === '["/media/*"]' &&
+      wrangler.main === 'worker/media.js' &&
       !('routes' in wrangler) &&
       !('route' in wrangler),
   )
@@ -265,30 +265,6 @@ async function cloudflareChecks() {
     '…a header that is not one plain byte range is ignored (the whole file), as the standard allows',
     byteRange('bytes=5-2', 10) === null && byteRange('items=0-1', 10) === null && byteRange('bytes=-', 10) === null && byteRange('bytes=-0', 10) === 'unsatisfiable' && JSON.stringify(byteRange('bytes=8-20', 10)) === '{"start":8,"end":9}',
   )
-
-  // worker/index.js: what runs first sends videos to the part above and adds the admin console's noindex.
-  const page = readFileSync(path.join(DIST, 'index.html'))
-  const site = {
-    fetch: async (request) =>
-      new URL(request.url).pathname.startsWith('/media/')
-        ? assets.fetch(request)
-        : new Response(page, { headers: { 'Content-Type': 'text/html', 'Content-Security-Policy': siteHeaders('/')['content-security-policy'] } }),
-  }
-  const open = (pathname, headers = {}) => worker.fetch(new Request(`https://welambot.com${pathname}`, { headers }), { ASSETS: site })
-  const [adminPage, user, home, clip] = await Promise.all([open('/admin'), open('/admin/users'), open('/'), open('/media/hero-ckb.mp4', { Range: 'bytes=0-1' })])
-  check(
-    'Cloudflare, the admin console (/admin and below): noindex, nofollow added to the page Cloudflare sends; other pages untouched; videos still in parts',
-    adminPage.headers.get('x-robots-tag') === ADMIN_ROBOTS &&
-      user.headers.get('x-robots-tag') === ADMIN_ROBOTS &&
-      user.status === 200 &&
-      (await bytes(user)).equals(page) &&
-      Boolean(user.headers.get('content-security-policy')) &&
-      home.headers.get('x-robots-tag') === null &&
-      clip.status === 206 &&
-      clip.headers.get('content-range') === `bytes 0-1/${size}`,
-    `${adminPage.headers.get('x-robots-tag')} · ${home.headers.get('x-robots-tag')} · ${clip.status}`,
-  )
-  check('…and nothing else counts as the console', !isAdminPath('/administrator') && !isAdminPath('/') && isAdminPath('/admin/packages'))
 }
 
 // ---------------------------------------------------------------- build and assets

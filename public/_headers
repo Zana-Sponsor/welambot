@@ -20,8 +20,9 @@
   Clear-Site-Data: "cache"
   Cache-Control: no-store
 
-# /admin and /admin/* (noindex, nofollow, as in vercel.json) are in worker/index.js: rules for a path here only
-# reach real files, and the console's addresses get index.html.
+# /admin and /admin/* (noindex, nofollow, as in vercel.json) are a Transform Rule of the welambot.com zone in
+# Cloudflare (README, Hosting): the console's addresses have no file of their own, and the index.html Cloudflare
+# sends for them only gets the rules for every path (/*).
 
 # Cloudflare's own addresses for the site (workers.dev, pull-request previews) and the test address used before the
 # move stay out of search engines.

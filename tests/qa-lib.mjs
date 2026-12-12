@@ -4,7 +4,6 @@ import { createServer } from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
-import { ADMIN_ROBOTS, isAdminPath } from '../worker/index.js'
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const DIST = path.join(ROOT, 'dist')
@@ -76,6 +75,9 @@ export function headersFileRules(text) {
 }
 export const cloudflareHeaders = headersFileRules(readFileSync(path.join(ROOT, 'public/_headers'), 'utf8'))
 
+/** The admin console's X-Robots-Tag: on Cloudflare a Transform Rule of the zone, since its addresses have no file. */
+export const ADMIN_ROBOTS = 'noindex, nofollow'
+
 /** Whether a _headers path matches (a * at the end matches the rest). Rules for a host (Cloudflare's own addresses) never match here. */
 export const headersRuleMatches = (pattern, pathname) => pattern.startsWith('/') && (pattern.endsWith('*') ? pathname.startsWith(pattern.slice(0, -1)) : pathname === pattern)
 
@@ -138,8 +140,8 @@ export function startServer() {
       file = path.join(DIST, 'index.html')
     }
     const headers = { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'accept-ranges': 'bytes', ...siteHeaders(url.pathname) }
-    // The admin console's noindex comes from worker/index.js on Cloudflare (its addresses have no file of their own).
-    if (isAdminPath(url.pathname)) headers['x-robots-tag'] = ADMIN_ROBOTS
+    // The admin console's noindex is a Transform Rule of the zone on Cloudflare (README, Hosting).
+    if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) headers['x-robots-tag'] = ADMIN_ROBOTS
     // Served over plain http here, so the https upgrade is dropped; production keeps it.
     if (headers['content-security-policy']) {
       headers['content-security-policy'] = headers['content-security-policy'].replace(/;\s*upgrade-insecure-requests/, '')
