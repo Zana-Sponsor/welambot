@@ -40,14 +40,14 @@ export function Switch({ checked, onChange, label, disabled, qa }: SwitchProps) 
         <span
           aria-hidden="true"
           data-round=""
-          className={cn('absolute inset-0 rounded-full bg-accent shadow-switch-track transition-opacity duration-(--motion-page) ease-switch', checked ? 'opacity-100' : 'opacity-0')}
+          className={cn('absolute inset-0 rounded-full bg-accent shadow-switch-track transition-opacity duration-(--motion-switch) ease-switch', checked ? 'opacity-100' : 'opacity-0')}
         />
         {/* Pressed: a shade over either, at once. */}
         <span aria-hidden="true" data-round="" className="absolute inset-0 rounded-full bg-black opacity-0 group-enabled:group-active:opacity-10" />
         <SwitchPrimitive.Thumb
           data-slot="switch-thumb"
           className={cn(
-            'absolute start-0.5 h-5 w-5 rounded-full bg-on-accent shadow-switch-knob transition-[translate] duration-(--motion-page) ease-switch',
+            'absolute start-0.5 h-5 w-5 rounded-full bg-on-accent shadow-switch-knob transition-[translate] duration-(--motion-switch) ease-switch',
             checked && 'ltr:translate-x-4 rtl:-translate-x-4',
           )}
         />

@@ -113,21 +113,24 @@
   /*
    * Motion: every duration, curve and distance comes from src/lib/motion.ts, which sets them on <html> as
    * --motion-* variables before the app is drawn; these only name them for Tailwind's classes (ease-soft, …).
-   * Fades, presses and small moves ease on --ease-soft; a sheet or the side menu shuts, and a switch's knob moves,
-   * on --ease-sheet; a sheet or the side menu rises on --ease-spring. (index.html's start-up sign shows before the
-   * app's code runs, so it uses none of them.)
+   * Fades, presses and small moves ease on --ease-soft; a page, the side menu or a full-screen view comes in on
+   * --ease-page; whatever fades out of the way goes on --ease-away; a sheet shuts, and a switch's knob moves, on
+   * --ease-sheet; a sheet rises on --ease-spring. (index.html's start-up sign shows before the app's code runs, so it
+   * uses none of them.)
    */
+  --ease-page: var(--motion-ease-page);
+  --ease-away: var(--motion-ease-away);
   --ease-soft: var(--motion-ease-soft);
   --ease-sheet: var(--motion-ease-sheet);
   --ease-switch: var(--motion-ease-sheet);
   --ease-spring: var(--motion-ease-spring);
   /*
-   * A screen that opens with no move before it (the first one, or after signing in): it fades in while it slides a
-   * short way into place (--screen-shift below). Moves between screens slide whole pages instead
-   * (components/ScreenFrame.tsx), and turn this off. Filled backwards only: once in place the screen keeps no
-   * transform of its own (one would hold anything fixed inside it).
+   * Every screen fades in as it grows a hair into place (the second half of a fade through): the first one after a
+   * moment (--motion-screen-delay), and one that opens while the page before fades out (components/ScreenFrame.tsx)
+   * only once that page has gone (--screen-delay, the .animate-screen-in rule below). Filled backwards only: once in
+   * place the screen keeps no transform of its own (one would hold anything fixed inside it).
    */
-  --animate-screen-in: screen-in var(--motion-page) var(--motion-ease-soft) var(--motion-screen-delay) backwards;
+  --animate-screen-in: screen-in var(--motion-page-in) var(--motion-ease-page) var(--motion-screen-delay) backwards;
   --animate-toast-in: toast-in var(--motion-toast-in) var(--motion-ease-soft) both;
   /* A short pop when something turns on (a like, replies). */
   --animate-pop: pop var(--motion-pop) var(--motion-ease-soft) both;
@@ -165,14 +168,22 @@
     }
   }
 
+  /* Grows from --screen-from (the page's 0.98, lib/motion.ts; 1 with reduced motion: a plain fade). */
   @keyframes screen-in {
     from {
       opacity: 0;
-      transform: translateX(var(--screen-shift, 0px));
+      transform: scale(var(--screen-from, var(--motion-page-from)));
     }
     to {
       opacity: 1;
       transform: none;
+    }
+  }
+
+  /* The page that leaves (its still copy) fades out of the way: the first half of a fade through. */
+  @keyframes page-out {
+    to {
+      opacity: 0;
     }
   }
 
@@ -389,25 +400,14 @@
   }
 
   /*
-   * Where a screen that opens with no screen before it (after signing in, say) slides in from, by the last move the
-   * router marked on <html> (app/router.tsx): forward, from the side the reading goes to; back, from the other
-   * side. A first load only fades in.
+   * The page that leaves (a still copy of its screen, components/ScreenFrame.tsx): it fades out of the way, quickly
+   * and speeding up as it goes. Nothing in it starts over or answers a tap.
    */
-  html[data-nav='forward'] {
-    --screen-shift: var(--motion-screen-shift);
+  .wb-leaving {
+    animation: page-out var(--motion-page-out) var(--motion-ease-away) forwards;
+    pointer-events: none !important;
   }
 
-  html[data-nav='back'],
-  html[dir='rtl'][data-nav='forward'] {
-    --screen-shift: calc(-1 * var(--motion-screen-shift));
-  }
-
-  html[dir='rtl'][data-nav='back'] {
-    --screen-shift: var(--motion-screen-shift);
-  }
-
-  /* The layers of a move between screens (a still copy of the screen that leaves): nothing in them starts over or answers a tap. */
-  .wb-leaving,
   .wb-leaving * {
     animation: none !important;
     transition: none !important;
@@ -571,10 +571,19 @@
 }
 
 /*
- * Reduced motion: nothing moves across the screen. Whatever would slide, glide, pop or spin is simply there, except
- * what opens and closes, which fades instead of sliding (simple fades, at the quick pace): a page (ScreenFrame), a
- * sheet, a dialog or the side menu (Overlay.tsx, marked wb-fades, its move turned off with motion-reduce: classes),
- * a tab's content (tabs.tsx), a toast and the first screen (their rise and shift turned off here).
+ * A screen's fade-in waits for the page before it to fade out (components/ScreenFrame.tsx sets --screen-delay on
+ * the screen itself; inside the theme's --animate-screen-in it would be read on <html>, where there is none).
+ * Outside the layers, so it holds over the animate-screen-in class.
+ */
+.animate-screen-in {
+  animation-delay: var(--screen-delay, var(--motion-screen-delay));
+}
+
+/*
+ * Reduced motion: nothing moves across the screen or grows. Whatever would slide, glide, pop or spin is simply
+ * there, except what opens and closes, which only fades: a page (its fade through, at its usual pace, without the
+ * growth), a sheet, a dialog or the side menu (Overlay.tsx, marked wb-fades, at the quick pace, their move or growth
+ * turned off with motion-safe: classes), a tab's content (tabs.tsx) and a toast (its rise turned off here).
  */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -590,14 +599,18 @@
     transition-duration: var(--motion-quick) !important;
   }
 
-  /* The first screen fades in where it stands, at once (no wait before it, so there is no blank moment). */
-  html {
-    --screen-shift: 0px !important;
+  /*
+   * A page: the same fade through without the growth. The page that leaves fades out, then the new one fades in
+   * where it stands; a first screen fades in at once (no wait before it, so there is no blank moment).
+   */
+  .animate-screen-in {
+    --screen-from: 1;
+    animation-duration: var(--motion-page-in) !important;
+    animation-delay: var(--screen-delay, 0ms) !important;
   }
 
-  .animate-screen-in {
-    animation-duration: var(--motion-quick) !important;
-    animation-delay: 0ms !important;
+  .wb-leaving {
+    animation-duration: var(--motion-page-out) !important;
   }
 
   /* A toast fades in and out where it stands, over its usual time. */

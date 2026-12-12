@@ -202,6 +202,24 @@ export const ctx = { BASE: '', browser: null }
 export async function ready(page) {
   await page.evaluate(() => document.fonts.ready)
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await screenAtRest(page)
+}
+
+/**
+ * Waits for a screen's fade-in to end (and the fade-out of the screen before it): it grows a hair into place as it
+ * fades in (components/ScreenFrame.tsx), so what is measured before then is drawn 2% small.
+ */
+export async function screenAtRest(page) {
+  await page
+    .evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.animationName === 'screen-in' || a.animationName === 'page-out')
+          .map((a) => a.finished.catch(() => undefined)),
+      ),
+    )
+    .catch(() => undefined)
 }
 
 export async function signIn(page, pageId = 'p1') {
@@ -361,7 +379,10 @@ export async function openPage({
   if (session) await signIn(page, pageId)
   if (!session || route !== '/home') await page.goto(ctx.BASE + route)
   await ready(page)
-  if (waitFor) await page.locator(waitFor).first().waitFor()
+  if (waitFor) {
+    await page.locator(waitFor).first().waitFor()
+    await screenAtRest(page)
+  }
   return { context, page, log, db }
 }
 

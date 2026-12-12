@@ -1,6 +1,6 @@
 // One motion style everywhere (src/lib/motion.ts): the press (src/lib/press.ts), the moves, the sheets, the tabs,
 // the shapes of what is loading, the short vibration of an important action, and reduced motion.
-import { check, dialog, frames, group, openPage, settle, step, timing, unexpected, waitClosed, waitOpen } from './qa-lib.mjs'
+import { check, dialog, frames, group, openPage, round, settle, step, timing, unexpected, waitClosed, waitOpen } from './qa-lib.mjs'
 
 /** Records each call of navigator.vibrate (a headless browser has nothing to vibrate). */
 const RECORD_VIBRATE = () => {
@@ -317,5 +317,103 @@ export async function motionFlows() {
     const faded = await still.page.evaluate(() => [...document.querySelectorAll('[data-slot=tabs-content]')].flatMap((el) => el.getAnimations().map((a) => a.effect.getTiming().duration)))
     check('With reduced motion a tab’s content still fades (a fade is not a move)', faded.length === 1 && faded[0] === 150, JSON.stringify(faded))
     await still.context.close()
+  })
+
+  await step('The side menu, a dialog, the reel player and the full-screen form come in softly where they stand and close with a quick fade; nothing slides sideways', async () => {
+    // Each frame of a panel for 600 ms from now: how see-through it is, its move and growth, its timing, its edges.
+    const sample = (page, qa) =>
+      page.evaluate((qa) => {
+        window.__panel = []
+        const t0 = performance.now()
+        const tick = () => {
+          const el = document.querySelector(`[role=dialog][data-qa="${qa}"]`)
+          if (el) {
+            const s = getComputedStyle(el)
+            const r = el.getBoundingClientRect()
+            window.__panel.push({ t: Math.round(performance.now() - t0), state: el.dataset.state, opacity: Number(s.opacity), translate: s.translate, scale: s.scale, ms: s.transitionDuration, curve: s.transitionTimingFunction, start: Math.round(document.documentElement.dir === 'rtl' ? innerWidth - r.right : r.left) })
+          } else window.__panel.push({ t: Math.round(performance.now() - t0), gone: true })
+          if (performance.now() - t0 < 600) requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      }, qa)
+    const samples = (page) => page.waitForTimeout(650).then(() => page.evaluate(() => window.__panel))
+    const shown = (list) => list.filter((x) => !x.gone)
+    const opening = (list) => shown(list).filter((x) => x.state === 'open')
+    const closing = (list) => shown(list).filter((x) => x.state === 'closed')
+    const scaleOf = (x) => (x.scale === 'none' ? 1 : Number(x.scale))
+    // Never moved; grown from 0.98 at most, and full size by the end.
+    const grew = (list) => {
+      const s = shown(list).map(scaleOf)
+      return shown(list).every((x) => x.translate === 'none') && s.length > 0 && Math.min(...s) >= 0.98 - 1e-6 && Math.min(...s) < 1 && s.at(-1) === 1
+    }
+    // A quick fade, speeding up as it goes (lib/motion.ts: 90 ms), where it stands (no move, no shrink), then gone.
+    const AWAY = 'cubic-bezier(0.4, 0, 1, 1)'
+    const fadedOut = (list) => {
+      const c = closing(list)
+      return c.length > 0 && c.every((x) => x.ms === '0.09s' && x.curve === AWAY && x.translate === 'none' && x.scale === 'none') && c.at(-1).opacity < c[0].opacity + 1e-6 && list.at(-1)?.gone === true
+    }
+    const brief = (list) => JSON.stringify(list.filter((_, i) => i % 2 === 0).map((x) => (x.gone ? [x.t, 'gone'] : [x.t, x.state, round(x.opacity, 2), x.translate, x.scale, x.ms, x.start]))).slice(0, 500)
+
+    // The side menu on a phone (Kurdish: on the right).
+    const phone = await openPage({ width: 390, route: '/home', session: true })
+    await settle(phone.page)
+    await sample(phone.page, 'menu')
+    await phone.page.click('[data-qa=menu-button]')
+    await waitOpen(phone.page, 'menu')
+    let list = await samples(phone.page)
+    check(
+      'The side menu fades in where it stands as it grows a hair from its own edge (200 ms, ease-out): it never slides, and its edge never leaves the screen’s',
+      grew(list) && opening(list).every((x) => x.ms === '0.2s' && x.curve === 'cubic-bezier(0, 0, 0.2, 1)') && shown(list).every((x) => x.start === 0),
+      brief(list),
+    )
+    await sample(phone.page, 'menu')
+    await phone.page.keyboard.press('Escape')
+    await waitClosed(phone.page, 'menu')
+    list = await samples(phone.page)
+    check('…and closes with a quick fade where it stands (90 ms, no slide, no shrink)', fadedOut(list) && shown(list).every((x) => x.start === 0), brief(list))
+    await phone.context.close()
+
+    // A dialog on a computer: a post's reply settings.
+    const desk = await openPage({ width: 1440, route: '/home', session: true })
+    await settle(desk.page)
+    await sample(desk.page, 'reply')
+    await desk.page.click('[data-qa=reply-button] >> nth=0')
+    await waitOpen(desk.page, 'reply')
+    list = await samples(desk.page)
+    check('A dialog fades in as it grows a hair into place (150 ms)', grew(list) && opening(list).every((x) => x.ms === '0.15s'), brief(list))
+    await sample(desk.page, 'reply')
+    await desk.page.keyboard.press('Escape')
+    await waitClosed(desk.page, 'reply')
+    list = await samples(desk.page)
+    check('…and closes with the same quick fade (90 ms, no shrink)', fadedOut(list), brief(list))
+    await desk.context.close()
+
+    // The reel player across the whole window.
+    const reels = await openPage({ width: 390, route: '/reels', session: true, waitFor: '[data-qa=reels-screen]' })
+    await settle(reels.page)
+    await sample(reels.page, 'reel')
+    await reels.page.click('[data-qa=reel-play] >> nth=0')
+    await waitOpen(reels.page, 'reel')
+    list = await samples(reels.page)
+    check('The reel player fades in as it grows a hair into place (200 ms)', grew(list) && opening(list).every((x) => x.ms === '0.2s'), brief(list))
+    await sample(reels.page, 'reel')
+    await reels.page.keyboard.press('Escape')
+    await waitClosed(reels.page, 'reel')
+    list = await samples(reels.page)
+    check('…and closes with the quick fade (90 ms, no shrink)', fadedOut(list), brief(list))
+    await reels.context.close()
+
+    // The full-screen form: it still rises a little as it opens (unchanged); it closes with the quick fade.
+    const form = await openPage({ width: 390, route: '/templates', session: true, waitFor: '[data-qa=templates-screen]' })
+    await settle(form.page)
+    await form.page.click('[data-qa=template-new]')
+    await waitOpen(form.page, 'template-sheet')
+    await form.page.waitForTimeout(500)
+    await sample(form.page, 'template-sheet')
+    await form.page.keyboard.press('Escape')
+    await waitClosed(form.page, 'template-sheet')
+    list = await samples(form.page)
+    check('The full-screen form closes with the quick fade where it stands (90 ms; it no longer sinks)', fadedOut(list), brief(list))
+    await form.context.close()
   })
 }

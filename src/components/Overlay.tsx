@@ -19,18 +19,21 @@ import { X } from './icons'
  * All are modal: focus stays inside, Escape and the backdrop close them, the page behind is
  * inert, and focus returns to the control that opened them.
  *
- * Motion (lib/motion.ts): a sheet rises on a soft spring and the side menu slides in the same way; both shut a
- * little faster. A dialog, a menu under its button and the reel player fade in quickly. Only transform and
- * opacity move. A panel takes taps as soon as it opens, and one that is shutting lets taps through to the page.
- * With reduced motion nothing slides or grows: every panel simply fades (the slides are motion-safe: classes, and
- * wb-fades keeps the fades in index.css's reduced-motion rule).
+ * Motion (lib/motion.ts): a sheet rises on a soft spring and shuts a little faster. A dialog, the side menu, the
+ * reel player and the full-screen form come in softly where they stand (a fade with a hair of growth or rise) and
+ * close with a page's quick fade; nothing slides sideways. A menu under its button fades in and out quickly. Only
+ * transform and opacity move. A panel takes taps as soon as it opens, and one that is shutting lets taps through to
+ * the page. With reduced motion nothing slides or grows: every panel simply fades (the moves are motion-safe:
+ * classes, and wb-fades keeps the fades in index.css's reduced-motion rule).
  */
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])'
-/** A sheet or the side menu opens on its spring in this long and shuts a little faster. */
+/** A sheet opens on its spring in this long and shuts a little faster. */
 const SHEET_IN_MS = MOTION.sheet.inMs
 const SHEET_OUT_MS = MOTION.sheet.outMs
-const POPOVER_MS = MOTION.dialog.ms
+const POPOVER_MS = MOTION.popover.ms
+const DIALOG_IN_MS = MOTION.dialog.inMs
+const DIALOG_OUT_MS = MOTION.dialog.outMs
 /** A second tap this soon after the one that opened a panel is a double tap: it does not close it again. */
 const DOUBLE_TAP_MS = 300
 /** A sheet dragged down this far, or flicked this fast (px a millisecond) past a short way, shuts. */
@@ -281,22 +284,23 @@ export function Sheet({ open, onClose, labelledBy, children, initialFocus, qa }:
   )
 }
 
-/** Centred dialog for tablets and desktop. */
+/** Centred dialog for tablets and desktop: it fades in as it grows a hair into place, and closes with a quick fade. */
 export function Dialog({ open, onClose, labelledBy, children, initialFocus, qa }: BaseProps) {
-  const { mounted, visible } = usePresence(open, POPOVER_MS)
+  const { mounted, visible } = usePresence(open, DIALOG_OUT_MS)
   const panelRef = useRef<HTMLDivElement>(null)
   useModal(open && mounted, panelRef, onClose, initialFocus)
   if (!mounted) return null
+  const duration = visible ? DIALOG_IN_MS : DIALOG_OUT_MS
   return createPortal(
     <div className={cx('fixed inset-0 z-50 flex items-center justify-center p-6', !open && 'pointer-events-none')}>
-      <Backdrop visible={visible} onClose={onClose} duration={POPOVER_MS} />
+      <Backdrop visible={visible} onClose={onClose} duration={duration} />
       <div
         ref={panelRef}
-        {...panelProps(open, visible, labelledBy, qa, POPOVER_MS)}
+        {...panelProps(open, visible, labelledBy, qa, duration)}
         className={cx(
           'wb-fades relative flex max-h-[85dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-panel bg-surface shadow-overlay outline-none',
-          'transition-[opacity,scale] ease-soft',
-          visible ? 'opacity-100' : 'opacity-0 motion-safe:scale-[0.98]',
+          'transition-[opacity,scale]',
+          visible ? 'opacity-100 ease-soft' : open ? 'opacity-0 ease-soft motion-safe:scale-[0.98]' : 'opacity-0 ease-away',
         )}
       >
         {children}
@@ -337,10 +341,10 @@ const stay = () => undefined
 /**
  * A form that takes the whole screen on a phone; on a wider screen, a tall sheet standing on the bottom edge
  * under a strip of the darkened page, as wide as a form reads well (600px), centred. It rises a little as it
- * fades in (and sinks a little as it fades out), so it reads as coming up from the bottom without sweeping
- * across the whole screen. Modal like every panel, but the darkened page around it does not close it: a long
- * form is not lost to a stray tap. Its close button, Back and Escape do. `wide`: room for a second column (the
- * live preview) beside the form on a large screen.
+ * fades in, so it reads as coming up from the bottom without sweeping across the whole screen. Modal like every
+ * panel, but the darkened page around it does not close it: a long form is not lost to a stray tap. Its close
+ * button, Back and Escape do, with a quick fade where it stands. `wide`: room for a second column (the live
+ * preview) beside the form on a large screen.
  */
 export function FormSheet({ open, onClose, labelledBy, children, initialFocus, qa, wide = false }: BaseProps & { wide?: boolean }) {
   const { mounted, visible } = usePresence(open, FORM_SHEET_OUT_MS, true)
@@ -357,8 +361,8 @@ export function FormSheet({ open, onClose, labelledBy, children, initialFocus, q
         className={cx(
           'relative flex h-full w-full flex-col overflow-hidden bg-surface pt-[env(safe-area-inset-top)] shadow-overlay outline-none sm:max-w-[600px] sm:rounded-t-panel sm:pt-0',
           wide && 'xl:max-w-[1080px]',
-          'wb-fades transition-[opacity,translate] ease-soft will-change-[opacity,translate]',
-          visible ? 'opacity-100' : 'opacity-0 motion-safe:translate-y-4',
+          'wb-fades transition-[opacity,translate] will-change-[opacity,translate]',
+          visible ? 'opacity-100 ease-soft' : open ? 'opacity-0 ease-soft motion-safe:translate-y-4' : 'opacity-0 ease-away',
         )}
       >
         {children}
@@ -373,8 +377,8 @@ const VIEWER_OUT_MS = MOTION.viewer.outMs
 
 /**
  * A video (a reel) across the whole window, on black, on phones and computers alike: it fades in as it grows a
- * hair into place, and fades out the same way. Modal like every panel: Escape, Back and its own close button
- * close it; there is no page around it to tap.
+ * hair into place, and closes with a quick fade where it stands. Modal like every panel: Escape, Back and its own
+ * close button close it; there is no page around it to tap.
  */
 export function Lightbox({ open, onClose, labelledBy, children, initialFocus, qa }: BaseProps) {
   const { mounted, visible } = usePresence(open, VIEWER_OUT_MS)
@@ -389,8 +393,8 @@ export function Lightbox({ open, onClose, labelledBy, children, initialFocus, qa
         {...panelProps(open, visible, labelledBy, qa, duration)}
         className={cx(
           'wb-fades absolute inset-0 flex flex-col overflow-hidden bg-black outline-none',
-          'transition-[opacity,scale] ease-soft will-change-[opacity,scale]',
-          visible ? 'opacity-100' : 'opacity-0 motion-safe:scale-[0.98]',
+          'transition-[opacity,scale] will-change-[opacity,scale]',
+          visible ? 'opacity-100 ease-soft' : open ? 'opacity-0 ease-soft motion-safe:scale-[0.98]' : 'opacity-0 ease-away',
         )}
       >
         {children}
@@ -400,13 +404,19 @@ export function Lightbox({ open, onClose, labelledBy, children, initialFocus, qa
   )
 }
 
-/** Side menu for phones. It slides in from the start edge on the sheet's spring, so it mirrors with the language. */
+const MENU_IN_MS = MOTION.menu.inMs
+const MENU_OUT_MS = MOTION.menu.outMs
+
+/**
+ * Side menu for phones, on the start edge (it mirrors with the language). It fades in where it stands as it grows a
+ * hair from that edge, easing out, and closes with a quick fade: nothing slides sideways.
+ */
 export function Drawer({ open, onClose, labelledBy, children, initialFocus, qa }: BaseProps) {
-  const { mounted, visible } = usePresence(open, SHEET_OUT_MS)
+  const { mounted, visible } = usePresence(open, MENU_OUT_MS)
   const panelRef = useRef<HTMLDivElement>(null)
   useModal(open && mounted, panelRef, onClose, initialFocus)
   if (!mounted) return null
-  const duration = visible ? SHEET_IN_MS : SHEET_OUT_MS
+  const duration = visible ? MENU_IN_MS : MENU_OUT_MS
   return createPortal(
     <div className={cx('fixed inset-0 z-50', !open && 'pointer-events-none')}>
       <Backdrop visible={visible} onClose={onClose} duration={duration} />
@@ -417,8 +427,8 @@ export function Drawer({ open, onClose, labelledBy, children, initialFocus, qa }
           // Edge to edge, square: the panel reads as one clean sheet beside the darkened page (the line keeps the
           // edge sharp in dark mode).
           'wb-fades absolute inset-y-0 start-0 flex w-[min(296px,84vw)] flex-col overflow-y-auto overscroll-contain border-e border-line bg-surface shadow-overlay outline-none',
-          'pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] transition-[translate,opacity] will-change-transform motion-reduce:ease-soft',
-          visible ? 'ease-spring' : 'ease-sheet motion-safe:ltr:-translate-x-full motion-safe:rtl:translate-x-full motion-reduce:opacity-0',
+          'pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] transition-[opacity,scale] will-change-[opacity,scale] ltr:origin-left rtl:origin-right',
+          visible ? 'opacity-100 ease-page' : open ? 'opacity-0 ease-page motion-safe:scale-[0.98]' : 'opacity-0 ease-away',
         )}
       >
         {children}

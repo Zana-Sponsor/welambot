@@ -2,23 +2,24 @@
  * Motion: every duration, curve, distance and press of the app, in this one file. The app moves with the
  * browser's own tools only: CSS transitions and keyframes (Tailwind classes and styles/index.css), which read these
  * values as CSS variables that applyMotion() sets on <html> before the app is drawn, and the Web Animations API
- * (a page's slide, a tab's fade, the loading sign's fade), which reads them here. Only transform and opacity move,
- * so the browser can run it all off the main thread, and nothing waits for a move to end before it answers a tap.
+ * (a press, a tab's fade, the loading sign's fade), which reads them here. Only transform and opacity move, so the
+ * browser can run it all off the main thread, and nothing waits for a move to end before it answers a tap.
  *
- * One style everywhere: a page opens by sliding in from the side the reading goes to (back: the same in reverse),
- * a tab's content fades in, a sheet rises on a soft spring, and whatever is pressed gives way a little at once.
- * With the "reduce motion" setting, whatever slides fades instead.
+ * One style everywhere: a page opens (or goes back) with a soft fade through, the one that leaves fading out before
+ * the new one fades in as it grows a hair into place, and nothing slides sideways; a dialog, a full-screen view or
+ * the side menu closes with the same quick fade; a tab's content fades in; a sheet rises on a soft spring; and
+ * whatever is pressed gives way a little at once. With the "reduce motion" setting, only the fades are left.
  */
 
 /** Curves. */
 export const EASE = {
-  /** A page sliding in or away: it leaves quickly and settles softly into place (ease-out). */
-  page: 'cubic-bezier(0.2, 0, 0, 1)',
+  /** A page, the side menu or a full-screen view coming in: quick at first, settling softly into place (ease-out). */
+  page: 'cubic-bezier(0, 0, 0.2, 1)',
   /** Fades, presses and small moves: a gentle decelerate. */
   soft: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
-  /** A sheet or the side menu shutting, a switch's knob: it leaves its place briskly and eases long into the next. */
+  /** A sheet shutting, a switch's knob: it leaves its place briskly and eases long into the next. */
   sheet: 'cubic-bezier(0.32, 0.72, 0, 1)',
-  /** Something leaving the screen: it speeds up as it goes (a toast fading away). */
+  /** Something leaving: it speeds up as it goes (a page, a dialog or a view fading out, a toast fading away). */
   away: 'cubic-bezier(0.4, 0, 1, 1)',
 } as const
 
@@ -26,15 +27,17 @@ export const EASE = {
 export const DURATION = {
   /** A press giving way under the finger: well within the 100 ms in which a tap feels answered. */
   press: 80,
-  /** A quick fade: a tab's content, a dialog or a menu, a page replaced where it stands, any move with reduced motion. */
+  /** Fading out of the way: a page that leaves, a dialog, a full-screen view or the side menu closing. */
+  out: 90,
+  /** A quick fade: a tab's content, a dialog or a menu opening, any panel with reduced motion. */
   quick: 150,
-  /** Letting go of a press, a tab's line gliding to the next tab, a toast rising in. */
+  /** A page or the side menu fading in, letting go of a press, a tab's line gliding to the next tab, a toast rising in. */
   short: 200,
-  /** A page sliding in or away (200 to 250 ms), a switch's knob, the first screen settling in. */
-  page: 240,
-  /** A sheet or the side menu shutting. */
+  /** A switch's knob crossing, and its colour. */
+  switch: 240,
+  /** A sheet shutting. */
   sheetOut: 220,
-  /** A sheet or the side menu rising on its spring (it has settled by then). */
+  /** A sheet rising on its spring (it has settled by then). */
   sheetIn: 420,
 } as const
 
@@ -52,25 +55,28 @@ export const MOTION = {
    */
   press: { scale: 0.97, ms: DURATION.press, releaseMs: DURATION.short, touchDelayMs: 40 },
   /**
-   * Opening a page: the new one slides in from the side the reading goes to over the one before, which drifts a
-   * quarter of the way the other way and darkens a little; back, the same in reverse. Mirrored in Kurdish and
-   * Arabic (components/ScreenFrame.tsx).
+   * Moving between pages, forward or back (and a page of the account replaced where it stands): a fade through.
+   * The page that leaves fades out quickly (`outMs`, speeding up as it goes); then the new one fades in as it grows
+   * a hair into place, from `from` to full size (`inMs`, easing out). Nothing slides sideways. With reduced motion
+   * the same two fades, without the growth (components/ScreenFrame.tsx, styles/index.css).
    */
-  page: { ms: DURATION.page, easing: EASE.page, drift: 0.25, dim: 0.3 },
-  /** A page replaced where it stands (another page of the account), and every page move with reduced motion. */
-  fade: { ms: DURATION.quick, easing: EASE.soft },
+  page: { outMs: DURATION.out, inMs: DURATION.short, from: 0.98 },
   /** Another tab chosen: its content fades in (components/ui/tabs.tsx). */
   tab: { ms: DURATION.quick, easing: EASE.soft },
-  /** A screen that opens with no move before it (the first one): it slides a short way in as it fades in. */
-  screenIn: { ms: DURATION.page, delayMs: 40, shift: 12 },
-  /** A bottom sheet or the side menu: up (or in) on a soft spring, down (or out) a little faster. */
+  /** A screen that opens with no page fading out before it (the first one): the page's fade-in, after a moment. */
+  screenIn: { delayMs: 40 },
+  /** A bottom sheet: up on a soft spring, down a little faster. */
   sheet: { inMs: DURATION.sheetIn, outMs: DURATION.sheetOut },
-  /** A dialog or a menu under its button: a quick fade, with a hair of scale or rise. */
-  dialog: { ms: DURATION.quick },
-  /** The reel player across the whole window: it fades in as it grows a hair into place, and out the same way. */
-  viewer: { inMs: DURATION.short, outMs: DURATION.quick },
-  /** The full-screen form (a template, deleting the account): it rises a little (16px) as it fades in. */
-  form: { inMs: 280, outMs: DURATION.short },
+  /** A dialog (from 640px up): it fades in as it grows a hair into place, and closes with a page's quick fade. */
+  dialog: { inMs: DURATION.quick, outMs: DURATION.out },
+  /** A menu under its button: a quick fade with a hair of rise, both ways. */
+  popover: { ms: DURATION.quick },
+  /** The reel player across the whole window: it fades in as it grows a hair into place, and closes with a quick fade. */
+  viewer: { inMs: DURATION.short, outMs: DURATION.out },
+  /** The full-screen form (a template, deleting the account): it rises a little (16px) as it fades in, and closes with a quick fade. */
+  form: { inMs: 280, outMs: DURATION.out },
+  /** The side menu on a phone: it fades in where it stands as it grows a hair from its edge, and closes with a quick fade. */
+  menu: { inMs: DURATION.short, outMs: DURATION.out },
   /** A loading sign whose wait is over (the start-up sign, a screen's): it fades away over what came. */
   loaded: { ms: DURATION.short, easing: EASE.soft },
   /** A toast: it rises in, stays, and fades down just before it goes; one with an action (Undo) stays longer. */
@@ -113,15 +119,18 @@ const ms = (value: number) => `${value}ms`
 /** The values above as the CSS variables styles/index.css and the Tailwind classes read. */
 export function motionVariables(): Record<string, string> {
   return {
+    '--motion-ease-page': EASE.page,
     '--motion-ease-soft': EASE.soft,
     '--motion-ease-sheet': EASE.sheet,
     '--motion-ease-away': EASE.away,
     '--motion-ease-spring': springCurve(),
     '--motion-quick': ms(DURATION.quick),
     '--motion-short': ms(DURATION.short),
-    '--motion-page': ms(DURATION.page),
+    '--motion-switch': ms(DURATION.switch),
+    '--motion-page-out': ms(MOTION.page.outMs),
+    '--motion-page-in': ms(MOTION.page.inMs),
+    '--motion-page-from': String(MOTION.page.from),
     '--motion-screen-delay': ms(MOTION.screenIn.delayMs),
-    '--motion-screen-shift': `${MOTION.screenIn.shift}px`,
     '--motion-toast-in': ms(MOTION.toast.inMs),
     '--motion-toast-out': ms(MOTION.toast.outMs),
     '--motion-toast-rise': `${MOTION.toast.rise}px`,
@@ -137,7 +146,7 @@ export function applyMotion(root: HTMLElement = document.documentElement): void 
   for (const [name, value] of Object.entries(motionVariables())) root.style.setProperty(name, value)
 }
 
-/** Whether the person asked for less motion (then whatever slides fades instead). */
+/** Whether the person asked for less motion (then whatever moves or grows only fades). */
 export function reducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 }

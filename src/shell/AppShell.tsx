@@ -393,7 +393,7 @@ function AppLayout({ route, path }: { route: Route; path: string }) {
       {/* Clipped sideways: a screen sliding into place never widens the page. */}
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1040px] flex-1 overflow-x-clip px-4 pb-16 pt-1 outline-none lg:px-8">
         <ErrorBoundary resetKey={`${path}|${pageId}`} onReset={qaDisarmCrash}>
-          {/* A new page or screen starts fresh: scroll and the soft slide in (ScreenFrame). Changing a filter or tab
+          {/* A new page or screen starts fresh: scroll and the soft fade through (ScreenFrame). Changing a filter or tab
               (its own address) keeps the screen, so a search typed there stays. The loading boundary sits
               outside the screen, so a screen still downloading can wait behind the one before it. */}
           <Suspense fallback={<AppScreenLoader />}>

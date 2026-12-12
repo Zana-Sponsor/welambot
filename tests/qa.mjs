@@ -36,6 +36,7 @@ import {
   renderedFont,
   results,
   round,
+  screenAtRest,
   settle,
   signIn,
   startServer,
@@ -1345,6 +1346,8 @@ async function postsAndReels() {
       }, caption)
       await page.reload()
       await page.locator('[data-qa=post-card][data-post="p1-post-1"]').waitFor()
+      // Measured at rest (a screen grows a hair into place as it fades in).
+      await ready(page)
       const cards = await page.evaluate(() =>
         [...document.querySelectorAll('[data-qa=post-card]')].slice(0, 4).map((card) => {
           const name = card.querySelector('header p')
@@ -2581,6 +2584,8 @@ async function planFlows() {
     await page.click('[data-qa=notification] >> nth=0')
     await page.waitForURL('**/plans')
     await page.locator('[data-qa=weekly-offer]').waitFor()
+    // Measured at rest (a screen grows a hair into place as it fades in).
+    await screenAtRest(page)
     const read = () =>
       page.evaluate(() => {
         const card = document.querySelector('[data-qa=weekly-offer]')
@@ -3599,7 +3604,8 @@ async function menuAndSidebar() {
       const { context, page } = await openPage({ width: 390, lang, route: '/home', session: true })
       await page.click('[data-qa=menu-button]')
       await waitOpen(page, 'menu')
-      // The menu slides in on the sheets' spring, settled by 420 ms (lib/motion.ts): measured once it is in place.
+      // The menu fades in where it stands as it grows a hair from its edge, settled by 200 ms (lib/motion.ts):
+      // measured once it is in place.
       await page.waitForTimeout(500)
       const info = await page.evaluate(() => {
         const panel = document.querySelector('[data-qa=menu]')
@@ -3615,7 +3621,7 @@ async function menuAndSidebar() {
         }
       })
       const fromStart = lang === 'en' ? info.left === 0 : info.right === 0
-      check(`${lang}: the menu slides in from the start edge with the logo, page, sections and account`, fromStart && info.logo && info.items.length === 7 && info.current === '/home' && info.account.includes('ئاراس'), JSON.stringify(info).slice(0, 140))
+      check(`${lang}: the menu stands on the start edge with the logo, page, sections and account`, fromStart && info.logo && info.items.length === 7 && info.current === '/home' && info.account.includes('ئاراس'), JSON.stringify(info).slice(0, 140))
       const look = await page.evaluate(() => {
         const panel = getComputedStyle(document.querySelector('[data-qa=menu]'))
         const scrim = getComputedStyle(document.querySelector('[data-qa=backdrop]'))
@@ -4135,13 +4141,18 @@ async function historyFlows() {
     await context.close()
   })
 
-  await step('Moving between screens: whole pages slide, as in the FastPay app', async () => {
-    // Watches for the layers of a move (components/ScreenFrame.tsx): what they are as they arrive, where everything
-    // that was in sight stands in the copy of the screen that leaves, how each part moves, and when they go.
+  await step('Moving between screens: a soft fade through, forward and back, never sideways', async () => {
+    // Watches for the copy of a screen that leaves (components/ScreenFrame.tsx): what it is as it arrives, where
+    // everything that was in sight stands in it, how it and the new screen fade (frame by frame, for half a second),
+    // and when it goes.
     const watch = (page) =>
       page.evaluate(() => {
         window.__moves = []
-        const frames = (el) => el?.getAnimations()[0]?.effect?.getKeyframes().map((k) => k.transform ?? k.opacity) ?? null
+        const anim = (el) => {
+          if (!el) return null
+          const s = getComputedStyle(el)
+          return { name: s.animationName, ms: Math.round(parseFloat(s.animationDuration) * 1000), delay: Math.round(parseFloat(s.animationDelay) * 1000), curve: s.animationTimingFunction }
+        }
         new MutationObserver((records) => {
           for (const record of records) {
             for (const node of record.addedNodes) {
@@ -4160,30 +4171,42 @@ async function historyFlows() {
                 const r = el.getBoundingClientRect()
                 if (Math.abs(r.left - box[0]) > 0.5 || Math.abs(r.top - box[1]) > 0.5 || Math.abs(r.width - box[2]) > 0.5 || Math.abs(r.height - box[3]) > 0.5) moved += 1
               }
-              const old = copy?.parentElement ?? null
-              const main = document.querySelector('main')
-              const forward = document.documentElement.dataset.nav === 'forward'
               const box = node.getBoundingClientRect()
-              window.__moves.push({
+              const move = {
                 at: performance.now(),
                 outside: node.parentElement === document.body && !document.getElementById('root').contains(node),
                 silent: node.getAttribute('aria-hidden') === 'true' && node.inert === true,
                 named: [...node.querySelectorAll('[id], [data-qa], [name]')].filter((el) => el.hasAttribute('data-qa') || el.hasAttribute('name') || !el.closest('svg')).length,
                 media: node.querySelectorAll('audio, video, iframe').length,
                 elements: copy ? copy.getElementsByTagName('*').length : 0,
-                nav: document.documentElement.dataset.nav,
                 stage: [Math.round(box.left), Math.round(box.width), getComputedStyle(node).zIndex],
-                main: frames(main),
-                lifted: main.style.zIndex,
-                ms: main.getAnimations()[0]?.effect?.getTiming().duration ?? null,
-                old: frames(old),
-                shade: frames(forward ? old?.lastElementChild : node.firstElementChild),
-                ground: forward ? frames(node.lastElementChild) : null,
+                out: anim(node),
+                in: anim(document.querySelector('main .animate-screen-in')),
                 seen: seen.length,
                 missing,
                 moved,
+                frames: [],
+                view: window.innerHeight,
                 gone: null,
-              })
+              }
+              window.__moves.push(move)
+              // How see-through the copy and the new screen are, and how the new screen is drawn, in every frame.
+              const t0 = performance.now()
+              const tick = () => {
+                const screen = document.querySelector('main .animate-screen-in')
+                const s = screen ? getComputedStyle(screen) : null
+                move.frames.push({
+                  t: Math.round(performance.now() - t0),
+                  copy: node.isConnected ? Number(getComputedStyle(node).opacity) : null,
+                  screen: s ? Number(s.opacity) : null,
+                  transform: s?.transform ?? null,
+                  origin: s?.transformOrigin ?? null,
+                  left: screen ? Math.round(screen.getBoundingClientRect().left) : null,
+                  top: screen ? Math.round(screen.getBoundingClientRect().top) : null,
+                })
+                if (performance.now() - t0 < 500) requestAnimationFrame(tick)
+              }
+              tick()
             }
             for (const node of record.removedNodes) {
               const last = window.__moves.at(-1)
@@ -4211,65 +4234,96 @@ async function historyFlows() {
       page.evaluate(() => {
         const main = document.querySelector('main')
         const style = getComputedStyle(document.querySelector('main .animate-screen-in'))
-        return { layers: document.querySelectorAll('.wb-leaving').length, opacity: style.opacity, transform: getComputedStyle(main).transform, z: main.style.zIndex, position: main.style.position }
+        return { layers: document.querySelectorAll('.wb-leaving').length, opacity: style.opacity, transform: style.transform, main: getComputedStyle(main).transform, z: main.style.zIndex, position: main.style.position }
       })
-    const px = (value) => Math.round(parseFloat(String(value).replace('translateX(', '')))
+    // The fade through, by lib/motion.ts: the copy fades out over 90 ms, speeding up as it goes; the new screen waits
+    // for it, then fades in over 200 ms, easing out.
+    const OUT = { name: 'page-out', ms: 90, curve: 'cubic-bezier(0.4, 0, 1, 1)' }
+    const IN = { name: 'screen-in', ms: 200, delay: 90, curve: 'cubic-bezier(0, 0, 0.2, 1)' }
+    const timed = (move) => move?.out?.name === OUT.name && move.out.ms === OUT.ms && move.out.curve === OUT.curve && move.in?.name === IN.name && move.in.ms === IN.ms && move.in.delay === IN.delay && move.in.curve === IN.curve
+    // In its first frames the new screen is not seen at all while the copy fades; it shows only once the copy has
+    // (nearly) gone, and is fully there by the end.
+    const through = (move) => {
+      const f = move?.frames ?? []
+      const early = f.filter((x) => x.t < 60)
+      const copyGone = f.find((x) => x.copy === null || x.copy === 0)
+      const firstSeen = f.find((x) => x.screen > 0)
+      return early.length > 0 && early.every((x) => x.screen === 0) && Boolean(copyGone) && copyGone.t <= 260 && Boolean(firstSeen) && firstSeen.t >= 70 && f.at(-1)?.screen === 1
+    }
+    // The new screen's transform in every frame: none, or the same scale both ways between `low` and 1, and never a shift.
+    const matrix = (t) => t.slice(t.indexOf('(') + 1, -1).split(',').map(Number)
+    const scales = (move, low) =>
+      (move?.frames ?? []).every((x) => {
+        if (!x.transform || x.transform === 'none') return true
+        const [a, b, c, d, e, g] = matrix(x.transform)
+        return b === 0 && c === 0 && e === 0 && g === 0 && Math.abs(a - d) < 1e-6 && a >= low - 1e-6 && a <= 1 + 1e-6
+      })
+    // Its start edge stays where it is, up to the hair of growth (1% of its width on either side, and a pixel).
+    const level = (move, width) => {
+      const lefts = (move?.frames ?? []).map((x) => x.left).filter((x) => x !== null)
+      return lefts.length > 0 && Math.max(...lefts) - Math.min(...lefts) <= Math.ceil(width * 0.01) + 1
+    }
+    // It grows from the middle of what is in sight (its transform's origin at the window's middle), not from the
+    // middle of a long screen, so what is in sight barely moves.
+    const centred = (move) => {
+      const last = move?.frames?.at(-1)
+      if (!last?.origin || last.top === null) return false
+      return Math.abs(parseFloat(last.origin.split(' ')[1]) - (move.view / 2 - last.top)) <= 2
+    }
+    const sum = (move) => JSON.stringify({ out: move?.out, in: move?.in, frames: (move?.frames ?? []).filter((_, i) => i % 3 === 0).map((x) => [x.t, x.copy, x.screen, x.transform === 'none' ? 'none' : x.transform && matrix(x.transform)[0]]) }).slice(0, 600)
 
-    // A computer, in Kurdish: the sidebar on the right, the page beside it slides (the window less the sidebar and
-    // the room kept for the scroll bar: 1280 − 248 − 15).
+    // A computer, in Kurdish: the sidebar on the right; the copy covers the page beside it (the window less the
+    // sidebar and the room kept for the scroll bar: 1280 − 248 − 15).
     const desk = await openPage({ width: 1280, route: '/home', session: true })
     const wide = await desk.page.evaluate(() => Math.round(document.body.getBoundingClientRect().width) - 248)
-    const drift = Math.round(wide / 4)
     await watch(desk.page)
-    // At rest first: a screen that is still sliding in is copied where it is, not where it will stand.
+    // At rest first: a screen that is still fading in is copied as it is, not as it will be.
     await settle(desk.page)
     await note(desk.page)
     await desk.page.click('[data-qa=sidebar] [data-qa=nav-item][href="/posts"]')
     await desk.page.locator('[data-qa=posts-screen]').waitFor()
+    await desk.page.waitForTimeout(650)
     let made = await moves(desk.page)
     const first = made[0]
     check('A screen that leaves stays for a moment as a still copy on a page of its own, outside the app, silent to screen readers and to taps', made.length === 1 && first.outside && first.silent, JSON.stringify(made.map((c) => ({ outside: c.outside, silent: c.silent }))))
     check('…with no ids, test names or field names of its own, and nothing that plays', first?.named === 0 && first?.media === 0, `${first?.named} named, ${first?.media} that play`)
     check('…and everything that was in sight stands exactly where it stood', first?.seen > 20 && first?.missing === 0 && first?.moved === 0, `${first?.seen} in sight, ${first?.missing} missing, ${first?.moved} moved`)
-    check(`The move covers the page beside the sidebar (0–${wide}px in Kurdish), under the bar on top and the sidebar`, first?.stage[0] === 0 && first?.stage[1] === wide && first?.stage[2] === '2', JSON.stringify(first?.stage))
+    check(`The copy covers the page beside the sidebar (0–${wide}px in Kurdish), under the bar on top and the sidebar`, first?.stage[0] === 0 && first?.stage[1] === wide && first?.stage[2] === '2', JSON.stringify(first?.stage))
     check(
-      'Forward: the new screen and its ground slide in from the side the reading goes to (in Kurdish, the left) over the old one, which drifts a quarter of the way to the right and darkens; 240 ms, ease-out (lib/motion.ts)',
-      first?.nav === 'forward' && px(first.main[0]) === -wide && first.main[1] === 'none' && px(first.ground?.[0]) === -wide && first.old?.[0] === 'none' && px(first.old?.[1]) === drift && JSON.stringify(first.shade) === '["0","0.3"]' && first.lifted === '3' && first.ms === 240,
-      JSON.stringify({ main: first?.main, ground: first?.ground, old: first?.old, shade: first?.shade, lifted: first?.lifted, ms: first?.ms }),
+      'Forward, a fade through: the old screen fades out quickly (90 ms, speeding up), then the new one fades in as it grows from 0.98 to full size (200 ms, ease-out; lib/motion.ts)',
+      timed(first) && through(first) && scales(first, 0.98) && (first?.frames ?? []).some((x) => x.transform && x.transform !== 'none' && matrix(x.transform)[0] < 0.99),
+      sum(first),
     )
-    await desk.page.waitForTimeout(650)
-    made = await moves(desk.page)
+    check('…and nothing slides sideways: no shift in any frame, its edge only where a hair of growth puts it', scales(first, 0.98) && level(first, wide), JSON.stringify((first?.frames ?? []).map((x) => x.left)).slice(0, 200))
+    check('…growing from the middle of what is in sight (not the middle of a long screen), so what is in sight barely moves', centred(first), JSON.stringify({ view: first?.view, last: first?.frames?.at(-1) }))
     let rest = await atRest(desk.page)
-    check('Its layers are gone once it ends, and the new screen stands at rest (no transform, no layer order of its own)', made[0]?.gone !== null && made[0].gone - made[0].at <= 520 && rest.layers === 0 && rest.opacity === '1' && rest.transform === 'none' && rest.z === '' && rest.position === '', `${round((made[0]?.gone ?? 0) - (made[0]?.at ?? 0), 0)} ms, ${JSON.stringify(rest)}`)
+    check('The copy is gone once it has faded, and the new screen stands at rest (fully there, no transform, no layer order of its own)', first?.gone !== null && first.gone - first.at <= 300 && rest.layers === 0 && rest.opacity === '1' && rest.transform === 'none' && rest.main === 'none' && rest.z === '' && rest.position === '', `${round((first?.gone ?? 0) - (first?.at ?? 0), 0)} ms, ${JSON.stringify(rest)}`)
     await note(desk.page)
     await desk.page.goBack()
     await desk.page.locator('[data-qa=home]').waitFor()
+    await desk.page.waitForTimeout(650)
     made = await moves(desk.page)
     const back = made[1]
     check(
-      'Back, the other way: the screen that leaves slides away to the left, and the one under it comes back from the right as its shade lifts',
-      made.length === 2 && back.nav === 'back' && back.old?.[0] === 'none' && px(back.old?.[1]) === -wide && px(back.main?.[0]) === drift && back.main?.[1] === 'none' && JSON.stringify(back.shade) === '["0.3","0"]' && back.lifted === '1' && back.missing === 0 && back.moved === 0,
-      JSON.stringify({ old: back?.old, main: back?.main, shade: back?.shade, lifted: back?.lifted, missing: back?.missing, moved: back?.moved }),
+      'Back, the same fade through: the screen that leaves fades out, the one returned to fades in as it grows a hair; nothing slides sideways',
+      made.length === 2 && timed(back) && through(back) && scales(back, 0.98) && level(back, wide) && back.missing === 0 && back.moved === 0,
+      sum(back),
     )
-    await desk.page.waitForTimeout(650)
     await desk.page.emulateMedia({ reducedMotion: 'reduce' })
     const before = (await moves(desk.page)).length
     await desk.page.click('[data-qa=sidebar] [data-qa=nav-item][href="/posts"]')
     await desk.page.locator('[data-qa=posts-screen]').waitFor()
+    await desk.page.waitForTimeout(650)
     made = await moves(desk.page)
-    const still = await desk.page.evaluate(() => {
-      const style = getComputedStyle(document.querySelector('main .animate-screen-in'))
-      return { animation: style.animationName, opacity: style.opacity, moving: document.querySelector('main').getAnimations().length }
-    })
     const faded = made.at(-1)
     check(
-      'With reduced motion nothing slides: the screen that leaves fades away over the new one (150 ms), which is simply there',
-      made.length === before + 1 && JSON.stringify(faded?.old) === '["1","0"]' && faded?.main === null && still.animation === 'none' && still.opacity === '1' && still.moving === 0,
-      `${made.length - before} made, ${JSON.stringify({ old: faded?.old, main: faded?.main, ...still })}`,
+      'With reduced motion, the same two fades without the growth: the old screen fades out, then the new one fades in where it stands',
+      made.length === before + 1 && timed(faded) && through(faded) && scales(faded, 1),
+      sum(faded),
     )
     await desk.context.close()
 
-    // A phone: screens are reached from the menu; the page still slides, behind it as it closes.
+    // A phone: screens are reached from the menu; the page fades through behind it as it closes.
     const phone = await openPage({ width: 390, route: '/home', session: true })
     await watch(phone.page)
     await settle(phone.page)
@@ -4278,14 +4332,14 @@ async function historyFlows() {
     await phone.page.click(`${dialog('menu')} [data-qa=nav-item][href="/posts"]`)
     await phone.page.locator('[data-qa=posts-screen]').waitFor()
     const sideways = await phone.page.evaluate(() => ({ wide: document.documentElement.scrollWidth - window.innerWidth, x: window.scrollX }))
+    await phone.page.waitForTimeout(650)
     made = await moves(phone.page)
     check(
-      'From the menu too, the new screen slides in from the left over the one before, across the whole phone (390px); the page never scrolls sideways meanwhile',
-      made.length === 1 && px(made[0].main?.[0]) === -390 && made[0].stage[1] === 390 && sideways.wide <= 0 && sideways.x === 0,
-      JSON.stringify({ main: made[0]?.main, stage: made[0]?.stage, sideways }),
+      'From the menu too, the same fade through across the whole phone (390px); nothing slides, and the page never scrolls sideways',
+      made.length === 1 && made[0].stage[1] === 390 && timed(made[0]) && through(made[0]) && scales(made[0], 0.98) && level(made[0], 390) && centred(made[0]) && sideways.wide <= 0 && sideways.x === 0,
+      JSON.stringify({ stage: made[0]?.stage, sideways, fade: sum(made[0]) }).slice(0, 600),
     )
     await waitClosed(phone.page, 'menu')
-    await phone.page.waitForTimeout(500)
     await phone.page.evaluate(() => window.scrollTo(0, 500))
     await phone.page.waitForTimeout(150)
     await settle(phone.page)
@@ -4297,16 +4351,17 @@ async function historyFlows() {
     check('Of a screen longer than the window, only what is in sight is copied (the rest as empty boxes of its size), and it stands exactly where it stood', made.length === 2 && long.height > long.window * 1.5 && cut.elements < long.elements * 0.8 && cut.seen > 20 && cut.missing === 0 && cut.moved === 0, `${cut?.elements} of ${long.elements} elements (${long.height}px screen, ${long.window}px window); ${cut?.seen} in sight, ${cut?.missing} missing, ${cut?.moved} moved`)
     await phone.page.waitForTimeout(650)
     rest = await atRest(phone.page)
-    check('…and its layers too are gone when it ends', rest.layers === 0 && rest.opacity === '1' && rest.transform === 'none', JSON.stringify(rest))
-    // Another page of the account: Home stays Home, so the old page fades away over the new one and nothing slides.
+    check('…and its copy too is gone when it has faded', rest.layers === 0 && rest.opacity === '1' && rest.transform === 'none', JSON.stringify(rest))
+    // Another page of the account: Home stays Home, and the page goes the same way.
     await phone.page.evaluate(() => window.scrollTo(0, 0))
     await phone.page.click('[data-qa=home-page-switch]')
     await waitOpen(phone.page, 'pages')
     await phone.page.click(`${dialog('pages')} [data-qa=page-option][data-page=p2]`)
     await waitClosed(phone.page, 'pages')
+    await phone.page.waitForTimeout(650)
     made = await moves(phone.page)
     const swap = made[2]
-    check('Another page of the account (the same screen): the old page fades away over the new one; nothing slides', made.length === 3 && JSON.stringify(swap?.old) === '["1","0"]' && swap?.main === null, JSON.stringify({ old: swap?.old, main: swap?.main }))
+    check('Another page of the account (the same screen): the same fade through; nothing slides', made.length === 3 && timed(swap) && through(swap) && scales(swap, 0.98), sum(swap))
     await phone.context.close()
   })
 
@@ -4403,9 +4458,9 @@ async function keyboardAndA11y() {
     const menu = await page.evaluate(() => {
       const panel = document.querySelector('[data-qa=menu]')
       const s = getComputedStyle(panel)
-      return { duration: s.transitionDuration, translate: s.translate, edge: Math.round(innerWidth - panel.getBoundingClientRect().right) }
+      return { duration: s.transitionDuration, translate: s.translate, scale: s.scale, edge: Math.round(innerWidth - panel.getBoundingClientRect().right) }
     })
-    check('With reduced motion, panels fade in where they stand (no slide)', menu.duration === '0.15s' && menu.translate === 'none' && menu.edge === 0, JSON.stringify(menu))
+    check('With reduced motion, panels fade in where they stand (no slide, no growth)', menu.duration === '0.15s' && menu.translate === 'none' && menu.scale === 'none' && menu.edge === 0, JSON.stringify(menu))
     await page.keyboard.press('Escape')
     await waitClosed(page, 'menu')
     await page.click('[data-qa=reply-button] >> nth=0')
