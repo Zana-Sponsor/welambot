@@ -24,7 +24,7 @@ import {
   settle,
   step,
   unexpected,
-  vercel,
+  siteHeaders,
   waitClosed,
   warnIf,
 } from './qa-lib.mjs'
@@ -206,8 +206,7 @@ const quiet = (page) => page.waitForFunction(() => document.querySelectorAll('[d
 // ================================================================ the headers, the chunks, the files
 export async function composerStatic() {
   group('Composer: the microphone, the sound, and what is downloaded when')
-  const headers = vercel.headers[0].headers
-  const header = (key) => headers.find((h) => h.key === key)?.value ?? ''
+  const header = (key) => siteHeaders('/')[key.toLowerCase()] ?? ''
   const permissions = header('Permissions-Policy')
   const csp = header('Content-Security-Policy')
   check('Permissions-Policy lets this site (and only it) use the microphone', /(^|,\s*)microphone=\(self\)(,|$)/.test(permissions), permissions)

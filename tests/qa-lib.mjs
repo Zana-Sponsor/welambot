@@ -50,8 +50,46 @@ export async function step(name, fn) {
 export const round = (n, d = 1) => Math.round(n * 10 ** d) / 10 ** d
 export const near = (a, b, tolerance = 1) => Math.abs(a - b) <= tolerance
 
-// ---------------------------------------------------------------- static server (vercel.json headers, gzip, ranges)
+// ---------------------------------------------------------------- static server (public/_headers, gzip, ranges)
+// The site's headers as Cloudflare sends them (public/_headers). vercel.json keeps the same headers for the week
+// after the move, while Vercel stays ready as the way back; the build checks compare the two.
 export const vercel = JSON.parse(readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'))
+
+/**
+ * The rules of a Cloudflare _headers file: an address on its own line (a path, or https:// with a host), its
+ * headers indented below it; # starts a comment.
+ * @returns {{ pattern: string, headers: { key: string, value: string }[] }[]}
+ */
+export function headersFileRules(text) {
+  const rules = []
+  for (const line of text.split('\n')) {
+    if (!line.trim() || line.trim().startsWith('#')) continue
+    if (!/^\s/.test(line)) {
+      rules.push({ pattern: line.trim(), headers: [] })
+      continue
+    }
+    const colon = line.indexOf(':')
+    rules.at(-1)?.headers.push({ key: line.slice(0, colon).trim(), value: line.slice(colon + 1).trim() })
+  }
+  return rules
+}
+export const cloudflareHeaders = headersFileRules(readFileSync(path.join(ROOT, 'public/_headers'), 'utf8'))
+
+/** Whether a _headers path matches (a * at the end matches the rest). Rules for a host (Cloudflare's own addresses) never match here. */
+export const headersRuleMatches = (pattern, pathname) => pattern.startsWith('/') && (pattern.endsWith('*') ? pathname.startsWith(pattern.slice(0, -1)) : pathname === pattern)
+
+/** The headers Cloudflare adds to a path, by name in lower case: rules in file order, the same header from two rules joined with a comma. */
+export function siteHeaders(pathname) {
+  const headers = {}
+  for (const rule of cloudflareHeaders) {
+    if (!headersRuleMatches(rule.pattern, pathname)) continue
+    for (const { key, value } of rule.headers) {
+      const name = key.toLowerCase()
+      headers[name] = headers[name] ? `${headers[name]}, ${value}` : value
+    }
+  }
+  return headers
+}
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -98,12 +136,8 @@ export function startServer() {
       }
       file = path.join(DIST, 'index.html')
     }
-    const headers = { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'accept-ranges': 'bytes' }
-    for (const rule of vercel.headers) {
-      if (url.pathname.startsWith(rule.source.replace('(.*)', ''))) {
-        for (const h of rule.headers) headers[h.key.toLowerCase()] = h.value
-      }
-    }
+    // /media/* is answered by the worker (worker/media.js), which public/_headers does not reach.
+    const headers = { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'accept-ranges': 'bytes', ...(url.pathname.startsWith('/media/') ? {} : siteHeaders(url.pathname)) }
     // Served over plain http here, so the https upgrade is dropped; production keeps it.
     if (headers['content-security-policy']) {
       headers['content-security-policy'] = headers['content-security-policy'].replace(/;\s*upgrade-insecure-requests/, '')

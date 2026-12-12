@@ -43,6 +43,8 @@ import {
   tapTime,
   timing,
   unexpected,
+  cloudflareHeaders,
+  siteHeaders,
   vercel,
   waitClosed,
   waitOpen,
@@ -177,15 +179,92 @@ async function main() {
   writeReport()
 }
 
+// ---------------------------------------------------------------- Cloudflare (the move from Vercel, December 2026)
+async function cloudflareChecks() {
+  // vercel.json stays for a week after the move as the way back, so it must send what Cloudflare sends: the same
+  // headers on the same paths, apart from HSTS (Vercel added its own) and Cloudflare's own addresses.
+  const shape = (rules) => JSON.stringify(rules.map((rule) => [rule.pattern, rule.headers.map((h) => `${h.key}: ${h.value}`).sort()]).sort())
+  const fromVercel = vercel.headers.map((rule) => ({ pattern: rule.source.replace('(.*)', '*'), headers: rule.headers }))
+  const onPaths = cloudflareHeaders
+    .filter((rule) => rule.pattern.startsWith('/'))
+    .map((rule) => ({ ...rule, headers: rule.headers.filter((h) => h.key !== 'Strict-Transport-Security') }))
+  check('Cloudflare (public/_headers) and Vercel (vercel.json, the way back) send the same headers on the same paths', shape(onPaths) === shape(fromVercel), `${onPaths.length} and ${fromVercel.length} rules`)
+  check('…and HSTS as Vercel sent it: two years, subdomains included, preload', siteHeaders('/')['strict-transport-security'] === 'max-age=63072000; includeSubDomains; preload')
+  const hosts = cloudflareHeaders.filter((rule) => !rule.pattern.startsWith('/'))
+  check(
+    '…Cloudflare’s own addresses (workers.dev, the previews) and the test address stay out of search engines',
+    ['https://:version.:subdomain.workers.dev/*', 'https://next.welambot.com/*'].every((pattern) => hosts.some((rule) => rule.pattern === pattern && rule.headers.some((h) => h.key === 'X-Robots-Tag' && h.value === 'noindex'))),
+    hosts.map((rule) => rule.pattern).join(' '),
+  )
+  const wrangler = JSON.parse(
+    readFileSync(path.join(ROOT, 'wrangler.jsonc'), 'utf8')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('//'))
+      .join('\n'),
+  )
+  check(
+    'wrangler.jsonc: the files from dist, index.html for a screen’s address, code only for /media/*, and no address of the site attached (that happens at the move)',
+    wrangler.assets?.directory === './dist' &&
+      wrangler.assets?.not_found_handling === 'single-page-application' &&
+      JSON.stringify(wrangler.assets?.run_worker_first) === '["/media/*"]' &&
+      wrangler.main === 'worker/media.js' &&
+      !('routes' in wrangler) &&
+      !('route' in wrangler),
+  )
+
+  // Cloudflare sends a static file whole even when only part was asked for; Safari will not play a video that way,
+  // so worker/media.js answers /media/* in parts.
+  const { default: media, byteRange } = await import(new URL('../worker/media.js', import.meta.url).href)
+  const video = readFileSync(path.join(DIST, 'media/hero-ckb.mp4'))
+  const size = video.length
+  const assets = {
+    fetch: async (request) =>
+      request.headers.get('If-None-Match') === '"v1"'
+        ? new Response(null, { status: 304, headers: { ETag: '"v1"' } })
+        : new Response(request.method === 'HEAD' ? null : video, { headers: { 'Content-Type': 'video/mp4', ETag: '"v1"', 'Content-Length': String(size) } }),
+  }
+  const ask = (headers = {}, method = 'GET') => media.fetch(new Request('https://welambot.com/media/hero-ckb.mp4', { method, headers }), { ASSETS: assets })
+  const bytes = async (response) => Buffer.from(await response.arrayBuffer())
+  const whole = await ask()
+  check('Cloudflare, a video asked for whole: 200, the whole file, and it says parts may be asked for', whole.status === 200 && whole.headers.get('accept-ranges') === 'bytes' && (await bytes(whole)).equals(video))
+  const first = await ask({ Range: 'bytes=0-1' })
+  check(
+    '…its first two bytes (what Safari asks first): 206 with Content-Range, those two bytes only',
+    first.status === 206 && first.headers.get('content-range') === `bytes 0-1/${size}` && first.headers.get('content-length') === '2' && (await bytes(first)).equals(video.subarray(0, 2)),
+    `${first.status} ${first.headers.get('content-range')}`,
+  )
+  const rest = await ask({ Range: 'bytes=1000-' })
+  const last = await ask({ Range: 'bytes=-500' })
+  check(
+    '…from a byte to the end, and its last 500 bytes',
+    rest.status === 206 && rest.headers.get('content-range') === `bytes 1000-${size - 1}/${size}` && (await bytes(rest)).equals(video.subarray(1000)) && last.status === 206 && (await bytes(last)).equals(video.subarray(size - 500)),
+  )
+  const past = await ask({ Range: `bytes=${size}-` })
+  const several = await ask({ Range: 'bytes=0-1, 5-9' })
+  const changed = await ask({ Range: 'bytes=0-1', 'If-Range': '"v0"' })
+  check(
+    '…past the end: 416 with the size; several parts at once, or a part of an older copy: the whole file',
+    past.status === 416 && past.headers.get('content-range') === `bytes */${size}` && several.status === 200 && (await bytes(several)).length === size && changed.status === 200 && (await bytes(changed)).length === size,
+  )
+  const current = await ask({ 'If-None-Match': '"v1"' })
+  const head = await ask({}, 'HEAD')
+  check('…a copy the browser already has: 304, unchanged; a HEAD request: 200 with no body', current.status === 304 && head.status === 200 && head.headers.get('accept-ranges') === 'bytes' && (await bytes(head)).length === 0)
+  check(
+    '…a header that is not one plain byte range is ignored (the whole file), as the standard allows',
+    byteRange('bytes=5-2', 10) === null && byteRange('items=0-1', 10) === null && byteRange('bytes=-', 10) === null && byteRange('bytes=-0', 10) === 'unsatisfiable' && JSON.stringify(byteRange('bytes=8-20', 10)) === '{"start":8,"end":9}',
+  )
+}
+
 // ---------------------------------------------------------------- build and assets
 async function staticChecks() {
   group('Build and assets')
   const html = readFileSync(path.join(DIST, 'index.html'), 'utf8')
   const inline = html.match(/<script>([\s\S]*?)<\/script>/)
   const hash = inline ? `sha256-${createHash('sha256').update(inline[1]).digest('base64')}` : ''
-  const csp = vercel.headers[0].headers.find((h) => h.key === 'Content-Security-Policy')?.value ?? ''
+  const csp = siteHeaders('/')['content-security-policy'] ?? ''
   check('Security policy allows the startup script by hash', Boolean(hash) && csp.includes(`'${hash}'`), hash)
   check('No unsafe-inline or unsafe-eval in the policy', !/unsafe-(inline|eval)/.test(csp))
+  await cloudflareChecks()
   const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1])
   let jsGzip = 0
   let cssGzip = 0

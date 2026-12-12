@@ -101,9 +101,13 @@ Timing checks fail on a developer machine and only warn on shared CI runners.
 
 Most crawlers and AI assistants read `index.html` without running the app, so it says in plain English what Welambot is: the description, the link preview (Open Graph, the logo at `/brand/welambot-icon-512.png`), schema.org data (the organization and its support email, the web app in Kurdish, Arabic and English with what it does, and the two policies) and a short text for browsers without JavaScript. `public/llms.txt` (served at `/llms.txt`) says the same for AI assistants: what Welambot does, its three steps, plans in a line, safety, the policies and the contact. Only confirmed facts: no prices, and the contact accounts and address still marked as samples in `src/data/catalog.ts` are left out until confirmed.
 
+## Hosting
+
+The site moves from Vercel to Cloudflare Workers (December 2026); the API and its database stay on the Contabo server (`server/`). Cloudflare builds it from GitHub by itself: `main` goes live (`npm run build`), and every other branch gets a preview link on its pull request, built as the demo with sample data (`npm run build:qa`), because the live API only answers welambot.com. `wrangler.jsonc` serves `dist/` as static files; an address with no file gets `index.html`. Cloudflare sends static files whole, even when a browser asks for part of one, and Safari will not play a video that way, so `/media/*` alone runs a little code (`worker/media.js`) that answers in parts. `vercel.json` stays for the week after the move, with Vercel ready as the way back.
+
 ## Security headers
 
-`vercel.json` sets a strict Content-Security-Policy (no `unsafe-inline`; the only outside address the app may talk to is Welambot's server, api.welambot.com), `nosniff`, `DENY` framing, a referrer policy and a permissions policy, and keeps `/admin` out of search engines. The small start-up script in `index.html` (it applies the saved language and theme before first paint) is allowed by its SHA-256 hash. If you edit that script, update the hash in `vercel.json`; the QA run checks that they match.
+`public/_headers` (Cloudflare) sets a strict Content-Security-Policy (no `unsafe-inline`; the only outside address the app may talk to is Welambot's server, api.welambot.com), `nosniff`, `DENY` framing, a referrer policy, a permissions policy and HSTS, and keeps `/admin` (and Cloudflare's own addresses for the site) out of search engines. `vercel.json` carries the same headers for the week after the move; the QA run checks that the two agree. The small start-up script in `index.html` (it applies the saved language and theme before first paint) is allowed by its SHA-256 hash. If you edit that script, update the hash in both files; the QA run checks that they match.
 
 ## Layout
 

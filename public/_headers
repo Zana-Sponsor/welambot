@@ -1,0 +1,35 @@
+# The headers welambot.com sends from Cloudflare (Workers static assets). vercel.json keeps the same headers for the
+# week after the move, while Vercel stays ready as the way back; the QA run checks that the two agree. Vercel added
+# Strict-Transport-Security by itself; here it is written out, with the same value.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-cD6twWHE2vT8ZULvofEFe1bUrHqC3U6w9ocNWyTf3CI='; style-src 'self'; img-src 'self' data: https:; font-src 'self'; media-src 'self' blob: https://api.welambot.com https://*.fbcdn.net https://*.cdninstagram.com; connect-src 'self' https://api.welambot.com; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=(), usb=(), browsing-topics=()
+  X-Frame-Options: DENY
+  Cross-Origin-Opener-Policy: same-origin
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/cache-reset.txt
+  Clear-Site-Data: "cache"
+  Cache-Control: no-store
+
+/admin
+  X-Robots-Tag: noindex, nofollow
+
+/admin/*
+  X-Robots-Tag: noindex, nofollow
+
+# Cloudflare's own addresses for the site (workers.dev, pull-request previews) and the test address used before the
+# move stay out of search engines.
+https://:version.:subdomain.workers.dev/*
+  X-Robots-Tag: noindex
+
+https://next.welambot.com/*
+  X-Robots-Tag: noindex
